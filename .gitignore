@@ -1,0 +1,86 @@
+HELP.md
+target/
+!.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+### Logs ###
+logs/
+*.log
+
+### Build Artifacts ###
+build_err.txt
+build_log.txt
+build_*.txt
+
+### Environment ###
+.env
+.env.local
+
+### Database ###
+*.db
+*.sqlite
+
+### OS ###
+.DS_Store
+Thumbs.db
+
+### Sensitive Configuration Files ###
+# Local development config with secrets
+src/main/resources/application-local.yml
+
+### Reference Documents (not needed in repo) ###
+GIT_SSL_FIX.md
+SCHEMA_IMPROVEMENTS.md
+references/gpt_payroll.mermaid
+references/gpt_payroll.md
+references/gemini_payroll.mermaid
+references/gemini_payroll_explanation.md
+references/claude_payroll.mermaid
+references/claude_payroll_explanation.md
+references/SAAS_ARCHITECTURE_GUIDE.md
+references/SCHEMA_REVIEW.md
+SCHEMA_REVIEW_REPORT.md
+
+### GCS Credentials ###
+*-credentials.json
+gcs-*.json
+
+### Docker ###
+docker-compose.override.yml
+CRITICAL-FIXES.md
+NEW-SERVER-DEPLOYMENT-GUIDE.md
+PRODUCTION-GRADE-REVIEW.md
+QUICK-SETUP-CHECKLIST.md
+docs/attendance-endpoints-test-report.md
+docs/attendance-payroll-automation-analysis.md
+src/main/resources/application.yml
+*.yml

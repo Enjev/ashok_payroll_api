@@ -1,0 +1,11 @@
+target/
+!target/payroll-api-1.0.0.jar
+.git
+.gitignore
+.mvn
+.idea
+*.iml
+*.log
+logs/
+.DS_Store
+

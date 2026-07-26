@@ -1,0 +1,577 @@
+---
+title: HR & Payroll System - Complete Database Schema
+---
+erDiagram
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% SECTION 1: MASTER REFERENCE DATA
+    %% Core lookup tables and hierarchical reference structures
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    MASTER_COMMON_LOOKUP {
+        int lookup_id PK "Primary Key"
+        string category_code "e.g. DEPT, QUAL, BLOOD"
+        string lookup_value "e.g. IT, B.Tech, O+"
+        boolean is_active "Active/Inactive Status"
+    }
+
+    MASTER_GEO_TREE {
+        int geo_id PK "Primary Key"
+        int parent_geo_id FK "Self-Reference"
+        string node_name "Location Name"
+        string node_type "COUNTRY, STATE, DISTRICT"
+    }
+
+    MASTER_EDU_TREE {
+        int edu_node_id PK "Primary Key"
+        int parent_node_id FK "Self-Reference"
+        string node_name "Institution Name"
+        string node_type "UNIVERSITY, INSTITUTION"
+    }
+
+    MASTER_FIN_REGISTRY {
+        int registry_id PK "Primary Key"
+        string bank_name "Bank Name"
+        string branch_name "Branch Name"
+        string ifsc_code "Unique IFSC Code"
+    }
+
+    MASTER_COMPANY {
+        int company_id PK "Primary Key"
+        string company_code "Unique Company Code"
+        string company_name "Company Name"
+        string company_reg_no "Registration Number"
+        string gst_no "GST Number"
+        string pan_no "Company PAN"
+        string cin_no "Corporate Identity No"
+        string logo "Company Logo URL"
+        string website "Company Website"
+        string email "Contact Email"
+        string phone "Contact Phone"
+        boolean is_active "Active Status"
+    }
+
+    MASTER_BRANCH {
+        int branch_id PK "Primary Key"
+        int company_id FK "Link to MASTER_COMPANY"
+        string branch_code "Unique Branch Code"
+        string branch_name "Branch/Office Name"
+        string address "Branch Address"
+        int geo_id FK "Link -> GEO TREE"
+        string phone "Contact Phone"
+        string email "Contact Email"
+        boolean is_head_office "Is Head Office"
+        boolean is_active "Active Status"
+    }
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% SECTION 2: EMPLOYEE CORE DATA
+    %% Central employee record and related personal/professional details
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    EMP_MASTER {
+        string emp_no PK "Employee Number"
+        string emp_name "Full Name"
+        string first_name "First Name (Required)"
+        string middle_name "Middle Name"
+        string last_name "Last Name"
+        string photo "Profile Photo (GCS URL)"
+        string gender "Male/Female/Other"
+        date dob "Date of Birth"
+        string marital_status "Marital Status"
+        string father_name "Father's Name"
+        string mother_name "Mother's Name"
+        string religion "Religion"
+        string caste "Caste"
+        int nationality_fk FK "Link -> COMMON LOOKUP"
+        int native_state_fk FK "Link -> GEO TREE"
+        int mother_tongue_fk FK "Link -> COMMON LOOKUP"
+        string created_by "Created By User"
+        datetime created_date_time "Creation Timestamp"
+        string updated_by "Last Modified By"
+        datetime updated_date_time "Last Update Timestamp"
+    }
+
+    EMP_JOB_DETAIL {
+        int id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        int branch_id FK "Link to MASTER_BRANCH"
+        date date_of_joining "Joining Date"
+        int category_fk FK "Link -> COMMON LOOKUP"
+        int division_fk FK "Link -> COMMON LOOKUP"
+        int department_fk FK "Link -> COMMON LOOKUP"
+        int designation_fk FK "Link -> COMMON LOOKUP"
+        string reports_no FK "Reporting Manager emp_no"
+        string week_off_day "Weekly Off Day"
+        decimal ctc "Cost to Company"
+        decimal basic_salary "Basic Salary"
+        string created_by "Created By User"
+        datetime created_date_time "Creation Timestamp"
+        string updated_by "Last Modified By"
+        datetime updated_date_time "Last Update Timestamp"
+    }
+
+    EMP_FITNESS_DETAIL {
+        int id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        int blood_group_fk FK "Link -> COMMON LOOKUP"
+        string height "Height in cm"
+        string weight "Weight in kg"
+        string id_mark_1 "Identification Mark 1"
+        string id_mark_2 "Identification Mark 2"
+        bool physical_challenge "Has Physical Challenge"
+        int handicap_cat_fk FK "Link -> COMMON LOOKUP"
+    }
+
+    EMP_CONTACT_DETAIL {
+        int id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        string address_type "PERMANENT/CURRENT"
+        boolean is_primary "Primary Address Flag"
+        string mobile_no "Primary Mobile"
+        string res_mobile_no "Residence Mobile"
+        string email_id "Email Address"
+        string res_email_id "Residence Email"
+        string address_text "Full Address"
+        int country_geo_fk FK "Link -> GEO TREE (Country)"
+        int geo_id FK "Link -> GEO TREE (State)"
+        int district_geo_fk FK "Link -> GEO TREE (District)"
+        int pincode "PIN/ZIP Code"
+        string created_by "Created By User"
+        datetime created_date_time "Creation Timestamp"
+        string updated_by "Last Modified By"
+        datetime updated_date_time "Last Update Timestamp"
+    }
+
+    EMP_EDUCATION_DETAIL {
+        int id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        int qualification_fk FK "Link -> COMMON LOOKUP"
+        int clg_department FK "Link -> COMMON LOOKUP"
+        int university_board_fk FK "Link -> EDU TREE (University)"
+        int institute_node_fk FK "Link -> EDU TREE (Institute)"
+        string score "Score/Percentage"
+        int year_pass "Year of Passing"
+        string created_by "Created By User"
+        datetime created_date_time "Creation Timestamp"
+        string updated_by "Last Modified By"
+        datetime updated_date_time "Last Update Timestamp"
+    }
+
+    EMP_EXPERIENCE_DETAIL {
+        int id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        int exp_designation_fk FK "Link -> COMMON LOOKUP"
+        int company_fk FK "Link -> COMMON LOOKUP"
+        string responsibility "Job Responsibility"
+        string period "Duration"
+        string salary "Previous Salary"
+        string speciality_skill "Special Skills"
+    }
+
+    EMP_FAMILY_DETAIL {
+        int id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        string relation_name "Family Member Name"
+        int relation_type_fk FK "Link -> COMMON LOOKUP"
+        date dob "Date of Birth"
+        bool heirship_status "Is Heir"
+        float heirship_pct "Heirship Percentage"
+    }
+
+    EMP_KYC_DETAIL {
+        int id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        int kyc_type_fk FK "Link -> COMMON LOOKUP"
+        string name_in_kyc "Name as per Document"
+        string kyc_no "Document Number"
+        date issue_date "Issue Date"
+        date expiry_date "Expiry Date"
+        string issuing_authority "Issuing Authority"
+        string attachment "Document URLs (GCS)"
+        string created_by "Created By User"
+        datetime created_date_time "Creation Timestamp"
+        string updated_by "Last Modified By"
+        datetime updated_date_time "Last Update Timestamp"
+    }
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% SECTION 3: EMPLOYEE FINANCIAL DATA
+    %% Bank details, benefits, and statutory information
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    EMP_BANK_DETAIL {
+        int id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        int bank_registry_fk FK "Link -> FIN REGISTRY"
+        string name_in_bank "Account Holder Name"
+        string ac_no "Account Number"
+        string account_type "SALARY/REIMBURSEMENT"
+        boolean is_primary "Primary Salary Account"
+        string status "Operative/Inoperative"
+    }
+
+    EMP_BENEFIT_DETAIL {
+        int id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        bool is_pf "PF Applicable"
+        bool is_esi "ESI Applicable"
+        float vol_pf_pct "Voluntary PF %"
+        bool is_travel "Travel Allowance"
+        bool is_food "Food Allowance"
+        bool is_residence "Residence Allowance"
+        string pf_no "PF Number"
+        string uan_no "UAN Number"
+        string esi_no "ESI Number"
+    }
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% SECTION 4: AUTHENTICATION & AUTHORIZATION
+    %% User accounts, roles, permissions, and access control
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    AUTH_USER {
+        int user_id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        string username "Unique Username"
+        string password_hash "Encrypted Password"
+        boolean is_active "Login Allowed"
+        datetime last_login_at "Last Login Time"
+        datetime password_last_changed "Password Change Date"
+        boolean force_pw_change "Force Password Change"
+    }
+
+    AUTH_ROLE {
+        int role_id PK "Primary Key"
+        string role_code "e.g. PAYROLL_ADMIN"
+        string role_description "Role Description"
+        boolean is_active "Active Status"
+    }
+
+    AUTH_PERMISSION {
+        int perm_id PK "Primary Key"
+        string perm_code "e.g. VIEW_SALARY_ALL"
+        string perm_group "e.g. PAYROLL, HR, LEAVE"
+        string description "Permission Description"
+    }
+
+    AUTH_USER_ROLE {
+        int ur_id PK "Primary Key"
+        int user_id FK "Link to AUTH_USER"
+        int role_id FK "Link to AUTH_ROLE"
+        date assigned_date "Assignment Date"
+    }
+
+    AUTH_ROLE_PERMISSION {
+        int rp_id PK "Primary Key"
+        int role_id FK "Link to AUTH_ROLE"
+        int perm_id FK "Link to AUTH_PERMISSION"
+    }
+
+    AUTH_ENTITY {
+        int entity_id PK "Primary Key"
+        string entity_code "Unique Entity Code"
+        string entity_name "Entity Name"
+        boolean is_active "Active Status"
+    }
+
+    AUTH_OPERATION {
+        int auth_operation_id PK "Primary Key"
+        string auth_operation_name "Operation Name"
+        boolean is_active "Active Status"
+    }
+
+    AUTH_ENTITY_OPERATION {
+        int entity_operation_id PK "Primary Key"
+        int entity_id FK "Link to AUTH_ENTITY"
+        int auth_operation_id FK "Link to AUTH_OPERATION"
+        boolean is_active "Active Status"
+    }
+
+    AUTH_ACCESS_ROLE {
+        int access_id PK "Primary Key"
+        string access_role_name "Access Role Name"
+        int role_id FK "Link to AUTH_ROLE"
+        int entity_operation_id FK "Link to AUTH_ENTITY_OPERATION"
+        boolean is_active "Active Status"
+    }
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% SECTION 5: SHIFT & TIME MANAGEMENT
+    %% Shift definitions, rosters, and scheduling
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    MASTER_SHIFT {
+        int shift_id PK "Primary Key"
+        string shift_code "Unique Shift Code"
+        string shift_name "Shift Name"
+        time start_time "Shift Start Time"
+        time end_time "Shift End Time"
+        time grace_in_time "Grace Time for Late Entry"
+        time grace_out_time "Grace Time for Early Exit"
+        int work_duration_mins "Expected Work Duration"
+        int break_duration_mins "Break Duration in Minutes"
+        time in_punch_time "Legacy: In Punch Time"
+        time out_punch_time "Legacy: Out Punch Time"
+        int shift_in_minutes "Legacy: Shift Duration"
+        int status "Legacy: Status Code"
+        boolean is_active "Active Status"
+        string created_by "Created By User"
+        datetime created_date_time "Creation Timestamp"
+        string updated_by "Last Modified By"
+        datetime updated_date_time "Last Update Timestamp"
+    }
+
+    EMP_SHIFT_ROSTER {
+        int roster_id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        int shift_id FK "Link to MASTER_SHIFT"
+        int branch_id FK "Link to MASTER_BRANCH"
+        date effective_from "Effective From Date"
+        date effective_to "Effective To Date"
+    }
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% SECTION 6: ATTENDANCE MANAGEMENT
+    %% Daily attendance tracking, punch records, and summaries
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    EMP_ATTEND_RAW_PUNCH {
+        int punch_id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        int branch_id FK "Link to MASTER_BRANCH"
+        datetime punch_time "Punch Timestamp"
+        string punch_direction "IN/OUT"
+        string device_id "Biometric Device ID"
+        string punch_location "Device Location"
+    }
+
+    EMP_ATTEND_DAILY_SUMMARY {
+        int summary_id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        int branch_id FK "Link to MASTER_BRANCH"
+        date attend_date "Attendance Date"
+        int shift_id FK "Link to MASTER_SHIFT"
+        time first_in_time "First In Punch"
+        time last_out_time "Last Out Punch"
+        decimal total_work_hours "Total Hours Worked"
+        string status "Present/Absent/Half-Day/Holiday/Leave"
+        boolean is_late_entry "Late Entry Flag"
+        boolean is_early_exit "Early Exit Flag"
+        int overtime_mins "Overtime Minutes"
+    }
+
+    EMP_OVERTIME {
+        int overtime_id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        int branch_id FK "Link to MASTER_BRANCH"
+        date overtime_date "Overtime Date"
+        int summary_id FK "Link to ATTEND_DAILY_SUMMARY"
+        time ot_start_time "OT Start Time"
+        time ot_end_time "OT End Time"
+        int ot_minutes "Total OT Minutes"
+        float ot_rate_multiplier "OT Rate (1.5x, 2x)"
+        string approver_emp_no FK "Approver emp_no"
+        datetime approved_at "Approval Timestamp"
+        string status "Pending/Approved/Rejected"
+        string comments "Approval/Rejection Comments"
+    }
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% SECTION 7: LEAVE MANAGEMENT
+    %% Leave types, balances, and requests (Market-Standard Single Table Approach)
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    MASTER_LEAVE_TYPE {
+        int leave_type_id PK "Primary Key"
+        string leave_code "Unique Leave Code"
+        string leave_name "Leave Type Name"
+        boolean is_paid "Paid Leave"
+        int yearly_quota "Annual Quota"
+        boolean is_carry_forward "Allow Carry Forward"
+        int max_carry_forward_days "Max Days to Carry"
+        boolean is_encashable "Allow Encashment"
+        int max_encash_days "Max Days to Encash"
+        int max_consecutive_days "Max Consecutive Days"
+        int min_days_notice "Min Days Advance Notice"
+        boolean requires_attachment "Document Required"
+        boolean is_active "Active Status"
+    }
+
+    MASTER_HOLIDAY {
+        int holiday_id PK "Primary Key"
+        int branch_id FK "Link to MASTER_BRANCH"
+        date holiday_date "Holiday Date"
+        string holiday_name "Holiday Name"
+        boolean is_active "Active Status"
+        boolean is_restricted_holiday "Optional Holiday Flag"
+    }
+
+    EMP_LEAVE_BALANCE {
+        int balance_id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        int leave_type_id FK "Link to MASTER_LEAVE_TYPE"
+        string financial_year "e.g. 2024-25"
+        float opening_balance "Opening Balance"
+        float accrued_count "Accrued This Year"
+        float utilized_count "Leaves Utilized"
+        float lapsed_count "Lapsed Leaves"
+        float encashed_count "Encashed Leaves"
+        float closing_balance "Closing Balance"
+    }
+
+    EMP_LEAVE_REQUEST {
+        int leave_request_id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        int leave_type_id FK "Link to MASTER_LEAVE_TYPE"
+        date from_date "Leave Start Date"
+        date to_date "Leave End Date"
+        string from_day_portion "FULL/FIRST_HALF/SECOND_HALF"
+        string to_day_portion "FULL/FIRST_HALF/SECOND_HALF"
+        float number_of_days "Total Leave Days"
+        string reason "Leave Reason"
+        string approver_emp_no FK "Approver emp_no"
+        datetime approved_at "Approval Timestamp"
+        string status "PENDING/APPROVED/REJECTED/CANCELLED"
+        string approver_comments "Approval/Rejection Comments"
+        string alternate_contact_name "Alternate Contact Name"
+        string attachment_path "Document Attachment URL"
+    }
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% SECTION 8: PERMISSION & ON-DUTY MANAGEMENT
+    %% Short-term permissions and on-duty requests
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    EMP_PERMISSION {
+        int perm_id PK "Primary Key"
+        string emp_no FK "Link to EMP_MASTER"
+        string req_type "PERMISSION / ON-DUTY"
+        date req_date "Request Date"
+        time from_time "From Time"
+        time to_time "To Time"
+        int duration_mins "Duration in Minutes"
+        string client_name "Client Name (OD)"
+        string client_location "Client Location (OD)"
+        string alternate_emp_name "Alternate Contact Name"
+        string reason "Reason"
+        string approver_emp_no FK "Approver emp_no"
+        datetime approved_at "Approval Timestamp"
+        string status "Pending/Approved/Rejected"
+        string comments "Approval/Rejection Comments"
+    }
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% RELATIONSHIPS - MASTER DATA (Self-References)
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    MASTER_GEO_TREE |o--o{ MASTER_GEO_TREE : "Parent of"
+    MASTER_EDU_TREE |o--o{ MASTER_EDU_TREE : "Affiliated to"
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% RELATIONSHIPS - COMPANY & BRANCH
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    MASTER_COMPANY ||--|{ MASTER_BRANCH : "Has Branches"
+    MASTER_BRANCH }|..|| MASTER_GEO_TREE : "Located In"
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% RELATIONSHIPS - EMPLOYEE CORE TO MASTER DATA
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    EMP_MASTER }|..|| MASTER_COMMON_LOOKUP : "Nationality/Language"
+    EMP_MASTER }|..|| MASTER_GEO_TREE : "Native State"
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% RELATIONSHIPS - EMPLOYEE DETAILS (One-to-One)
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    EMP_MASTER ||--|| EMP_JOB_DETAIL : "Work Profile"
+    EMP_MASTER ||--|| EMP_FITNESS_DETAIL : "Health Info"
+    EMP_MASTER ||--|| EMP_BENEFIT_DETAIL : "Benefits"
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% RELATIONSHIPS - EMPLOYEE DETAILS (One-to-Many)
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    EMP_MASTER ||--|{ EMP_CONTACT_DETAIL : "Addresses"
+    EMP_MASTER ||--|{ EMP_BANK_DETAIL : "Bank Accounts"
+    EMP_MASTER ||--|{ EMP_EDUCATION_DETAIL : "Academics"
+    EMP_MASTER ||--|{ EMP_EXPERIENCE_DETAIL : "Work History"
+    EMP_MASTER ||--|{ EMP_FAMILY_DETAIL : "Family"
+    EMP_MASTER ||--|{ EMP_KYC_DETAIL : "Documents"
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% RELATIONSHIPS - EMPLOYEE JOB TO BRANCH
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    EMP_JOB_DETAIL }|..|| MASTER_BRANCH : "Works At"
+    EMP_JOB_DETAIL }|..|| EMP_MASTER : "Reports To"
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% RELATIONSHIPS - EMPLOYEE TO REFERENCE DATA
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    EMP_EDUCATION_DETAIL }|..|| MASTER_EDU_TREE : "Studied At"
+    EMP_CONTACT_DETAIL }|..|| MASTER_GEO_TREE : "Located In"
+    EMP_BANK_DETAIL }|..|| MASTER_FIN_REGISTRY : "Bank Branch"
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% RELATIONSHIPS - AUTHENTICATION & AUTHORIZATION
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    EMP_MASTER ||--|| AUTH_USER : "Login Account"
+    AUTH_USER ||--|{ AUTH_USER_ROLE : "Assigned Roles"
+    AUTH_ROLE ||--|{ AUTH_USER_ROLE : "Has Users"
+    AUTH_ROLE ||--|{ AUTH_ROLE_PERMISSION : "Has Permissions"
+    AUTH_PERMISSION ||--|{ AUTH_ROLE_PERMISSION : "In Roles"
+    AUTH_ENTITY ||--|{ AUTH_ENTITY_OPERATION : "Has Operations"
+    AUTH_OPERATION ||--|{ AUTH_ENTITY_OPERATION : "For Entities"
+    AUTH_ROLE ||--|{ AUTH_ACCESS_ROLE : "Has Access"
+    AUTH_ENTITY_OPERATION ||--|{ AUTH_ACCESS_ROLE : "Granted To"
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% RELATIONSHIPS - SHIFT & ATTENDANCE
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    MASTER_SHIFT ||--|{ EMP_SHIFT_ROSTER : "Assigned To"
+    EMP_MASTER ||--|{ EMP_SHIFT_ROSTER : "Has Shifts"
+    MASTER_BRANCH ||--|{ EMP_SHIFT_ROSTER : "At Branch"
+    MASTER_SHIFT ||--|{ EMP_ATTEND_DAILY_SUMMARY : "Applied To"
+    EMP_MASTER ||--|{ EMP_ATTEND_DAILY_SUMMARY : "Daily Records"
+    MASTER_BRANCH ||--|{ EMP_ATTEND_DAILY_SUMMARY : "At Branch"
+    EMP_MASTER ||--|{ EMP_ATTEND_RAW_PUNCH : "Punch Records"
+    MASTER_BRANCH ||--|{ EMP_ATTEND_RAW_PUNCH : "At Branch"
+    EMP_ATTEND_DAILY_SUMMARY ||--|{ EMP_ATTEND_RAW_PUNCH : "Contains"
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% RELATIONSHIPS - OVERTIME
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    EMP_MASTER ||--|{ EMP_OVERTIME : "OT Records"
+    MASTER_BRANCH ||--|{ EMP_OVERTIME : "At Branch"
+    EMP_ATTEND_DAILY_SUMMARY ||--o| EMP_OVERTIME : "OT For Day"
+    EMP_OVERTIME }|..|| EMP_MASTER : "Approved By"
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% RELATIONSHIPS - LEAVE MANAGEMENT (Simplified Single Table Approach)
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    MASTER_LEAVE_TYPE ||--|{ EMP_LEAVE_BALANCE : "Tracks Balance"
+    EMP_MASTER ||--|{ EMP_LEAVE_BALANCE : "Leave Balances"
+    EMP_MASTER ||--|{ EMP_LEAVE_REQUEST : "Leave Requests"
+    MASTER_LEAVE_TYPE ||--|{ EMP_LEAVE_REQUEST : "Leave Type"
+    EMP_LEAVE_REQUEST }|..|| EMP_MASTER : "Approved By"
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% RELATIONSHIPS - HOLIDAY TO BRANCH
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    MASTER_BRANCH ||--|{ MASTER_HOLIDAY : "Branch Holidays"
+
+    %% ═══════════════════════════════════════════════════════════════════════════
+    %% RELATIONSHIPS - PERMISSION & ON-DUTY
+    %% ═══════════════════════════════════════════════════════════════════════════
+
+    EMP_MASTER ||--|{ EMP_PERMISSION : "Permission Requests"
+    EMP_PERMISSION }|..|| EMP_MASTER : "Approved By"

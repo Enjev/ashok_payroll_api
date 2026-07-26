@@ -1,0 +1,699 @@
+package com.jeevantech.payroll.service.salary;
+
+import com.jeevantech.payroll.dto.request.salary.AllowanceDeductionCreateRequest;
+import com.jeevantech.payroll.dto.request.salary.AllowanceDeductionUpdateRequest;
+import com.jeevantech.payroll.dto.request.salary.AssignEmployeesRequest;
+import com.jeevantech.payroll.dto.response.salary.*;
+import com.jeevantech.payroll.entity.employee.EmpMaster;
+import com.jeevantech.payroll.entity.salary.EmpAllowanceDeduction;
+import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.exception.ValidationException;
+import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
+import com.jeevantech.payroll.repository.salary.EmpAllowanceDeductionRepository;
+import jakarta.persistence.EntityManager;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.*;
+import java.util.stream.Collectors;
+
+/**
+ * Service for managing allowance and deduction assignments (batch model)
+ * 
+ * Batch Model:
+ * - Multiple employees are assigned together with the same assign_id
+ * - Each batch has a variable_id pointing to master_variable table
+ * - Amount can be overridden per employee
+ * - Status can be managed at batch or individual employee level
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class AllowanceDeductionService {
+
+    private final EmpAllowanceDeductionRepository assignmentRepository;
+    private final EmpMasterRepository empMasterRepository;
+    private final EntityManager entityManager;
+
+    // ============= Assignment Operations (Batch Model) =============
+
+    /**
+     * List all assignment batches grouped by assign_id
+     */
+    @Transactional(readOnly = true)
+    public Page<AssignmentListingResponse> listAssignments(Pageable pageable) {
+        // Get all assignments grouped by assignId
+        Page<EmpAllowanceDeduction> assignments = assignmentRepository.findAll(pageable);
+        
+        // Group by assignId and create responses
+        Map<Integer, AssignmentListingResponse> groupedMap = new LinkedHashMap<>();
+        
+        for (EmpAllowanceDeduction record : assignments) {
+            Integer assignId = record.getAssignId();
+            
+            if (!groupedMap.containsKey(assignId)) {
+                groupedMap.put(assignId, AssignmentListingResponse.builder()
+                        .assignmentId(assignId)
+                        .variableType(record.getVariableType())
+                        .variableId(record.getVariableId())
+                        .amount(record.getAmount())
+                        .effectiveFromDate(record.getEffectiveFromDate())
+                        .status(record.getStatus())
+                        .build());
+            }
+        }
+        
+        // Count employees for each assignment
+        List<AssignmentListingResponse> content = groupedMap.values().stream()
+                .peek(assignment -> {
+                    long count = assignmentRepository.countByAssignId(assignment.getAssignmentId());
+                    assignment.setTotalEmployees(count);
+                })
+                .collect(Collectors.toList());
+        
+        return new PageImpl<>(content, pageable, assignments.getTotalElements());
+    }
+
+    /**
+     * Get details of an assignment batch including all assigned employees
+     */
+    @Transactional(readOnly = true)
+    public AssignmentDetailsResponse getAssignmentDetails(Integer assignId) {
+        // Get first record for assignment metadata
+        Page<EmpAllowanceDeduction> assignments = assignmentRepository.findByAssignId(
+                assignId, 
+                org.springframework.data.domain.PageRequest.of(0, 1)
+        );
+        
+        if (assignments.isEmpty()) {
+            throw new ResourceNotFoundException("Assignment", "assignId", assignId);
+        }
+        
+        EmpAllowanceDeduction firstRecord = assignments.getContent().get(0);
+        long totalEmployees = assignmentRepository.countByAssignId(assignId);
+        
+        // Get all employees in this assignment batch
+        Page<EmpAllowanceDeduction> allRecords = assignmentRepository.findByAssignId(
+                assignId,
+                org.springframework.data.domain.PageRequest.of(0, (int) totalEmployees)
+        );
+        
+        List<AssignmentDetailsResponse.EmployeeDetail> employees = allRecords.getContent()
+                .stream()
+                .map(record -> {
+                    EmpMaster emp = record.getEmployee();
+                    String department = "";
+                    String designation = "";
+                    
+                    if (emp.getJobDetail() != null) {
+                        if (emp.getJobDetail().getDepartment() != null) {
+                            department = emp.getJobDetail().getDepartment().getLookupValue();
+                        }
+                        if (emp.getJobDetail().getDesignation() != null) {
+                            designation = emp.getJobDetail().getDesignation().getLookupValue();
+                        }
+                    }
+                    
+                    return AssignmentDetailsResponse.EmployeeDetail.builder()
+                            .empNo(emp.getEmpNo())
+                            .empName(emp.getEmpName())
+                            .department(department)
+                            .designation(designation)
+                            .status(record.getStatus())
+                            .build();
+                })
+                .collect(Collectors.toList());
+        
+        return AssignmentDetailsResponse.builder()
+                .assignmentId(assignId)
+                .variableType(firstRecord.getVariableType())
+                .variableId(firstRecord.getVariableId())
+                .amount(firstRecord.getAmount())
+                .effectiveFromDate(firstRecord.getEffectiveFromDate())
+                .status(firstRecord.getStatus())
+                .totalEmployees(totalEmployees)
+                .employees(employees)
+                .build();
+    }
+
+    /**
+     * Assign multiple employees to a variable in ONE batch
+     * Generates ONE assign_id for all selected employees
+     * 
+     * Request format:
+     * {
+     *   "variableType": "ALLOWANCE",
+     *   "variableId": 5,
+     *   "amount": 5000.00,
+     *   "effectiveFromDate": "2024-05-08",
+     *   "employees": [
+     *     { "empNo": "EMP001" },
+     *     { "empNo": "EMP002" }
+     *   ]
+     * }
+     */
+    public Map<String, Object> assignEmployees(AssignEmployeesRequest request) {
+        log.info("Starting assignEmployees with request: variableType={}, variableId={}, employees={}", 
+                request.getVariableType(), request.getVariableId(), request.getEmployees().size());
+        
+        // Validation (outside transaction to prevent rollback on validation errors)
+        if (request.getVariableType() == null || request.getVariableType().isBlank()) {
+            throw new ValidationException("Variable type is required");
+        }
+        if (request.getVariableId() == null) {
+            throw new ValidationException("Variable ID is required");
+        }
+        if (request.getEmployees() == null || request.getEmployees().isEmpty()) {
+            throw new ValidationException("At least one employee must be selected");
+        }
+        if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ValidationException("Amount must be greater than 0");
+        }
+
+        try {
+            // Call transactional method after validation passes
+            return doAssignEmployees(request);
+        } catch (Exception e) {
+            log.error("Error during assignment", e);
+            throw e;
+        }
+    }
+
+    /**
+     * Actual assignment logic (transactional)
+     */
+    @Transactional
+    private Map<String, Object> doAssignEmployees(AssignEmployeesRequest request) {
+        log.info("doAssignEmployees - Generating batch assign_id");
+        
+        // Generate ONE assign_id for this batch
+        Integer assignId = generateNextAssignId();
+        log.info("Generated assignId: {}", assignId);
+        
+        List<Map<String, Object>> results = new ArrayList<>();
+        int successCount = 0;
+
+        // Assign all employees to this batch
+        for (AssignEmployeesRequest.EmployeeAssignmentRequest empReq : request.getEmployees()) {
+            try {
+                log.debug("Assigning employee: {}", empReq.getEmpNo());
+                assignSingleEmployee(empReq.getEmpNo(), assignId, request);
+                successCount++;
+                results.add(Map.of(
+                        "empNo", empReq.getEmpNo(),
+                        "status", "SUCCESS"
+                ));
+                log.debug("Successfully assigned employee: {}", empReq.getEmpNo());
+            } catch (Exception e) {
+                log.error("Failed to assign employee {}: {}", empReq.getEmpNo(), e.getMessage(), e);
+                results.add(Map.of(
+                        "empNo", empReq.getEmpNo(),
+                        "status", "FAILED",
+                        "error", e.getMessage()
+                ));
+            }
+        }
+
+        Map<String, Object> response = Map.of(
+                "assignId", assignId,
+                "totalEmployees", request.getEmployees().size(),
+                "successCount", successCount,
+                "failedCount", request.getEmployees().size() - successCount,
+                "details", results
+        );
+        
+        log.info("Assignment complete: {}", response);
+        return response;
+    }
+
+    /**
+     * Assign single employee to a batch
+     */
+    private void assignSingleEmployee(String empNo, Integer assignId, AssignEmployeesRequest request) {
+        log.debug("assignSingleEmployee START - empNo: {}, assignId: {}, variableId: {}", empNo, assignId, request.getVariableId());
+        
+        EmpMaster emp = empMasterRepository.findById(empNo)
+                .orElseThrow(() -> {
+                    log.error("Employee not found: {}", empNo);
+                    return new ResourceNotFoundException("Employee", "empNo", empNo);
+                });
+        
+        log.debug("Employee found: {}", emp.getEmpName());
+
+        // Check if already assigned to this batch
+        Optional<EmpAllowanceDeduction> existing = assignmentRepository.findByAssignIdAndEmployee_EmpNo(assignId, empNo);
+        if (existing.isPresent()) {
+            log.warn("Employee {} already assigned to batch {}", empNo, assignId);
+            throw new ValidationException("Employee " + empNo + " is already assigned to this batch");
+        }
+
+        EmpAllowanceDeduction assignment = EmpAllowanceDeduction.builder()
+                .assignId(assignId)
+                .employee(emp)
+                .variableType(request.getVariableType())
+                .variableId(request.getVariableId())
+                .amount(request.getAmount())
+                .effectiveFromDate(request.getEffectiveFromDate())
+                .status("ACTIVE")
+                .build();
+
+        log.debug("Saving assignment: assignId={}, empNo={}", assignId, empNo);
+        assignmentRepository.save(assignment);
+        log.debug("assignSingleEmployee SUCCESS");
+    }
+
+    /**
+     * Update all assignments in a batch (amount or status for all employees)
+     */
+    @Transactional
+    public Map<String, Object> updateAssignment(Integer assignId, BigDecimal amount, String status) {
+        Page<EmpAllowanceDeduction> assignments = assignmentRepository.findByAssignId(
+                assignId,
+                org.springframework.data.domain.PageRequest.of(0, Integer.MAX_VALUE)
+        );
+
+        if (assignments.isEmpty()) {
+            throw new ResourceNotFoundException("Assignment", "assignId", assignId);
+        }
+
+        int updateCount = 0;
+        for (EmpAllowanceDeduction record : assignments.getContent()) {
+            if (amount != null) {
+                record.setAmount(amount);
+            }
+            if (status != null) {
+                record.setStatus(status);
+            }
+            assignmentRepository.save(record);
+            updateCount++;
+        }
+
+        return Map.of(
+                "assignId", assignId,
+                "updatedRecords", updateCount,
+                "message", "Assignment batch updated successfully"
+        );
+    }
+
+    /**
+     * Remove an entire assignment batch (delete all employees in batch)
+     */
+    @Transactional
+    public void removeAssignment(Integer assignId) {
+        Page<EmpAllowanceDeduction> assignments = assignmentRepository.findByAssignId(
+                assignId,
+                org.springframework.data.domain.PageRequest.of(0, Integer.MAX_VALUE)
+        );
+
+        if (assignments.isEmpty()) {
+            throw new ResourceNotFoundException("Assignment", "assignId", assignId);
+        }
+
+        assignmentRepository.deleteAll(assignments.getContent());
+        log.info("Removed assignment batch {}: {} employees", assignId, assignments.getTotalElements());
+    }
+
+    /**
+     * Remove single employee from assignment batch
+     */
+    @Transactional
+    public void removeEmployeeFromAssignment(Integer assignId, String empNo) {
+        Optional<EmpAllowanceDeduction> assignment = assignmentRepository.findByAssignIdAndEmployee_EmpNo(assignId, empNo);
+        
+        if (assignment.isEmpty()) {
+            throw new ResourceNotFoundException("Assignment", "assignId", assignId);
+        }
+
+        assignmentRepository.delete(assignment.get());
+        log.info("Removed employee {} from assignment batch {}", empNo, assignId);
+    }
+
+    /**
+     * Generate next assign_id for batch grouping
+     */
+    private Integer generateNextAssignId() {
+        try {
+            // Query to get max assign_id
+            Object result = entityManager.createNativeQuery(
+                    "SELECT COALESCE(MAX(assign_id), 0) + 1 FROM emp_allowance_deduction"
+            ).getSingleResult();
+            Integer nextId = ((Number) result).intValue();
+            log.debug("Generated next assignId: {}", nextId);
+            return nextId;
+        } catch (Exception e) {
+            log.error("Error generating next assignId", e);
+            throw new RuntimeException("Failed to generate assignment ID", e);
+        }
+    }
+
+    /**
+     * DEPRECATED: Old calculation-based methods (not used in batch model)
+     * These remain for potential migration/reporting purposes
+     */
+    @Deprecated(forRemoval = true, since = "v1.1")
+    public Page<AssignmentListingResponse> listCalculations(Pageable pageable) {
+        log.warn("listCalculations() is deprecated - use listAssignments() instead");
+        return listAssignments(pageable);
+    }
+
+    @Deprecated(forRemoval = true, since = "v1.1")
+    public AssignmentDetailsResponse getCalculationById(Integer calculationId) {
+        log.warn("getCalculationById() is deprecated - use getAssignmentDetails() instead");
+        return getAssignmentDetails(calculationId);
+    }
+}
+        if (request.getVariableType() == null || request.getVariableType().isBlank()) {
+            throw new ValidationException("Variable type is required");
+        }
+        if (request.getVariableId() == null) {
+            throw new ValidationException("Variable ID is required");
+        }
+        if (request.getEmployees() == null || request.getEmployees().isEmpty()) {
+            throw new ValidationException("At least one employee must be selected");
+        }
+        if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ValidationException("Amount must be greater than 0");
+        }
+
+        try {
+            // Call transactional method after validation passes
+            return doAssignEmployees(request);
+        } catch (Exception e) {
+            log.error("Error during assignment", e);
+            throw e;
+        }
+    }
+
+    /**
+     * Actual assignment logic (transactional)
+     */
+    @Transactional
+    private Map<String, Object> doAssignEmployees(AssignEmployeesRequest request) {
+        log.info("doAssignEmployees - Generating assignment ID");
+        
+        // Generate ONE assignment ID for this batch
+        Integer assignmentId = generateNextAssignmentId();
+        log.info("Generated assignmentId: {}", assignmentId);
+        
+        List<Map<String, Object>> results = new ArrayList<>();
+        int successCount = 0;
+
+        // Assign all employees to this assignment ID
+        for (AssignEmployeesRequest.EmployeeAssignmentRequest empReq : request.getEmployees()) {
+            try {
+                log.debug("Assigning employee: {}", empReq.getEmpNo());
+                assignSingleEmployee(empReq.getEmpNo(), assignmentId, request);
+                successCount++;
+                results.add(Map.of(
+                        "empNo", empReq.getEmpNo(),
+                        "status", "SUCCESS"
+                ));
+                log.debug("Successfully assigned employee: {}", empReq.getEmpNo());
+            } catch (Exception e) {
+                log.error("Failed to assign employee {}: {}", empReq.getEmpNo(), e.getMessage(), e);
+                results.add(Map.of(
+                        "empNo", empReq.getEmpNo(),
+                        "status", "FAILED",
+                        "error", e.getMessage()
+                ));
+            }
+        }
+
+        Map<String, Object> response = Map.of(
+                "assignmentId", assignmentId,
+                "totalEmployees", request.getEmployees().size(),
+                "successCount", successCount,
+                "failedCount", request.getEmployees().size() - successCount,
+                "details", results
+        );
+        
+        log.info("Assignment complete: {}", response);
+        return response;
+    }
+
+    /**
+     * Assign single employee to an assignment
+     */
+    private void assignSingleEmployee(String empNo, Integer assignmentId, AssignEmployeesRequest request) {
+        log.debug("assignSingleEmployee START - empNo: {}, assignmentId: {}, variableId: {}", empNo, assignmentId, request.getVariableId());
+        
+        EmpMaster emp = empMasterRepository.findById(empNo)
+                .orElseThrow(() -> {
+                    log.error("Employee not found: {}", empNo);
+                    return new ResourceNotFoundException("Employee", "empNo", empNo);
+                });
+        
+        log.debug("Employee found: {}", emp.getEmpName());
+
+        // Check if already assigned to this assignment
+        Optional<EmpAllowanceDeduction> existing = assignmentRepository.findByAssignmentIdAndEmployee_EmpNo(assignmentId, empNo);
+        if (existing.isPresent()) {
+            log.warn("Employee {} already assigned to assignment {}", empNo, assignmentId);
+            throw new ValidationException("Employee " + empNo + " is already assigned to this batch");
+        }
+
+        EmpAllowanceDeduction assignment = EmpAllowanceDeduction.builder()
+                .assignmentId(assignmentId)
+                .employee(emp)
+                .variableType(request.getVariableType())
+                .variableId(request.getVariableId())
+                .variableName(request.getVariableName())
+                .amount(request.getAmount())
+                .effectiveFromDate(request.getEffectiveFromDate())
+                .status("ACTIVE")
+                .build();
+
+        log.debug("Saving assignment: assignmentId={}, empNo={}", assignmentId, empNo);
+        assignmentRepository.save(assignment);
+        log.debug("assignSingleEmployee SUCCESS");
+    }
+
+    /**
+     * Update assignment (amount or status for all employees in batch)
+     */
+    @Transactional
+    public Map<String, Object> updateAssignment(Integer assignmentId, BigDecimal amount, String status) {
+        Page<EmpAllowanceDeduction> assignments = assignmentRepository.findByAssignmentId(
+                assignmentId,
+                org.springframework.data.domain.PageRequest.of(0, Integer.MAX_VALUE)
+        );
+
+        if (assignments.isEmpty()) {
+            throw new ResourceNotFoundException("Assignment", "assignmentId", assignmentId);
+        }
+
+        int updateCount = 0;
+        for (EmpAllowanceDeduction record : assignments.getContent()) {
+            if (amount != null) {
+                record.setAmount(amount);
+            }
+            if (status != null) {
+                record.setStatus(status);
+            }
+            assignmentRepository.save(record);
+            updateCount++;
+        }
+
+        return Map.of(
+                "assignmentId", assignmentId,
+                "updatedRecords", updateCount,
+                "message", "Assignment updated successfully"
+        );
+    }
+
+    /**
+     * Remove an entire assignment (delete all employees in batch)
+     */
+    @Transactional
+    public void removeAssignment(Integer assignmentId) {
+        Page<EmpAllowanceDeduction> assignments = assignmentRepository.findByAssignmentId(
+                assignmentId,
+                org.springframework.data.domain.PageRequest.of(0, Integer.MAX_VALUE)
+        );
+
+        if (assignments.isEmpty()) {
+            throw new ResourceNotFoundException("Assignment", "assignmentId", assignmentId);
+        }
+
+        for (EmpAllowanceDeduction record : assignments.getContent()) {
+            assignmentRepository.deleteById(record.getId());
+        }
+    }
+
+    /**
+     * Remove single employee from assignment
+     */
+    @Transactional
+    public void removeEmployeeFromAssignment(Integer assignmentId, String empNo) {
+        Optional<EmpAllowanceDeduction> record = assignmentRepository.findByAssignmentIdAndEmployee_EmpNo(assignmentId, empNo);
+        
+        if (!record.isPresent()) {
+            throw new ResourceNotFoundException("Employee assignment not found");
+        }
+
+        assignmentRepository.deleteById(record.get().getId());
+    }
+
+    // ============= Calculation Operations (Master Data) =============
+
+    @Transactional(readOnly = true)
+    public Page<AllowanceDeductionResponse> listCalculations(String type, String status, Pageable pageable) {
+        Specification<AllowanceDeduction> spec = (root, q, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (type != null && !type.isBlank()) {
+                predicates.add(cb.equal(root.get("type"), type.trim()));
+            }
+            if (status != null && !status.isBlank()) {
+                predicates.add(cb.equal(root.get("status"), status.trim()));
+            }
+            return predicates.isEmpty() ? cb.conjunction() : cb.and(predicates.toArray(new Predicate[0]));
+        };
+        return calculationRepository.findAll(spec, pageable).map(this::toCalculationResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public AllowanceDeductionResponse getCalculationById(Long id) {
+        AllowanceDeduction calc = calculationRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Calculation", "id", id));
+        return toCalculationResponse(calc);
+    }
+
+    @Transactional
+    public AllowanceDeductionResponse createCalculation(AllowanceDeductionCreateRequest request) {
+        // Validate unique name and type combination
+        calculationRepository.findByNameAndType(request.getName(), request.getType())
+                .ifPresent(existing -> {
+                    throw new ValidationException("Calculation with name '" + request.getName() + 
+                            "' already exists for type " + request.getType());
+                });
+
+        // Validate percentage constraints
+        if ("PERCENTAGE".equals(request.getAmountType()) && request.getAmount().compareTo(BigDecimal.valueOf(100)) > 0) {
+            throw new ValidationException("Percentage cannot exceed 100");
+        }
+
+        AllowanceDeduction entity = AllowanceDeduction.builder()
+                .name(request.getName())
+                .type(request.getType())
+                .amountType(request.getAmountType())
+                .amount(request.getAmount())
+                .effectiveFromDate(request.getEffectiveFromDate())
+                .status("ACTIVE")
+                .description(request.getDescription())
+                .build();
+
+        AllowanceDeduction saved = calculationRepository.save(entity);
+        return toCalculationResponse(saved);
+    }
+
+    @Transactional
+    public AllowanceDeductionResponse updateCalculation(Long id, AllowanceDeductionUpdateRequest request) {
+        AllowanceDeduction entity = calculationRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Calculation", "id", id));
+
+        // Update fields
+        if (request.getName() != null) {
+            entity.setName(request.getName());
+        }
+        if (request.getAmountType() != null) {
+            entity.setAmountType(request.getAmountType());
+        }
+        if (request.getAmount() != null) {
+            if ("PERCENTAGE".equals(entity.getAmountType()) && request.getAmount().compareTo(BigDecimal.valueOf(100)) > 0) {
+                throw new ValidationException("Percentage cannot exceed 100");
+            }
+            entity.setAmount(request.getAmount());
+        }
+        if (request.getEffectiveFromDate() != null) {
+            entity.setEffectiveFromDate(request.getEffectiveFromDate());
+        }
+        if (request.getStatus() != null) {
+            entity.setStatus(request.getStatus());
+        }
+        if (request.getDescription() != null) {
+            entity.setDescription(request.getDescription());
+        }
+
+        AllowanceDeduction saved = calculationRepository.save(entity);
+        return toCalculationResponse(saved);
+    }
+
+    @Transactional
+    public void deleteCalculation(Long id) {
+        AllowanceDeduction entity = calculationRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Calculation", "id", id));
+        calculationRepository.deleteById(id);
+    }
+
+    // ============= Helper Methods =============
+
+    /**
+     * Generate next assignment ID (auto-increment using PostgreSQL sequence)
+     */
+    private Integer generateNextAssignmentId() {
+        try {
+            // Use native query to get next value from sequence
+            log.debug("Generating next assignment ID from sequence");
+            Long nextId = (Long) entityManager.createNativeQuery(
+                    "SELECT nextval('emp_allowance_deduction_assign_id_seq')"
+            ).getSingleResult();
+            
+            if (nextId != null) {
+                log.info("Generated assignment ID from sequence: {}", nextId);
+                return nextId.intValue();
+            } else {
+                log.warn("Sequence returned null, using default 1");
+                return 1;
+            }
+        } catch (Exception e) {
+            log.error("Error generating assignment ID from sequence, falling back to manual increment: {}", e.getMessage(), e);
+            // Fallback: query the max and increment
+            try {
+                Page<EmpAllowanceDeduction> lastRecord = assignmentRepository.findAll(
+                        org.springframework.data.domain.PageRequest.of(0, 1, 
+                        org.springframework.data.domain.Sort.by("assignmentId").descending())
+                );
+
+                if (lastRecord.isEmpty()) {
+                    log.info("No existing assignments, using ID 1");
+                    return 1;
+                }
+
+                Integer maxId = lastRecord.getContent().get(0).getAssignmentId();
+                Integer nextAssignmentId = (maxId != null ? maxId : 0) + 1;
+                log.info("Using fallback ID generation: maxId={}, nextId={}", maxId, nextAssignmentId);
+                return nextAssignmentId;
+            } catch (Exception fallbackError) {
+                log.error("Fallback ID generation also failed: {}", fallbackError.getMessage(), fallbackError);
+                throw new RuntimeException("Failed to generate assignment ID", fallbackError);
+            }
+        }
+    }
+
+    // ============= DTO Conversions =============
+
+    private AllowanceDeductionResponse toCalculationResponse(AllowanceDeduction entity) {
+        return AllowanceDeductionResponse.builder()
+                .id(entity.getId())
+                .name(entity.getName())
+                .type(entity.getType())
+                .amountType(entity.getAmountType())
+                .amount(entity.getAmount())
+                .effectiveFromDate(entity.getEffectiveFromDate())
+                .status(entity.getStatus())
+                .description(entity.getDescription())
+                .createdBy(entity.getCreatedBy())
+                .createdDateTime(entity.getCreatedDateTime())
+                .updatedBy(entity.getUpdatedBy())
+                .updatedDateTime(entity.getUpdatedDateTime())
+                .build();
+    }
+}

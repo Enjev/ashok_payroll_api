@@ -1,0 +1,233 @@
+package com.jeevantech.payroll.service.employee;
+
+import com.jeevantech.payroll.dto.request.employee.MachineAssignmentRequest;
+import com.jeevantech.payroll.dto.response.employee.MachineAssignmentResponse;
+import com.jeevantech.payroll.entity.employee.EmpMachineAssignment;
+import com.jeevantech.payroll.entity.employee.EmpJobDetail;
+import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.repository.employee.EmpMachineAssignmentRepository;
+import com.jeevantech.payroll.repository.master.MasterWorkCapacityRepository;
+import com.jeevantech.payroll.repository.master.MasterJobDetailRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class EmpMachineAssignmentService {
+
+    private final EmpMachineAssignmentRepository repository;
+    private final MasterWorkCapacityRepository workCapacityRepository;
+    private final MasterJobDetailRepository jobDetailRepository;
+
+
+    public List<MachineAssignmentResponse> getUnassignedEmployees(LocalDate date, Integer branchId, Integer departmentId, Integer designationId) {
+        List<Object[]> results = repository.findPunchedInEmployeesForDate(date);
+        List<EmpMachineAssignment> assigned = repository.findActiveAssignmentsForDate(date);
+        
+        java.util.Set<String> assignedEmpNos = assigned.stream()
+                .map(EmpMachineAssignment::getEmpNo)
+                .collect(Collectors.toSet());
+
+        List<MachineAssignmentResponse> responses = new ArrayList<>();
+        
+        for (Object[] row : results) {
+            String empNo = (String) row[0];
+            if (!assignedEmpNos.contains(empNo)) {
+                Integer rowBranchId = row.length > 11 && row[11] != null ? ((Number) row[11]).intValue() : null;
+                String rowBranchName = row.length > 12 && row[12] != null ? (String) row[12] : null;
+                Integer rowDesignationId = row.length > 13 && row[13] != null ? ((Number) row[13]).intValue() : null;
+                String rowDesignationName = row.length > 14 && row[14] != null ? (String) row[14] : null;
+                Integer rowDepartmentId = row.length > 15 && row[15] != null ? ((Number) row[15]).intValue() : null;
+
+                // Apply filtering
+                if (branchId != null && !branchId.equals(rowBranchId)) continue;
+                if (departmentId != null && !departmentId.equals(rowDepartmentId)) continue;
+                if (designationId != null && !designationId.equals(rowDesignationId)) continue;
+
+                responses.add(MachineAssignmentResponse.builder()
+                        .empNo((String) row[0])
+                        .empName((String) row[1])
+                        .department((String) row[2])
+                        .division((String) row[3])
+                        .grade((String) row[4])
+                        .displayWorkCapacity((String) row[5])
+                        .displayJobDesc((String) row[6])
+                        .shiftName((String) row[7])
+                        .shiftId(row[8] != null ? ((Number) row[8]).intValue() : null)
+                        .punchInTime(row[9] != null ? row[9].toString() : null)
+                        .displayEfficiency(row.length > 10 && row[10] != null ? row[10].toString() : null)
+                        .branchId(rowBranchId)
+                        .branchName(rowBranchName)
+                        .designationId(rowDesignationId)
+                        .designationName(rowDesignationName)
+                        .departmentId(rowDepartmentId)
+                        .build());
+            }
+        }
+        return responses;
+    }
+
+    @Transactional(readOnly = true)
+    public List<MachineAssignmentResponse> getPendingPerformanceAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId) {
+        List<EmpMachineAssignment> assignments = repository.findPendingPerformanceAssignmentsForDate(date);
+        List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, date);
+        return filterAssignments(responses, branchId, departmentId, designationId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MachineAssignmentResponse> getCompletedAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId) {
+        List<EmpMachineAssignment> assignments = repository.findCompletedAssignmentsForDate(date);
+        List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, date);
+        return filterAssignments(responses, branchId, departmentId, designationId);
+    }
+
+    private List<MachineAssignmentResponse> filterAssignments(List<MachineAssignmentResponse> list, Integer branchId, Integer departmentId, Integer designationId) {
+        return list.stream().filter(item -> {
+            if (branchId != null && !branchId.equals(item.getBranchId())) return false;
+            if (departmentId != null && !departmentId.equals(item.getDepartmentId())) return false;
+            if (designationId != null && !designationId.equals(item.getDesignationId())) return false;
+            return true;
+        }).collect(Collectors.toList());
+    }
+
+    private List<MachineAssignmentResponse> mapAssignmentsWithDetails(List<EmpMachineAssignment> assignments, LocalDate date) {
+        List<Object[]> punchedInDetails = repository.findPunchedInEmployeesForDate(date);
+        java.util.Map<String, Object[]> detailsMap = punchedInDetails.stream()
+                .collect(Collectors.toMap(row -> (String) row[0], row -> row, (existing, replacement) -> existing));
+
+        return assignments.stream().map(assignment -> {
+            MachineAssignmentResponse response = mapToResponse(assignment);
+            Object[] details = detailsMap.get(assignment.getEmpNo());
+            if (details != null) {
+                response.setDepartment((String) details[2]);
+                response.setDivision((String) details[3]);
+                response.setGrade((String) details[4]);
+                // Set default capacities from grade if needed, but override below
+                response.setDisplayWorkCapacity((String) details[5]);
+                response.setDisplayJobDesc((String) details[6]);
+                if (details.length > 7 && details[7] != null) {
+                    response.setShiftName((String) details[7]);
+                }
+                if (details.length > 9 && details[9] != null) {
+                    response.setPunchInTime(details[9].toString());
+                }
+                if (details.length > 10 && details[10] != null) {
+                    response.setDisplayEfficiency(details[10].toString());
+                }
+                if (details.length > 11 && details[11] != null) {
+                    response.setBranchId(((Number) details[11]).intValue());
+                }
+                if (details.length > 12 && details[12] != null) {
+                    response.setBranchName((String) details[12]);
+                }
+                if (details.length > 13 && details[13] != null) {
+                    response.setDesignationId(((Number) details[13]).intValue());
+                }
+                if (details.length > 14 && details[14] != null) {
+                    response.setDesignationName((String) details[14]);
+                }
+                if (details.length > 15 && details[15] != null) {
+                    response.setDepartmentId(((Number) details[15]).intValue());
+                }
+            }
+            
+            if (assignment.getWorkCapacityId() != null) {
+                workCapacityRepository.findById(assignment.getWorkCapacityId())
+                        .ifPresent(wc -> response.setDisplayWorkCapacity(wc.getCapacityName()));
+            }
+            if (assignment.getJobDetailId() != null) {
+                jobDetailRepository.findById(assignment.getJobDetailId())
+                        .ifPresent(jd -> response.setDisplayJobDesc(jd.getJobDetailName()));
+            }
+            return response;
+        }).collect(Collectors.toList());
+    }
+
+    @Transactional
+    public void assignMachine(MachineAssignmentRequest request) {
+        EmpMachineAssignment assignment = EmpMachineAssignment.builder()
+                .empNo(request.getEmpNo())
+                .machineId(request.getMachineId())
+                .shiftId(request.getShiftId())
+                .workCapacityId(request.getWorkCapacityId())
+                .jobDetailId(request.getJobDetailId())
+                .effectiveFrom(LocalDate.now())
+                .status("ACTIVE")
+                .build();
+        repository.save(assignment);
+    }
+    
+    @Transactional
+    public void updatePerformance(Long id, MachineAssignmentRequest request) {
+        EmpMachineAssignment assignment = repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("EmpMachineAssignment", "id", id));
+                
+        assignment.setEfficiencyText(request.getEfficiencyText());
+        assignment.setWorkHours(request.getWorkHours());
+        assignment.setPerformance(request.getPerformance());
+        repository.save(assignment);
+    }
+
+    @Transactional
+    public void deleteAssignment(Long id) {
+        if (!repository.existsById(id)) {
+            throw new ResourceNotFoundException("EmpMachineAssignment", "id", id);
+        }
+        repository.deleteById(id);
+    }
+
+    private MachineAssignmentResponse mapToResponse(EmpMachineAssignment assignment) {
+        String division = "-";
+        String department = "-";
+        Integer branchId = null;
+        String branchName = null;
+        Integer designationId = null;
+        String designationName = null;
+        Integer departmentId = null;
+
+        if (assignment.getEmployee() != null && assignment.getEmployee().getJobDetail() != null) {
+            EmpJobDetail jd = assignment.getEmployee().getJobDetail();
+            if (jd.getDivision() != null) {
+                division = jd.getDivision().getLookupValue();
+            }
+            if (jd.getDepartment() != null) {
+                department = jd.getDepartment().getLookupValue();
+                departmentId = jd.getDepartment().getLookupId();
+            }
+            if (jd.getBranch() != null) {
+                branchId = jd.getBranch().getBranchId();
+                branchName = jd.getBranch().getBranchName();
+            }
+            if (jd.getDesignation() != null) {
+                designationId = jd.getDesignation().getLookupId();
+                designationName = jd.getDesignation().getLookupValue();
+            }
+        }
+        
+        return MachineAssignmentResponse.builder()
+                .id(assignment.getId().toString())
+                .empNo(assignment.getEmpNo())
+                .empName(assignment.getEmployee() != null ? assignment.getEmployee().getFirstName() + " " + assignment.getEmployee().getLastName() : "-")
+                .division(division)
+                .department(department)
+                .machineId(assignment.getMachineId())
+                .machineNo(assignment.getMachine() != null ? assignment.getMachine().getMachineName() : "-")
+                .shiftId(assignment.getShiftId())
+                .shiftName(assignment.getShift() != null ? assignment.getShift().getShiftName() : "-")
+                .efficiencyText(assignment.getEfficiencyText())
+                .workHours(assignment.getWorkHours())
+                .performance(assignment.getPerformance())
+                .branchId(branchId)
+                .branchName(branchName)
+                .designationId(designationId)
+                .designationName(designationName)
+                .departmentId(departmentId)
+                .build();
+    }
+}

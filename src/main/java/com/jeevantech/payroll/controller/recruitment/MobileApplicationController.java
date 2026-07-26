@@ -1,0 +1,156 @@
+package com.jeevantech.payroll.controller.recruitment;
+
+import com.jeevantech.payroll.dto.recruitment.ApplicationRemarkRequestDTO;
+import com.jeevantech.payroll.dto.recruitment.ApplicationRemarkResponseDTO;
+import com.jeevantech.payroll.dto.recruitment.JobApplicationRequestDTO;
+import com.jeevantech.payroll.dto.recruitment.JobApplicationResponseDTO;
+import com.jeevantech.payroll.dto.recruitment.JobOfferRequestDTO;
+import com.jeevantech.payroll.dto.recruitment.JobOfferResponseDTO;
+import com.jeevantech.payroll.dto.recruitment.InterviewActionRequestDTO;
+import com.jeevantech.payroll.service.recruitment.JobApplicationService;
+import com.jeevantech.payroll.service.recruitment.JobOfferService;
+import com.jeevantech.payroll.service.storage.FileStorageService;
+import com.jeevantech.payroll.dto.response.ApiResponse;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/v1/mobile/applications")
+@RequiredArgsConstructor
+public class MobileApplicationController {
+
+    private final JobApplicationService applicationService;
+    private final JobOfferService jobOfferService;
+    private final FileStorageService fileStorageService;
+
+    // Public/Candidate view - Apply for a job
+    @PostMapping
+    public ResponseEntity<JobApplicationResponseDTO> applyForJob(@Valid @RequestBody JobApplicationRequestDTO request) {
+        JobApplicationResponseDTO response = applicationService.applyForJob(request);
+        return new ResponseEntity<>(response, HttpStatus.CREATED);
+    }
+
+    // Public/Candidate view - Upload document/photo
+    @PostMapping("/upload")
+    public ResponseEntity<ApiResponse<Map<String, String>>> uploadApplicantFile(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("type") String type) {
+        
+        if (file.isEmpty()) {
+            return ResponseEntity.badRequest().body(ApiResponse.error("File is empty"));
+        }
+
+        String folder = switch (type) {
+            case "resume" -> "applicant-resumes";
+            case "photo" -> "applicant-photos";
+            default -> "applicant-documents";
+        };
+
+        String fileUrl = fileStorageService.uploadFile(file, folder);
+        return ResponseEntity.ok(ApiResponse.success("Uploaded successfully", Map.of("url", fileUrl)));
+    }
+
+    // Public/Candidate view - Check status
+    @GetMapping("/my-status")
+    public ResponseEntity<List<JobApplicationResponseDTO>> getMyStatus(@RequestParam String email) {
+        return ResponseEntity.ok(applicationService.getMyApplications(email));
+    }
+
+    // Admin/Manager view - List applications for a specific job
+    @GetMapping("/job/{jobPostingId}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    public ResponseEntity<List<JobApplicationResponseDTO>> getApplicationsForJob(@PathVariable Long jobPostingId) {
+        return ResponseEntity.ok(applicationService.getApplicationsByJob(jobPostingId));
+    }
+
+    // Admin/Manager view - List all applications (Forced DevTools reload)
+    @GetMapping("/all")
+    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    public ResponseEntity<?> getAllApplications() {
+        try {
+            return ResponseEntity.ok(applicationService.getAllApplications());
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body("Error: " + e.getClass().getName() + " - " + e.getMessage());
+        }
+    }
+
+    // Admin/Manager view - Get specific application details
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    public ResponseEntity<JobApplicationResponseDTO> getApplicationById(@PathVariable Long id) {
+        return ResponseEntity.ok(applicationService.getApplicationById(id));
+    }
+
+    // Admin/Manager view - Delete an application
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    public ResponseEntity<Void> deleteApplication(@PathVariable Long id) {
+        applicationService.deleteApplication(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    // Admin/Manager view - Add a remark
+    @PostMapping("/{id}/remarks")
+    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    public ResponseEntity<ApplicationRemarkResponseDTO> addRemark(
+            @PathVariable Long id, 
+            @Valid @RequestBody ApplicationRemarkRequestDTO request) {
+        return new ResponseEntity<>(applicationService.addRemark(id, request), HttpStatus.CREATED);
+    }
+
+    // Admin/Manager view - Update application status directly
+    @PutMapping("/{id}/status")
+    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    public ResponseEntity<JobApplicationResponseDTO> updateStatus(
+            @PathVariable Long id, 
+            @RequestParam String status) {
+        return ResponseEntity.ok(applicationService.updateApplicationStatus(id, status));
+    }
+
+    // Admin/Manager view - Assign candidate to an interview setup
+    @PostMapping("/{id}/assign-interview")
+    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    public ResponseEntity<JobApplicationResponseDTO> assignInterview(
+            @PathVariable Long id, 
+            @RequestParam Long interviewConfigId) {
+        return ResponseEntity.ok(applicationService.assignInterview(id, interviewConfigId));
+    }
+
+    // Admin/Manager view - Process a candidate's interview round (add remarks, proceed, reject, offer, hire)
+    @PostMapping("/{id}/process-round")
+    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    public ResponseEntity<JobApplicationResponseDTO> processInterviewRound(
+            @PathVariable Long id, 
+            @Valid @RequestBody InterviewActionRequestDTO request) {
+        return ResponseEntity.ok(applicationService.processInterviewRound(id, request));
+    }
+
+    // Admin/Manager view - Get offer details for an application
+    @GetMapping("/{id}/offer")
+    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    public ResponseEntity<JobOfferResponseDTO> getOffer(@PathVariable Long id) {
+        try {
+            return ResponseEntity.ok(jobOfferService.getOfferByApplicationId(id));
+        } catch (Exception e) {
+            return ResponseEntity.notFound().build();
+        }
+    }
+
+    // Admin/Manager view - Save or update offer details for an application
+    @PostMapping("/{id}/offer")
+    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    public ResponseEntity<JobOfferResponseDTO> saveOffer(
+            @PathVariable Long id,
+            @RequestBody JobOfferRequestDTO request) {
+        return ResponseEntity.ok(jobOfferService.createOrUpdateOffer(id, request, "HR"));
+    }
+}

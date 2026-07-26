@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS emp_machine_assignment (
+    id BIGSERIAL PRIMARY KEY,
+    emp_no VARCHAR(50) NOT NULL,
+    machine_id BIGINT NOT NULL,
+    shift_id INTEGER,
+    effective_from DATE,
+    effective_to DATE,
+    work_capacity_id INTEGER,
+    job_detail_id INTEGER,
+    efficiency_text VARCHAR(100),
+    work_hours VARCHAR(100),
+    performance VARCHAR(100),
+    status VARCHAR(20),
+    created_date_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_date_time TIMESTAMP,
+    created_by VARCHAR(50),
+    updated_by VARCHAR(50),
+    CONSTRAINT fk_emp_machine_assignment_machine FOREIGN KEY (machine_id) REFERENCES master_machine(machine_id),
+    CONSTRAINT fk_emp_machine_assignment_shift FOREIGN KEY (shift_id) REFERENCES master_shift(id)
+);
