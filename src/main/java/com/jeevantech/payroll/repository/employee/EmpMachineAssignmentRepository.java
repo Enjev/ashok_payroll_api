@@ -1,0 +1,54 @@
+package com.jeevantech.payroll.repository.employee;
+
+import com.jeevantech.payroll.entity.employee.EmpMachineAssignment;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.time.LocalDate;
+import java.util.List;
+
+@Repository
+public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachineAssignment, Long> {
+
+    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.effectiveFrom <= :date AND (ema.effectiveTo IS NULL OR ema.effectiveTo >= :date)")
+    List<EmpMachineAssignment> findActiveAssignmentsForDate(@Param("date") LocalDate date);
+
+    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.effectiveFrom <= :date AND (ema.effectiveTo IS NULL OR ema.effectiveTo >= :date) AND (ema.performance IS NULL OR ema.performance = '')")
+    List<EmpMachineAssignment> findPendingPerformanceAssignmentsForDate(@Param("date") LocalDate date);
+
+    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.effectiveFrom <= :date AND (ema.effectiveTo IS NULL OR ema.effectiveTo >= :date) AND ema.performance IS NOT NULL AND ema.performance != ''")
+    List<EmpMachineAssignment> findCompletedAssignmentsForDate(@Param("date") LocalDate date);
+
+    @Query(value = "SELECT e.emp_no as empNo, " +
+            "CONCAT(e.first_name, ' ', e.last_name) as empName, " +
+            "d.lookup_value as department, " +
+            "dv.lookup_value as division, " +
+            "wg.grade as grade, " +
+            "wc.capacity_name as workCapacity, " +
+            "jd.job_name as jobDescription, " +
+            "s.shift_name as shiftName, " +
+            "s.id as shiftId, " +
+            "CAST(att.first_in_time AS VARCHAR) as punchInTime, " +
+            "CAST(wg.efficiency AS VARCHAR) as displayEfficiency, " +
+            "jd_emp.branch_id as branchId, " +
+            "b_emp.branch_name as branchName, " +
+            "jd_emp.designation_fk as designationId, " +
+            "desg_emp.lookup_value as designationName, " +
+            "jd_emp.department_fk as departmentId " +
+            "FROM emp_master e " +
+            "JOIN emp_attend_daily_summary att ON att.emp_no = e.emp_no AND att.attend_date = CAST(:date AS date) AND att.first_in_time IS NOT NULL " +
+            "LEFT JOIN emp_grade_assignment wga ON wga.emp_no = e.emp_no AND wga.effective_date <= CAST(:date AS date) AND wga.status = 'ACTIVE' " +
+            "LEFT JOIN master_work_grade wg ON wg.work_grade_id = wga.work_grade_id " +
+            "LEFT JOIN master_common_lookup d ON d.lookup_id = wg.department_id " +
+            "LEFT JOIN master_common_lookup dv ON dv.lookup_id = wg.division_id " +
+            "LEFT JOIN master_work_capacity wc ON wc.capacity_id = wg.work_capacity_id " +
+            "LEFT JOIN master_job_detail jd ON jd.job_detail_id = wg.job_detail_id " +
+            "LEFT JOIN master_shift s ON s.id = att.shift_id " +
+            "LEFT JOIN emp_job_detail jd_emp ON jd_emp.emp_no = e.emp_no " +
+            "LEFT JOIN master_branch b_emp ON b_emp.branch_id = jd_emp.branch_id " +
+            "LEFT JOIN master_common_lookup desg_emp ON desg_emp.lookup_id = jd_emp.designation_fk " +
+            "ORDER BY att.first_in_time ASC", nativeQuery = true)
+    List<Object[]> findPunchedInEmployeesForDate(@Param("date") LocalDate date);
+}

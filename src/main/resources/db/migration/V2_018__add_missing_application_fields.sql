@@ -1,0 +1,5 @@
+ALTER TABLE recruitment_application
+ADD COLUMN IF NOT EXISTS qualification VARCHAR(255),
+ADD COLUMN IF NOT EXISTS experience_years VARCHAR(100),
+ADD COLUMN IF NOT EXISTS last_drawn_salary VARCHAR(100),
+ADD COLUMN IF NOT EXISTS expected_salary VARCHAR(100);

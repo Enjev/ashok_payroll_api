@@ -1,0 +1,68 @@
+package com.jeevantech.payroll.entity.auth;
+
+import com.jeevantech.payroll.entity.BaseAuditEntity;
+import com.jeevantech.payroll.entity.employee.EmpMaster;
+import jakarta.persistence.*;
+import lombok.*;
+
+import java.time.LocalDateTime;
+import java.util.HashSet;
+import java.util.Set;
+
+@Entity
+@Table(name = "auth_user",
+       indexes = {
+           @Index(name = "idx_auth_user_username", columnList = "username"),
+           @Index(name = "idx_auth_user_emp_no", columnList = "emp_no"),
+           @Index(name = "idx_auth_user_active", columnList = "is_active")
+       })
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class AuthUser extends BaseAuditEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "user_id")
+    private Integer userId;
+
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "emp_no", nullable = false, unique = true)
+    private EmpMaster employee;
+
+    @Column(name = "username", nullable = false, unique = true, length = 50)
+    private String username;
+
+    @Column(name = "password_hash", nullable = false)
+    private String passwordHash;
+
+    @Column(name = "is_active", nullable = false)
+    @Builder.Default
+    private Boolean isActive = true;
+
+    @Column(name = "can_login", nullable = false)
+    @Builder.Default
+    private Boolean canLogin = false;
+
+    @Column(name = "last_login_at")
+    private LocalDateTime lastLoginAt;
+
+    @Column(name = "password_last_changed")
+    private LocalDateTime passwordLastChanged;
+
+    @Column(name = "force_pw_change")
+    @Builder.Default
+    private Boolean forcePwChange = true;
+
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+        name = "auth_user_role",
+        joinColumns = @JoinColumn(name = "user_id"),
+        inverseJoinColumns = @JoinColumn(name = "role_id")
+    )
+    @Builder.Default
+    private Set<AuthRole> roles = new HashSet<>();
+}
+

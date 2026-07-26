@@ -1,0 +1,414 @@
+package com.jeevantech.payroll.controller.employee;
+
+import com.jeevantech.payroll.dto.request.employee.*;
+import com.jeevantech.payroll.dto.response.ApiResponse;
+import com.jeevantech.payroll.dto.response.PagedResponse;
+import com.jeevantech.payroll.dto.response.employee.EmployeeResponse;
+import com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse;
+import com.jeevantech.payroll.dto.response.employee.EmployeeSummaryResponse;
+import com.jeevantech.payroll.service.employee.EmployeeService;
+import com.jeevantech.payroll.service.auth.PermissionService;
+import com.jeevantech.payroll.validation.ValidationGroups;
+import com.jeevantech.payroll.dto.response.tams.ApproverInfoResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
+import java.security.Principal;
+
+/**
+ * Employee Management REST Controller.
+ *
+ * <h3>Validation strategy</h3>
+ * <ul>
+ *   <li>POST  {@code /employees}        – full save, uses {@link ValidationGroups.FullSave}</li>
+ *   <li>PUT   {@code /employees/{empNo}}– full save, uses {@link ValidationGroups.FullSave}</li>
+ *   <li>POST  {@code /employees/draft}  – draft save, uses {@link ValidationGroups.DraftSave}.
+ *       Required-field constraints are skipped; format constraints still apply.</li>
+ * </ul>
+ *
+ * <p>Spring's {@code @Validated} (not {@code @Valid}) is used on request bodies so that
+ * validation groups are honoured by the framework.
+ */
+@Slf4j
+@RestController
+@RequestMapping("/api/v1/employees")
+@RequiredArgsConstructor
+@SecurityRequirement(name = "Bearer Authentication")
+@Tag(name = "Employee Management", description = "Employee management APIs")
+public class EmployeeController {
+
+    private final EmployeeService employeeService;
+    private final PermissionService permissionService;
+
+    // -----------------------------------------------------------------------
+    // CREATE (full) — FullSave group enforces all @NotNull / @NotBlank rules
+    // -----------------------------------------------------------------------
+
+    @PostMapping
+    @PreAuthorize("hasAuthority('EMPLOYEE:CREATE')")
+    @Operation(
+        summary = "Create employee",
+        description = "Create a new, fully-complete employee record. "
+                    + "All required fields (name, gender, DOB, job details, contact) must be present."
+    )
+    public ResponseEntity<ApiResponse<EmployeeResponse>> createEmployee(
+            @Validated(ValidationGroups.FullSave.class) @RequestBody CreateEmployeeRequest request) {
+
+        log.debug("Creating employee: empNo={}, empName={}", request.getEmpNo(), request.getEmpName());
+        EmployeeResponse response = employeeService.createOrUpdateEmployee(request, false);
+        log.info("Employee created successfully: {}", response.getEmpNo());
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Employee created successfully", response));
+    }
+
+    // -----------------------------------------------------------------------
+    // DRAFT SAVE — DraftSave group skips required-field checks
+    // -----------------------------------------------------------------------
+
+    @PostMapping("/draft")
+    @PreAuthorize("hasAuthority('EMPLOYEE:CREATE')")
+    @Operation(
+        summary = "Save employee draft",
+        description = "Persist a partial employee record as DRAFT. "
+                    + "Required fields are not enforced; format constraints still apply. "
+                    + "The record is set to status=DRAFT automatically."
+    )
+    public ResponseEntity<ApiResponse<EmployeeResponse>> saveEmployeeDraft(
+            @Validated(ValidationGroups.DraftSave.class) @RequestBody CreateEmployeeRequest request) {
+
+        log.debug("Saving employee draft: empNo={}", request.getEmpNo());
+        // Mark as draft so the service sets status=DRAFT regardless of the payload value
+        request.setIsDraft(true);
+        EmployeeResponse response = employeeService.createOrUpdateEmployee(request, false);
+        log.info("Employee draft saved: {}", response.getEmpNo());
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Employee draft saved successfully", response));
+    }
+
+    // -----------------------------------------------------------------------
+    // UPDATE (full) — FullSave group
+    // -----------------------------------------------------------------------
+
+    @PutMapping("/{empNo}")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(
+        summary = "Update employee",
+        description = "Update an existing employee and all associated details. "
+                    + "All required fields must be present (same rules as create)."
+    )
+    public ResponseEntity<ApiResponse<EmployeeResponse>> updateEmployee(
+            @Parameter(description = "Employee number", example = "EMP001") @PathVariable String empNo,
+            @Validated(ValidationGroups.FullSave.class) @RequestBody CreateEmployeeRequest request) {
+
+        request.setEmpNo(empNo);
+        EmployeeResponse response = employeeService.createOrUpdateEmployee(request, true);
+        return ResponseEntity.ok(ApiResponse.success("Employee updated successfully", response));
+    }
+
+    // -----------------------------------------------------------------------
+    // SPECIALIZED SECTION UPDATES
+    // -----------------------------------------------------------------------
+
+    @PutMapping("/{empNo}/basic")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(summary = "Update basic info", description = "Update basic employee identity fields.")
+    public ResponseEntity<ApiResponse<EmployeeResponse>> updateBasicInfo(
+            @PathVariable String empNo, @Validated(ValidationGroups.FullSave.class) @RequestBody BasicInfoDTO request) {
+        return ResponseEntity.ok(ApiResponse.success(employeeService.updateBasicInfo(empNo, request)));
+    }
+
+    @PutMapping("/{empNo}/job")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(summary = "Update job info", description = "Update job-related details like joining date, department, etc.")
+    public ResponseEntity<ApiResponse<EmployeeResponse>> updateJobInfo(
+            @PathVariable String empNo, @Validated(ValidationGroups.FullSave.class) @RequestBody JobDetailDTO request) {
+        return ResponseEntity.ok(ApiResponse.success(employeeService.updateJobInfo(empNo, request)));
+    }
+
+    @PutMapping("/{empNo}/benefits")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(summary = "Update benefit info", description = "Update PF, ESI and other benefit details.")
+    public ResponseEntity<ApiResponse<EmployeeResponse>> updateBenefitInfo(
+            @PathVariable String empNo, @Validated(ValidationGroups.FullSave.class) @RequestBody BenefitDetailDTO request) {
+        return ResponseEntity.ok(ApiResponse.success(employeeService.updateBenefitInfo(empNo, request)));
+    }
+
+    @PutMapping("/{empNo}/contact")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(summary = "Update contact info", description = "Update email, mobile and address details.")
+    public ResponseEntity<ApiResponse<EmployeeResponse>> updateContactInfo(
+            @PathVariable String empNo, @Validated(ValidationGroups.FullSave.class) @RequestBody List<ContactDetailDTO> request) {
+        return ResponseEntity.ok(ApiResponse.success(employeeService.updateContactInfo(empNo, request)));
+    }
+
+    @PutMapping("/{empNo}/fitness")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(summary = "Update fitness info", description = "Update blood group, height, weight, etc.")
+    public ResponseEntity<ApiResponse<EmployeeResponse>> updateFitnessInfo(
+            @PathVariable String empNo, @Validated(ValidationGroups.FullSave.class) @RequestBody FitnessDetailDTO request) {
+        return ResponseEntity.ok(ApiResponse.success(employeeService.updateFitnessInfo(empNo, request)));
+    }
+
+    @PutMapping("/{empNo}/bank")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(summary = "Update bank info", description = "Update bank account list.")
+    public ResponseEntity<ApiResponse<EmployeeResponse>> updateBankInfo(
+            @PathVariable String empNo, @Validated(ValidationGroups.FullSave.class) @RequestBody List<BankDetailDTO> request) {
+        return ResponseEntity.ok(ApiResponse.success(employeeService.updateBankInfo(empNo, request)));
+    }
+
+    @PutMapping("/{empNo}/kyc")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(summary = "Update KYC info", description = "Update ID proof documents.")
+    public ResponseEntity<ApiResponse<EmployeeResponse>> updateKycInfo(
+            @PathVariable String empNo, @Validated(ValidationGroups.FullSave.class) @RequestBody List<KycDetailDTO> request) {
+        return ResponseEntity.ok(ApiResponse.success(employeeService.updateKycInfo(empNo, request)));
+    }
+
+    @PutMapping("/{empNo}/education")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(summary = "Update education info", description = "Update educational qualifications.")
+    public ResponseEntity<ApiResponse<EmployeeResponse>> updateEducationInfo(
+            @PathVariable String empNo, @Validated(ValidationGroups.FullSave.class) @RequestBody List<EducationDetailDTO> request) {
+        return ResponseEntity.ok(ApiResponse.success(employeeService.updateEducationInfo(empNo, request)));
+    }
+
+    @PutMapping("/{empNo}/experience")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(summary = "Update experience info", description = "Update work experience history.")
+    public ResponseEntity<ApiResponse<EmployeeResponse>> updateExperienceInfo(
+            @PathVariable String empNo, @Validated(ValidationGroups.FullSave.class) @RequestBody List<ExperienceDetailDTO> request) {
+        return ResponseEntity.ok(ApiResponse.success(employeeService.updateExperienceInfo(empNo, request)));
+    }
+
+    @PutMapping("/{empNo}/family")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(summary = "Update family info", description = "Update family member details.")
+    public ResponseEntity<ApiResponse<EmployeeResponse>> updateFamilyInfo(
+            @PathVariable String empNo, @Validated(ValidationGroups.FullSave.class) @RequestBody List<FamilyDetailDTO> request) {
+        return ResponseEntity.ok(ApiResponse.success(employeeService.updateFamilyInfo(empNo, request)));
+    }
+
+    // -----------------------------------------------------------------------
+    // READ
+    // -----------------------------------------------------------------------
+
+    @GetMapping("/{empNo}")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_OWN', 'EMPLOYEE:VIEW_ALL')")
+    @Operation(
+        summary = "Get employee by ID",
+        description = "Retrieve complete employee profile by employee number with resolved lookup values."
+    )
+    public ResponseEntity<ApiResponse<com.jeevantech.payroll.dto.response.view.ViewEmployeeResponse>> getEmployeeById(
+            @Parameter(description = "Employee number", example = "EMP001") @PathVariable String empNo) {
+
+        com.jeevantech.payroll.dto.response.view.ViewEmployeeResponse response =
+                employeeService.getEmployeeView(empNo);
+        return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    @GetMapping
+    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL')")
+    @Operation(summary = "Search employees", description = "Search and filter employees with pagination.")
+    public ResponseEntity<ApiResponse<PagedResponse<EmployeeSummaryResponse>>> searchEmployees(
+            @Parameter(description = "Search term for name or employee number")
+            @RequestParam(required = false) String searchTerm,
+
+            @Parameter(description = "Filter by department ID")
+            @RequestParam(required = false) Integer departmentId,
+
+            @Parameter(description = "Filter by designation ID")
+            @RequestParam(required = false) Integer designationId,
+
+            @Parameter(description = "Filter by branch ID")
+            @RequestParam(required = false) Integer branchId,
+
+            @Parameter(description = "Filter by division ID")
+            @RequestParam(required = false) Integer divisionId,
+
+            @Parameter(description = "Filter by category ID")
+            @RequestParam(required = false) Integer categoryId,
+
+            @Parameter(description = "Filter by gender")
+            @RequestParam(required = false) String gender,
+
+            @Parameter(description = "Filter by employee status")
+            @RequestParam(required = false) String status,
+
+            @Parameter(description = "Filter by country ID (geographic)")
+            @RequestParam(required = false) Integer countryId,
+
+            @Parameter(description = "Filter by state ID (geographic)")
+            @RequestParam(required = false) Integer stateId,
+
+            @Parameter(description = "Filter by district ID (geographic)")
+            @RequestParam(required = false) Integer districtId,
+
+            @Parameter(description = "Filter by accommodation type ID")
+            @RequestParam(required = false) Integer accommodationId,
+
+            @Parameter(description = "Filter by shift ID")
+            @RequestParam(required = false) Integer shiftId,
+
+            @Parameter(description = "Only return employees without an active salary assignment")
+            @RequestParam(required = false) Boolean unassignedSalaryOnly,
+
+            @Parameter(description = "Only return employees with an active salary assignment")
+            @RequestParam(required = false) Boolean assignedSalaryOnly,
+
+            @Parameter(description = "Page number (0-based)")
+            @RequestParam(defaultValue = "0") int page,
+
+            @Parameter(description = "Page size")
+            @RequestParam(defaultValue = "20") int size,
+
+            @Parameter(description = "Sort field")
+            @RequestParam(defaultValue = "empNo") String sortBy,
+
+            @Parameter(description = "Sort direction (asc/desc)")
+            @RequestParam(defaultValue = "asc") String sortDir) {
+
+        Sort sort = sortDir.equalsIgnoreCase("desc")
+                ? Sort.by(sortBy).descending()
+                : Sort.by(sortBy).ascending();
+
+        Pageable pageable = PageRequest.of(page, size, sort);
+        Page<EmployeeSummaryResponse> employees =
+                employeeService.searchEmployees(searchTerm, departmentId, designationId, branchId, divisionId, categoryId, gender, status, countryId, stateId, districtId, accommodationId, shiftId, unassignedSalaryOnly, assignedSalaryOnly, pageable);
+
+        return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(employees)));
+    }
+
+    // -----------------------------------------------------------------------
+    // QUICK SEARCH — lightweight autocomplete/dropdown endpoint
+    // -----------------------------------------------------------------------
+
+    @GetMapping("/search")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_OWN')")
+    @Operation(
+        summary = "Quick employee search",
+        description = "Lightweight search for autocomplete and dropdown lookups. " +
+                      "Returns minimal fields (empNo, name, dept, designation). " +
+                      "Search query requires minimum 3 characters. " +
+                      "Supports optional department, designation, and branch filters. " +
+                      "Default limit is 10, maximum is 50."
+    )
+    public ResponseEntity<ApiResponse<List<EmployeeSearchResponse>>> quickSearch(
+            @Parameter(description = "Search query (name or employee number, minimum 3 characters)")
+            @RequestParam(required = false) String query,
+
+            @Parameter(description = "Filter by department ID (optional)")
+            @RequestParam(required = false) Integer departmentId,
+
+            @Parameter(description = "Filter by designation ID (optional)")
+            @RequestParam(required = false) Integer designationId,
+
+            @Parameter(description = "Filter by branch ID (optional)")
+            @RequestParam(required = false) Integer branchId,
+
+            @Parameter(description = "Filter by division ID (optional)")
+            @RequestParam(required = false) Integer divisionId,
+
+            @Parameter(description = "Filter by category ID (optional)")
+            @RequestParam(required = false) Integer categoryId,
+
+            @Parameter(description = "Filter by gender (optional)")
+            @RequestParam(required = false) String gender,
+
+            @Parameter(description = "Maximum number of results to return (default 10, max 50)")
+            @RequestParam(defaultValue = "10") int limit) {
+
+        int safeLimit = Math.min(limit, 50);
+        List<EmployeeSearchResponse> results = employeeService.searchEmployeesQuick(query, departmentId, designationId, branchId, divisionId, categoryId, gender, safeLimit);
+        return ResponseEntity.ok(ApiResponse.success(results));
+    }
+
+    @GetMapping("/check-uniqueness")
+    @Operation(
+        summary = "Check uniqueness of employee fields",
+        description = "Lightweight endpoint to verify if an employee number, email, or name+DOB already exists in the system. " +
+                      "Returns 200 OK + Boolean status, making it suitable for clean frontend validation."
+    )
+    public ResponseEntity<ApiResponse<Map<String, Boolean>>> checkUniqueness(
+            @Parameter(description = "Employee number to verify") @RequestParam(required = false) String empNo,
+            @Parameter(description = "Email address to verify") @RequestParam(required = false) String email,
+            @Parameter(description = "First name to check (used with lastName and dob)") @RequestParam(required = false) String firstName,
+            @Parameter(description = "Middle name to check (optional)") @RequestParam(required = false) String middleName,
+            @Parameter(description = "Last name to check (used with firstName and dob)") @RequestParam(required = false) String lastName,
+            @Parameter(description = "Date of birth (YYYY-MM-DD) to check") @RequestParam(required = false) String dob,
+            @Parameter(description = "Employee number to exclude from check (for updates)") @RequestParam(required = false) String excludeEmpNo) {
+
+        Map<String, Boolean> result = employeeService.checkUniqueness(empNo, email, firstName, middleName, lastName, dob, excludeEmpNo);
+        return ResponseEntity.ok(ApiResponse.success(result));
+    }
+
+    // -----------------------------------------------------------------------
+    // MISC
+    // -----------------------------------------------------------------------
+
+    @PutMapping("/{empNo}/login-access")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(
+        summary = "Toggle user login access",
+        description = "Enable or disable login access for an employee."
+    )
+    public ResponseEntity<ApiResponse<Void>> toggleUserAccess(
+            @Parameter(description = "Employee number") @PathVariable String empNo,
+            @Parameter(description = "Enable access?") @RequestParam boolean enable) {
+
+        employeeService.updateUserAccess(empNo, enable);
+        String message = enable ? "User access enabled" : "User access disabled";
+        return ResponseEntity.ok(ApiResponse.success(message, null));
+    }
+
+    @DeleteMapping("/{empNo}")
+    @PreAuthorize("hasAuthority('EMPLOYEE:DELETE')")
+    @Operation(summary = "Delete employee", description = "Soft delete employee by employee number.")
+    public ResponseEntity<ApiResponse<Void>> deleteEmployee(
+            @Parameter(description = "Employee number", example = "EMP001") @PathVariable String empNo) {
+
+        employeeService.deleteEmployee(empNo);
+        return ResponseEntity.ok(ApiResponse.success("Employee deleted successfully", null));
+    }
+
+    @GetMapping("/subordinates")
+    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'PERMISSION:APPROVE', 'ON_DUTY:APPROVE', 'SALARY_ASSIGNMENT:APPROVE', 'SALARY_INCREMENT:APPROVE')")
+    @Operation(
+        summary = "Get my subordinates",
+        description = "Get all employees who directly report to the current logged-in manager/approver. " +
+                      "Used in approval pages to show only employees under this manager's supervision. " +
+                      "Uses JWT token to identify the current manager automatically."
+    )
+    public ResponseEntity<ApiResponse<List<EmployeeSearchResponse>>> getMySubordinates(
+            @Parameter(hidden = true) Principal principal) {
+        
+        String username = principal.getName(); // Extract username/email from JWT token
+        log.debug("Fetching subordinates for user: {}", username);
+        List<EmployeeSearchResponse> subordinates = employeeService.getSubordinatesByPrincipalUsername(username);
+        return ResponseEntity.ok(ApiResponse.success(subordinates));
+    }
+
+    @GetMapping("/{empNo}/reporting-manager")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_OWN', 'EMPLOYEE:VIEW_ALL')")
+    @Operation(summary = "Get reporting manager info", description = "Get reporting manager details for an employee")
+    public ResponseEntity<ApiResponse<ApproverInfoResponse>> getReportingManager(
+            @Parameter(description = "Employee Number") @PathVariable("empNo") String empNo) {
+        ApproverInfoResponse approverInfo = permissionService.getApproverInfo(empNo);
+        return ResponseEntity.ok(ApiResponse.success(approverInfo));
+    }
+}

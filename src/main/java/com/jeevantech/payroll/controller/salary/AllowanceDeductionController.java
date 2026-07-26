@@ -1,0 +1,104 @@
+package com.jeevantech.payroll.controller.salary;
+
+import com.jeevantech.payroll.dto.request.salary.AssignEmployeesRequest;
+import com.jeevantech.payroll.dto.response.ApiResponse;
+import com.jeevantech.payroll.service.salary.AllowanceDeductionService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/v1/salary/allowance-deduction")
+@RequiredArgsConstructor
+@SecurityRequirement(name = "Bearer Authentication")
+@Tag(name = "Allowance & Deductions", description = "Employee allowances and deductions management")
+public class AllowanceDeductionController {
+
+    private final AllowanceDeductionService service;
+
+    // ============= Assignment Endpoints (Batch Model) =============
+
+    @GetMapping("/assignments")
+    @Operation(summary = "List all assignments (grouped by assignment ID) with optional filtering")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> listAssignments(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String searchTerm,
+            @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer divisionId,
+            @RequestParam(required = false) Integer categoryId,
+            @RequestParam(required = false) String gender,
+            @RequestParam(required = false) String accommodation,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) String variableType,
+            @RequestParam(required = false) String variableName,
+            @RequestParam(required = false) String effectiveFromDate) {
+
+        var pageData = service.listAssignments(
+                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "assignId")),
+                searchTerm, departmentId, designationId, divisionId, categoryId,
+                gender, accommodation, branchId, variableType, variableName, effectiveFromDate);
+        Map<String, Object> body = new HashMap<>();
+        body.put("content", pageData.getContent());
+        body.put("totalElements", pageData.getTotalElements());
+        body.put("totalPages", pageData.getTotalPages());
+        body.put("currentPage", pageData.getNumber());
+        return ResponseEntity.ok(ApiResponse.success(body));
+    }
+
+    @GetMapping("/assignments/{assignmentId}")
+    @Operation(summary = "Get assignment details with all assigned employees")
+    public ResponseEntity<ApiResponse<Object>> getAssignmentDetails(@PathVariable Integer assignmentId) {
+        return ResponseEntity.ok(ApiResponse.success(service.getAssignmentDetails(assignmentId)));
+    }
+
+    @PostMapping("/assign-employees")
+    @Operation(summary = "Assign multiple employees to a variable in ONE batch")
+    public ResponseEntity<ApiResponse<Object>> assignEmployees(
+            @Valid @RequestBody AssignEmployeesRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Assigned", service.assignEmployees(request)));
+    }
+
+    @PutMapping("/assignments/{assignmentId}")
+    @Operation(summary = "Update assignment (amount or status for all employees in batch)")
+    public ResponseEntity<ApiResponse<Object>> updateAssignment(
+            @PathVariable Integer assignmentId,
+            @RequestParam(required = false) BigDecimal amount,
+            @RequestParam(required = false) String status) {
+        return ResponseEntity.ok(ApiResponse.success("Updated", 
+                service.updateAssignment(assignmentId, amount, status)));
+    }
+
+    @DeleteMapping("/assignments/{assignmentId}")
+    @Operation(summary = "Delete entire assignment (all employees in batch)")
+    public ResponseEntity<ApiResponse<Object>> removeAssignment(@PathVariable Integer assignmentId) {
+        service.removeAssignment(assignmentId);
+        return ResponseEntity.ok(ApiResponse.success("Removed"));
+    }
+
+    @DeleteMapping("/assignments/{assignmentId}/employees/{empNo}")
+    @Operation(summary = "Remove single employee from assignment")
+    public ResponseEntity<ApiResponse<Object>> removeEmployeeFromAssignment(
+            @PathVariable Integer assignmentId,
+            @PathVariable String empNo) {
+        service.removeEmployeeFromAssignment(assignmentId, empNo);
+        return ResponseEntity.ok(ApiResponse.success("Employee removed from assignment"));
+    }
+
+    // Client payload note:
+    // variableName is required by the request DTO for display/reference,
+    // and is stored with variableId and variableType in each assignment row.
+}

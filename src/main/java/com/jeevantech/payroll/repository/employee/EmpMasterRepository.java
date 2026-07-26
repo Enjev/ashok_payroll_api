@@ -1,0 +1,210 @@
+package com.jeevantech.payroll.repository.employee;
+
+import com.jeevantech.payroll.entity.employee.EmpMaster;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Limit;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
+
+        /**
+         * Find employee with all related details in a single query.
+         * Uses EntityGraph to avoid N+1 queries when fetching complete employee data.
+         */
+        @EntityGraph(attributePaths = {
+                        "jobDetail",
+                        "jobDetail.category",
+                        "jobDetail.division",
+                        "jobDetail.department",
+                        "jobDetail.designation",
+                        "jobDetail.branch",
+                        "fitnessDetail",
+                        "fitnessDetail.bloodGroup",
+                        "fitnessDetail.handicapCategory",
+                        "benefitDetail",
+                        "nationality",
+                        "motherTongue"
+        })
+        @Query("SELECT e FROM EmpMaster e WHERE e.empNo = :empNo")
+        Optional<EmpMaster> findByIdWithAllDetails(@Param("empNo") String empNo);
+
+        /**
+         * Find employee with contact and bank details.
+         * Separate query due to Hibernate limitations with multiple collections.
+         */
+        @EntityGraph(attributePaths = {
+                        "contactDetails",
+                        "contactDetails.currentStateGeo",
+                        "contactDetails.districtGeo",
+                        "contactDetails.countryGeo",
+                        "bankDetails"
+        })
+        @Query("SELECT e FROM EmpMaster e WHERE e.empNo = :empNo")
+        Optional<EmpMaster> findByIdWithContactsAndBanks(@Param("empNo") String empNo);
+
+        /**
+         * Find employee with education, experience, family, and KYC details.
+         */
+        @EntityGraph(attributePaths = {
+                        "educationDetails",
+                        "educationDetails.qualification",
+                        "educationDetails.collegeDepartment",
+                        "educationDetails.universityBoard",
+                        "educationDetails.institute"
+        })
+        @Query("SELECT e FROM EmpMaster e WHERE e.empNo = :empNo")
+        Optional<EmpMaster> findByIdWithEducation(@Param("empNo") String empNo);
+
+        @EntityGraph(attributePaths = {
+                        "experienceDetails",
+                        "experienceDetails.designation",
+                        "experienceDetails.company"
+        })
+        @Query("SELECT e FROM EmpMaster e WHERE e.empNo = :empNo")
+        Optional<EmpMaster> findByIdWithExperience(@Param("empNo") String empNo);
+
+        @EntityGraph(attributePaths = {
+                        "familyDetails",
+                        "familyDetails.relationType"
+        })
+        @Query("SELECT e FROM EmpMaster e WHERE e.empNo = :empNo")
+        Optional<EmpMaster> findByIdWithFamily(@Param("empNo") String empNo);
+
+        @EntityGraph(attributePaths = {
+                        "kycDetails",
+                        "kycDetails.kycType"
+        })
+        @Query("SELECT e FROM EmpMaster e WHERE e.empNo = :empNo")
+        Optional<EmpMaster> findByIdWithKyc(@Param("empNo") String empNo);
+
+        @Query("SELECT e FROM EmpMaster e LEFT JOIN FETCH e.jobDetail WHERE e.empNo = :empNo")
+        Optional<EmpMaster> findByEmpNoWithJobDetail(@Param("empNo") String empNo);
+
+        /**
+         * Search employees with job detail for list views.
+         * Uses EntityGraph for efficient fetching of summary data.
+         * Uses LOWER() for case-insensitive search across name, empNo, department, and
+         * designation.
+         */
+        @EntityGraph(attributePaths = {
+                        "jobDetail",
+                        "jobDetail.department",
+                        "jobDetail.designation",
+                        "jobDetail.branch"
+        })
+        @Query("SELECT DISTINCT e FROM EmpMaster e " +
+                        "LEFT JOIN e.jobDetail j " +
+                        "LEFT JOIN j.department dept " +
+                        "LEFT JOIN j.designation desg " +
+                        "LEFT JOIN j.branch br " +
+                        "LEFT JOIN j.division div " +
+                        "LEFT JOIN j.salaryCategory salCat " +
+                        "LEFT JOIN j.accommodation accom " +
+                        "LEFT JOIN e.contactDetails cd " +
+                        "LEFT JOIN cd.countryGeo country " +
+                        "LEFT JOIN cd.currentStateGeo state " +
+                        "LEFT JOIN cd.districtGeo district " +
+                        "WHERE (:searchTerm IS NULL OR :searchTerm = '' OR " +
+                        "       LOWER(e.empName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
+                        "       LOWER(e.empNo) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
+                        "       LOWER(COALESCE(dept.lookupValue, '')) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
+                        "       LOWER(COALESCE(desg.lookupValue, '')) LIKE LOWER(CONCAT('%', :searchTerm, '%'))) " +
+                        "AND (:departmentId IS NULL OR (dept IS NOT NULL AND dept.lookupId = :departmentId)) " +
+                        "AND (:designationId IS NULL OR (desg IS NOT NULL AND desg.lookupId = :designationId)) " +
+                        "AND (:branchId IS NULL OR (br IS NOT NULL AND br.branchId = :branchId)) " +
+                        "AND (:divisionId IS NULL OR (div IS NOT NULL AND div.lookupId = :divisionId)) " +
+                        "AND (:categoryId IS NULL OR (salCat IS NOT NULL AND salCat.id = :categoryId)) " +
+                        "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender)) " +
+                        "AND (:status IS NULL OR :status = '' OR e.status = :status) " +
+                        "AND (:countryId IS NULL OR (country IS NOT NULL AND country.geoId = :countryId)) " +
+                        "AND (:stateId IS NULL OR (state IS NOT NULL AND state.geoId = :stateId)) " +
+                        "AND (:districtId IS NULL OR (district IS NOT NULL AND district.geoId = :districtId)) " +
+                        "AND (:accommodationId IS NULL OR (accom IS NOT NULL AND accom.lookupId = :accommodationId)) " +
+                        "AND (:shiftId IS NULL OR EXISTS (SELECT 1 FROM EmpShiftRoster sr WHERE sr.employee = e AND sr.shift.shiftId = :shiftId)) " +
+                        "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.effectiveTo IS NULL)) " +
+                        "AND (:assignedSalaryOnly IS NULL OR :assignedSalaryOnly = false OR EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status = 'ACTIVE' AND sa.effectiveTo IS NULL))")
+        Page<EmpMaster> searchEmployees(
+                        @Param("searchTerm") String searchTerm,
+                        @Param("departmentId") Integer departmentId,
+                        @Param("designationId") Integer designationId,
+                        @Param("branchId") Integer branchId,
+                        @Param("divisionId") Integer divisionId,
+                        @Param("categoryId") Integer categoryId,
+                        @Param("gender") String gender,
+                        @Param("status") String status,
+                        @Param("countryId") Integer countryId,
+                        @Param("stateId") Integer stateId,
+                        @Param("districtId") Integer districtId,
+                        @Param("accommodationId") Integer accommodationId,
+                        @Param("shiftId") Integer shiftId,
+                        @Param("unassignedSalaryOnly") Boolean unassignedSalaryOnly,
+                        @Param("assignedSalaryOnly") Boolean assignedSalaryOnly,
+                        Pageable pageable);
+
+        @Query("SELECT new com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse(" +
+               "e.empNo, e.empName, dept.lookupValue, desg.lookupValue, br.branchName) " +
+               "FROM EmpMaster e " +
+               "LEFT JOIN e.jobDetail j " +
+               "LEFT JOIN j.department dept " +
+               "LEFT JOIN j.designation desg " +
+               "LEFT JOIN j.branch br " +
+               "LEFT JOIN j.division div " +
+               "LEFT JOIN j.category cat " +
+               "WHERE (:query IS NULL OR :query = '' OR " +
+               "LOWER(e.empName) LIKE LOWER(CONCAT('%', :query, '%')) " +
+               "OR LOWER(e.empNo) LIKE LOWER(CONCAT('%', :query, '%'))) " +
+               "AND (:deptId IS NULL OR dept.lookupId = :deptId) " +
+               "AND (:desigId IS NULL OR desg.lookupId = :desigId) " +
+               "AND (:branchId IS NULL OR br.branchId = :branchId) " +
+               "AND (:divisionId IS NULL OR div.lookupId = :divisionId) " +
+               "AND (:categoryId IS NULL OR cat.lookupId = :categoryId) " +
+               "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender))")
+        List<com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse> searchQuick(
+                @Param("query") String query, 
+                @Param("deptId") Integer deptId,
+                @Param("desigId") Integer desigId,
+                @Param("branchId") Integer branchId,
+                @Param("divisionId") Integer divisionId,
+                @Param("categoryId") Integer categoryId,
+                @Param("gender") String gender,
+                Limit limit);
+
+
+        @Query("SELECT COUNT(e) > 0 FROM EmpMaster e WHERE e.empNo = :empNo")
+        boolean existsByEmpNo(@Param("empNo") String empNo);
+
+        /**
+         * Check if an employee with the same first name, last name, middle name, and date of birth already exists.
+         * Middle name is treated as a distinct value — null only matches null, a non-null only matches the same value.
+         *
+         * @param firstName  first name (case-insensitive)
+         * @param middleName middle name (nullable; null matches only null)
+         * @param lastName   last name (case-insensitive)
+         * @param dob        date of birth
+         * @param excludeEmpNo optional employee number to exclude (for updates)
+         * @return {@code true} if a matching employee exists
+         */
+        @Query("SELECT COUNT(e) > 0 FROM EmpMaster e WHERE " +
+               "LOWER(e.firstName) = LOWER(:firstName) " +
+               "AND LOWER(e.lastName) = LOWER(:lastName) " +
+               "AND e.dob = :dob " +
+               "AND ((:middleName IS NULL AND e.middleName IS NULL) OR (:middleName IS NOT NULL AND e.middleName = :middleName)) " +
+               "AND (:excludeEmpNo IS NULL OR e.empNo <> :excludeEmpNo)")
+        boolean existsByNameAndDob(@Param("firstName") String firstName,
+                                   @Param("middleName") String middleName,
+                                   @Param("lastName") String lastName,
+                                   @Param("dob") java.time.LocalDate dob,
+                                   @Param("excludeEmpNo") String excludeEmpNo);
+
+        @EntityGraph(attributePaths = { "jobDetail", "jobDetail.branch" })
+        List<EmpMaster> findByStatus(String status);
+}

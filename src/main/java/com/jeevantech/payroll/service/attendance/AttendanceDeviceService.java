@@ -1,0 +1,256 @@
+package com.jeevantech.payroll.service.attendance;
+
+import com.jeevantech.payroll.dto.request.tams.*;
+import com.jeevantech.payroll.dto.response.tams.AttendanceSummaryResponse;
+import com.jeevantech.payroll.dto.response.tams.DeviceLoginResponse;
+import com.jeevantech.payroll.dto.response.tams.DeviceResponse;
+import com.jeevantech.payroll.entity.master.MasterBranch;
+import com.jeevantech.payroll.entity.tams.AttendanceDevice;
+import com.jeevantech.payroll.entity.tams.AttendanceDeviceLog;
+import com.jeevantech.payroll.exception.DuplicateResourceException;
+import com.jeevantech.payroll.exception.InvalidCredentialsException;
+import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.repository.master.MasterBranchRepository;
+import com.jeevantech.payroll.repository.tams.AttendanceDeviceLogRepository;
+import com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository;
+import com.jeevantech.payroll.security.JwtTokenProvider;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.ZonedDateTime;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class AttendanceDeviceService {
+
+    private final AttendanceDeviceRepository deviceRepository;
+    private final AttendanceDeviceLogRepository deviceLogRepository;
+    private final MasterBranchRepository branchRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtTokenProvider jwtTokenProvider;
+    private final AttendanceService attendanceService;
+
+    // ==================== Device CRUD ====================
+
+    @Transactional
+    public DeviceResponse registerDevice(DeviceRegistrationRequest request) {
+        if (deviceRepository.existsByDeviceUsername(request.getDeviceUsername())) {
+            throw new DuplicateResourceException(
+                    "Device with username '" + request.getDeviceUsername() + "' already exists");
+        }
+
+        MasterBranch branch = branchRepository.findById(request.getBranchId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Branch not found with ID: " + request.getBranchId()));
+
+        AttendanceDevice device = AttendanceDevice.builder()
+                .deviceName(request.getDeviceName())
+                .locationId(request.getLocationId())
+                .deviceUsername(request.getDeviceUsername())
+                .passwordHash(passwordEncoder.encode(request.getPassword()))
+                .pinHash(passwordEncoder.encode(request.getPin()))
+                .branch(branch)
+                .isActive(true)
+                .build();
+
+        device = deviceRepository.save(device);
+        log.info("Device registered: username={}, branch={}", device.getDeviceUsername(), branch.getBranchName());
+
+        logDeviceEvent(device, "REGISTERED", null);
+        return mapToResponse(device);
+    }
+
+    public DeviceResponse getDevice(Long deviceId) {
+        AttendanceDevice device = findDeviceById(deviceId);
+        return mapToResponse(device);
+    }
+
+    public Page<DeviceResponse> listDevices(Pageable pageable) {
+        return deviceRepository.findAll(pageable).map(this::mapToResponse);
+    }
+
+    @Transactional
+    public DeviceResponse updateDevice(Long deviceId, DeviceUpdateRequest request) {
+        AttendanceDevice device = findDeviceById(deviceId);
+
+        if (request.getDeviceName() != null) {
+            device.setDeviceName(request.getDeviceName());
+        }
+        if (request.getLocationId() != null) {
+            device.setLocationId(request.getLocationId());
+        }
+        if (request.getPin() != null) {
+            device.setPinHash(passwordEncoder.encode(request.getPin()));
+        }
+        if (request.getBranchId() != null) {
+            MasterBranch branch = branchRepository.findById(request.getBranchId())
+                    .orElseThrow(() -> new ResourceNotFoundException(
+                            "Branch not found with ID: " + request.getBranchId()));
+            device.setBranch(branch);
+        }
+        if (request.getIsActive() != null) {
+            device.setIsActive(request.getIsActive());
+        }
+
+        device = deviceRepository.save(device);
+        log.info("Device updated: id={}, username={}", device.getDeviceId(), device.getDeviceUsername());
+
+        logDeviceEvent(device, "UPDATED", null);
+        return mapToResponse(device);
+    }
+
+    @Transactional
+    public void deactivateDevice(Long deviceId) {
+        AttendanceDevice device = findDeviceById(deviceId);
+        device.setIsActive(false);
+        deviceRepository.save(device);
+        log.info("Device deactivated: id={}, username={}", device.getDeviceId(), device.getDeviceUsername());
+        logDeviceEvent(device, "DEACTIVATED", null);
+    }
+
+    // ==================== Device Authentication ====================
+
+    @Transactional
+    public DeviceLoginResponse deviceLogin(DeviceLoginRequest request) {
+        AttendanceDevice device = deviceRepository.findByDeviceUsername(request.getUsername())
+                .orElseThrow(() -> new InvalidCredentialsException("Invalid device credentials"));
+
+        if (!device.getIsActive()) {
+            throw new InvalidCredentialsException("Device is deactivated. Contact administrator.");
+        }
+
+        if (!passwordEncoder.matches(request.getPassword(), device.getPasswordHash())) {
+            logDeviceEvent(device, "LOGIN_FAILED", "{\"reason\": \"invalid_password\"}");
+            throw new InvalidCredentialsException("Invalid device credentials");
+        }
+
+        // Android device ID binding
+        boolean firstLogin = false;
+        if (request.getAndroidDeviceId() != null && !request.getAndroidDeviceId().isEmpty()) {
+            if (device.getAndroidDeviceId() == null) {
+                // First login - bind the device ID
+                device.setAndroidDeviceId(request.getAndroidDeviceId());
+                firstLogin = true;
+                log.info("Device ID bound: username={}, androidId={}",
+                        device.getDeviceUsername(), request.getAndroidDeviceId());
+            } else if (!device.getAndroidDeviceId().equals(request.getAndroidDeviceId())) {
+                logDeviceEvent(device, "LOGIN_FAILED",
+                        "{\"reason\": \"device_id_mismatch\", \"expected\": \"" + device.getAndroidDeviceId() + "\"}");
+                throw new InvalidCredentialsException(
+                        "This account is bound to a different device. Contact administrator.");
+            }
+        }
+
+        // Update last login
+        device.setLastLoginAt(ZonedDateTime.now());
+        deviceRepository.save(device);
+
+        // Generate device-scoped JWT
+        Integer branchId = device.getBranch() != null ? device.getBranch().getBranchId() : null;
+        String token = jwtTokenProvider.generateDeviceToken(
+                device.getDeviceUsername(), device.getDeviceId(), branchId);
+
+        logDeviceEvent(device, "LOGIN", firstLogin ? "{\"first_login\": true}" : null);
+
+        return DeviceLoginResponse.builder()
+                .accessToken(token)
+                .deviceId(device.getDeviceId())
+                .deviceName(device.getDeviceName())
+                .deviceUsername(device.getDeviceUsername())
+                .locationId(device.getLocationId())
+                .branchId(branchId)
+                .branchName(device.getBranch() != null ? device.getBranch().getBranchName() : null)
+                .firstLogin(firstLogin)
+                .build();
+    }
+
+    public boolean validatePin(PinValidationRequest request) {
+        AttendanceDevice device = findDeviceById(request.getDeviceId());
+
+        boolean valid = passwordEncoder.matches(request.getPin(), device.getPinHash());
+
+        logDeviceEvent(device, "PIN_ATTEMPT",
+                valid ? "{\"result\": \"success\"}" : "{\"result\": \"failed\"}");
+
+        if (!valid) {
+            log.warn("Invalid PIN attempt for device: id={}", device.getDeviceId());
+        }
+        return valid;
+    }
+
+    // ==================== Face Punch (Server-to-Server) ====================
+
+    @Transactional
+    public AttendanceSummaryResponse recordFacePunch(FacePunchRequest request) {
+        // Validate device exists and is active
+        AttendanceDevice device = deviceRepository.findByDeviceUsername(request.getDeviceUsername())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Device not found: " + request.getDeviceUsername()));
+
+        if (!device.getIsActive()) {
+            throw new InvalidCredentialsException("Device is deactivated");
+        }
+
+        // Build standard punch request with face metadata
+        PunchRequest punchRequest = PunchRequest.builder()
+                .empNo(request.getEmpNo())
+                .branchId(device.getBranch() != null ? device.getBranch().getBranchId() : 1)
+                .punchDirection(request.getPunchDirection())
+                .deviceId(request.getDeviceUsername())
+                .punchLocation(device.getDeviceName())
+                .punchTime(request.getPunchTime())
+                .build();
+
+        // Record the punch through existing attendance service
+        AttendanceSummaryResponse summary = attendanceService.recordPunch(punchRequest);
+
+        logDeviceEvent(device, "PUNCH",
+                "{\"emp_no\": \"" + request.getEmpNo() + "\", \"direction\": \"" +
+                request.getPunchDirection() + "\", \"confidence\": " + request.getFaceMatchConfidence() + "}");
+
+        log.info("Face punch recorded: empNo={}, direction={}, device={}, confidence={}",
+                request.getEmpNo(), request.getPunchDirection(),
+                request.getDeviceUsername(), request.getFaceMatchConfidence());
+
+        return summary;
+    }
+
+    // ==================== Helpers ====================
+
+    private AttendanceDevice findDeviceById(Long deviceId) {
+        return deviceRepository.findById(deviceId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Device not found with ID: " + deviceId));
+    }
+
+    private void logDeviceEvent(AttendanceDevice device, String eventType, String eventData) {
+        AttendanceDeviceLog logEntry = AttendanceDeviceLog.builder()
+                .device(device)
+                .eventType(eventType)
+                .eventData(eventData)
+                .build();
+        deviceLogRepository.save(logEntry);
+    }
+
+    private DeviceResponse mapToResponse(AttendanceDevice device) {
+        return DeviceResponse.builder()
+                .deviceId(device.getDeviceId())
+                .deviceName(device.getDeviceName())
+                .locationId(device.getLocationId())
+                .deviceUsername(device.getDeviceUsername())
+                .androidDeviceId(device.getAndroidDeviceId())
+                .isActive(device.getIsActive())
+                .branchId(device.getBranch() != null ? device.getBranch().getBranchId() : null)
+                .branchName(device.getBranch() != null ? device.getBranch().getBranchName() : null)
+                .lastLoginAt(device.getLastLoginAt())
+                .createdDateTime(device.getCreatedDateTime())
+                .updatedDateTime(device.getUpdatedDateTime())
+                .build();
+    }
+}

@@ -1,0 +1,371 @@
+package com.jeevantech.payroll.service.auth;
+import com.jeevantech.payroll.service.system.EmailService;
+
+import com.jeevantech.payroll.dto.request.auth.ChangePasswordRequest;
+import com.jeevantech.payroll.dto.request.auth.LoginRequest;
+import com.jeevantech.payroll.dto.request.auth.SignupRequest;
+import com.jeevantech.payroll.dto.response.auth.LoginResponse;
+import com.jeevantech.payroll.entity.auth.AuthPasswordHistory;
+import com.jeevantech.payroll.entity.auth.AuthRole;
+import com.jeevantech.payroll.entity.auth.AuthUser;
+import com.jeevantech.payroll.entity.employee.EmpContactDetail;
+import com.jeevantech.payroll.entity.employee.EmpMaster;
+import com.jeevantech.payroll.exception.*;
+import com.jeevantech.payroll.repository.auth.AuthPasswordHistoryRepository;
+import com.jeevantech.payroll.repository.auth.AuthRoleRepository;
+import com.jeevantech.payroll.repository.auth.AuthUserRepository;
+import com.jeevantech.payroll.repository.employee.EmpContactDetailRepository;
+import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
+import com.jeevantech.payroll.security.JwtTokenProvider;
+import com.jeevantech.payroll.security.UserPrincipal;
+import com.jeevantech.payroll.util.PasswordValidator;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.HashSet;
+import java.util.List;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class AuthService {
+
+        private final AuthUserRepository userRepository;
+        private final AuthRoleRepository roleRepository;
+        private final AuthPasswordHistoryRepository passwordHistoryRepository;
+        private final EmpMasterRepository empMasterRepository;
+        private final EmpContactDetailRepository contactDetailRepository;
+        private final com.jeevantech.payroll.repository.auth.PasswordResetTokenRepository passwordResetTokenRepository;
+        private final AuthenticationManager authenticationManager;
+        private final PasswordEncoder passwordEncoder;
+        private final JwtTokenProvider tokenProvider;
+        private final PasswordValidator passwordValidator;
+        private final com.jeevantech.payroll.security.CustomUserDetailsService userDetailsService;
+        private final EmailService emailService;
+
+        @Value("${app.jwt.expiration-ms}")
+        private long jwtExpirationMs;
+
+        @Value("${app.security.password.history-count:3}")
+        private int passwordHistoryCount;
+
+        @Transactional
+        public LoginResponse login(LoginRequest request) {
+                log.info("Login attempt for username: {}", request.getUsername());
+
+                Authentication authentication = authenticationManager.authenticate(
+                                new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword()));
+
+                SecurityContextHolder.getContext().setAuthentication(authentication);
+
+                UserPrincipal userPrincipal = (UserPrincipal) authentication.getPrincipal();
+
+                // Generate access and refresh tokens
+                String accessToken = tokenProvider.generateToken(authentication);
+                String refreshToken = tokenProvider.generateRefreshToken(
+                                userPrincipal.getUsername(),
+                                userPrincipal.getUserId().longValue());
+
+                // Update last login time
+                AuthUser user = userRepository.findById(userPrincipal.getUserId())
+                                .orElseThrow(() -> new ResourceNotFoundException("User", "id",
+                                                userPrincipal.getUserId()));
+                user.setLastLoginAt(LocalDateTime.now());
+                userRepository.save(user);
+
+                // Get roles
+                List<String> roles = authentication.getAuthorities().stream()
+                                .map(item -> item.getAuthority())
+                                .filter(auth -> auth.startsWith("ROLE_"))
+                                .map(role -> role.substring(5)) // Remove "ROLE_" prefix
+                                .toList();
+
+                LoginResponse.UserInfo userInfo = LoginResponse.UserInfo.builder()
+                                .userId(userPrincipal.getUserId())
+                                .username(userPrincipal.getUsername())
+                                .empNo(userPrincipal.getEmpNo())
+                                .roles(roles)
+                                .build();
+
+                return LoginResponse.builder()
+                                .accessToken(accessToken)
+                                .refreshToken(refreshToken)
+                                .tokenType("Bearer")
+                                .expiresIn(tokenProvider.getAccessTokenExpirationMs() / 1000) // Convert to seconds
+                                .refreshExpiresIn(tokenProvider.getRefreshTokenExpirationMs() / 1000) // Convert to
+                                                                                                      // seconds
+                                .user(userInfo)
+                                .build();
+        }
+
+        @Transactional
+        public void signup(SignupRequest request) {
+                log.info("Creating new user account for employee: {}", request.getEmpNo());
+
+                // Validate employee exists
+                EmpMaster employee = empMasterRepository.findById(request.getEmpNo())
+                                .orElseThrow(() -> new EmployeeNotFoundException(request.getEmpNo(), "emp_no"));
+
+                // Check if user already exists
+                if (userRepository.existsByUsername(request.getUsername())) {
+                        throw new DuplicateResourceException("User", "username", request.getUsername());
+                }
+
+                // Validate email matches employee
+                EmpContactDetail contact = contactDetailRepository.findByEmployee_EmpNo(request.getEmpNo())
+                                .orElseThrow(() -> new ResourceNotFoundException(
+                                                "Contact details not found for employee: " + request.getEmpNo()));
+
+                if (!contact.getEmailId().equalsIgnoreCase(request.getEmail())) {
+                        throw new IllegalArgumentException("Email does not match employee records");
+                }
+
+                // Validate password
+                passwordValidator.validatePassword(request.getPassword());
+
+                // Create user
+                AuthUser user = AuthUser.builder()
+                                .employee(employee)
+                                .username(request.getUsername())
+                                .passwordHash(passwordEncoder.encode(request.getPassword()))
+                                .isActive(true)
+                                .passwordLastChanged(LocalDateTime.now())
+                                .forcePwChange(true)
+                                .roles(new HashSet<>())
+                                .build();
+
+                // Assign default EMPLOYEE role
+                AuthRole employeeRole = roleRepository.findByRoleCode("EMPLOYEE")
+                                .orElseThrow(() -> new ResourceNotFoundException("Role", "code", "EMPLOYEE"));
+                user.getRoles().add(employeeRole);
+
+                userRepository.save(user);
+
+                // Save password history
+                savePasswordHistory(user, user.getPasswordHash());
+
+                log.info("User account created successfully for: {}", request.getUsername());
+        }
+
+        @Transactional
+        public void changePassword(ChangePasswordRequest request) {
+                Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+                String username = authentication.getName();
+
+                AuthUser user = userRepository.findByUsername(username)
+                                .orElseThrow(() -> new ResourceNotFoundException("User", "username", username));
+
+                // Verify current password
+                if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPasswordHash())) {
+                        throw new InvalidPasswordException("Current password is incorrect");
+                }
+
+                // Validate new password
+                passwordValidator.validatePassword(request.getNewPassword());
+
+                // Check if new password matches current
+                if (passwordEncoder.matches(request.getNewPassword(), user.getPasswordHash())) {
+                        throw new InvalidPasswordException("New password must be different from current password");
+                }
+
+                // Check password history
+                checkPasswordHistory(user, request.getNewPassword());
+
+                // Update password
+                user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+                user.setPasswordLastChanged(LocalDateTime.now());
+                user.setForcePwChange(false);
+                userRepository.save(user);
+
+                // Save to history
+                savePasswordHistory(user, user.getPasswordHash());
+
+                log.info("Password changed successfully for user: {}", username);
+        }
+
+        @Transactional
+        public void forgotPassword(String email) {
+                log.info("Password reset requested for email: {}", email);
+
+                // Find user by email through primary contact details first, fallback to any contact with that email
+                EmpContactDetail contact = contactDetailRepository.findFirstByEmailIdAndIsPrimaryTrue(email)
+                                .or(() -> contactDetailRepository.findFirstByEmailId(email))
+                                .orElseThrow(() -> new ResourceNotFoundException(
+                                                "No account found with email: " + email));
+
+                AuthUser user = userRepository.findByEmployee_EmpNo(contact.getEmployee().getEmpNo())
+                                .orElseThrow(() -> new ResourceNotFoundException(
+                                                "User account not found for this email"));
+
+                // Invalidate all previous reset tokens for this user
+                passwordResetTokenRepository.invalidateAllUserTokens(user.getUserId());
+
+                // Generate secure reset token
+                String token = java.util.UUID.randomUUID().toString();
+
+                // Create token entity with 15 minutes expiration
+                com.jeevantech.payroll.entity.auth.PasswordResetToken resetToken = 
+                        com.jeevantech.payroll.entity.auth.PasswordResetToken.builder()
+                                .token(token)
+                                .user(user)
+                                .email(email)
+                                .expiresAt(LocalDateTime.now().plusMinutes(15))
+                                .used(false)
+                                .build();
+
+                passwordResetTokenRepository.save(resetToken);
+
+                // Send email with reset link
+                emailService.sendPasswordResetEmail(email, user.getUsername(), token);
+
+                log.info("Password reset token created and email sent for user: {}", user.getUsername());
+        }
+
+        @Transactional
+        public void resetPassword(String resetToken, String newPassword) {
+                log.info("Processing password reset with token");
+
+                // Find token
+                com.jeevantech.payroll.entity.auth.PasswordResetToken token = 
+                        passwordResetTokenRepository.findByToken(resetToken)
+                                .orElseThrow(() -> new InvalidCredentialsException("Invalid or expired reset token"));
+
+                // Validate token
+                if (!token.isValid()) {
+                        if (token.getUsed()) {
+                                throw new InvalidCredentialsException("This reset token has already been used");
+                        }
+                        if (token.isExpired()) {
+                                throw new InvalidCredentialsException("This reset token has expired. Please request a new one.");
+                        }
+                        throw new InvalidCredentialsException("Invalid reset token");
+                }
+
+                AuthUser user = token.getUser();
+
+                // Validate new password
+                passwordValidator.validatePassword(newPassword);
+
+                // Check password history
+                checkPasswordHistory(user, newPassword);
+
+                // Update password
+                String encodedPassword = passwordEncoder.encode(newPassword);
+                user.setPasswordHash(encodedPassword);
+                user.setPasswordLastChanged(LocalDateTime.now());
+                user.setForcePwChange(false);
+                userRepository.save(user);
+
+                // Save to password history
+                savePasswordHistory(user, encodedPassword);
+
+                // Mark token as used
+                token.setUsed(true);
+                token.setUsedAt(LocalDateTime.now());
+                passwordResetTokenRepository.save(token);
+
+                log.info("Password reset successfully for user: {}", user.getUsername());
+        }
+
+        @Transactional
+        public com.jeevantech.payroll.dto.response.auth.TokenRefreshResponse refreshToken(String refreshToken) {
+                log.info("Token refresh attempt");
+
+                // Validate refresh token
+                if (!tokenProvider.validateToken(refreshToken) || !tokenProvider.validateRefreshToken(refreshToken)) {
+                        throw new InvalidCredentialsException("Invalid or expired refresh token");
+                }
+
+                // Extract user information from refresh token
+                String username = tokenProvider.getUsernameFromToken(refreshToken);
+                Long userId = tokenProvider.getUserIdFromToken(refreshToken);
+
+                // Load user details
+                AuthUser user = userRepository.findByUsername(username)
+                                .orElseThrow(() -> new ResourceNotFoundException("User", "username", username));
+
+                if (!user.getIsActive()) {
+                        throw new InvalidCredentialsException("User account is inactive");
+                }
+
+                // Load user with authorities
+                UserPrincipal userPrincipal = (UserPrincipal) userDetailsService.loadUserByUsername(username);
+
+                // Create authentication object
+                Authentication authentication = new UsernamePasswordAuthenticationToken(
+                                userPrincipal,
+                                null,
+                                userPrincipal.getAuthorities());
+
+                // Generate new tokens
+                String newAccessToken = tokenProvider.generateToken(authentication);
+                String newRefreshToken = tokenProvider.generateRefreshToken(username, userId);
+
+                return com.jeevantech.payroll.dto.response.auth.TokenRefreshResponse.builder()
+                                .accessToken(newAccessToken)
+                                .refreshToken(newRefreshToken)
+                                .tokenType("Bearer")
+                                .expiresIn(tokenProvider.getAccessTokenExpirationMs() / 1000)
+                                .refreshExpiresIn(tokenProvider.getRefreshTokenExpirationMs() / 1000)
+                                .build();
+        }
+
+        private void savePasswordHistory(AuthUser user, String passwordHash) {
+                AuthPasswordHistory history = AuthPasswordHistory.builder()
+                                .user(user)
+                                .passwordHash(passwordHash)
+                                .changedAt(LocalDateTime.now())
+                                .build();
+                passwordHistoryRepository.save(history);
+        }
+
+        /**
+         * Check if password has been used recently in password history
+         * @param user the user
+         * @param newPassword the new password to check
+         * @throws InvalidPasswordException if password was used recently
+         */
+        private void checkPasswordHistory(AuthUser user, String newPassword) {
+                List<AuthPasswordHistory> history = passwordHistoryRepository
+                                .findTopNByUserId(user.getUserId(), passwordHistoryCount);
+
+                for (AuthPasswordHistory passwordHistory : history) {
+                        if (passwordEncoder.matches(newPassword, passwordHistory.getPasswordHash())) {
+                                throw new InvalidPasswordException(
+                                                "Password has been used recently. Please choose a different password");
+                        }
+                }
+        }
+
+        @Transactional(readOnly = true)
+        public com.jeevantech.payroll.dto.response.auth.UserResponse getCurrentUser() {
+                Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+                String username = authentication.getName();
+
+                AuthUser user = userRepository.findByUsername(username)
+                                .orElseThrow(() -> new ResourceNotFoundException("User", "username", username));
+
+                List<String> roles = user.getRoles().stream()
+                                .map(AuthRole::getRoleCode)
+                                .collect(java.util.stream.Collectors.toList());
+
+                return com.jeevantech.payroll.dto.response.auth.UserResponse.builder()
+                                .userId(user.getUserId())
+                                .empNo(user.getEmployee().getEmpNo())
+                                .username(user.getUsername())
+                                .isActive(user.getIsActive())
+                                .lastLoginAt(user.getLastLoginAt())
+                                .forcePwChange(user.getForcePwChange())
+                                .roles(roles)
+                                .build();
+        }
+}

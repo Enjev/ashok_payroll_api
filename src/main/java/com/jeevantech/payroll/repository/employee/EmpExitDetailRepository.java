@@ -1,0 +1,25 @@
+package com.jeevantech.payroll.repository.employee;
+
+import com.jeevantech.payroll.entity.employee.EmpExitDetail;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public interface EmpExitDetailRepository extends JpaRepository<EmpExitDetail, Integer> {
+    Optional<EmpExitDetail> findByEmployeeEmpNo(String empNo);
+    
+    List<EmpExitDetail> findByStatus(String status);
+    
+    @Query("SELECT e FROM EmpExitDetail e WHERE e.employee.empNo = :empNo AND e.status = :status")
+    List<EmpExitDetail> findByEmployeeEmpNoAndStatus(@Param("empNo") String empNo, @Param("status") String status);
+    
+    List<EmpExitDetail> findByEmployeeEmpNoOrderByIdDesc(String empNo);
+    
+    @Query("SELECT e FROM EmpExitDetail e WHERE e.status = :status AND e.employee.empNo IN (SELECT j.employee.empNo FROM EmpJobDetail j JOIN j.reportingManagers rm WHERE rm.manager.empNo = :approverEmpNo)")
+    List<EmpExitDetail> findPendingResignationsByApprover(@Param("approverEmpNo") String approverEmpNo, @Param("status") String status);
+}
