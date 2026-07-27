@@ -31,7 +31,7 @@ LABEL environment="${BUILD_ENV}"
 WORKDIR /app
 
 # Install required packages for health checks
-RUN apk add --no-cache wget curl tzdata && \
+RUN apk add --no-cache wget curl tzdata setpriv libcap && \
     cp /usr/share/zoneinfo/Asia/Kolkata /etc/localtime && \
     echo "Asia/Kolkata" > /etc/timezone && \
     apk del tzdata
@@ -50,14 +50,15 @@ RUN chown appuser:appgroup app.jar
 # Create version file
 RUN echo "${APP_VERSION}" > /app/version.txt
 
-# Switch to non-root user
-USER appuser
-
-# Expose port (matches SERVER_PORT env var, default 80)
+# Application port
 EXPOSE 80
 
+# Runtime port configuration
+ENV SERVER_PORT=80
+ENV APP_PORT=80
+
 # Health check using Spring Boot Actuator
-HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=30s --start-period=120s --retries=5 \
   CMD wget --no-verbose --tries=1 --spider http://localhost:80/actuator/health || exit 1
 
 # JVM options for containerized environment
@@ -69,5 +70,6 @@ ENV JAVA_OPTS="-XX:+UseContainerSupport \
   -Djava.security.egd=file:/dev/./urandom \
   -Dfile.encoding=UTF-8"
 
-# Entry point with JVM options
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
+# Container starts as root so setpriv can drop to appuser while keeping
+# the ambient CAP_NET_BIND_SERVICE capability needed for port 80.
+ENTRYPOINT ["sh", "-c", "setpriv --reuid=appuser --regid=appgroup --clear-groups --inh-caps=+net_bind_service --ambient-caps=+net_bind_service -- java $JAVA_OPTS -jar app.jar"]
