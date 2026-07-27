@@ -53,12 +53,12 @@ RUN echo "${APP_VERSION}" > /app/version.txt
 # Switch to non-root user
 USER appuser
 
-# Expose port (matches SERVER_PORT env var, default 8080)
-EXPOSE 8080
+# Expose port (matches SERVER_PORT env var, default 80)
+EXPOSE 80
 
 # Health check using Spring Boot Actuator
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:8080/actuator/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://localhost:80/actuator/health || exit 1
 
 # JVM options for containerized environment
 ENV JAVA_OPTS="-XX:+UseContainerSupport \

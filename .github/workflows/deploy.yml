@@ -137,7 +137,7 @@ jobs:
           import json, sys
           envs = {
               "SPRING_PROFILES_ACTIVE":         "${{ needs.setup.outputs.env_tag }}",
-              "SERVER_PORT":                    "8080",
+              "SERVER_PORT":                    "80",
               "TZ":                             "Asia/Kolkata",
               "SPRING_DATASOURCE_URL":          "${{ secrets.SPRING_DATASOURCE_URL }}",
               "SPRING_DATASOURCE_USERNAME":     "${{ secrets.SPRING_DATASOURCE_USERNAME }}",
