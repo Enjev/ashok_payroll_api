@@ -84,3 +84,4 @@ docs/attendance-endpoints-test-report.md
 docs/attendance-payroll-automation-analysis.md
 src/main/resources/application.yml
 *.yml
+!.github/workflows/*.yml
