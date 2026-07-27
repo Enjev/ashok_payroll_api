@@ -24,12 +24,13 @@ public class EmpMachineAssignmentController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) Integer branchId,
             @RequestParam(required = false) Integer departmentId,
-            @RequestParam(required = false) Integer designationId) {
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer shiftId) {
         if (date == null) {
             date = LocalDate.now();
         }
         try {
-            return ResponseEntity.ok(service.getUnassignedEmployees(date, branchId, departmentId, designationId));
+            return ResponseEntity.ok(service.getUnassignedEmployees(date, branchId, departmentId, designationId, shiftId));
         } catch (Exception e) {
             return ResponseEntity.status(500).body("Error: " + e.getMessage() + " | Cause: " + (e.getCause() != null ? e.getCause().getMessage() : "null"));
         }
@@ -40,11 +41,12 @@ public class EmpMachineAssignmentController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) Integer branchId,
             @RequestParam(required = false) Integer departmentId,
-            @RequestParam(required = false) Integer designationId) {
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer shiftId) {
         if (date == null) {
             date = LocalDate.now();
         }
-        return ResponseEntity.ok(service.getPendingPerformanceAssignments(date, branchId, departmentId, designationId));
+        return ResponseEntity.ok(service.getPendingPerformanceAssignments(date, branchId, departmentId, designationId, shiftId));
     }
 
     @GetMapping("/completed")
@@ -52,11 +54,12 @@ public class EmpMachineAssignmentController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) Integer branchId,
             @RequestParam(required = false) Integer departmentId,
-            @RequestParam(required = false) Integer designationId) {
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer shiftId) {
         if (date == null) {
             date = LocalDate.now();
         }
-        return ResponseEntity.ok(service.getCompletedAssignments(date, branchId, departmentId, designationId));
+        return ResponseEntity.ok(service.getCompletedAssignments(date, branchId, departmentId, designationId, shiftId));
     }
 
     @PostMapping
