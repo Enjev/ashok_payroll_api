@@ -20,6 +20,11 @@ spring:
           auth: true
           starttls:
             enable: true
+          ssl:
+            enable: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
 
   flyway:
     enabled: true
@@ -55,6 +60,11 @@ app:
 security:
   method:
     enabled: false
+
+management:
+  health:
+    mail:
+      enabled: false
 
 logging:
   level:
