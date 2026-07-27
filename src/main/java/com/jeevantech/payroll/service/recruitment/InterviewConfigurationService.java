@@ -53,7 +53,9 @@ public class InterviewConfigurationService {
                 app.setStatus("INTERVIEW_SCHEDULED");
 
                 String jobTitle = app.getJobPosting() != null ? app.getJobPosting().getTitle() : saved.getJobTitle();
-                String scheduleDate = saved.getFromDate() != null ? saved.getFromDate().toString() : null;
+                String scheduleInfo = (saved.getFromDate() != null ? saved.getFromDate().toString() : "TBD")
+                    + (saved.getFromTime() != null ? " from " + saved.getFromTime() : "")
+                    + (saved.getToTime() != null ? " to " + saved.getToTime() : "");
 
                 emailService.sendInterviewAssignedEmail(
                     app.getApplicantEmail(),
@@ -61,7 +63,7 @@ public class InterviewConfigurationService {
                     jobTitle,
                     saved.getName(),
                     1,
-                    scheduleDate
+                    scheduleInfo
                 );
             }
             jobApplicationRepository.saveAll(applications);
