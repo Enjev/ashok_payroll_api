@@ -61,7 +61,7 @@
     <!-- Production profile -->
     <springProfile name="prod,production">
         <root level="INFO">
-            <appender-ref ref="JSON"/>
+            <appender-ref ref="CONSOLE"/>
         </root>
         <logger name="com.jeevantech.payroll" level="INFO"/>
     </springProfile>
