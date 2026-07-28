@@ -82,6 +82,6 @@ PRODUCTION-GRADE-REVIEW.md
 QUICK-SETUP-CHECKLIST.md
 docs/attendance-endpoints-test-report.md
 docs/attendance-payroll-automation-analysis.md
-src/main/resources/application.yml
 *.yml
+!src/main/resources/application.yml
 !.github/workflows/*.yml

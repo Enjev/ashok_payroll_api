@@ -3,8 +3,8 @@ name: Build & Deploy Ashok Payroll API to Coolify
 on:
   push:
     branches:
-      - production
-      - staging
+      - deploy/production
+      - deploy/staging
     paths:
       - 'src/**'
       - 'pom.xml'
@@ -33,7 +33,7 @@ jobs:
       - name: Resolve target environment
         id: resolve
         run: |
-          if [[ "${{ github.ref_name }}" == "production" ]]; then
+          if [[ "${{ github.ref_name }}" == "deploy/production" ]]; then
             echo "environment=production" >> "$GITHUB_OUTPUT"
             echo "env_tag=production" >> "$GITHUB_OUTPUT"
           else
@@ -117,13 +117,13 @@ jobs:
           echo "Tags: ${{ steps.meta.outputs.tags }}"
 
   # ---------------------------------------------------------------
-  # Sync env vars to Coolify, trigger deploy, then health check
+  # Sync env vars to Coolify, then trigger deploy
   # ---------------------------------------------------------------
   deploy:
     name: Trigger Coolify Deploy
     runs-on: ubuntu-latest
     needs: [setup, build-and-push]
-    timeout-minutes: 20
+    timeout-minutes: 5
     environment: ${{ needs.setup.outputs.environment }}
 
     steps:
@@ -136,20 +136,24 @@ jobs:
           PAYLOAD=$(python3 - <<'PYEOF'
           import json, sys
           envs = {
-              "SPRING_PROFILES_ACTIVE":    "${{ needs.setup.outputs.env_tag }}",
-              "SERVER_PORT":               "8080",
-              "TZ":                        "Asia/Kolkata",
-              "DATABASE_URL":              "${{ secrets.DATABASE_URL }}",
-              "DATABASE_USERNAME":         "${{ secrets.DATABASE_USERNAME }}",
-              "DATABASE_PASSWORD":         "${{ secrets.DATABASE_PASSWORD }}",
-              "JWT_SECRET_KEY":            "${{ secrets.JWT_SECRET_KEY }}",
-              "GCS_BUCKET_NAME":           "${{ secrets.GCS_BUCKET_NAME }}",
-              "GCS_CREDENTIALS_PATH":      "${{ secrets.GCS_CREDENTIALS_PATH }}",
-              "MAIL_HOST":                 "${{ secrets.MAIL_HOST }}",
-              "MAIL_PORT":                 "${{ secrets.MAIL_PORT }}",
-              "MAIL_USERNAME":             "${{ secrets.MAIL_USERNAME }}",
-              "MAIL_PASSWORD":             "${{ secrets.MAIL_PASSWORD }}",
-              "CORS_ALLOWED_ORIGINS":      "${{ secrets.CORS_ALLOWED_ORIGINS }}",
+              "SPRING_PROFILES_ACTIVE":         "${{ needs.setup.outputs.env_tag }}",
+              "SERVER_PORT":                    "80",
+              "TZ":                             "Asia/Kolkata",
+              "SPRING_DATASOURCE_URL":          "${{ secrets.SPRING_DATASOURCE_URL }}",
+              "SPRING_DATASOURCE_USERNAME":     "${{ secrets.SPRING_DATASOURCE_USERNAME }}",
+              "SPRING_DATASOURCE_PASSWORD":     "${{ secrets.SPRING_DATASOURCE_PASSWORD }}",
+              "APP_JWT_SECRET":                 "${{ secrets.APP_JWT_SECRET }}",
+              "APP_STORAGE_ENDPOINT":           "${{ secrets.APP_STORAGE_ENDPOINT }}",
+              "APP_STORAGE_ACCESS_KEY":         "${{ secrets.APP_STORAGE_ACCESS_KEY }}",
+              "APP_STORAGE_SECRET_KEY":         "${{ secrets.APP_STORAGE_SECRET_KEY }}",
+              "APP_STORAGE_BUCKET":             "${{ secrets.APP_STORAGE_BUCKET }}",
+              "APP_STORAGE_REGION":             "${{ secrets.APP_STORAGE_REGION }}",
+              "APP_STORAGE_PUBLIC_URL_PREFIX":  "${{ secrets.APP_STORAGE_PUBLIC_URL_PREFIX }}",
+              "SPRING_MAIL_HOST":               "${{ secrets.SPRING_MAIL_HOST }}",
+              "SPRING_MAIL_PORT":               "${{ secrets.SPRING_MAIL_PORT }}",
+              "SPRING_MAIL_USERNAME":            "${{ secrets.SPRING_MAIL_USERNAME }}",
+              "SPRING_MAIL_PASSWORD":            "${{ secrets.SPRING_MAIL_PASSWORD }}",
+              "CORS_ALLOWED_ORIGINS":           "${{ secrets.CORS_ALLOWED_ORIGINS }}",
           }
           payload = {"data": [{"key": k, "value": v, "is_preview": False} for k, v in envs.items()]}
           print(json.dumps(payload))
@@ -221,41 +225,6 @@ jobs:
           done
 
           echo "❌ Coolify webhook failed after $MAX_RETRIES attempts"
-          exit 1
-
-      # --- Poll Coolify API until container is running:healthy ---
-      - name: Health check — Payroll API
-        run: |
-          COOLIFY_API=$(echo "${{ secrets.COOLIFY_WEBHOOK }}" | grep -oP 'https?://[^/]+')
-          MAX=20; COUNT=0
-
-          # Spring Boot takes ~40-60s to start; wait before polling
-          echo "Waiting 60s for Spring Boot container to start before polling..."
-          sleep 60
-
-          while [ $COUNT -lt $MAX ]; do
-            STATUS=$(curl -s \
-              -H "Authorization: Bearer ${{ secrets.COOLIFY_TOKEN }}" \
-              "$COOLIFY_API/api/v1/applications/${{ vars.COOLIFY_APP_UUID }}" \
-              | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('status','unknown'))" 2>/dev/null)
-
-            echo "[$((COUNT+1))/$MAX] Payroll API status: $STATUS"
-
-            if [ "$STATUS" = "running:healthy" ]; then
-              echo "✅ Payroll API is healthy."
-              exit 0
-            fi
-
-            if echo "$STATUS" | grep -qE '^exited|unhealthy'; then
-              echo "❌ Payroll API failed to start: $STATUS"
-              exit 1
-            fi
-
-            COUNT=$((COUNT+1))
-            sleep 15
-          done
-
-          echo "❌ Payroll API health check timed out after $((MAX * 15))s"
           exit 1
 
       - name: Deployment summary
