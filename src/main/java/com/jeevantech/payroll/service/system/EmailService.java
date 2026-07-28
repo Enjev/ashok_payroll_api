@@ -104,13 +104,17 @@ public class EmailService {
     public void sendApplicationConfirmationEmail(String toEmail, String applicantName, String jobTitle) {
         String subject = String.format("Application Received: %s - %s", jobTitle, appName);
         String body = String.format(
-            "Dear %s,\n\n" +
-            "Thank you for applying for the position of '%s' at %s.\n" +
-            "We have successfully received your job application.\n\n" +
-            "Status: APPLIED\n\n" +
-            "Our recruitment team will review your profile and contact you regarding the next steps.\n\n" +
-            "Best regards,\n" +
-            "Recruitment Team\n%s",
+            "<html><body style='font-family: Arial, sans-serif; color: #333;'>" +
+            "<div style='max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 5px;'>" +
+            "<h2 style='color: #0056b3;'>Application Received</h2>" +
+            "<p>Dear <strong>%s</strong>,</p>" +
+            "<p>Thank you for applying for the position of <strong>'%s'</strong> at %s.</p>" +
+            "<p>We have successfully received your job application.</p>" +
+            "<p style='background-color: #f8f9fa; padding: 10px; border-left: 4px solid #0056b3;'>" +
+            "<strong>Status:</strong> APPLIED</p>" +
+            "<p>Our recruitment team will review your profile and contact you regarding the next steps.</p>" +
+            "<br/><p>Best regards,<br/><strong>Recruitment Team</strong><br/>%s</p>" +
+            "</div></body></html>",
             applicantName != null ? applicantName : "Applicant",
             jobTitle != null ? jobTitle : "Role",
             appName,
@@ -122,26 +126,54 @@ public class EmailService {
     /**
      * Send Interview Assignment email notification when candidate is assigned to an interview round.
      */
-    public void sendInterviewAssignedEmail(String toEmail, String applicantName, String jobTitle, String interviewName, Integer roundNum, String scheduleDate) {
+    public void sendInterviewAssignedEmail(String toEmail, String applicantName, String jobTitle, String interviewName, Integer roundNum, String scheduleInfo) {
         String subject = String.format("Interview Scheduled: %s - %s", jobTitle, appName);
         String body = String.format(
-            "Dear %s,\n\n" +
-            "We are pleased to inform you that you have been scheduled for an interview for the position of '%s' at %s.\n\n" +
-            "Interview Details:\n" +
-            "- Job Title: %s\n" +
-            "- Interview Setup: %s\n" +
-            "- Round: Round %d\n" +
-            "- Schedule Date / Time: %s\n\n" +
-            "Please ensure you are prepared and available for your scheduled round.\n\n" +
-            "Best regards,\n" +
-            "Recruitment & Interview Panel\n%s",
+            "<html><body style='font-family: Arial, sans-serif; color: #333;'>" +
+            "<div style='max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 5px;'>" +
+            "<h2 style='color: #0056b3;'>Interview Scheduled</h2>" +
+            "<p>Dear <strong>%s</strong>,</p>" +
+            "<p>We are pleased to inform you that you have been scheduled for an interview for the position of <strong>'%s'</strong> at %s.</p>" +
+            "<table style='width: 100%%; border-collapse: collapse; margin-top: 15px; margin-bottom: 15px;'>" +
+            "<tr><td style='padding: 8px; border: 1px solid #ddd;'><strong>Job Title</strong></td><td style='padding: 8px; border: 1px solid #ddd;'>%s</td></tr>" +
+            "<tr><td style='padding: 8px; border: 1px solid #ddd;'><strong>Interview Setup</strong></td><td style='padding: 8px; border: 1px solid #ddd;'>%s</td></tr>" +
+            "<tr><td style='padding: 8px; border: 1px solid #ddd;'><strong>Round</strong></td><td style='padding: 8px; border: 1px solid #ddd;'>Round %d</td></tr>" +
+            "<tr><td style='padding: 8px; border: 1px solid #ddd;'><strong>Schedule</strong></td><td style='padding: 8px; border: 1px solid #ddd;'>%s</td></tr>" +
+            "</table>" +
+            "<p>Please ensure you are prepared and available for your scheduled round.</p>" +
+            "<br/><p>Best regards,<br/><strong>Recruitment & Interview Panel</strong><br/>%s</p>" +
+            "</div></body></html>",
             applicantName != null ? applicantName : "Applicant",
             jobTitle != null ? jobTitle : "Position",
             appName,
             jobTitle != null ? jobTitle : "Position",
             interviewName != null ? interviewName : "Standard Interview",
             roundNum != null ? roundNum : 1,
-            scheduleDate != null && !scheduleDate.trim().isEmpty() ? scheduleDate : "To be communicated",
+            scheduleInfo != null && !scheduleInfo.trim().isEmpty() ? scheduleInfo : "To be communicated",
+            appName
+        );
+        sendFormSubmitEmail(toEmail, subject, body, applicantName);
+    }
+
+    /**
+     * Send Interview Completed email notification.
+     */
+    public void sendInterviewCompletedEmail(String toEmail, String applicantName, String jobTitle) {
+        String subject = String.format("Interview Process Completed: %s - %s", jobTitle, appName);
+        String body = String.format(
+            "<html><body style='font-family: Arial, sans-serif; color: #333;'>" +
+            "<div style='max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 5px;'>" +
+            "<h2 style='color: #0056b3;'>Interview Process Completed</h2>" +
+            "<p>Dear <strong>%s</strong>,</p>" +
+            "<p>You have successfully completed all rounds of your interview for the position of <strong>'%s'</strong> at %s.</p>" +
+            "<p>Our team is currently reviewing all candidates.</p>" +
+            "<p style='background-color: #e9ecef; padding: 10px; border-left: 4px solid #6c757d;'>" +
+            "We will be in touch with our decision.</p>" +
+            "<br/><p>Best regards,<br/><strong>Recruitment Team</strong><br/>%s</p>" +
+            "</div></body></html>",
+            applicantName != null ? applicantName : "Applicant",
+            jobTitle != null ? jobTitle : "Role",
+            appName,
             appName
         );
         sendFormSubmitEmail(toEmail, subject, body, applicantName);
@@ -153,15 +185,19 @@ public class EmailService {
     public void sendJobOfferEmail(String toEmail, String applicantName, String jobTitle, String salary, String joiningDate) {
         String subject = String.format("Job Offer Extended: %s - %s", jobTitle, appName);
         String body = String.format(
-            "Dear %s,\n\n" +
-            "Congratulations! We are delighted to extend a formal job offer for the position of '%s' at %s.\n\n" +
-            "Offer Details:\n" +
-            "- Position Offered: %s\n" +
-            "- Offered Salary (Annual): ₹%s\n" +
-            "- Date of Appointment / Joining: %s\n\n" +
-            "Please review your offer details. Our HR team will reach out with your official offer letter.\n\n" +
-            "Best regards,\n" +
-            "HR & Management Team\n%s",
+            "<html><body style='font-family: Arial, sans-serif; color: #333;'>" +
+            "<div style='max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 5px;'>" +
+            "<h2 style='color: #28a745;'>Job Offer Extended</h2>" +
+            "<p>Dear <strong>%s</strong>,</p>" +
+            "<p>Congratulations! We are delighted to extend a formal job offer for the position of <strong>'%s'</strong> at %s.</p>" +
+            "<table style='width: 100%%; border-collapse: collapse; margin-top: 15px; margin-bottom: 15px;'>" +
+            "<tr><td style='padding: 8px; border: 1px solid #ddd;'><strong>Position Offered</strong></td><td style='padding: 8px; border: 1px solid #ddd;'>%s</td></tr>" +
+            "<tr><td style='padding: 8px; border: 1px solid #ddd;'><strong>Offered Salary</strong></td><td style='padding: 8px; border: 1px solid #ddd;'>%s</td></tr>" +
+            "<tr><td style='padding: 8px; border: 1px solid #ddd;'><strong>Date of Joining</strong></td><td style='padding: 8px; border: 1px solid #ddd;'>%s</td></tr>" +
+            "</table>" +
+            "<p>Please review your offer details. Our HR team will reach out with your official offer letter.</p>" +
+            "<br/><p>Best regards,<br/><strong>HR & Management Team</strong><br/>%s</p>" +
+            "</div></body></html>",
             applicantName != null ? applicantName : "Applicant",
             jobTitle != null ? jobTitle : "Position",
             appName,
@@ -177,20 +213,26 @@ public class EmailService {
      * Send Selection & Hired email notification when applicant is officially hired/selected.
      */
     public void sendHiredSelectedEmail(String toEmail, String applicantName, String jobTitle, String joiningDate) {
-        String subject = String.format("Congratulations! You are Selected & Hired for %s - %s", jobTitle, appName);
+        String subject = String.format("Congratulations! You are Selected for %s - %s", jobTitle, appName);
         String body = String.format(
-            "Dear %s,\n\n" +
-            "We are thrilled to officially welcome you to %s! You have successfully been Selected & Hired for the role of '%s'.\n\n" +
-            "Selection Status: SELECTED & HIRED\n" +
-            "Date of Joining: %s\n\n" +
-            "Next Steps:\n" +
-            "1. Complete your employee onboarding document submission.\n" +
-            "2. Report on your joining date as scheduled.\n\n" +
-            "We are excited to have you join our team and look forward to your contributions!\n\n" +
-            "Best regards,\n" +
-            "HR & Management Team\n%s",
-            applicantName != null ? applicantName : "Applicant",
+            "<html><body style='font-family: Arial, sans-serif; color: #333;'>" +
+            "<div style='max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 5px;'>" +
+            "<h2 style='color: #28a745;'>Welcome to %s!</h2>" +
+            "<p>Dear <strong>%s</strong>,</p>" +
+            "<p>We are thrilled to officially welcome you! You have successfully been Selected & Hired for the role of <strong>'%s'</strong>.</p>" +
+            "<p style='background-color: #d4edda; color: #155724; padding: 10px; border-left: 4px solid #28a745;'>" +
+            "<strong>Selection Status:</strong> SELECTED & HIRED<br/>" +
+            "<strong>Date of Joining:</strong> %s</p>" +
+            "<h3>Next Steps:</h3>" +
+            "<ol>" +
+            "<li>Complete your employee onboarding document submission.</li>" +
+            "<li>Report on your joining date as scheduled.</li>" +
+            "</ol>" +
+            "<p>We are excited to have you join our team and look forward to your contributions!</p>" +
+            "<br/><p>Best regards,<br/><strong>HR & Management Team</strong><br/>%s</p>" +
+            "</div></body></html>",
             appName,
+            applicantName != null ? applicantName : "Applicant",
             jobTitle != null ? jobTitle : "Position",
             joiningDate != null && !joiningDate.trim().isEmpty() ? joiningDate : "To be finalized",
             appName
@@ -204,13 +246,17 @@ public class EmailService {
     public void sendApplicantStatusUpdateEmail(String toEmail, String applicantName, String jobTitle, String status, String remarks) {
         String subject = String.format("Application Status Update: %s (%s)", jobTitle, status);
         String body = String.format(
-            "Dear %s,\n\n" +
-            "Your application status for the position '%s' has been updated.\n\n" +
-            "New Status: %s\n" +
-            "Notes / Remarks: %s\n\n" +
-            "If you have any questions, please feel free to reach out to our HR department.\n\n" +
-            "Best regards,\n" +
-            "Recruitment & HR Team\n%s",
+            "<html><body style='font-family: Arial, sans-serif; color: #333;'>" +
+            "<div style='max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 5px;'>" +
+            "<h2 style='color: #17a2b8;'>Application Status Update</h2>" +
+            "<p>Dear <strong>%s</strong>,</p>" +
+            "<p>Your application status for the position <strong>'%s'</strong> has been updated.</p>" +
+            "<p style='background-color: #e9ecef; padding: 10px; border-left: 4px solid #17a2b8;'>" +
+            "<strong>New Status:</strong> %s<br/>" +
+            "<strong>Notes / Remarks:</strong> %s</p>" +
+            "<p>If you have any questions, please feel free to reach out to our HR department.</p>" +
+            "<br/><p>Best regards,<br/><strong>Recruitment & HR Team</strong><br/>%s</p>" +
+            "</div></body></html>",
             applicantName != null ? applicantName : "Applicant",
             jobTitle != null ? jobTitle : "Role",
             status,
@@ -227,11 +273,21 @@ public class EmailService {
         String resetLink = String.format("%s/reset-password?token=%s", frontendUrl, token);
         String subject = "Password Reset Request - " + appName;
         String body = String.format(
-            "Hello %s,\n\nWe received a request to reset your password for your %s account.\n\nReset Link: %s\n\nThis link will expire in 15 minutes.",
-            username, appName, resetLink
+            "<html><body style='font-family: Arial, sans-serif; color: #333;'>" +
+            "<div style='max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 5px;'>" +
+            "<h2 style='color: #dc3545;'>Password Reset Request</h2>" +
+            "<p>Hello <strong>%s</strong>,</p>" +
+            "<p>We received a request to reset your password for your %s account.</p>" +
+            "<p><a href='%s' style='display: inline-block; padding: 10px 20px; background-color: #007bff; color: white; text-decoration: none; border-radius: 5px;'>Reset Password</a></p>" +
+            "<p>If the button doesn't work, copy and paste this link into your browser:<br/><a href='%s'>%s</a></p>" +
+            "<p style='color: #dc3545; font-size: 0.9em;'>This link will expire in 15 minutes.</p>" +
+            "<br/><p>Best regards,<br/><strong>%s Support Team</strong></p>" +
+            "</div></body></html>",
+            username, appName, resetLink, resetLink, resetLink, appName
         );
         sendFormSubmitEmail(toEmail, subject, body, username);
     }
+
 
 }
 
