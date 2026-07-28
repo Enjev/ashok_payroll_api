@@ -263,10 +263,11 @@ public class SalaryAssignmentService {
         assignmentRepository.findFirstByEmployee_EmpNoAndStatusAndEffectiveToIsNull(entity.getEmployee().getEmpNo(), "ACTIVE")
                 .filter(other -> !Objects.equals(other.getId(), id))
                 .ifPresent(open -> {
-                    if (!entity.getEffectiveDate().isBefore(open.getEffectiveDate())) {
-                        open.setEffectiveTo(entity.getEffectiveDate().minusDays(1));
-                        assignmentRepository.saveAndFlush(open);
+                    if (entity.getEffectiveDate().isBefore(open.getEffectiveDate()) || entity.getEffectiveDate().equals(open.getEffectiveDate())) {
+                        throw new ValidationException("Cannot approve a salary assignment with an effective date on or before the current active assignment (" + open.getEffectiveDate() + ").");
                     }
+                    open.setEffectiveTo(entity.getEffectiveDate().minusDays(1));
+                    assignmentRepository.saveAndFlush(open);
                 });
         SecurityUtils.currentEmpNo().map(empMasterRepository::getReferenceById).ifPresent(entity::setApprovedBy);
         entity.setApprovedAt(LocalDateTime.now());
@@ -320,8 +321,8 @@ public class SalaryAssignmentService {
                 continue;
             }
 
-            if (row.getEffectiveDate().equals(effectiveDate)) {
-                throw new ValidationException("A salary assignment already exists for this employee on the selected effective date (" + effectiveDate + "). Please choose a different date.");
+            if (row.getEffectiveDate().equals(effectiveDate) && !"REJECTED".equals(row.getStatus())) {
+                throw new ValidationException("An active or pending salary assignment already exists for this employee on the selected effective date (" + effectiveDate + "). Please choose a different date.");
             }
             if ("REJECTED".equals(row.getStatus()) || "PENDING_APPROVAL".equals(row.getStatus())) {
                 continue;

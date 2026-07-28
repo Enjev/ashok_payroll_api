@@ -11,7 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "emp_payslip")
+@Table(name = "emp_payslip",
+       uniqueConstraints = @UniqueConstraint(name = "uq_payslip_emp_month", columnNames = {"emp_no", "pay_month"}))
 @Getter
 @Setter
 @NoArgsConstructor
