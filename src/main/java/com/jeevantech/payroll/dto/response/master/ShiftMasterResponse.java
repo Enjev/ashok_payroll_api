@@ -53,26 +53,18 @@ public class ShiftMasterResponse {
     @Schema(description = "Minutes before shift start time that punch-in is allowed. Null = no restriction.", example = "30")
     private Integer earlyInMins;
 
-    @Schema(description = "Minutes before shift end time that punch-out is allowed. Null = no restriction.", example = "15")
-    private Integer earlyOutMins;
-
-    // Legacy fields
-    @JsonFormat(pattern = "HH:mm", shape = JsonFormat.Shape.STRING)
-    @Schema(type = "string", pattern = "HH:mm", example = "09:30")
-    private LocalTime inPunchTime;
-
-    @JsonFormat(pattern = "HH:mm", shape = JsonFormat.Shape.STRING)
-    @Schema(type = "string", pattern = "HH:mm", example = "18:30")
-    private LocalTime outPunchTime;
-
-    @Schema(description = "Shift duration in minutes (legacy)", example = "540")
-    private Integer shiftInMinutes;
+    @Schema(description = "Minutes after shift end time that punch-out is allowed. Null = no restriction.", example = "60")
+    private Integer lateOutMins;
 
     @Schema(description = "Legacy status field", example = "1")
     private Integer status;
 
     @Schema(description = "Active status", example = "true")
     private Boolean isActive;
+
+    @Schema(description = "True if the shift ends on the next day", example = "false")
+    private Boolean isNextDay;
+
 
     private String createdBy;
     private LocalDateTime createdDateTime;

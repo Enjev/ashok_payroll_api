@@ -15,11 +15,11 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
     @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.effectiveFrom <= :date AND (ema.effectiveTo IS NULL OR ema.effectiveTo >= :date)")
     List<EmpMachineAssignment> findActiveAssignmentsForDate(@Param("date") LocalDate date);
 
-    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.effectiveFrom <= :date AND (ema.effectiveTo IS NULL OR ema.effectiveTo >= :date) AND (ema.performance IS NULL OR ema.performance = '')")
-    List<EmpMachineAssignment> findPendingPerformanceAssignmentsForDate(@Param("date") LocalDate date);
+    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE (ema.performance IS NULL OR ema.performance = '')")
+    List<EmpMachineAssignment> findAllPendingPerformanceAssignments();
 
-    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.effectiveFrom <= :date AND (ema.effectiveTo IS NULL OR ema.effectiveTo >= :date) AND ema.performance IS NOT NULL AND ema.performance != ''")
-    List<EmpMachineAssignment> findCompletedAssignmentsForDate(@Param("date") LocalDate date);
+    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.performance IS NOT NULL AND ema.performance != '' AND ema.updatedDateTime >= :cutoffTime")
+    List<EmpMachineAssignment> findCompletedAssignmentsSince(@Param("cutoffTime") java.time.LocalDateTime cutoffTime);
 
     @Query(value = "SELECT e.emp_no as empNo, " +
             "CONCAT(e.first_name, ' ', e.last_name) as empName, " +
