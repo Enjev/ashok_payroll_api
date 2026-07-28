@@ -26,7 +26,7 @@ public class EmpMachineAssignmentService {
     private final MasterJobDetailRepository jobDetailRepository;
 
 
-    public List<MachineAssignmentResponse> getUnassignedEmployees(LocalDate date, Integer branchId, Integer departmentId, Integer designationId) {
+    public List<MachineAssignmentResponse> getUnassignedEmployees(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
         List<Object[]> results = repository.findPunchedInEmployeesForDate(date);
         List<EmpMachineAssignment> assigned = repository.findActiveAssignmentsForDate(date);
         
@@ -44,11 +44,13 @@ public class EmpMachineAssignmentService {
                 Integer rowDesignationId = row.length > 13 && row[13] != null ? ((Number) row[13]).intValue() : null;
                 String rowDesignationName = row.length > 14 && row[14] != null ? (String) row[14] : null;
                 Integer rowDepartmentId = row.length > 15 && row[15] != null ? ((Number) row[15]).intValue() : null;
+                Integer rowShiftId = row.length > 8 && row[8] != null ? ((Number) row[8]).intValue() : null;
 
                 // Apply filtering
                 if (branchId != null && !branchId.equals(rowBranchId)) continue;
                 if (departmentId != null && !departmentId.equals(rowDepartmentId)) continue;
                 if (designationId != null && !designationId.equals(rowDesignationId)) continue;
+                if (shiftId != null && !shiftId.equals(rowShiftId)) continue;
 
                 responses.add(MachineAssignmentResponse.builder()
                         .empNo((String) row[0])
@@ -74,24 +76,25 @@ public class EmpMachineAssignmentService {
     }
 
     @Transactional(readOnly = true)
-    public List<MachineAssignmentResponse> getPendingPerformanceAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId) {
+    public List<MachineAssignmentResponse> getPendingPerformanceAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
         List<EmpMachineAssignment> assignments = repository.findPendingPerformanceAssignmentsForDate(date);
         List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, date);
-        return filterAssignments(responses, branchId, departmentId, designationId);
+        return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
     }
 
     @Transactional(readOnly = true)
-    public List<MachineAssignmentResponse> getCompletedAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId) {
+    public List<MachineAssignmentResponse> getCompletedAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
         List<EmpMachineAssignment> assignments = repository.findCompletedAssignmentsForDate(date);
         List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, date);
-        return filterAssignments(responses, branchId, departmentId, designationId);
+        return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
     }
 
-    private List<MachineAssignmentResponse> filterAssignments(List<MachineAssignmentResponse> list, Integer branchId, Integer departmentId, Integer designationId) {
+    private List<MachineAssignmentResponse> filterAssignments(List<MachineAssignmentResponse> list, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
         return list.stream().filter(item -> {
             if (branchId != null && !branchId.equals(item.getBranchId())) return false;
             if (departmentId != null && !departmentId.equals(item.getDepartmentId())) return false;
             if (designationId != null && !designationId.equals(item.getDesignationId())) return false;
+            if (shiftId != null && !shiftId.equals(item.getShiftId())) return false;
             return true;
         }).collect(Collectors.toList());
     }
@@ -113,6 +116,11 @@ public class EmpMachineAssignmentService {
                 response.setDisplayJobDesc((String) details[6]);
                 if (details.length > 7 && details[7] != null) {
                     response.setShiftName((String) details[7]);
+                }
+                if (details.length > 8 && details[8] != null) {
+                    if (response.getShiftId() == null) {
+                        response.setShiftId(((Number) details[8]).intValue());
+                    }
                 }
                 if (details.length > 9 && details[9] != null) {
                     response.setPunchInTime(details[9].toString());
