@@ -77,14 +77,15 @@ public class EmpMachineAssignmentService {
 
     @Transactional(readOnly = true)
     public List<MachineAssignmentResponse> getPendingPerformanceAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
-        List<EmpMachineAssignment> assignments = repository.findPendingPerformanceAssignmentsForDate(date);
+        List<EmpMachineAssignment> assignments = repository.findAllPendingPerformanceAssignments();
         List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, date);
         return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
     }
 
     @Transactional(readOnly = true)
     public List<MachineAssignmentResponse> getCompletedAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
-        List<EmpMachineAssignment> assignments = repository.findCompletedAssignmentsForDate(date);
+        java.time.LocalDateTime cutoffTime = java.time.LocalDateTime.now().minusHours(12);
+        List<EmpMachineAssignment> assignments = repository.findCompletedAssignmentsSince(cutoffTime);
         List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, date);
         return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
     }
@@ -184,10 +185,19 @@ public class EmpMachineAssignmentService {
 
     @Transactional
     public void deleteAssignment(Long id) {
-        if (!repository.existsById(id)) {
-            throw new ResourceNotFoundException("EmpMachineAssignment", "id", id);
+        EmpMachineAssignment assignment = repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("EmpMachineAssignment", "id", id));
+                
+        if (assignment.getPerformance() != null && !assignment.getPerformance().trim().isEmpty()) {
+            // If performance is logged (Tab 3), revert it to pending (Tab 2) by clearing the fields
+            assignment.setPerformance(null);
+            assignment.setEfficiencyText(null);
+            assignment.setWorkHours(null);
+            repository.save(assignment);
+        } else {
+            // If performance is NOT logged (Tab 2), hard delete the assignment completely (reverts to Tab 1)
+            repository.deleteById(id);
         }
-        repository.deleteById(id);
     }
 
     private MachineAssignmentResponse mapToResponse(EmpMachineAssignment assignment) {

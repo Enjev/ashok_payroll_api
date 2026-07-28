@@ -66,24 +66,9 @@ public class ShiftMasterRequest {
     @Schema(description = "Minutes before shift start time that punch-in is allowed. Null means no restriction.", example = "30")
     private Integer earlyInMins;
 
-    @Min(value = 0, message = "Early out minutes cannot be negative")
-    @Schema(description = "Minutes before shift end time that punch-out is allowed. Null means no restriction.", example = "15")
-    private Integer earlyOutMins;
-
-    // Legacy fields for backward compatibility
-    @JsonFormat(pattern = "HH:mm", shape = JsonFormat.Shape.STRING)
-    @NotNull(message = "In punch time is required")
-    @Schema(type = "string", pattern = "HH:mm", example = "09:30", description = "Legacy: In punch time")
-    private LocalTime inPunchTime;
-
-    @JsonFormat(pattern = "HH:mm", shape = JsonFormat.Shape.STRING)
-    @NotNull(message = "Out punch time is required")
-    @Schema(type = "string", pattern = "HH:mm", example = "18:30", description = "Legacy: Out punch time")
-    private LocalTime outPunchTime;
-
-    @NotNull(message = "Shift duration is required")
-    @Schema(description = "Shift duration in minutes (legacy)", example = "540")
-    private Integer shiftInMinutes;
+    @Min(value = 0, message = "Late out minutes cannot be negative")
+    @Schema(description = "Minutes after shift end time that punch-out is allowed. Null means no restriction.", example = "60")
+    private Integer lateOutMins;
 
     @Schema(description = "Legacy status field", example = "1")
     private Integer status;
@@ -91,4 +76,8 @@ public class ShiftMasterRequest {
     @Schema(description = "Active status", example = "true")
     @Builder.Default
     private Boolean isActive = true;
+
+    @Schema(description = "True if the shift ends on the next day", example = "false")
+    @Builder.Default
+    private Boolean isNextDay = false;
 }

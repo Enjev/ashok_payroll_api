@@ -63,12 +63,8 @@ public interface MasterDataMapper {
     List<ShiftMasterResponse> toShiftResponseList(List<MasterShift> entities);
 
     @Mapping(target = "shiftId", ignore = true)
-    @Mapping(target = "inPunchTime", ignore = true)
     @Mapping(target = "graceInTime", ignore = true)
-    @Mapping(target = "outPunchTime", ignore = true)
     @Mapping(target = "graceOutTime", ignore = true)
-    @Mapping(target = "shiftInMinutes", ignore = true)
-    @Mapping(target = "status", ignore = true)
     MasterShift toShiftEntity(ShiftMasterRequest request);
 
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)

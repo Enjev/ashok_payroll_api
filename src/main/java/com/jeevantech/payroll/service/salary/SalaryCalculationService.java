@@ -2,6 +2,7 @@ package com.jeevantech.payroll.service.salary;
 
 import com.jeevantech.payroll.dto.request.salary.SalaryCalculationRequest;
 import com.jeevantech.payroll.dto.response.salary.SalaryPreviewResponse;
+import com.jeevantech.payroll.entity.employee.EmpExitDetail;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.master.BenefitsNorms;
 import com.jeevantech.payroll.entity.master.MasterSalaryStructure;
@@ -11,6 +12,7 @@ import com.jeevantech.payroll.entity.salary.EmpSalaryAssignment;
 import com.jeevantech.payroll.entity.salary.EmpAllowanceDeduction;
 import com.jeevantech.payroll.entity.salary.SalaryAssignmentVariable;
 import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
+import com.jeevantech.payroll.repository.employee.EmpExitDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.master.BenefitsNormsRepository;
 import com.jeevantech.payroll.repository.salary.EmpPayslipRepository;
@@ -45,6 +47,7 @@ public class SalaryCalculationService {
     private final EmpAllowanceDeductionRepository allowanceDeductionRepository;
     private final BenefitsNormsRepository benefitsNormsRepository;
     private final EmpPayslipRepository payslipRepository;
+    private final EmpExitDetailRepository exitDetailRepository;
 
     public List<SalaryPreviewResponse> calculatePreview(SalaryCalculationRequest request) {
         List<SalaryPreviewResponse> responses = new ArrayList<>();
@@ -62,6 +65,30 @@ public class SalaryCalculationService {
             if (empOpt.isEmpty()) continue;
             EmpMaster emp = empOpt.get();
 
+            // Calculate employee-specific working days based on DOJ and Exit Date
+            LocalDate doj = emp.getJobDetail() != null ? emp.getJobDetail().getDateOfJoining() : null;
+            LocalDate startDate = yearMonth.atDay(1);
+            LocalDate endDate = yearMonth.atEndOfMonth();
+            
+            if (doj != null && doj.isAfter(startDate)) {
+                startDate = doj;
+            }
+
+            List<EmpExitDetail> exitDetails = exitDetailRepository.findByEmployeeEmpNoAndStatus(empNo, "APPROVED");
+            if (!exitDetails.isEmpty()) {
+                LocalDate exitDate = exitDetails.get(0).getLastWorkingDay();
+                if (exitDate != null && exitDate.isBefore(endDate)) {
+                    endDate = exitDate;
+                }
+            }
+            
+            int maxCalendarDays = calendarDays;
+            if (startDate.isAfter(endDate) || startDate.isAfter(yearMonth.atEndOfMonth()) || endDate.isBefore(yearMonth.atDay(1))) {
+                maxCalendarDays = 0;
+            } else if (startDate.isAfter(yearMonth.atDay(1)) || endDate.isBefore(yearMonth.atEndOfMonth())) {
+                maxCalendarDays = (int) java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate) + 1;
+            }
+
             // Attendance Data
             List<EmpAttendDailySummary> dailySummaries = attendDailySummaryRepository
                     .findByEmployeeAndMonth(empNo, year, month);
@@ -71,6 +98,9 @@ public class SalaryCalculationService {
             BigDecimal explicitLopDays = BigDecimal.ZERO;
             List<SalaryPreviewResponse.LopDetail> lopDetails = new ArrayList<>();
             for (EmpAttendDailySummary summary : dailySummaries) {
+                if (summary.getAttendDate() != null && summary.getAttendDate().isBefore(startDate)) {
+                    continue;
+                }
                 if ("WEEK_OFF".equalsIgnoreCase(summary.getStatus())) {
                     weekOffs++;
                     continue;
@@ -98,8 +128,7 @@ public class SalaryCalculationService {
                 }
             }
 
-            // Calculate employee-specific working days
-            int workingDaysInMonth = calendarDays - weekOffs - holidays;
+            int workingDaysInMonth = maxCalendarDays - weekOffs - holidays;
             if (workingDaysInMonth < 0) workingDaysInMonth = 0;
 
             // Unmarked days or missing timesheets are assumed to be paid days in standard monthly payroll
@@ -108,8 +137,6 @@ public class SalaryCalculationService {
             BigDecimal lopDays = explicitLopDays;
 
             // Overtime Data
-            LocalDate startDate = yearMonth.atDay(1);
-            LocalDate endDate = yearMonth.atEndOfMonth();
             Integer otMinutes = overtimeRepository.sumApprovedOvertimeMinutes(empNo, startDate, endDate);
             BigDecimal overtimeHours = BigDecimal.ZERO;
             if (otMinutes != null && otMinutes > 0) {
@@ -118,7 +145,7 @@ public class SalaryCalculationService {
 
             // Salary Details
             Optional<EmpSalaryAssignment> assignmentOpt = salaryAssignmentRepository
-                    .findFirstByEmployee_EmpNoAndEffectiveToIsNull(empNo);
+                    .findFirstByEmployee_EmpNoAndStatusAndEffectiveToIsNull(empNo, "ACTIVE");
             
             if (assignmentOpt.isEmpty()) continue;
             EmpSalaryAssignment assignment = assignmentOpt.get();
@@ -130,20 +157,29 @@ public class SalaryCalculationService {
             BigDecimal baseSpecial = BigDecimal.ZERO;
             BigDecimal otBaseAmount = BigDecimal.ZERO;
             
+            BigDecimal baseGross = BigDecimal.ZERO;
+            java.util.Map<String, BigDecimal> dynamicEarningsMap = new java.util.HashMap<>();
+            
             if (assignment.getVariables() != null && !assignment.getVariables().isEmpty()) {
                 for (SalaryAssignmentVariable v : assignment.getVariables()) {
                     if (v.getVariable() != null) {
                         String varName = v.getVariable().getVariableName();
+                        BigDecimal calcValue = v.getCalculatedAmount();
+                        
                         if ("Basic".equalsIgnoreCase(varName)) {
-                            baseBasic = baseBasic.add(v.getCalculatedAmount());
+                            baseBasic = baseBasic.add(calcValue);
                         } else if ("HRA".equalsIgnoreCase(varName)) {
-                            baseHra = baseHra.add(v.getCalculatedAmount());
+                            baseHra = baseHra.add(calcValue);
                         } else if ("Special Allowance".equalsIgnoreCase(varName)) {
-                            baseSpecial = baseSpecial.add(v.getCalculatedAmount());
+                            baseSpecial = baseSpecial.add(calcValue);
                         }
                         
-                        if (Boolean.TRUE.equals(v.getVariable().getOt())) {
-                            otBaseAmount = otBaseAmount.add(v.getCalculatedAmount());
+                        if (v.getVariable().getType() != null && v.getVariable().getType() == 0) {
+                            baseGross = baseGross.add(calcValue);
+                            dynamicEarningsMap.put(varName, calcValue);
+                            if (Boolean.TRUE.equals(v.getVariable().getOt())) {
+                                otBaseAmount = otBaseAmount.add(calcValue);
+                            }
                         }
                     }
                 }
@@ -164,22 +200,29 @@ public class SalaryCalculationService {
                             baseSpecial = baseSpecial.add(calcValue);
                         }
                         
-                        if (Boolean.TRUE.equals(structure.getVariable().getOt())) {
-                            otBaseAmount = otBaseAmount.add(calcValue);
+                        if (structure.getVariable().getType() != null && structure.getVariable().getType() == 0) {
+                            baseGross = baseGross.add(calcValue);
+                            dynamicEarningsMap.put(varName, calcValue);
+                            if (Boolean.TRUE.equals(structure.getVariable().getOt())) {
+                                otBaseAmount = otBaseAmount.add(calcValue);
+                            }
                         }
                     }
                 }
             }
 
             // Prorate logic
-            BigDecimal prorationFactor = paidDays.divide(new BigDecimal(workingDaysInMonth), 4, RoundingMode.HALF_UP);
+            BigDecimal prorationFactor = workingDaysInMonth > 0 ? paidDays.divide(new BigDecimal(workingDaysInMonth), 4, RoundingMode.HALF_UP) : BigDecimal.ZERO;
             BigDecimal calcBasic = baseBasic.multiply(prorationFactor).setScale(2, RoundingMode.HALF_UP);
             BigDecimal calcHra = baseHra.multiply(prorationFactor).setScale(2, RoundingMode.HALF_UP);
             BigDecimal calcSpecial = baseSpecial.multiply(prorationFactor).setScale(2, RoundingMode.HALF_UP);
             
-            BigDecimal grossSalary = calcBasic.add(calcHra).add(calcSpecial);
-
-            BigDecimal baseGross = baseBasic.add(baseHra).add(baseSpecial);
+            java.util.Map<String, BigDecimal> proratedDynamicEarnings = new java.util.HashMap<>();
+            for (java.util.Map.Entry<String, BigDecimal> entry : dynamicEarningsMap.entrySet()) {
+                proratedDynamicEarnings.put(entry.getKey(), entry.getValue().multiply(prorationFactor).setScale(2, RoundingMode.HALF_UP));
+            }
+            
+            BigDecimal grossSalary = baseGross.multiply(prorationFactor).setScale(2, RoundingMode.HALF_UP);
             
             // Overtime Pay Calculation
             BigDecimal overtimePay = BigDecimal.ZERO;
@@ -245,8 +288,7 @@ public class SalaryCalculationService {
             BigDecimal netSalary = grossSalary.subtract(totalDeductions);
             
             // Unprorated LOP deduction representation for UI
-            BigDecimal fullGross = baseBasic.add(baseHra).add(baseSpecial);
-            BigDecimal lopDeductionAmount = fullGross.subtract(grossSalary);
+            BigDecimal lopDeductionAmount = baseGross.subtract(grossSalary);
 
             SalaryPreviewResponse.Breakdown breakdown = SalaryPreviewResponse.Breakdown.builder()
                     .basic(calcBasic)
@@ -260,6 +302,7 @@ public class SalaryCalculationService {
                     .lopDeduction(lopDeductionAmount)
                     .customAllowances(customAllowanceTotal)
                     .customDeductions(customDeductionTotal)
+                    .dynamicEarnings(proratedDynamicEarnings)
                     .build();
 
             responses.add(SalaryPreviewResponse.builder()
@@ -317,9 +360,11 @@ public class SalaryCalculationService {
                     .build();
 
             // Attach lines
-            payslip.getLines().add(buildLine(payslip, "Basic", preview.getBreakdown().getBasic(), "EARNING"));
-            payslip.getLines().add(buildLine(payslip, "HRA", preview.getBreakdown().getHra(), "EARNING"));
-            payslip.getLines().add(buildLine(payslip, "Special Allowance", preview.getBreakdown().getSpecialAllowance(), "EARNING"));
+            if (preview.getBreakdown().getDynamicEarnings() != null) {
+                for (java.util.Map.Entry<String, BigDecimal> entry : preview.getBreakdown().getDynamicEarnings().entrySet()) {
+                    payslip.getLines().add(buildLine(payslip, entry.getKey(), entry.getValue(), "EARNING"));
+                }
+            }
             
             payslip.getLines().add(buildLine(payslip, "PF", preview.getBreakdown().getPfEmployee(), "DEDUCTION"));
             if (preview.getBreakdown().getEsiEmployee().compareTo(BigDecimal.ZERO) > 0) {
@@ -334,10 +379,6 @@ public class SalaryCalculationService {
             for (EmpAllowanceDeduction entry : customEntries) {
                 if (request.getPayMonth().equals(entry.getPayMonth())) {
                     payslip.getLines().add(buildLine(payslip, entry.getVariableName(), entry.getAmount(), entry.getVariableType()));
-                    
-                    // Mark as processed so it cannot be used again
-                    entry.setStatus("PROCESSED");
-                    allowanceDeductionRepository.save(entry);
                 }
             }
 

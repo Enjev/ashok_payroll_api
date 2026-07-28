@@ -1,0 +1,2 @@
+ALTER TABLE master_shift
+ADD COLUMN is_next_day BOOLEAN DEFAULT FALSE NOT NULL;

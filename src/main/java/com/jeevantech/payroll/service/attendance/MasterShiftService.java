@@ -5,6 +5,7 @@ import com.jeevantech.payroll.dto.response.master.ShiftMasterResponse;
 import com.jeevantech.payroll.entity.master.MasterShift;
 import com.jeevantech.payroll.exception.DuplicateResourceException;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.master.MasterShiftRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +34,32 @@ public class MasterShiftService {
 
         validateShiftTiming(request.getStartTime(), request.getEndTime());
 
+        int breakDuration = request.getBreakDurationMins() != null ? request.getBreakDurationMins() : 0;
+        
+        // Use a stable reference date (Jan 1, 2000) for safe cross-day calculation
+        java.time.LocalDate refDate = java.time.LocalDate.of(2000, 1, 1);
+        java.time.LocalDateTime startDateTime = java.time.LocalDateTime.of(refDate, request.getStartTime());
+        java.time.LocalDateTime endDateTime = java.time.LocalDateTime.of(refDate, request.getEndTime());
+        
+        if (request.getIsNextDay() != null && request.getIsNextDay()) {
+            endDateTime = endDateTime.plusDays(1);
+        } else if (startDateTime.isAfter(endDateTime)) {
+            // Fallback for legacy calls where isNextDay might not be explicitly passed
+            endDateTime = endDateTime.plusDays(1);
+        }
+        
+        long totalMinutes = java.time.Duration.between(startDateTime, endDateTime).toMinutes();
+        
+        if (totalMinutes <= 0 || totalMinutes > 1440) {
+            throw new ValidationException("Shift scheduled duration must be greater than 0 and cannot exceed 24 hours.");
+        }
+        if (breakDuration >= totalMinutes) {
+            throw new ValidationException("Break duration must be less than the scheduled shift duration.");
+        }
+        
+        int calculatedWorkDuration = (int) totalMinutes - breakDuration;
+        if (calculatedWorkDuration < 0) calculatedWorkDuration = 0;
+
         MasterShift shift = MasterShift.builder()
                 .shiftCode(request.getShiftCode())
                 .shiftName(request.getShiftName())
@@ -40,15 +67,13 @@ public class MasterShiftService {
                 .endTime(request.getEndTime())
                 .graceInTime(request.getGraceInTime())
                 .graceOutTime(request.getGraceOutTime())
-                .workDurationMins(request.getWorkDurationMins())
-                .breakDurationMins(request.getBreakDurationMins() != null ? request.getBreakDurationMins() : 0)
+                .workDurationMins(calculatedWorkDuration)
+                .breakDurationMins(breakDuration)
                 .earlyInMins(request.getEarlyInMins())
-                .earlyOutMins(request.getEarlyOutMins())
-                .inPunchTime(request.getInPunchTime())
-                .outPunchTime(request.getOutPunchTime())
-                .shiftInMinutes(request.getShiftInMinutes())
-                .status(request.getStatus())
+                .lateOutMins(request.getLateOutMins())
+                .status(request.getStatus() != null ? request.getStatus() : (request.getIsActive() != null && request.getIsActive() ? 1 : 0))
                 .isActive(request.getIsActive() != null ? request.getIsActive() : true)
+                .isNextDay(request.getIsNextDay() != null ? request.getIsNextDay() : false)
                 .build();
 
         shift = masterShiftRepository.save(shift);
@@ -77,19 +102,46 @@ public class MasterShiftService {
         shift.setEndTime(request.getEndTime());
         shift.setGraceInTime(request.getGraceInTime());
         shift.setGraceOutTime(request.getGraceOutTime());
-        if (request.getWorkDurationMins() != null) {
-            shift.setWorkDurationMins(request.getWorkDurationMins());
-        }
         if (request.getBreakDurationMins() != null) {
             shift.setBreakDurationMins(request.getBreakDurationMins());
         }
-        // earlyInMins / earlyOutMins — allow setting to null to clear the restriction
+        if (request.getIsNextDay() != null) {
+            shift.setIsNextDay(request.getIsNextDay());
+        }
+        
+        // Recalculate workDurationMins using a stable reference date
+        java.time.LocalDate refDate = java.time.LocalDate.of(2000, 1, 1);
+        java.time.LocalDateTime startDateTime = java.time.LocalDateTime.of(refDate, shift.getStartTime());
+        java.time.LocalDateTime endDateTime = java.time.LocalDateTime.of(refDate, shift.getEndTime());
+        
+        if (Boolean.TRUE.equals(shift.getIsNextDay())) {
+            endDateTime = endDateTime.plusDays(1);
+        } else if (startDateTime.isAfter(endDateTime)) {
+            // Fallback for legacy data
+            endDateTime = endDateTime.plusDays(1);
+        }
+        
+        long totalMinutes = java.time.Duration.between(startDateTime, endDateTime).toMinutes();
+        int breakDuration = shift.getBreakDurationMins() != null ? shift.getBreakDurationMins() : 0;
+        
+        if (totalMinutes <= 0 || totalMinutes > 1440) {
+            throw new ValidationException("Shift scheduled duration must be greater than 0 and cannot exceed 24 hours.");
+        }
+        if (breakDuration >= totalMinutes) {
+            throw new ValidationException("Break duration must be less than the scheduled shift duration.");
+        }
+        
+        int calculatedWorkDuration = (int) totalMinutes - breakDuration;
+        shift.setWorkDurationMins(Math.max(calculatedWorkDuration, 0));
+
+        // earlyInMins / lateOutMins — allow setting to null to clear the restriction
         shift.setEarlyInMins(request.getEarlyInMins());
-        shift.setEarlyOutMins(request.getEarlyOutMins());
-        shift.setInPunchTime(request.getInPunchTime());
-        shift.setOutPunchTime(request.getOutPunchTime());
-        shift.setShiftInMinutes(request.getShiftInMinutes());
-        shift.setStatus(request.getStatus());
+        shift.setLateOutMins(request.getLateOutMins());
+        if (request.getStatus() != null) {
+            shift.setStatus(request.getStatus());
+        } else if (request.getIsActive() != null) {
+            shift.setStatus(request.getIsActive() ? 1 : 0);
+        }
         if (request.getIsActive() != null) {
             // Validate deactivation if status is changing to inactive
             if (Boolean.FALSE.equals(request.getIsActive()) && Boolean.TRUE.equals(shift.getIsActive())) {
@@ -194,9 +246,7 @@ public class MasterShiftService {
     }
 
     private void validateShiftTiming(java.time.LocalTime startTime, java.time.LocalTime endTime) {
-        if (startTime != null && endTime != null && !startTime.isBefore(endTime)) {
-            throw new IllegalArgumentException("Shift start time must be before end time");
-        }
+        // Validation removed to allow Next Day shifts where startTime > endTime (e.g. 10 PM to 6 AM)
     }
 
     private ShiftMasterResponse mapToResponse(MasterShift shift) {
@@ -211,12 +261,10 @@ public class MasterShiftService {
                 .workDurationMins(shift.getWorkDurationMins())
                 .breakDurationMins(shift.getBreakDurationMins())
                 .earlyInMins(shift.getEarlyInMins())
-                .earlyOutMins(shift.getEarlyOutMins())
-                .inPunchTime(shift.getInPunchTime())
-                .outPunchTime(shift.getOutPunchTime())
-                .shiftInMinutes(shift.getShiftInMinutes())
+                .lateOutMins(shift.getLateOutMins())
                 .status(shift.getStatus())
                 .isActive(shift.getIsActive())
+                .isNextDay(shift.getIsNextDay())
                 .createdBy(shift.getCreatedBy())
                 .createdDateTime(shift.getCreatedDateTime())
                 .updatedBy(shift.getUpdatedBy())

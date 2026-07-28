@@ -6,6 +6,10 @@ import com.jeevantech.payroll.entity.salary.EmpPayslipLine;
 import com.jeevantech.payroll.entity.tams.EmpAttendMonthlySummary;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.salary.EmpPayslipRepository;
+import com.jeevantech.payroll.entity.master.MasterSalaryStructure;
+import com.jeevantech.payroll.entity.salary.EmpSalaryAssignment;
+import com.jeevantech.payroll.entity.salary.SalaryAssignmentVariable;
+import com.jeevantech.payroll.repository.salary.EmpSalaryAssignmentRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendMonthlySummaryRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -27,6 +31,7 @@ public class PayrollAutomationService {
     private final EmpAttendMonthlySummaryRepository monthlySummaryRepository;
     private final EmpPayslipRepository payslipRepository;
     private final EmpMasterRepository empMasterRepository;
+    private final EmpSalaryAssignmentRepository salaryAssignmentRepository;
 
     /**
      * For each monthly summary for the calendar month, create a DRAFT payslip if none exists for payMonth yyyy-MM.
@@ -47,7 +52,32 @@ public class PayrollAutomationService {
             if (emp == null || emp.getJobDetail() == null) {
                 continue;
             }
-            BigDecimal basic = Optional.ofNullable(emp.getJobDetail().getBasicSalary()).orElse(BigDecimal.ZERO);
+            Optional<EmpSalaryAssignment> assignmentOpt = salaryAssignmentRepository.findFirstByEmployee_EmpNoAndStatusAndEffectiveToIsNull(empNo, "ACTIVE");
+            if (assignmentOpt.isEmpty()) {
+                continue;
+            }
+            EmpSalaryAssignment assignment = assignmentOpt.get();
+            BigDecimal baseGross = BigDecimal.ZERO;
+            BigDecimal totalGrossSetting = assignment.getBasicSalary() != null ? assignment.getBasicSalary() : BigDecimal.ZERO;
+
+            if (assignment.getVariables() != null && !assignment.getVariables().isEmpty()) {
+                for (SalaryAssignmentVariable v : assignment.getVariables()) {
+                    if (v.getVariable() != null && v.getVariable().getType() != null && v.getVariable().getType() == 0) {
+                        baseGross = baseGross.add(v.getCalculatedAmount());
+                    }
+                }
+            } else if (assignment.getSalaryCategory() != null && assignment.getSalaryCategory().getSalaryStructures() != null) {
+                for (MasterSalaryStructure structure : assignment.getSalaryCategory().getSalaryStructures()) {
+                    if (structure.getVariable() != null && structure.getVariable().getType() != null && structure.getVariable().getType() == 0) {
+                        BigDecimal calcValue = structure.getValue();
+                        if ("PERCENTAGE".equalsIgnoreCase(structure.getValueType())) {
+                            calcValue = totalGrossSetting.multiply(structure.getValue()).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+                        }
+                        baseGross = baseGross.add(calcValue);
+                    }
+                }
+            }
+
             int wd = m.getTotalWorkingDays() != null && m.getTotalWorkingDays() > 0 ? m.getTotalWorkingDays() : 22;
             BigDecimal lop = Optional.ofNullable(m.getLopDays()).orElse(BigDecimal.ZERO);
             BigDecimal paid = BigDecimal.valueOf(wd).subtract(lop);
@@ -55,8 +85,8 @@ public class PayrollAutomationService {
                 paid = BigDecimal.ZERO;
             }
             BigDecimal gross = wd > 0
-                    ? basic.multiply(paid).divide(BigDecimal.valueOf(wd), 2, RoundingMode.HALF_UP)
-                    : basic;
+                    ? baseGross.multiply(paid).divide(BigDecimal.valueOf(wd), 2, RoundingMode.HALF_UP)
+                    : baseGross;
 
             EmpPayslip payslip = EmpPayslip.builder()
                     .employee(emp)
