@@ -214,9 +214,61 @@ public class AttendanceService {
     }
 
     @Transactional(readOnly = true)
-    public PunchValidationResponse validatePunchConflicts(String empNo, LocalDate punchDate, String punchDirection) {
-        // OUT punches do not need conflict checks
-        if (!"IN".equalsIgnoreCase(punchDirection)) {
+    public PunchValidationResponse validatePunchConflicts(String empNo, LocalDate punchDate, String punchDirection, LocalDateTime punchTime) {
+        if (punchTime == null) {
+            punchTime = LocalDateTime.now();
+        }
+
+        EmpMaster employee = empMasterRepository.findById(empNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee", "empNo", empNo));
+
+        EmpJobDetail job = employee.getJobDetail();
+        Integer branchId = job != null && job.getBranch() != null ? job.getBranch().getBranchId() : null;
+
+        // 1. Validate Shift Constraints (Early In / Late Out / No Shift)
+        Optional<EmpShiftRoster> rosterOpt = shiftRosterRepository.findCurrentRosterByEmployee(empNo, punchDate);
+        
+        if (rosterOpt.isEmpty()) {
+            return PunchValidationResponse.builder()
+                    .valid(true)
+                    .conflictType("NO_SHIFT")
+                    .message("No shift assigned for this date")
+                    .requiresAction(true)
+                    .actionType("UNMATCHED_PUNCH")
+                    .build();
+        }
+
+        MasterShift shift = rosterOpt.get().getShift();
+        LocalDateTime shiftStart = punchDate.atTime(shift.getStartTime());
+        LocalDateTime shiftEnd = punchDate.atTime(shift.getEndTime());
+        if (Boolean.TRUE.equals(shift.getIsNextDay())) {
+            shiftEnd = shiftEnd.plusDays(1);
+        }
+
+        if ("IN".equalsIgnoreCase(punchDirection)) {
+            int earlyInMins = shift.getEarlyInMins() != null ? shift.getEarlyInMins() : 120;
+            if (punchTime.isBefore(shiftStart.minusMinutes(earlyInMins))) {
+                return PunchValidationResponse.builder()
+                        .valid(true)
+                        .conflictType("EARLY_IN")
+                        .message("Punching in earlier than allowed buffer")
+                        .requiresAction(true)
+                        .actionType("EARLY_PUNCH_IN")
+                        .build();
+            }
+        } else if ("OUT".equalsIgnoreCase(punchDirection)) {
+            int lateOutMins = shift.getLateOutMins() != null ? shift.getLateOutMins() : 360;
+            if (punchTime.isAfter(shiftEnd.plusMinutes(lateOutMins))) {
+                return PunchValidationResponse.builder()
+                        .valid(true)
+                        .conflictType("LATE_OUT")
+                        .message("Punching out later than allowed buffer")
+                        .requiresAction(true)
+                        .actionType("LATE_PUNCH_OUT")
+                        .build();
+            }
+            
+            // For OUT punches that pass shift limits, no further conflict checks (leave/holiday) are needed
             return PunchValidationResponse.builder()
                     .valid(true)
                     .conflictType("NONE")
@@ -225,11 +277,7 @@ public class AttendanceService {
                     .build();
         }
 
-        EmpMaster employee = empMasterRepository.findById(empNo)
-                .orElseThrow(() -> new ResourceNotFoundException("Employee", "empNo", empNo));
-
-        EmpJobDetail job = employee.getJobDetail();
-        Integer branchId = job != null && job.getBranch() != null ? job.getBranch().getBranchId() : null;
+        // 2. Validate Leaves, Holidays, and Week-offs (Only for IN punches)
 
         // Priority 1: Approved leave
         Optional<EmpLeaveRequest> leaveOpt = leaveRequestRepository.findApprovedLeaveOnDate(empNo, punchDate);
@@ -260,7 +308,7 @@ public class AttendanceService {
                     .build();
         }
 
-        // Priority 3: Week off — uses isWeekOff() which supports comma-separated multi-day values
+        // Priority 3: Week off
         String weekOffVal = job != null ? job.getWeekOffDay() : null;
         if (isWeekOff(punchDate, weekOffVal)) {
             return PunchValidationResponse.builder()
@@ -287,7 +335,7 @@ public class AttendanceService {
                 : LocalDate.now();
 
         PunchValidationResponse validation = validatePunchConflicts(
-                request.getEmpNo(), punchDate, request.getPunchDirection());
+                request.getEmpNo(), punchDate, request.getPunchDirection(), request.getPunchTime());
 
         PunchRequest punchRequest = PunchRequest.builder()
                 .empNo(request.getEmpNo())
