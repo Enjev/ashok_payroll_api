@@ -443,19 +443,21 @@ public class AttendanceService {
 
         punches.sort((p1, p2) -> p1.getPunchTime().compareTo(p2.getPunchTime()));
 
-        LocalTime firstIn = null;
-        LocalTime lastOut = null;
+        LocalDateTime lastInTime = null;
+        LocalDateTime firstOutTime = null;
 
         for (EmpAttendRawPunch punch : punches) {
-            LocalTime punchLocalTime = punch.getPunchTime().toLocalTime();
             if ("IN".equals(punch.getPunchDirection())) {
-                if (firstIn == null) {
-                    firstIn = punchLocalTime;
-                }
+                lastInTime = punch.getPunchTime(); // Continuously overwrite to get the LAST 'IN'
             } else if ("OUT".equals(punch.getPunchDirection())) {
-                lastOut = punchLocalTime;
+                if (firstOutTime == null) {
+                    firstOutTime = punch.getPunchTime(); // Only set once to get the FIRST 'OUT'
+                }
             }
         }
+
+        LocalTime firstIn = lastInTime != null ? lastInTime.toLocalTime() : null;
+        LocalTime lastOut = firstOutTime != null ? firstOutTime.toLocalTime() : null;
 
         summary.setFirstInTime(firstIn);
         summary.setLastOutTime(lastOut);
@@ -472,15 +474,8 @@ public class AttendanceService {
             preserveHolidayOrWeekOff = summary.getStatus();
         }
 
-        if (firstIn != null && lastOut != null) {
-            // A-3: Handle night-shift where employee clocks OUT past midnight.
-            // If lastOut is before firstIn (e.g. IN=22:00, OUT=06:00), add 24 hours to lastOut.
-            Duration duration;
-            if (lastOut.isBefore(firstIn)) {
-                duration = Duration.between(firstIn, lastOut).plusHours(24);
-            } else {
-                duration = Duration.between(firstIn, lastOut);
-            }
+        if (lastInTime != null && firstOutTime != null) {
+            Duration duration = Duration.between(lastInTime, firstOutTime);
             long leaveCreditMins = 0;
             if (leaveOpt.isPresent() && !fullDayLeave) {
                 leaveCreditMins = resolveExpectedWorkMins(summary.getShift()) / 2;
@@ -561,7 +556,7 @@ public class AttendanceService {
                 summary.setOvertimeMins((int) otMins);
             } else {
                 summary.setStatus("ABSENT");
-                summary.setOvertimeMins(0);
+                summary.setOvertimeMins((int) effectiveMins); // Convert all worked minutes into OT since they are marked absent
             }
         } else if (firstIn != null) {
             summary.setStatus("ANOMALY");
