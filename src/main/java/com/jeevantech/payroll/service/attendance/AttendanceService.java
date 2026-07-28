@@ -171,39 +171,46 @@ public class AttendanceService {
     }
 
     /**
-     * Resolves the actual logical date for a punch.
-     * Anchors the OUT punch to the most recent IN punch dynamically based on Shift Duration.
+     * Resolves the actual logical date for a punch based on the Rostered Shift.
+     * Searches today's and yesterday's roster to find the shift window the punch falls into.
      */
     private LocalDate resolvePunchDate(String empNo, LocalDateTime punchTime, String punchDirection) {
-        LocalDate punchDate = punchTime.toLocalDate();
+        LocalDate dateToday = punchTime.toLocalDate();
+        LocalDate dateYesterday = dateToday.minusDays(1);
 
-        if ("OUT".equalsIgnoreCase(punchDirection) || "AUTO".equalsIgnoreCase(punchDirection)) {
-            Optional<EmpAttendRawPunch> latestPunchOpt = punchRepository.findTopByEmployeeEmpNoOrderByPunchTimeDesc(empNo);
+        // 1. Check Yesterday's Roster (in case it's a Next-Day shift or late punch out)
+        Optional<EmpShiftRoster> yesterdayRosterOpt = shiftRosterRepository.findCurrentRosterByEmployee(empNo, dateYesterday);
+        if (yesterdayRosterOpt.isPresent()) {
+            MasterShift yesterdayShift = yesterdayRosterOpt.get().getShift();
+            int lateOutMins = yesterdayShift.getLateOutMins() != null ? yesterdayShift.getLateOutMins() : 360; // default 6h buffer
             
-            if (latestPunchOpt.isPresent()) {
-                EmpAttendRawPunch latestPunch = latestPunchOpt.get();
-                
-                if ("IN".equalsIgnoreCase(latestPunch.getPunchDirection())) {
-                    int expectedWorkMins = 0;
-                    if (latestPunch.getDailySummary() != null && latestPunch.getDailySummary().getShift() != null) {
-                        expectedWorkMins = resolveExpectedWorkMins(latestPunch.getDailySummary().getShift());
-                    }
-                    
-                    // Allow up to expected shift length + 6 hours buffer, or default 16 hours if no shift
-                    int maxAllowedMins = expectedWorkMins > 0 ? expectedWorkMins + 360 : 960; 
-                    
-                    if (Duration.between(latestPunch.getPunchTime(), punchTime).toMinutes() <= maxAllowedMins) {
-                        return latestPunch.getDailySummary().getAttendDate();
-                    }
-                } else if ("OUT".equalsIgnoreCase(latestPunch.getPunchDirection()) || "AUTO".equalsIgnoreCase(latestPunch.getPunchDirection())) {
-                    // In case of accidental double OUT punch within a short time (e.g. 2 hours)
-                    if (Duration.between(latestPunch.getPunchTime(), punchTime).toMinutes() <= 120) {
-                        return latestPunch.getDailySummary().getAttendDate();
+            LocalDateTime shiftExpectedStart = dateYesterday.atTime(yesterdayShift.getStartTime());
+            LocalDateTime shiftExpectedEnd = dateYesterday.atTime(yesterdayShift.getEndTime());
+            if (Boolean.TRUE.equals(yesterdayShift.getIsNextDay())) {
+                shiftExpectedEnd = shiftExpectedEnd.plusDays(1);
+            }
+            
+            LocalDateTime maxValidTime = shiftExpectedEnd.plusMinutes(lateOutMins);
+            
+            // If the punch happens before the max valid time of yesterday's shift, it belongs to yesterday
+            // E.g., Next-Day shift ends at 6 AM today + 2 hours late out = 8 AM today. A 7 AM punch belongs to yesterday.
+            if (!punchTime.isAfter(maxValidTime)) {
+                // Ensure it's not actually the start of today's shift (if today's shift exists and punch is closer to today's start)
+                Optional<EmpShiftRoster> todayRosterOpt = shiftRosterRepository.findCurrentRosterByEmployee(empNo, dateToday);
+                if (todayRosterOpt.isPresent()) {
+                    MasterShift todayShift = todayRosterOpt.get().getShift();
+                    int earlyInMins = todayShift.getEarlyInMins() != null ? todayShift.getEarlyInMins() : 120;
+                    LocalDateTime todayExpectedStart = dateToday.atTime(todayShift.getStartTime());
+                    if (punchTime.isAfter(todayExpectedStart.minusMinutes(earlyInMins)) && "IN".equalsIgnoreCase(punchDirection)) {
+                        return dateToday; // It's an early IN for today's shift, not a late OUT for yesterday's
                     }
                 }
+                return dateYesterday;
             }
         }
-        return punchDate;
+
+        // Default to Today's date
+        return dateToday;
     }
 
     @Transactional(readOnly = true)
@@ -347,7 +354,7 @@ public class AttendanceService {
             status = "ABSENT";
         }
 
-        return EmpAttendDailySummary.builder()
+        EmpAttendDailySummary newSummary = EmpAttendDailySummary.builder()
                 .employee(employee)
                 .branch(branch)
                 .attendDate(date)
@@ -360,6 +367,14 @@ public class AttendanceService {
                 .onDutyMins(totalOdMins)
                 .onDutyLocation(odLocation)
                 .build();
+
+        // Flag Unmatched Punches for manual review
+        if (shift == null) {
+            newSummary.setRequiresAction(true);
+            newSummary.setActionType("UNMATCHED_PUNCH");
+        }
+
+        return newSummary;
     }
 
     private void updateDailySummary(EmpAttendDailySummary summary) {
