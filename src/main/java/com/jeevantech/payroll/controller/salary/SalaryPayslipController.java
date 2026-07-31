@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
@@ -25,6 +26,7 @@ public class SalaryPayslipController {
     private final SalaryPayslipService payslipService;
 
     @GetMapping
+    @PreAuthorize("hasAnyAuthority('PAYSLIP:VIEW_ALL', 'PAYSLIP:VIEW_OWN')")
     @Operation(summary = "List payslips")
     public ResponseEntity<ApiResponse<Map<String, Object>>> list(
             @RequestParam(required = false) String empNo,
@@ -39,6 +41,7 @@ public class SalaryPayslipController {
     }
 
     @GetMapping("/{empNo}/{month}")
+    @PreAuthorize("hasAnyAuthority('PAYSLIP:VIEW_ALL', 'PAYSLIP:VIEW_OWN')")
     @Operation(summary = "Get payslip")
     public ResponseEntity<ApiResponse<Map<String, Object>>> one(
             @PathVariable String empNo,
@@ -47,6 +50,7 @@ public class SalaryPayslipController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAuthority('PAYSLIP:VIEW_ALL')")
     @Operation(summary = "Create payslip (manual)")
     public ResponseEntity<ApiResponse<Map<String, Object>>> create(@RequestBody Map<String, Object> body) {
         @SuppressWarnings("unchecked")
@@ -62,6 +66,7 @@ public class SalaryPayslipController {
     }
 
     @PutMapping("/{id}/publish")
+    @PreAuthorize("hasAuthority('PAYSLIP:VIEW_ALL')")
     @Operation(summary = "Publish payslip")
     public ResponseEntity<ApiResponse<Map<String, Object>>> publish(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(payslipService.publish(id)));

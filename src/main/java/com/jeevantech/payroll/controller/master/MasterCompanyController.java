@@ -33,7 +33,7 @@ public class MasterCompanyController {
     private final MasterCompanyService companyService;
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('MASTER:CREATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     @Operation(summary = "Create company", description = "Create a new company")
     public ResponseEntity<ApiResponse<CompanyResponse>> createCompany(
             @Valid @RequestBody CompanyRequest request) {
@@ -43,7 +43,7 @@ public class MasterCompanyController {
     }
 
     @PutMapping("/{companyId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:UPDATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     @Operation(summary = "Update company", description = "Update an existing company")
     public ResponseEntity<ApiResponse<CompanyResponse>> updateCompany(
             @Parameter(description = "Company ID") @PathVariable("companyId") Integer companyId,
@@ -53,7 +53,7 @@ public class MasterCompanyController {
     }
 
     @GetMapping("/{companyId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get company by ID", description = "Retrieve a company by its ID")
     public ResponseEntity<ApiResponse<CompanyResponse>> getCompanyById(
             @Parameter(description = "Company ID") @PathVariable("companyId") Integer companyId) {
@@ -62,7 +62,7 @@ public class MasterCompanyController {
     }
 
     @GetMapping("/code/{companyCode}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get company by code", description = "Retrieve a company by its code")
     public ResponseEntity<ApiResponse<CompanyResponse>> getCompanyByCode(
             @Parameter(description = "Company Code") @PathVariable("companyCode") String companyCode) {
@@ -71,7 +71,7 @@ public class MasterCompanyController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all companies", description = "Retrieve all companies")
     public ResponseEntity<ApiResponse<List<CompanyResponse>>> getAllCompanies() {
         List<CompanyResponse> companies = companyService.getAllCompanies();
@@ -79,7 +79,7 @@ public class MasterCompanyController {
     }
 
     @GetMapping({"/active-list", "/active"})
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get active companies", description = "Retrieve all active companies")
     public ResponseEntity<ApiResponse<List<CompanyResponse>>> getActiveCompanies() {
         List<CompanyResponse> companies = companyService.getActiveCompanies();
@@ -87,7 +87,7 @@ public class MasterCompanyController {
     }
     
     @GetMapping("/search")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Companies", description = "Search companies with pagination")
     public ResponseEntity<ApiResponse<Map<String, Object>>> searchCompanies(
             @Parameter(description = "Search term for company name or code") @RequestParam(value = "searchTerm", required = false) String searchTerm,
@@ -115,7 +115,7 @@ public class MasterCompanyController {
     }
 
     @PatchMapping("/{companyId}/status")
-    @PreAuthorize("hasAnyAuthority('MASTER:UPDATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     @Operation(summary = "Update company status", description = "Activate or deactivate a company")
     public ResponseEntity<ApiResponse<CompanyResponse>> updateStatus(
             @Parameter(description = "Company ID") @PathVariable("companyId") Integer companyId,

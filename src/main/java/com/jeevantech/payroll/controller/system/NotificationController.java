@@ -6,6 +6,7 @@ import com.jeevantech.payroll.security.UserPrincipal;
 import com.jeevantech.payroll.service.system.NotificationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,6 +20,7 @@ public class NotificationController {
     private final NotificationService notificationService;
 
     @GetMapping
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<List<NotificationResponseDTO>>> getMyNotifications(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @RequestParam(defaultValue = "false") boolean unreadOnly) {
@@ -27,6 +29,7 @@ public class NotificationController {
     }
 
     @GetMapping("/unread-count")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<Long>> getMyUnreadCount(
             @AuthenticationPrincipal UserPrincipal currentUser) {
         long count = notificationService.getMyUnreadCount(currentUser.getUserId());
@@ -34,6 +37,7 @@ public class NotificationController {
     }
 
     @PutMapping("/{notificationId}/read")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<Void>> markAsRead(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @PathVariable Integer notificationId) {
@@ -42,6 +46,7 @@ public class NotificationController {
     }
 
     @PutMapping("/read-all")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<Void>> markAllAsRead(
             @AuthenticationPrincipal UserPrincipal currentUser) {
         notificationService.markAllAsRead(currentUser.getUserId());

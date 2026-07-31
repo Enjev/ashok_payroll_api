@@ -31,7 +31,7 @@ public class MasterMachineController {
     private final MasterMachineService service;
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('MASTER:CREATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     @Operation(summary = "Create Machine")
     public ResponseEntity<ApiResponse<MachineResponse>> createMachine(@Valid @RequestBody MachineRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -39,21 +39,21 @@ public class MasterMachineController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('MASTER:UPDATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     @Operation(summary = "Update Machine")
     public ResponseEntity<ApiResponse<MachineResponse>> updateMachine(@PathVariable Integer id, @Valid @RequestBody MachineRequest request) {
         return ResponseEntity.ok(ApiResponse.success("Machine updated successfully", service.updateMachine(id, request)));
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'VIEW_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get Machine by ID")
     public ResponseEntity<ApiResponse<MachineResponse>> getMachineById(@PathVariable Integer id) {
         return ResponseEntity.ok(ApiResponse.success(service.getMachineById(id)));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('MASTER:DELETE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:DELETE')")
     @Operation(summary = "Delete Machine")
     public ResponseEntity<ApiResponse<Void>> deleteMachine(@PathVariable Integer id) {
         service.deleteMachine(id);
@@ -61,7 +61,7 @@ public class MasterMachineController {
     }
 
     @GetMapping("/search")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'VIEW_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Machines")
     public ResponseEntity<ApiResponse<PagedResponse<MachineResponse>>> searchMachines(
             @RequestParam(required = false) String search,
@@ -76,7 +76,7 @@ public class MasterMachineController {
     }
 
     @GetMapping("/active")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'VIEW_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all active Machines")
     public ResponseEntity<ApiResponse<List<MachineResponse>>> getActiveMachines() {
         return ResponseEntity.ok(ApiResponse.success(service.getActiveMachines()));

@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -26,6 +27,7 @@ public class SalaryAdjustmentController {
     private final SalaryAdjustmentService adjustmentService;
 
     @GetMapping
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN', 'SALARY_ASSIGNMENT:EDIT')")
     @Operation(summary = "List adjustments")
     public ResponseEntity<ApiResponse<Map<String, Object>>> list(
             @RequestParam(required = false) String empNo,
@@ -40,6 +42,7 @@ public class SalaryAdjustmentController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:EDIT')")
     @Operation(summary = "Create adjustment")
     public ResponseEntity<ApiResponse<Map<String, Object>>> create(@RequestBody Map<String, Object> body) {
         return ResponseEntity.ok(ApiResponse.success("Created", adjustmentService.create(
@@ -52,6 +55,7 @@ public class SalaryAdjustmentController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:EDIT')")
     @Operation(summary = "Update adjustment")
     public ResponseEntity<ApiResponse<Map<String, Object>>> update(
             @PathVariable Long id, @RequestBody Map<String, Object> body) {
@@ -64,6 +68,7 @@ public class SalaryAdjustmentController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:DELETE')")
     @Operation(summary = "Soft-delete adjustment")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
         adjustmentService.softDelete(id);

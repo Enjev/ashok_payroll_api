@@ -29,6 +29,7 @@ public class MasterSalaryCategoryController {
 
     @PostMapping
     @Operation(summary = "Create Salary Category")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     public ResponseEntity<ApiResponse<MasterSalaryCategoryResponse>> create(
             @RequestBody MasterSalaryCategoryRequest request) {
         MasterSalaryCategoryResponse response = categoryService.createCategory(request);
@@ -37,6 +38,7 @@ public class MasterSalaryCategoryController {
 
     @PutMapping("/{id}")
     @Operation(summary = "Update Salary Category")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     public ResponseEntity<ApiResponse<MasterSalaryCategoryResponse>> update(
             @PathVariable(name = "id") Integer id,
             @RequestBody MasterSalaryCategoryRequest request) {
@@ -46,6 +48,7 @@ public class MasterSalaryCategoryController {
 
     @GetMapping
     @Operation(summary = "Get all Salary Categories")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     public ResponseEntity<ApiResponse<List<MasterSalaryCategoryResponse>>> getAll() {
         List<MasterSalaryCategoryResponse> response = categoryService.getAllCategories();
         return ResponseEntity.ok(ApiResponse.success("Salary categories fetched successfully", response));
@@ -53,6 +56,7 @@ public class MasterSalaryCategoryController {
     
     @GetMapping("/search")
     @Operation(summary = "Search Salary Categories", description = "Search and filter salary categories with pagination")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> searchCategories(
             @Parameter(description = "Search term for category name") @RequestParam(name = "searchTerm", required = false) String searchTerm,
             @Parameter(description = "Page number (0-based)") @RequestParam(name = "page", defaultValue = "0") int page,
@@ -80,6 +84,7 @@ public class MasterSalaryCategoryController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Get Salary Category by ID")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     public ResponseEntity<ApiResponse<MasterSalaryCategoryResponse>> getById(@PathVariable(name = "id") Integer id) {
         MasterSalaryCategoryResponse response = categoryService.getCategoryById(id);
         return ResponseEntity.ok(ApiResponse.success("Salary category fetched successfully", response));
@@ -91,6 +96,7 @@ public class MasterSalaryCategoryController {
         description = "Fetch a salary category with all its child variables, values, and types. " +
                       "Perfect for salary structure setup and assignments."
     )
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     public ResponseEntity<ApiResponse<Object>> getCategoryVariables(@PathVariable(name = "id") Integer id) {
         var response = categoryService.getCategoryWithVariables(id);
         return ResponseEntity.ok(ApiResponse.success("Category variables fetched successfully", response));
@@ -98,6 +104,7 @@ public class MasterSalaryCategoryController {
 
     @DeleteMapping("/{id}")
     @Operation(summary = "Delete Salary Category")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:DELETE')")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable(name = "id") Integer id) {
         categoryService.deleteCategory(id);
         return ResponseEntity.ok(ApiResponse.success("Salary category deleted successfully", null));

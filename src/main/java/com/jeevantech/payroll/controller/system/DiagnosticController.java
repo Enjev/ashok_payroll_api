@@ -15,6 +15,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/diagnostic")
 @RequiredArgsConstructor
+@PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
 public class DiagnosticController {
 
     private final EmpPermissionRepository permissionRepository;

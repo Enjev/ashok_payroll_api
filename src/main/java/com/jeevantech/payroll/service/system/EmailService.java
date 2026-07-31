@@ -26,7 +26,7 @@ public class EmailService {
     @Value("${app.name:JeevanTech Payroll System}")
     private String appName;
 
-    @Value("${app.mail.from:hr@jeevantech.com}")
+    @Value("${app.mail.from:hrjeevantechtest@gmail.com}")
     private String fromEmail;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)

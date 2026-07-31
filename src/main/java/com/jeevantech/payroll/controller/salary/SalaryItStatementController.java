@@ -16,6 +16,7 @@ import java.util.Map;
 @RequestMapping("/api/v1/salary/it-statement")
 @RequiredArgsConstructor
 @SecurityRequirement(name = "Bearer Authentication")
+@PreAuthorize("hasAuthority('IT_STATEMENT:VIEW_ALL')")
 @Tag(name = "IT Statement", description = "Tax statement (computation deferred)")
 public class SalaryItStatementController {
 
