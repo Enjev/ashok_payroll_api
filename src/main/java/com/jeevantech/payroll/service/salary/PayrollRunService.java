@@ -3,6 +3,7 @@ package com.jeevantech.payroll.service.salary;
 import com.jeevantech.payroll.dto.request.salary.PayrollRunRequest;
 import com.jeevantech.payroll.dto.response.salary.PayrollRunEntryResponse;
 import com.jeevantech.payroll.dto.response.salary.PayrollRunResponse;
+import com.jeevantech.payroll.entity.auth.AuthUser;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.master.BenefitsNorms;
 import com.jeevantech.payroll.entity.salary.EmpPayslip;
@@ -10,6 +11,7 @@ import com.jeevantech.payroll.entity.salary.EmpPayslipLine;
 import com.jeevantech.payroll.entity.salary.PayrollRun;
 import com.jeevantech.payroll.entity.salary.PayrollRunEntry;
 import com.jeevantech.payroll.entity.salary.PayrollRunEntryLine;
+import com.jeevantech.payroll.repository.auth.AuthUserRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.master.BenefitsNormsRepository;
 import com.jeevantech.payroll.repository.salary.EmpPayslipRepository;
@@ -36,6 +38,7 @@ public class PayrollRunService {
     private final PayrollRunRepository payrollRunRepository;
     private final PayrollRunEntryRepository payrollRunEntryRepository;
     private final EmpMasterRepository empMasterRepository;
+    private final AuthUserRepository authUserRepository;
     private final BenefitsNormsRepository benefitsNormsRepository;
     private final SalaryCalculationService salaryCalculationService;
     private final EmpPayslipRepository payslipRepository;
@@ -48,7 +51,9 @@ public class PayrollRunService {
             throw new RuntimeException("A payroll run for this month and type already exists with status: " + existing.get().getStatus());
         }
 
-        EmpMaster triggeredBy = empMasterRepository.findById(currentUserEmpNo).orElseThrow();
+        AuthUser user = authUserRepository.findByUsername(currentUserEmpNo)
+                .orElseThrow(() -> new RuntimeException("Authenticated user not found in AuthUser table"));
+        EmpMaster triggeredBy = user.getEmployee();
 
         PayrollRun run = PayrollRun.builder()
                 .payMonth(request.getPayMonth())
@@ -103,11 +108,14 @@ public class PayrollRunService {
         }
         
         // 2-person approval check (optional rule enforcement)
-        if (run.getTriggeredBy().getEmpNo().equals(approverEmpNo)) {
+        AuthUser user = authUserRepository.findByUsername(approverEmpNo)
+                .orElseThrow(() -> new RuntimeException("Approver user not found"));
+        EmpMaster approver = user.getEmployee();
+
+        if (run.getTriggeredBy().getEmpNo().equals(approver.getEmpNo())) {
             throw new RuntimeException("The person who created the run cannot also approve it (2-person integrity check).");
         }
 
-        EmpMaster approver = empMasterRepository.findById(approverEmpNo).orElseThrow();
         run.setStatus("APPROVED");
         run.setApprovedBy(approver);
         run.setApprovedAt(LocalDateTime.now());
@@ -122,7 +130,10 @@ public class PayrollRunService {
             throw new RuntimeException("Run must be APPROVED before publishing.");
         }
 
-        EmpMaster publisher = empMasterRepository.findById(publisherEmpNo).orElseThrow();
+        AuthUser user = authUserRepository.findByUsername(publisherEmpNo)
+                .orElseThrow(() -> new RuntimeException("Publisher user not found"));
+        EmpMaster publisher = user.getEmployee();
+        
         List<PayrollRunEntry> entries = payrollRunEntryRepository.findByPayrollRun_Id(runId);
 
         List<EmpPayslip> payslipsToSave = new ArrayList<>();
@@ -181,7 +192,9 @@ public class PayrollRunService {
             throw new RuntimeException("Revert window has expired (24 hours). Cannot revert.");
         }
 
-        EmpMaster reverter = empMasterRepository.findById(reverterEmpNo).orElseThrow();
+        AuthUser user = authUserRepository.findByUsername(reverterEmpNo)
+                .orElseThrow(() -> new RuntimeException("Reverter user not found"));
+        EmpMaster reverter = user.getEmployee();
 
         // Delete all generated payslips for this month
         List<EmpPayslip> payslips = payslipRepository.findByPayMonth(run.getPayMonth());
