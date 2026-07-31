@@ -4,6 +4,7 @@ import com.jeevantech.payroll.entity.tams.EmpLeaveRequest;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,8 +24,8 @@ public class AttendanceProcessingService {
     /**
      * @return number of employees successfully processed
      */
-    @Transactional
-    public int processAllActiveEmployeesForDate(LocalDate date) {
+    @Async("batchTaskExecutor")
+    public void processAllActiveEmployeesForDate(LocalDate date) {
         int ok = 0;
         for (var employee : empMasterRepository.findByStatus("ACTIVE")) {
             if (processEmployeeDateQuiet(employee.getEmpNo(), date)) {
@@ -32,10 +33,9 @@ public class AttendanceProcessingService {
             }
         }
         log.info("Daily attendance batch for {}: {} employees processed", date, ok);
-        return ok;
     }
 
-    @Transactional
+    @Async("batchTaskExecutor")
     public void processDateRange(LocalDate startDate, LocalDate endDate) {
         LocalDate d = startDate;
         while (!d.isAfter(endDate)) {

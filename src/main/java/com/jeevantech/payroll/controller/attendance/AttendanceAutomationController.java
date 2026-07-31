@@ -34,8 +34,8 @@ public class AttendanceAutomationController {
     @Operation(summary = "Process daily attendance for all active employees")
     public ResponseEntity<ApiResponse<Map<String, Object>>> processDailyAll(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        int n = attendanceProcessingService.processAllActiveEmployeesForDate(date);
-        return ResponseEntity.ok(ApiResponse.success(Map.of("date", date.toString(), "employeesProcessed", n)));
+        attendanceProcessingService.processAllActiveEmployeesForDate(date);
+        return ResponseEntity.accepted().body(ApiResponse.success("Background processing started", Map.of("date", date.toString())));
     }
 
     @PostMapping("/process/daily/range")
