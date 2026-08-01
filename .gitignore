@@ -38,6 +38,10 @@ logs/
 
 ### Build Artifacts ###
 build_err.txt
+
+### Secret Configs ###
+src/main/resources/application.yml
+src/main/resources/application-dev.yml
 build_log.txt
 build_*.txt
 
