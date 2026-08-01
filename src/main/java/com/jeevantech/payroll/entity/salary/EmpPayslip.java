@@ -28,6 +28,14 @@ public class EmpPayslip extends BaseAuditEntity {
     @JoinColumn(name = "emp_no", referencedColumnName = "emp_no")
     private EmpMaster employee;
 
+    /**
+     * The PayrollRun that generated this payslip.
+     * Required for scoped revert: only payslips from the reverted run are deleted.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "payroll_run_id")
+    private PayrollRun payrollRun;
+
     @Column(name = "pay_month", nullable = false, length = 7)
     private String payMonth;
 

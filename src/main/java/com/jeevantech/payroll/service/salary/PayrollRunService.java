@@ -11,6 +11,9 @@ import com.jeevantech.payroll.entity.salary.EmpPayslipLine;
 import com.jeevantech.payroll.entity.salary.PayrollRun;
 import com.jeevantech.payroll.entity.salary.PayrollRunEntry;
 import com.jeevantech.payroll.entity.salary.PayrollRunEntryLine;
+import com.jeevantech.payroll.exception.DuplicateResourceException;
+import com.jeevantech.payroll.exception.PayrollRunStateException;
+import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.repository.auth.AuthUserRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.master.BenefitsNormsRepository;
@@ -43,16 +46,24 @@ public class PayrollRunService {
     private final SalaryCalculationService salaryCalculationService;
     private final EmpPayslipRepository payslipRepository;
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // Prevent duplicate active runs
+    // ─────────────────────────────────────────────────────────────────────────
     @Transactional
     public PayrollRunResponse createRun(PayrollRunRequest request, String currentUserEmpNo) {
-        // Prevent duplicate runs
-        Optional<PayrollRun> existing = payrollRunRepository.findByPayMonthAndRunType(request.getPayMonth(), request.getRunType());
+        // Prevent duplicate active runs for the same (pay_month, run_type)
+        Optional<PayrollRun> existing = payrollRunRepository.findByPayMonthAndRunType(
+                request.getPayMonth(), request.getRunType());
         if (existing.isPresent() && !"REVERTED".equals(existing.get().getStatus())) {
-            throw new RuntimeException("A payroll run for this month and type already exists with status: " + existing.get().getStatus());
+            throw new DuplicateResourceException(
+                    "A payroll run for month '" + request.getPayMonth()
+                    + "' and type '" + request.getRunType()
+                    + "' already exists with status: " + existing.get().getStatus()
+                    + ". Revert or complete the existing run first.");
         }
 
         AuthUser user = authUserRepository.findByUsername(currentUserEmpNo)
-                .orElseThrow(() -> new RuntimeException("Authenticated user not found in AuthUser table"));
+                .orElseThrow(() -> new ResourceNotFoundException("AuthUser", "username", currentUserEmpNo));
         EmpMaster triggeredBy = user.getEmployee();
 
         PayrollRun run = PayrollRun.builder()
@@ -67,53 +78,100 @@ public class PayrollRunService {
         return mapToRunResponse(payrollRunRepository.save(run));
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // Async compute with FAILED terminal state + norms validation
+    // ─────────────────────────────────────────────────────────────────────────
     @Async("payrollRunExecutor")
     @Transactional
     public void computeRunAsync(Long runId, List<String> empIds, String payMonth) {
         log.info("Starting async compute for PayrollRun ID: {}", runId);
-        PayrollRun run = payrollRunRepository.findById(runId).orElseThrow();
-        
-        YearMonth yearMonth = YearMonth.parse(payMonth);
-        List<BenefitsNorms> allNorms = benefitsNormsRepository.findAllActive();
-        BenefitsNorms pfNorms = allNorms.stream().filter(n -> "PF".equalsIgnoreCase(n.getBenefitName())).findFirst().orElse(null);
-        BenefitsNorms esiNorms = allNorms.stream().filter(n -> "ESI".equalsIgnoreCase(n.getBenefitName())).findFirst().orElse(null);
+        PayrollRun run;
+        try {
+            run = payrollRunRepository.findById(runId)
+                    .orElseThrow(() -> new ResourceNotFoundException("PayrollRun", "id", runId));
+        } catch (Exception e) {
+            log.error("PayrollRun #{} not found during async compute — cannot mark FAILED: {}", runId, e.getMessage());
+            return;
+        }
 
-        List<PayrollRunEntry> entriesToSave = new ArrayList<>();
+        try {
+            YearMonth yearMonth = YearMonth.parse(payMonth);
+            List<BenefitsNorms> allNorms = benefitsNormsRepository.findAllActive();
+            BenefitsNorms pfNorms  = allNorms.stream()
+                    .filter(n -> "PF".equalsIgnoreCase(n.getBenefitName())).findFirst().orElse(null);
+            BenefitsNorms esiNorms = allNorms.stream()
+                    .filter(n -> "ESI".equalsIgnoreCase(n.getBenefitName())).findFirst().orElse(null);
 
-        for (String empNo : empIds) {
-            Optional<EmpMaster> empOpt = empMasterRepository.findById(empNo);
-            if (empOpt.isEmpty()) continue;
+            // Fail fast if required norms are absent — a silent zero-entry run is
+            // indistinguishable from a successful empty run and is always a misconfiguration.
+            if (pfNorms == null || esiNorms == null) {
+                String missing = (pfNorms == null ? "PF" : "") + (esiNorms == null ? " ESI" : "");
+                String errorMsg = "Payroll computation aborted: required benefit norms not found for [" + missing.trim()
+                        + "]. Configure active norms in Payroll Settings before running payroll.";
+                log.error("PayrollRun #{} failed — {}", runId, errorMsg);
+                run.setStatus("FAILED");
+                run.setRemarks((run.getRemarks() != null ? run.getRemarks() + "\n" : "") + "ERROR: " + errorMsg);
+                payrollRunRepository.save(run);
+                return;
+            }
 
-            try {
-                PayrollRunEntry entry = salaryCalculationService.computeForEmployee(empOpt.get(), payMonth, yearMonth, pfNorms, esiNorms, run);
-                if (entry != null) {
-                    entriesToSave.add(entry);
+            List<PayrollRunEntry> entriesToSave = new ArrayList<>();
+            for (String empNo : empIds) {
+                Optional<EmpMaster> empOpt = empMasterRepository.findById(empNo);
+                if (empOpt.isEmpty()) continue;
+
+                try {
+                    PayrollRunEntry entry = salaryCalculationService.computeForEmployee(
+                            empOpt.get(), payMonth, yearMonth, pfNorms, esiNorms, run);
+                    if (entry != null) {
+                        entriesToSave.add(entry);
+                    }
+                } catch (Exception e) {
+                    log.error("Failed to compute salary for employee: {} — skipping", empNo, e);
                 }
-            } catch (Exception e) {
-                log.error("Failed to compute salary for employee: {}", empNo, e);
+            }
+
+            payrollRunEntryRepository.saveAll(entriesToSave);
+            run.setStatus("COMPUTED");
+            payrollRunRepository.save(run);
+            log.info("Finished async compute for PayrollRun ID: {} — {} entries saved", runId, entriesToSave.size());
+
+        } catch (Exception e) {
+            // Catch any outer exception (DB failure, NPE, etc.) and set FAILED
+            // so the frontend polling loop can terminate and show an error.
+            log.error("PayrollRun #{} failed during async compute: {}", runId, e.getMessage(), e);
+            try {
+                run.setStatus("FAILED");
+                run.setRemarks((run.getRemarks() != null ? run.getRemarks() + "\n" : "")
+                        + "ERROR: " + e.getMessage());
+                payrollRunRepository.save(run);
+            } catch (Exception saveEx) {
+                log.error("Could not persist FAILED status for PayrollRun #{}: {}", runId, saveEx.getMessage());
             }
         }
-
-        payrollRunEntryRepository.saveAll(entriesToSave);
-        run.setStatus("COMPUTED");
-        payrollRunRepository.save(run);
-        log.info("Finished async compute for PayrollRun ID: {}", runId);
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // Approve run and enforce 2-person integrity check
+    // ─────────────────────────────────────────────────────────────────────────
     @Transactional
     public PayrollRunResponse approveRun(Long runId, String approverEmpNo) {
-        PayrollRun run = payrollRunRepository.findById(runId).orElseThrow();
+        PayrollRun run = payrollRunRepository.findById(runId)
+                .orElseThrow(() -> new ResourceNotFoundException("PayrollRun", "id", runId));
+
         if (!"COMPUTED".equals(run.getStatus())) {
-            throw new RuntimeException("Run must be in COMPUTED state to approve.");
+            throw new PayrollRunStateException(runId, run.getStatus(), "COMPUTED");
         }
-        
-        // 2-person approval check (optional rule enforcement)
+
         AuthUser user = authUserRepository.findByUsername(approverEmpNo)
-                .orElseThrow(() -> new RuntimeException("Approver user not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("AuthUser", "username", approverEmpNo));
         EmpMaster approver = user.getEmployee();
 
+        // 2-person integrity check: the run creator cannot also approve it
         if (run.getTriggeredBy().getEmpNo().equals(approver.getEmpNo())) {
-            throw new RuntimeException("The person who created the run cannot also approve it (2-person integrity check).");
+            throw new PayrollRunStateException(
+                    "The person who created PayrollRun #" + runId
+                    + " cannot also approve it (2-person integrity check).");
         }
 
         run.setStatus("APPROVED");
@@ -123,25 +181,41 @@ public class PayrollRunService {
         return mapToRunResponse(payrollRunRepository.save(run));
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // Publish run (with duplicate-payslip guard)
+    // ─────────────────────────────────────────────────────────────────────────
     @Transactional
     public PayrollRunResponse publishRun(Long runId, String publisherEmpNo) {
-        PayrollRun run = payrollRunRepository.findById(runId).orElseThrow();
+        PayrollRun run = payrollRunRepository.findById(runId)
+                .orElseThrow(() -> new ResourceNotFoundException("PayrollRun", "id", runId));
+
         if (!"APPROVED".equals(run.getStatus())) {
-            throw new RuntimeException("Run must be APPROVED before publishing.");
+            throw new PayrollRunStateException(runId, run.getStatus(), "APPROVED");
         }
 
         AuthUser user = authUserRepository.findByUsername(publisherEmpNo)
-                .orElseThrow(() -> new RuntimeException("Publisher user not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("AuthUser", "username", publisherEmpNo));
         EmpMaster publisher = user.getEmployee();
-        
+
         List<PayrollRunEntry> entries = payrollRunEntryRepository.findByPayrollRun_Id(runId);
 
         List<EmpPayslip> payslipsToSave = new ArrayList<>();
         LocalDateTime now = LocalDateTime.now();
 
         for (PayrollRunEntry entry : entries) {
+            // Explicit existence check before creating a payslip.
+            // The DB also has a UNIQUE(emp_no, pay_month) constraint as a second line of defence.
+            Optional<EmpPayslip> existingPayslip = payslipRepository
+                    .findByEmployee_EmpNoAndPayMonth(entry.getEmployee().getEmpNo(), run.getPayMonth());
+            if (existingPayslip.isPresent()) {
+                log.warn("Skipping duplicate payslip for employee {} in month {} — payslip ID {} already exists.",
+                        entry.getEmployee().getEmpNo(), run.getPayMonth(), existingPayslip.get().getId());
+                continue;
+            }
+
             EmpPayslip payslip = EmpPayslip.builder()
                     .employee(entry.getEmployee())
+                    .payrollRun(run)          // link to the originating run
                     .payMonth(run.getPayMonth())
                     .workingDays(entry.getWorkingDays())
                     .lopDays(entry.getLopDays())
@@ -172,7 +246,7 @@ public class PayrollRunService {
         }
 
         payslipRepository.saveAll(payslipsToSave);
-        
+
         run.setStatus("PUBLISHED");
         run.setPublishedBy(publisher);
         run.setPublishedAt(now);
@@ -180,24 +254,32 @@ public class PayrollRunService {
         return mapToRunResponse(payrollRunRepository.save(run));
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // Revert run (scoped to the specific run's entries only)
+    // ─────────────────────────────────────────────────────────────────────────
     @Transactional
     public PayrollRunResponse revertRun(Long runId, String reverterEmpNo) {
-        PayrollRun run = payrollRunRepository.findById(runId).orElseThrow();
+        PayrollRun run = payrollRunRepository.findById(runId)
+                .orElseThrow(() -> new ResourceNotFoundException("PayrollRun", "id", runId));
+
         if (!"PUBLISHED".equals(run.getStatus())) {
-            throw new RuntimeException("Can only revert PUBLISHED runs.");
+            throw new PayrollRunStateException(runId, run.getStatus(), "PUBLISHED");
         }
-        
-        // Check Revert Window (e.g., 24 hours)
+
+        // Enforce 24-hour revert window
         if (run.getPublishedAt() != null && run.getPublishedAt().plusHours(24).isBefore(LocalDateTime.now())) {
-            throw new RuntimeException("Revert window has expired (24 hours). Cannot revert.");
+            throw new PayrollRunStateException(
+                    "Revert window has expired (24 hours after publish) for PayrollRun #" + runId
+                    + ". Please contact an administrator to perform a manual correction.");
         }
 
         AuthUser user = authUserRepository.findByUsername(reverterEmpNo)
-                .orElseThrow(() -> new RuntimeException("Reverter user not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("AuthUser", "username", reverterEmpNo));
         EmpMaster reverter = user.getEmployee();
 
-        // Delete all generated payslips for this month
-        List<EmpPayslip> payslips = payslipRepository.findByPayMonth(run.getPayMonth());
+        // Delete ONLY the payslips produced by this specific run, NOT all payslips for the month.
+        List<EmpPayslip> payslips = payslipRepository.findByPayrollRun(run);
+        log.info("Reverting PayrollRun #{}: deleting {} payslip(s) scoped to this run.", runId, payslips.size());
         payslipRepository.deleteAll(payslips);
 
         run.setStatus("REVERTED");
@@ -212,11 +294,13 @@ public class PayrollRunService {
     }
 
     public PayrollRunResponse getRun(Long id) {
-        return payrollRunRepository.findById(id).map(this::mapToRunResponse).orElseThrow();
+        return payrollRunRepository.findById(id)
+                .map(this::mapToRunResponse)
+                .orElseThrow(() -> new ResourceNotFoundException("PayrollRun", "id", id));
     }
 
     public List<PayrollRunEntryResponse> getRunEntries(Long runId) {
-        return payrollRunEntryRepository.findByPayrollRun_Id(runId).stream().map(entry -> 
+        return payrollRunEntryRepository.findByPayrollRun_Id(runId).stream().map(entry ->
             PayrollRunEntryResponse.builder()
                 .id(entry.getId())
                 .runId(entry.getPayrollRun().getId())

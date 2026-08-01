@@ -24,6 +24,14 @@ public class PayrollRun extends BaseAuditEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /**
+     * JPA optimistic-lock version. Prevents concurrent approve/publish races:
+     * the second concurrent write will receive an OptimisticLockException (409).
+     */
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
+
     @Column(name = "pay_month", nullable = false, length = 7)
     private String payMonth;
 

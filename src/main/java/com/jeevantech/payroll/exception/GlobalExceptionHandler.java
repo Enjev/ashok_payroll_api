@@ -55,6 +55,22 @@ public class GlobalExceptionHandler {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
         }
 
+        @ExceptionHandler(PayrollRunStateException.class)
+        public ResponseEntity<ErrorResponse> handlePayrollRunStateException(
+                        PayrollRunStateException ex,
+                        HttpServletRequest request) {
+                log.warn("Payroll run state conflict: {}", ex.getMessage());
+
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(ex.getMessage())
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+        }
+
         @ExceptionHandler(DuplicateResourceException.class)
         public ResponseEntity<ErrorResponse> handleDuplicateResourceException(
                         DuplicateResourceException ex,
