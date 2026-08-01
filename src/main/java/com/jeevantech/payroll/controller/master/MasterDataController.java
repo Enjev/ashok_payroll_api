@@ -127,6 +127,36 @@ public class MasterDataController {
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(departments)));
     }
 
+    @GetMapping("/common-lookup/blood-groups")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
+    @Operation(summary = "Get all blood groups", description = "Retrieve all blood group lookups")
+    public ResponseEntity<ApiResponse<List<CommonLookupResponse>>> getAllBloodGroups() {
+        List<CommonLookupResponse> lookups = masterDataService.getAllLookups("BLOOD");
+        return ResponseEntity.ok(ApiResponse.success(lookups));
+    }
+
+    @GetMapping("/common-lookup/blood-groups/search")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
+    @Operation(summary = "Search Blood Groups", description = "Search blood groups with pagination")
+    public ResponseEntity<ApiResponse<PagedResponse<CommonLookupResponse>>> searchBloodGroups(
+            @Parameter(description = "Search term for blood group name") @RequestParam(required = false) String searchTerm,
+            @Parameter(description = "Page number (0-based)") @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "Page size") @RequestParam(defaultValue = "20") int size,
+            @Parameter(description = "Sort field") @RequestParam(defaultValue = "lookupValue") String sortBy,
+            @Parameter(description = "Sort direction (asc/desc)") @RequestParam(defaultValue = "asc") String sortDir) {
+
+        Sort sort = sortDir.equalsIgnoreCase("desc")
+                ? Sort.by(sortBy).descending()
+                : Sort.by(sortBy).ascending();
+
+        Pageable pageable = PageRequest.of(page, size, sort);
+
+        Page<CommonLookupResponse> bloodGroups = masterDataService.searchLookupsByCategory("BLOOD", searchTerm,
+                pageable);
+
+        return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(bloodGroups)));
+    }
+
     @GetMapping("/common-lookup/categories")
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all categories", description = "Retrieve all job category lookups")
