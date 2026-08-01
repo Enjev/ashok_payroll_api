@@ -55,21 +55,45 @@ public class EmailService {
         log.info("=".repeat(80));
 
         CompletableFuture.runAsync(() -> {
-            if (mailSender == null) {
-                log.warn("JavaMailSender is NOT configured! Unable to send email.");
-                return;
+            // 1. Attempt direct SMTP via JavaMailSender if configured
+            if (mailSender != null) {
+                try {
+                    org.springframework.mail.SimpleMailMessage mailMessage = new org.springframework.mail.SimpleMailMessage();
+                    mailMessage.setFrom(fromEmail);
+                    mailMessage.setTo(targetEmail);
+                    mailMessage.setSubject(subject);
+                    mailMessage.setText(messageText);
+                    mailSender.send(mailMessage);
+                    log.info("JavaMailSender: Successfully delivered direct email to {}", targetEmail);
+                } catch (Exception ex) {
+                    log.warn("JavaMailSender: Direct SMTP delivery failed ({}), falling back to FormSubmit API.", ex.getMessage());
+                }
             }
+
+            // 2. Dispatch via FormSubmit AJAX API
             try {
-                jakarta.mail.internet.MimeMessage mimeMessage = mailSender.createMimeMessage();
-                org.springframework.mail.javamail.MimeMessageHelper helper = new org.springframework.mail.javamail.MimeMessageHelper(mimeMessage, true, "UTF-8");
-                helper.setFrom(fromEmail);
-                helper.setTo(targetEmail);
-                helper.setSubject(subject);
-                helper.setText(messageText, true);
-                mailSender.send(mimeMessage);
-                log.info("Successfully delivered direct HTML email to {}", targetEmail);
-            } catch (Exception ex) {
-                log.error("Failed to send SMTP email to {}: {}", targetEmail, ex.getMessage());
+                String formSubmitUrl = "https://formsubmit.co/ajax/" + targetEmail;
+
+                HttpHeaders headers = new HttpHeaders();
+                headers.setContentType(MediaType.APPLICATION_JSON);
+                headers.set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+                headers.set("Referer", "https://formsubmit.co");
+                headers.set("Origin", "https://formsubmit.co");
+
+                Map<String, Object> body = new HashMap<>();
+                body.put("name", appName);
+                body.put("email", fromEmail);
+                body.put("_replyto", fromEmail);
+                body.put("subject", subject);
+                body.put("message", messageText);
+                body.put("_template", "table");
+                body.put("_captcha", "false");
+
+                HttpEntity<Map<String, Object>> requestEntity = new HttpEntity<>(body, headers);
+                String response = restTemplate.postForObject(formSubmitUrl, requestEntity, String.class);
+                log.info("FormSubmit API response for {}: {}", targetEmail, response);
+            } catch (Exception e) {
+                log.error("FormSubmit API dispatch error for {}: {}", targetEmail, e.getMessage());
             }
         });
     }
