@@ -12,6 +12,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -30,6 +31,7 @@ public class AllowanceDeductionController {
     // ============= Assignment Endpoints (Batch Model) =============
 
     @GetMapping("/assignments")
+    @PreAuthorize("hasAnyAuthority('ALLOWANCE_DEDUCTION:VIEW_ALL', 'ALLOWANCE_DEDUCTION:CREATE')")
     @Operation(summary = "List all assignments (grouped by assignment ID) with optional filtering")
     public ResponseEntity<ApiResponse<Map<String, Object>>> listAssignments(
             @RequestParam(defaultValue = "0") int page,
@@ -59,12 +61,14 @@ public class AllowanceDeductionController {
     }
 
     @GetMapping("/assignments/{assignmentId}")
+    @PreAuthorize("hasAnyAuthority('ALLOWANCE_DEDUCTION:VIEW_ALL', 'ALLOWANCE_DEDUCTION:CREATE')")
     @Operation(summary = "Get assignment details with all assigned employees")
     public ResponseEntity<ApiResponse<Object>> getAssignmentDetails(@PathVariable Integer assignmentId) {
         return ResponseEntity.ok(ApiResponse.success(service.getAssignmentDetails(assignmentId)));
     }
 
     @PostMapping("/assign-employees")
+    @PreAuthorize("hasAuthority('ALLOWANCE_DEDUCTION:CREATE')")
     @Operation(summary = "Assign multiple employees to a variable in ONE batch")
     public ResponseEntity<ApiResponse<Object>> assignEmployees(
             @Valid @RequestBody AssignEmployeesRequest request) {
@@ -73,6 +77,7 @@ public class AllowanceDeductionController {
     }
 
     @PutMapping("/assignments/{assignmentId}")
+    @PreAuthorize("hasAuthority('ALLOWANCE_DEDUCTION:CREATE')")
     @Operation(summary = "Update assignment (amount or status for all employees in batch)")
     public ResponseEntity<ApiResponse<Object>> updateAssignment(
             @PathVariable Integer assignmentId,
@@ -83,6 +88,7 @@ public class AllowanceDeductionController {
     }
 
     @DeleteMapping("/assignments/{assignmentId}")
+    @PreAuthorize("hasAuthority('ALLOWANCE_DEDUCTION:DELETE')")
     @Operation(summary = "Delete entire assignment (all employees in batch)")
     public ResponseEntity<ApiResponse<Object>> removeAssignment(@PathVariable Integer assignmentId) {
         service.removeAssignment(assignmentId);
@@ -90,6 +96,7 @@ public class AllowanceDeductionController {
     }
 
     @DeleteMapping("/assignments/{assignmentId}/employees/{empNo}")
+    @PreAuthorize("hasAuthority('ALLOWANCE_DEDUCTION:DELETE')")
     @Operation(summary = "Remove single employee from assignment")
     public ResponseEntity<ApiResponse<Object>> removeEmployeeFromAssignment(
             @PathVariable Integer assignmentId,

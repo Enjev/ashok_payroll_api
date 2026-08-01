@@ -28,7 +28,7 @@ public class ShiftRosterController {
     private final ShiftRosterService shiftRosterService;
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('SHIFT_ROSTER:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('SHIFT:VIEW_ALL')")
     @Operation(summary = "Get all roster entries", description = "Retrieve all shift roster assignments with pagination")
     public ResponseEntity<ApiResponse<Page<ShiftRosterResponse>>> getAllRosters(
             @RequestParam(name = "page", defaultValue = "0") int page,
@@ -43,7 +43,7 @@ public class ShiftRosterController {
     }
 
     @GetMapping("/search")
-    @PreAuthorize("hasAnyAuthority('SHIFT_ROSTER:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('SHIFT:VIEW_ALL')")
     @Operation(summary = "Search roster entries", description = "Search and filter shift roster assignments")
     public ResponseEntity<ApiResponse<Page<ShiftRosterResponse>>> searchRosters(
             @RequestParam(name = "searchTerm", required = false) String searchTerm,
@@ -62,14 +62,14 @@ public class ShiftRosterController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('SHIFT_ROSTER:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('SHIFT:VIEW_ALL')")
     @Operation(summary = "Get roster by ID", description = "Retrieve a specific shift roster assignment")
     public ResponseEntity<ApiResponse<ShiftRosterResponse>> getRosterById(@PathVariable(name = "id") Integer id) {
         return ResponseEntity.ok(ApiResponse.success(shiftRosterService.getRosterById(id)));
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('SHIFT_ROSTER:CREATE')")
+    @PreAuthorize("hasAuthority('SHIFT:CREATE')")
     @Operation(summary = "Assign shift", description = "Assign a shift to an employee")
     public ResponseEntity<ApiResponse<ShiftRosterResponse>> createRoster(
             @Valid @RequestBody ShiftRosterRequest request) {
@@ -78,7 +78,7 @@ public class ShiftRosterController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('SHIFT_ROSTER:UPDATE')")
+    @PreAuthorize("hasAuthority('SHIFT:UPDATE')")
     @Operation(summary = "Update roster assignment", description = "Update an existing shift assignment")
     public ResponseEntity<ApiResponse<ShiftRosterResponse>> updateRoster(
             @PathVariable(name = "id") Integer id,
@@ -88,7 +88,7 @@ public class ShiftRosterController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('SHIFT_ROSTER:DELETE')")
+    @PreAuthorize("hasAuthority('SHIFT:DELETE')")
     @Operation(summary = "Delete roster assignment", description = "Delete a shift assignment")
     public ResponseEntity<ApiResponse<Void>> deleteRoster(@PathVariable(name = "id") Integer id) {
         shiftRosterService.deleteRoster(id);

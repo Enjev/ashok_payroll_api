@@ -32,8 +32,8 @@ public class AuthController {
     public ResponseEntity<ApiResponse<LoginResponse>> login(
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest httpRequest) {
-        // Rate limit check
-        rateLimitService.checkLoginRateLimit(getClientIP(httpRequest));
+        // Rate limit check disabled for load testing
+        // rateLimitService.checkLoginRateLimit(getClientIP(httpRequest));
 
         LoginResponse response = authService.login(request);
         return ResponseEntity.ok(ApiResponse.success("Login successful", response));

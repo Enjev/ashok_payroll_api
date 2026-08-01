@@ -32,7 +32,7 @@ public class MasterWorkGradeController {
     private final MasterWorkGradeService service;
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('MASTER:CREATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     @Operation(summary = "Create Work Grade")
     public ResponseEntity<ApiResponse<WorkGradeResponse>> createWorkGrade(@Valid @RequestBody WorkGradeRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -40,21 +40,21 @@ public class MasterWorkGradeController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('MASTER:UPDATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     @Operation(summary = "Update Work Grade")
     public ResponseEntity<ApiResponse<WorkGradeResponse>> updateWorkGrade(@PathVariable Integer id, @Valid @RequestBody WorkGradeRequest request) {
         return ResponseEntity.ok(ApiResponse.success("Work Grade updated successfully", service.updateWorkGrade(id, request)));
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'VIEW_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get Work Grade by ID")
     public ResponseEntity<ApiResponse<WorkGradeResponse>> getWorkGradeById(@PathVariable Integer id) {
         return ResponseEntity.ok(ApiResponse.success(service.getWorkGradeById(id)));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('MASTER:DELETE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:DELETE')")
     @Operation(summary = "Delete Work Grade")
     public ResponseEntity<ApiResponse<Void>> deleteWorkGrade(@PathVariable Integer id) {
         service.deleteWorkGrade(id);
@@ -62,7 +62,7 @@ public class MasterWorkGradeController {
     }
 
     @GetMapping("/search")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'VIEW_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Work Grades")
     public ResponseEntity<ApiResponse<PagedResponse<WorkGradeResponse>>> searchWorkGrades(
             @RequestParam(required = false) String search,
@@ -77,7 +77,7 @@ public class MasterWorkGradeController {
     }
 
     @GetMapping("/active")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'VIEW_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all active Work Grades")
     public ResponseEntity<ApiResponse<List<WorkGradeResponse>>> getActiveWorkGrades() {
         return ResponseEntity.ok(ApiResponse.success(service.getActiveWorkGrades()));

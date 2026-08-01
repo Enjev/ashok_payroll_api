@@ -58,6 +58,9 @@ public class AuthService {
         @Value("${app.security.password.history-count:3}")
         private int passwordHistoryCount;
 
+        @Value("${app.security.password-reset.expiry-minutes:15}")
+        private int passwordResetExpiryMinutes;
+
         @Transactional
         public LoginResponse login(LoginRequest request) {
                 log.info("Login attempt for username: {}", request.getUsername());
@@ -218,7 +221,7 @@ public class AuthService {
                                 .token(token)
                                 .user(user)
                                 .email(email)
-                                .expiresAt(LocalDateTime.now().plusMinutes(15))
+                                .expiresAt(LocalDateTime.now().plusMinutes(passwordResetExpiryMinutes))
                                 .used(false)
                                 .build();
 

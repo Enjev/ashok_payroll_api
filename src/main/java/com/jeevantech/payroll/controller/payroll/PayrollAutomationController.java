@@ -22,7 +22,7 @@ public class PayrollAutomationController {
     private final PayrollAutomationService payrollAutomationService;
 
     @PostMapping("/generate")
-    @PreAuthorize("hasAuthority('SALARY:ADMIN') or hasAuthority('PAYROLL:ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:CREATE', 'PAYSLIP:VIEW_ALL')")
     @Operation(summary = "Create DRAFT payslips from monthly attendance summaries for yyyy-MM")
     public ResponseEntity<ApiResponse<Map<String, Object>>> generate(
             @RequestParam int year,

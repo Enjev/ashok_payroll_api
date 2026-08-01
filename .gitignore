@@ -38,6 +38,10 @@ logs/
 
 ### Build Artifacts ###
 build_err.txt
+
+### Secret Configs ###
+src/main/resources/application.yml
+src/main/resources/application-dev.yml
 build_log.txt
 build_*.txt
 
@@ -85,3 +89,11 @@ docs/attendance-payroll-automation-analysis.md
 *.yml
 !src/main/resources/application.yml
 !.github/workflows/*.yml
+
+### JMeter Testing ###
+jmeter testing/
+report*/
+result*.jtl
+apache-jmeter-5.6.3/
+jmeter.zip
+*.py

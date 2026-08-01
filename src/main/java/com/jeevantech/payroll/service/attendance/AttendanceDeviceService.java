@@ -186,7 +186,6 @@ public class AttendanceDeviceService {
 
     // ==================== Face Punch (Server-to-Server) ====================
 
-    @Transactional
     public AttendanceSummaryResponse recordFacePunch(FacePunchRequest request) {
         // Validate device exists and is active
         AttendanceDevice device = deviceRepository.findByDeviceUsername(request.getDeviceUsername())
