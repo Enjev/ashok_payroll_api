@@ -82,6 +82,13 @@ public interface EmpOvertimeRepository extends JpaRepository<EmpOvertime, Long> 
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
 
+    @Query("SELECT o.employee.empNo, SUM(o.otMinutes) FROM EmpOvertime o WHERE o.employee.empNo IN :empNos AND " +
+           "o.status = 'APPROVED' AND o.overtimeDate BETWEEN :startDate AND :endDate GROUP BY o.employee.empNo")
+    List<Object[]> sumApprovedOvertimeMinutesByEmpNos(
+            @Param("empNos") List<String> empNos,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+
     /**
      * Find overtime records with flexible filtering for reports
      * Supports optional filters: search (empName/empNo), status, departmentId, branchId, date range

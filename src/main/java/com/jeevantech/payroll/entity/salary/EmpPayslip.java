@@ -4,6 +4,8 @@ import com.jeevantech.payroll.entity.BaseAuditEntity;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.envers.Audited;
+import org.hibernate.envers.RelationTargetAuditMode;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -13,6 +15,7 @@ import java.util.List;
 @Entity
 @Table(name = "emp_payslip",
        uniqueConstraints = @UniqueConstraint(name = "uq_payslip_emp_month", columnNames = {"emp_no", "pay_month"}))
+@Audited(targetAuditMode = RelationTargetAuditMode.NOT_AUDITED)
 @Getter
 @Setter
 @NoArgsConstructor

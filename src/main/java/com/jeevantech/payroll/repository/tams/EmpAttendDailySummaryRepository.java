@@ -48,6 +48,13 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
             @Param("year") Integer year,
             @Param("month") Integer month);
 
+    @Query("SELECT s FROM EmpAttendDailySummary s WHERE s.employee.empNo IN :empNos AND " +
+           "YEAR(s.attendDate) = :year AND MONTH(s.attendDate) = :month ORDER BY s.attendDate ASC")
+    List<EmpAttendDailySummary> findByEmployeeInAndMonth(
+            @Param("empNos") List<String> empNos,
+            @Param("year") Integer year,
+            @Param("month") Integer month);
+
     @Query("SELECT COUNT(s) FROM EmpAttendDailySummary s WHERE s.employee.empNo = :empNo AND " +
            "s.attendDate BETWEEN :startDate AND :endDate AND s.status = :status")
     Long countByEmployeeAndDateRangeAndStatus(

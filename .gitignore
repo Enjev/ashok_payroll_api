@@ -46,6 +46,8 @@ build_log.txt
 build_*.txt
 
 ### Environment ###
+# .env holds real credentials — NEVER commit it.
+# .env.example is the safe template committed to git.
 .env
 .env.local
 
@@ -58,8 +60,14 @@ build_*.txt
 Thumbs.db
 
 ### Sensitive Configuration Files ###
-# Local development config with secrets
+# Local development config — developers must set env vars or use a local .env file;
+# never commit credentials, even to a dev profile, since this file is git-tracked by mistake.
 src/main/resources/application-local.yml
+src/main/resources/application-dev.yml
+
+### Per-environment secret overrides — use application-*.yml.template as a starting point ###
+src/main/resources/application-dev.yml
+src/main/resources/application-secret.yml
 
 ### Reference Documents (not needed in repo) ###
 GIT_SSL_FIX.md

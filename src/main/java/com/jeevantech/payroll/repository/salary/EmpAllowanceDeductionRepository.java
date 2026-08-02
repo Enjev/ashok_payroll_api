@@ -26,6 +26,8 @@ public interface EmpAllowanceDeductionRepository extends JpaRepository<EmpAllowa
     // Find active assignments by employee
     List<EmpAllowanceDeduction> findByEmployee_EmpNoAndStatus(String empNo, String status);
 
+    List<EmpAllowanceDeduction> findByEmployee_EmpNoInAndStatus(List<String> empNos, String status);
+
     // Check if employee already assigned to this batch
     Optional<EmpAllowanceDeduction> findByAssignIdAndEmployee_EmpNo(Integer assignId, String empNo);
 

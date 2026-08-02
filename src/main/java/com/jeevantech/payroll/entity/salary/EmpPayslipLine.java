@@ -4,11 +4,14 @@ import com.jeevantech.payroll.entity.BaseAuditEntity;
 import com.jeevantech.payroll.entity.master.MasterVariable;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.envers.Audited;
+import org.hibernate.envers.RelationTargetAuditMode;
 
 import java.math.BigDecimal;
 
 @Entity
 @Table(name = "emp_payslip_line")
+@Audited(targetAuditMode = RelationTargetAuditMode.NOT_AUDITED)
 @Getter
 @Setter
 @NoArgsConstructor

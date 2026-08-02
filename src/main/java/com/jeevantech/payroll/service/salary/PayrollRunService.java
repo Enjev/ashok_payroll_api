@@ -106,8 +106,8 @@ public class PayrollRunService {
             // indistinguishable from a successful empty run and is always a misconfiguration.
             if (pfNorms == null || esiNorms == null) {
                 String missing = (pfNorms == null ? "PF" : "") + (esiNorms == null ? " ESI" : "");
-                String errorMsg = "Payroll computation aborted: required benefit norms not found for [" + missing.trim()
-                        + "]. Configure active norms in Payroll Settings before running payroll.";
+                String errorMsg = "Payroll computation aborted: required benefit norms not found for ["
+                        + missing.trim() + "]. Configure active norms in Payroll Settings before running payroll.";
                 log.error("PayrollRun #{} failed — {}", runId, errorMsg);
                 run.setStatus("FAILED");
                 run.setRemarks((run.getRemarks() != null ? run.getRemarks() + "\n" : "") + "ERROR: " + errorMsg);
@@ -115,26 +115,61 @@ public class PayrollRunService {
                 return;
             }
 
+            // Pre-fetch all data to prevent N+1 queries
+            SalaryCalculationService.SalaryCalculationContext ctx = salaryCalculationService.buildContext(empIds, payMonth, yearMonth);
+
             List<PayrollRunEntry> entriesToSave = new ArrayList<>();
+            // Track per-employee outcomes for transparency in remarks
+            List<String> skippedEmpNos = new ArrayList<>();
+            List<String> failedEmpNos  = new ArrayList<>();
+
             for (String empNo : empIds) {
                 Optional<EmpMaster> empOpt = empMasterRepository.findById(empNo);
-                if (empOpt.isEmpty()) continue;
+                if (empOpt.isEmpty()) {
+                    log.warn("PayrollRun #{}: employee {} not found — skipping", runId, empNo);
+                    skippedEmpNos.add(empNo + " (not found)");
+                    continue;
+                }
+
+                // F21: server-side ACTIVE guard — skip terminated employees
+                EmpMaster emp = empOpt.get();
+                if (!"ACTIVE".equals(emp.getStatus())) {
+                    log.warn("PayrollRun #{}: skipping employee {} — status is '{}', not ACTIVE",
+                            runId, empNo, emp.getStatus());
+                    skippedEmpNos.add(empNo + " (status=" + emp.getStatus() + ")");
+                    continue;
+                }
 
                 try {
                     PayrollRunEntry entry = salaryCalculationService.computeForEmployee(
-                            empOpt.get(), payMonth, yearMonth, pfNorms, esiNorms, run);
+                            emp, payMonth, yearMonth, pfNorms, esiNorms, run, ctx);
                     if (entry != null) {
                         entriesToSave.add(entry);
                     }
                 } catch (Exception e) {
-                    log.error("Failed to compute salary for employee: {} — skipping", empNo, e);
+                    log.error("PayrollRun #{}: failed to compute salary for employee {} — skipping", runId, empNo, e);
+                    failedEmpNos.add(empNo + " (" + e.getMessage() + ")");
                 }
             }
 
             payrollRunEntryRepository.saveAll(entriesToSave);
             run.setStatus("COMPUTED");
+
+            // Build a summary appended to remarks so HR can see the per-employee outcome
+            StringBuilder summary = new StringBuilder();
+            summary.append("Computed: ").append(entriesToSave.size())
+                   .append(" | Skipped: ").append(skippedEmpNos.size())
+                   .append(" | Failed: ").append(failedEmpNos.size());
+            if (!skippedEmpNos.isEmpty()) {
+                summary.append("\nSkipped employees: ").append(String.join(", ", skippedEmpNos));
+            }
+            if (!failedEmpNos.isEmpty()) {
+                summary.append("\nFailed employees: ").append(String.join(", ", failedEmpNos));
+            }
+            run.setRemarks((run.getRemarks() != null ? run.getRemarks() + "\n" : "") + summary);
+
             payrollRunRepository.save(run);
-            log.info("Finished async compute for PayrollRun ID: {} — {} entries saved", runId, entriesToSave.size());
+            log.info("Finished async compute for PayrollRun ID: {} — {}", runId, summary);
 
         } catch (Exception e) {
             // Catch any outer exception (DB failure, NPE, etc.) and set FAILED
@@ -202,6 +237,12 @@ public class PayrollRunService {
         List<EmpPayslip> payslipsToSave = new ArrayList<>();
         LocalDateTime now = LocalDateTime.now();
 
+        // F17: run-level accumulators for Finance reconciliation
+        java.math.BigDecimal sumGross       = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal sumDeductions  = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal sumNet         = java.math.BigDecimal.ZERO;
+        int needsReviewCount = 0;
+
         for (PayrollRunEntry entry : entries) {
             // Explicit existence check before creating a payslip.
             // The DB also has a UNIQUE(emp_no, pay_month) constraint as a second line of defence.
@@ -211,6 +252,17 @@ public class PayrollRunService {
                 log.warn("Skipping duplicate payslip for employee {} in month {} — payslip ID {} already exists.",
                         entry.getEmployee().getEmpNo(), run.getPayMonth(), existingPayslip.get().getId());
                 continue;
+            }
+
+            // F13: Net pay floor — negative net pay must not auto-publish.
+            // Flag it NEEDS_REVIEW so HR can sign off before any disbursement.
+            boolean isNegativeNet = entry.getNetPay() != null
+                    && entry.getNetPay().compareTo(java.math.BigDecimal.ZERO) < 0;
+            String payslipStatus = isNegativeNet ? "NEEDS_REVIEW" : "PUBLISHED";
+            if (isNegativeNet) {
+                log.warn("PayrollRun #{}: employee {} has negative net pay {} — flagging as NEEDS_REVIEW",
+                        runId, entry.getEmployee().getEmpNo(), entry.getNetPay());
+                needsReviewCount++;
             }
 
             EmpPayslip payslip = EmpPayslip.builder()
@@ -228,7 +280,7 @@ public class PayrollRunService {
                     .pfEmployer(entry.getPfEmployer())
                     .esiEmployee(entry.getEsiEmployee())
                     .esiEmployer(entry.getEsiEmployer())
-                    .status("PUBLISHED")
+                    .status(payslipStatus)
                     .generatedAt(run.getTriggeredAt())
                     .publishedBy(publisher)
                     .publishedAt(now)
@@ -243,13 +295,29 @@ public class PayrollRunService {
                         .build());
             }
             payslipsToSave.add(payslip);
+
+            // Accumulate run-level totals (include NEEDS_REVIEW entries so Finance
+            // sees the full picture — they just know some need sign-off)
+            if (entry.getGrossEarnings() != null)  sumGross      = sumGross.add(entry.getGrossEarnings());
+            if (entry.getTotalDeductions() != null) sumDeductions = sumDeductions.add(entry.getTotalDeductions());
+            if (entry.getNetPay() != null)          sumNet        = sumNet.add(entry.getNetPay());
         }
 
         payslipRepository.saveAll(payslipsToSave);
 
+        // F17: Persist run-level totals in remarks for Finance reconciliation
+        String runSummary = String.format(
+                "Published: %d payslips | NeedsReview: %d | Gross: %s | Deductions: %s | Net: %s",
+                payslipsToSave.size(), needsReviewCount,
+                sumGross.setScale(2, java.math.RoundingMode.HALF_UP),
+                sumDeductions.setScale(2, java.math.RoundingMode.HALF_UP),
+                sumNet.setScale(2, java.math.RoundingMode.HALF_UP));
+        log.info("PayrollRun #{} publish complete — {}", runId, runSummary);
+
         run.setStatus("PUBLISHED");
         run.setPublishedBy(publisher);
         run.setPublishedAt(now);
+        run.setRemarks((run.getRemarks() != null ? run.getRemarks() + "\n" : "") + runSummary);
 
         return mapToRunResponse(payrollRunRepository.save(run));
     }

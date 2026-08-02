@@ -5,6 +5,9 @@ import com.jeevantech.payroll.entity.tams.EmpAttendMonthlySummary;
 import com.jeevantech.payroll.service.attendance.AttendanceProcessingService;
 import com.jeevantech.payroll.service.attendance.AttendanceService;
 import com.jeevantech.payroll.service.attendance.MonthlyAttendanceConsolidationService;
+import com.jeevantech.payroll.service.system.JobRunService;
+import com.jeevantech.payroll.service.system.RateLimitService;
+import com.jeevantech.payroll.entity.system.JobRun;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -14,6 +17,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.Principal;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -28,14 +32,22 @@ public class AttendanceAutomationController {
     private final AttendanceProcessingService attendanceProcessingService;
     private final MonthlyAttendanceConsolidationService monthlyAttendanceConsolidationService;
     private final AttendanceService attendanceService;
+    private final RateLimitService rateLimitService;
+    private final JobRunService jobRunService;
 
     @PostMapping("/process/daily")
     @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
     @Operation(summary = "Process daily attendance for all active employees")
     public ResponseEntity<ApiResponse<Map<String, Object>>> processDailyAll(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        attendanceProcessingService.processAllActiveEmployeesForDate(date);
-        return ResponseEntity.accepted().body(ApiResponse.success("Background processing started", Map.of("date", date.toString())));
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            Principal principal) {
+        rateLimitService.checkBatchTriggerRateLimit(principal.getName());
+        
+        JobRun run = jobRunService.startJobRun("ATTENDANCE_DAILY", date.toString(), "MANUAL", principal.getName());
+        attendanceProcessingService.processAllActiveEmployeesForDate(date, run.getId());
+        
+        return ResponseEntity.accepted().body(ApiResponse.success("Background processing started", 
+                Map.of("date", date.toString(), "runId", run.getId())));
     }
 
     @PostMapping("/process/daily/range")
@@ -43,10 +55,16 @@ public class AttendanceAutomationController {
     @Operation(summary = "Process daily attendance for all active employees in a date range")
     public ResponseEntity<ApiResponse<Map<String, Object>>> processDailyRange(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
-        attendanceProcessingService.processDateRange(startDate, endDate);
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            Principal principal) {
+        rateLimitService.checkBatchTriggerRateLimit(principal.getName());
+        
+        String period = startDate.toString() + "_to_" + endDate.toString();
+        JobRun run = jobRunService.startJobRun("ATTENDANCE_RANGE", period, "MANUAL", principal.getName());
+        attendanceProcessingService.processDateRange(startDate, endDate, run.getId());
+        
         return ResponseEntity.ok(ApiResponse.success(
-                Map.of("startDate", startDate.toString(), "endDate", endDate.toString(), "status", "completed")));
+                Map.of("startDate", startDate.toString(), "endDate", endDate.toString(), "status", "started", "runId", run.getId())));
     }
 
     @PostMapping("/process/employee/{empNo}")
@@ -64,9 +82,22 @@ public class AttendanceAutomationController {
     @Operation(summary = "Consolidate monthly attendance for all active employees")
     public ResponseEntity<ApiResponse<Map<String, Object>>> consolidateMonthAll(
             @RequestParam int year,
-            @RequestParam int month) {
-        int n = monthlyAttendanceConsolidationService.consolidateAllActiveForMonth(year, month);
-        return ResponseEntity.ok(ApiResponse.success(Map.of("year", year, "month", month, "employeesProcessed", n)));
+            @RequestParam int month,
+            Principal principal) {
+        rateLimitService.checkBatchTriggerRateLimit(principal.getName());
+        String period = String.format("%04d-%02d", year, month);
+        JobRun run = jobRunService.startJobRun("ATTENDANCE_MONTHLY", period, "MANUAL", principal.getName());
+        
+        int n = 0;
+        try {
+            n = monthlyAttendanceConsolidationService.consolidateAllActiveForMonth(year, month);
+            jobRunService.finishJobRun(run.getId(), "COMPLETED", n, n, 0, 0, null);
+        } catch (Exception e) {
+            jobRunService.finishJobRun(run.getId(), "FAILED", n, n, 0, 0, "Fatal error: " + e.getMessage());
+            throw e;
+        }
+        
+        return ResponseEntity.ok(ApiResponse.success(Map.of("year", year, "month", month, "employeesProcessed", n, "runId", run.getId())));
     }
 
     @PostMapping("/monthly/consolidate/employee/{empNo}")
