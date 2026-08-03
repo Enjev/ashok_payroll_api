@@ -37,16 +37,18 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
             "jd_emp.designation_fk as designationId, " +
             "desg_emp.lookup_value as designationName, " +
             "jd_emp.department_fk as departmentId, " +
-            "wg.work_capacity_id as workCapacityId, " +
-            "wg.job_detail_id as jobDetailId " +
+            "wgc.capacity_id as workCapacityId, " +
+            "wgjd.job_detail_id as jobDetailId " +
             "FROM emp_master e " +
             "JOIN emp_attend_daily_summary att ON att.emp_no = e.emp_no AND att.attend_date = CAST(:date AS date) AND att.first_in_time IS NOT NULL " +
             "LEFT JOIN emp_grade_assignment wga ON wga.emp_no = e.emp_no AND wga.effective_date <= CAST(:date AS date) AND wga.status = 'ACTIVE' " +
             "LEFT JOIN master_work_grade wg ON wg.work_grade_id = wga.work_grade_id " +
             "LEFT JOIN master_common_lookup d ON d.lookup_id = wg.department_id " +
             "LEFT JOIN master_common_lookup dv ON dv.lookup_id = wg.division_id " +
-            "LEFT JOIN master_work_capacity wc ON wc.capacity_id = wg.work_capacity_id " +
-            "LEFT JOIN master_job_detail jd ON jd.job_detail_id = wg.job_detail_id " +
+            "LEFT JOIN master_work_grade_capacity wgc ON wgc.work_grade_id = wg.work_grade_id " +
+            "LEFT JOIN master_work_capacity wc ON wc.capacity_id = wgc.capacity_id " +
+            "LEFT JOIN master_work_grade_job_detail wgjd ON wgjd.work_grade_id = wg.work_grade_id " +
+            "LEFT JOIN master_job_detail jd ON jd.job_detail_id = wgjd.job_detail_id " +
             "LEFT JOIN master_shift s ON s.id = att.shift_id " +
             "LEFT JOIN emp_job_detail jd_emp ON jd_emp.emp_no = e.emp_no " +
             "LEFT JOIN master_branch b_emp ON b_emp.branch_id = jd_emp.branch_id " +

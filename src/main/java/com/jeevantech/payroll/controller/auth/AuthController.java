@@ -75,6 +75,20 @@ public class AuthController {
                 "If an account exists with this email, a password reset link will be sent.", null));
     }
 
+    @GetMapping("/validate-reset-token")
+    @Operation(summary = "Validate password reset token", 
+               description = "Check if a password reset token is valid and get remaining time")
+    public ResponseEntity<ApiResponse<com.jeevantech.payroll.dto.response.auth.ValidateResetTokenResponse>> validateResetToken(
+            @RequestParam("token") String token,
+            HttpServletRequest httpRequest) {
+        // Rate limit check to prevent token enumeration attacks
+        rateLimitService.checkPasswordResetRateLimit(getClientIP(httpRequest));
+        
+        com.jeevantech.payroll.dto.response.auth.ValidateResetTokenResponse response = 
+                authService.validateResetToken(token);
+        return ResponseEntity.ok(ApiResponse.success("Token validation completed", response));
+    }
+
     @PostMapping("/reset-password")
     @Operation(summary = "Reset password", description = "Complete password reset with token")
     public ResponseEntity<ApiResponse<Void>> resetPassword(
