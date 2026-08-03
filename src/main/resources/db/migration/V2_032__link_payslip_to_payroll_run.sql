@@ -9,7 +9,7 @@ ALTER TABLE emp_payslip
 
 -- Add FK constraint to payroll_run
 ALTER TABLE emp_payslip
-    ADD CONSTRAINT IF NOT EXISTS fk_payslip_payroll_run
+    ADD CONSTRAINT fk_payslip_payroll_run
         FOREIGN KEY (payroll_run_id) REFERENCES payroll_run(id) ON DELETE SET NULL;
 
 -- Index for fast lookup by run (used by revertRun)

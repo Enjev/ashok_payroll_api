@@ -10,6 +10,8 @@ import lombok.Builder;
 import lombok.NoArgsConstructor;
 import lombok.AllArgsConstructor;
 import java.time.LocalDate;
+import java.util.List;
+import com.jeevantech.payroll.util.IntegerListConverter;
 
 @EqualsAndHashCode(callSuper = true)
 @Data
@@ -39,11 +41,13 @@ public class EmpMachineAssignment extends BaseAuditEntity {
     @Column(name = "effective_to")
     private LocalDate effectiveTo;
 
-    @Column(name = "work_capacity_id")
-    private Integer workCapacityId;
+    @Convert(converter = IntegerListConverter.class)
+    @Column(name = "work_capacity_ids")
+    private List<Integer> workCapacityIds;
 
-    @Column(name = "job_detail_id")
-    private Integer jobDetailId;
+    @Convert(converter = IntegerListConverter.class)
+    @Column(name = "job_detail_ids")
+    private List<Integer> jobDetailIds;
 
     @Column(name = "efficiency_text", length = 100)
     private String efficiencyText;

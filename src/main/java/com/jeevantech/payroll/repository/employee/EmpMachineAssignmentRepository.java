@@ -36,7 +36,9 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
             "b_emp.branch_name as branchName, " +
             "jd_emp.designation_fk as designationId, " +
             "desg_emp.lookup_value as designationName, " +
-            "jd_emp.department_fk as departmentId " +
+            "jd_emp.department_fk as departmentId, " +
+            "wg.work_capacity_id as workCapacityId, " +
+            "wg.job_detail_id as jobDetailId " +
             "FROM emp_master e " +
             "JOIN emp_attend_daily_summary att ON att.emp_no = e.emp_no AND att.attend_date = CAST(:date AS date) AND att.first_in_time IS NOT NULL " +
             "LEFT JOIN emp_grade_assignment wga ON wga.emp_no = e.emp_no AND wga.effective_date <= CAST(:date AS date) AND wga.status = 'ACTIVE' " +
