@@ -4,6 +4,7 @@ import lombok.Data;
 import lombok.Builder;
 import lombok.NoArgsConstructor;
 import lombok.AllArgsConstructor;
+import java.util.List;
 
 @Data
 @Builder
@@ -40,4 +41,6 @@ public class MachineAssignmentResponse {
     private Integer designationId;
     private String designationName;
     private Integer departmentId;
+    private List<Integer> workCapacityIds;
+    private List<Integer> jobDetailIds;
 }
