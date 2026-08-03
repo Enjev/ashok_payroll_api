@@ -5,6 +5,7 @@ import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.system.JobRun;
 import com.jeevantech.payroll.repository.auth.AuthUserRepository;
 import com.jeevantech.payroll.repository.system.JobRunRepository;
+import com.jeevantech.payroll.service.system.NotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -22,6 +23,7 @@ public class JobRunService {
 
     private final JobRunRepository jobRunRepository;
     private final AuthUserRepository authUserRepository;
+    private final NotificationService notificationService;
 
     /**
      * Attempts to acquire a lock for a background job by inserting a RUNNING row.
@@ -80,7 +82,14 @@ public class JobRunService {
                 run.setRemarks(existing == null ? remarks : existing + "\n" + remarks);
             }
             
+            
             jobRunRepository.saveAndFlush(run);
+
+            // Send in-app notification to all admins
+            String title = "Batch Job " + ("COMPLETED".equals(status) ? "Successful" : "Failed");
+            String msg = String.format("Job '%s' for period '%s' finished with status %s. Employees Processed: %d, Failed: %d.", 
+                                       run.getJobType(), run.getPeriod(), status, ok, failed);
+            notificationService.notifyAdmins(title, msg, null);
         });
     }
 }
