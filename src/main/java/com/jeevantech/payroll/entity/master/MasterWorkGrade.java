@@ -6,6 +6,8 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 import java.math.BigDecimal;
+import java.util.List;
+import com.jeevantech.payroll.util.LongListConverter;
 
 @EqualsAndHashCode(callSuper = true)
 
@@ -28,11 +30,13 @@ public class MasterWorkGrade extends BaseAuditEntity {
     @Column(name = "department_id")
     private Long departmentId;
 
+    @Convert(converter = LongListConverter.class)
     @Column(name = "work_capacity_id")
-    private Long workCapacityId;
+    private List<Long> workCapacityId;
 
+    @Convert(converter = LongListConverter.class)
     @Column(name = "job_detail_id")
-    private Long jobDetailId;
+    private List<Long> jobDetailId;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "division_id", insertable = false, updatable = false)
@@ -42,13 +46,6 @@ public class MasterWorkGrade extends BaseAuditEntity {
     @JoinColumn(name = "department_id", insertable = false, updatable = false)
     private MasterCommonLookup department;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "work_capacity_id", insertable = false, updatable = false)
-    private MasterWorkCapacity workCapacity;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "job_detail_id", insertable = false, updatable = false)
-    private MasterJobDetail jobDetail;
 
     @Column(name = "efficiency", precision = 10, scale = 2)
     private BigDecimal efficiency;
