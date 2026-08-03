@@ -16,7 +16,7 @@ public class WorkGradeResponse {
     private BigDecimal efficiency;
     private BigDecimal salary;
     private Integer isActive;
-    
+
     private String divisionName;
     private String departmentName;
     private String workCapacityName;

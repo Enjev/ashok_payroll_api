@@ -96,6 +96,8 @@ public interface MasterDataMapper {
     // ==================== Work Grade ====================
     @Mapping(target = "divisionName", source = "division.lookupValue")
     @Mapping(target = "departmentName", source = "department.lookupValue")
+    @Mapping(target = "workCapacityId", ignore = true)
+    @Mapping(target = "jobDetailId", ignore = true)
     @Mapping(target = "workCapacityName", ignore = true)
     @Mapping(target = "jobDetailName", ignore = true)
     WorkGradeResponse toWorkGradeResponse(MasterWorkGrade entity);
@@ -104,6 +106,8 @@ public interface MasterDataMapper {
     @Mapping(target = "workGradeId", ignore = true)
     @Mapping(target = "division", ignore = true)
     @Mapping(target = "department", ignore = true)
+    @Mapping(target = "workCapacities", ignore = true)
+    @Mapping(target = "jobDetails", ignore = true)
     @Mapping(target = "createdDateTime", ignore = true)
     @Mapping(target = "updatedDateTime", ignore = true)
     @Mapping(target = "createdBy", ignore = true)
@@ -117,6 +121,8 @@ public interface MasterDataMapper {
     @Mapping(target = "updatedDateTime", ignore = true)
     @Mapping(target = "division", ignore = true)
     @Mapping(target = "department", ignore = true)
+    @Mapping(target = "workCapacities", ignore = true)
+    @Mapping(target = "jobDetails", ignore = true)
     @Mapping(target = "workGradeId", ignore = true)
     void updateWorkGradeFromRequest(WorkGradeRequest request, @MappingTarget MasterWorkGrade entity);
 

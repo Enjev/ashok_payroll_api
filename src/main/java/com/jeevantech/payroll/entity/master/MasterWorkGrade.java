@@ -6,8 +6,8 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 import java.math.BigDecimal;
-import java.util.List;
-import com.jeevantech.payroll.util.LongListConverter;
+import java.util.HashSet;
+import java.util.Set;
 
 @EqualsAndHashCode(callSuper = true)
 
@@ -30,13 +30,21 @@ public class MasterWorkGrade extends BaseAuditEntity {
     @Column(name = "department_id")
     private Long departmentId;
 
-    @Convert(converter = LongListConverter.class)
-    @Column(name = "work_capacity_id")
-    private List<Long> workCapacityId;
+    @ManyToMany(fetch = FetchType.LAZY, cascade = {CascadeType.PERSIST, CascadeType.MERGE})
+    @JoinTable(
+        name = "master_work_grade_capacity",
+        joinColumns = @JoinColumn(name = "work_grade_id"),
+        inverseJoinColumns = @JoinColumn(name = "capacity_id")
+    )
+    private Set<MasterWorkCapacity> workCapacities = new HashSet<>();
 
-    @Convert(converter = LongListConverter.class)
-    @Column(name = "job_detail_id")
-    private List<Long> jobDetailId;
+    @ManyToMany(fetch = FetchType.LAZY, cascade = {CascadeType.PERSIST, CascadeType.MERGE})
+    @JoinTable(
+        name = "master_work_grade_job_detail",
+        joinColumns = @JoinColumn(name = "work_grade_id"),
+        inverseJoinColumns = @JoinColumn(name = "job_detail_id")
+    )
+    private Set<MasterJobDetail> jobDetails = new HashSet<>();
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "division_id", insertable = false, updatable = false)
@@ -45,7 +53,6 @@ public class MasterWorkGrade extends BaseAuditEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "department_id", insertable = false, updatable = false)
     private MasterCommonLookup department;
-
 
     @Column(name = "efficiency", precision = 10, scale = 2)
     private BigDecimal efficiency;

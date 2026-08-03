@@ -13,14 +13,14 @@ import java.util.List;
 
 @Repository
 public interface MasterWorkGradeRepository extends JpaRepository<MasterWorkGrade, Integer> {
-    
-    @EntityGraph(attributePaths = {"division", "department"})
+
+    @EntityGraph(attributePaths = {"division", "department", "workCapacities", "jobDetails"})
     @Query("SELECT w FROM MasterWorkGrade w WHERE LOWER(w.grade) LIKE LOWER(CONCAT('%', :searchTerm, '%'))")
     Page<MasterWorkGrade> search(@Param("searchTerm") String searchTerm, Pageable pageable);
 
-    @EntityGraph(attributePaths = {"division", "department"})
+    @EntityGraph(attributePaths = {"division", "department", "workCapacities", "jobDetails"})
     Page<MasterWorkGrade> findAll(Pageable pageable);
 
-    @EntityGraph(attributePaths = {"division", "department"})
+    @EntityGraph(attributePaths = {"division", "department", "workCapacities", "jobDetails"})
     List<MasterWorkGrade> findByIsActive(Integer isActive);
 }
