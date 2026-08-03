@@ -1,9 +1,14 @@
 package com.jeevantech.payroll.service.attendance;
 
+import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.tams.EmpLeaveRequest;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
+import com.jeevantech.payroll.service.system.JobRunService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationContext;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,27 +25,91 @@ public class AttendanceProcessingService {
 
     private final EmpMasterRepository empMasterRepository;
     private final AttendanceService attendanceService;
+    private final ApplicationContext applicationContext;
+    private final JobRunService jobRunService;
 
     /**
      * @return number of employees successfully processed
      */
     @Async("batchTaskExecutor")
-    public void processAllActiveEmployeesForDate(LocalDate date) {
+    public void processAllActiveEmployeesForDate(LocalDate date, Long runId) {
         int ok = 0;
-        for (var employee : empMasterRepository.findByStatus("ACTIVE")) {
-            if (processEmployeeDateQuiet(employee.getEmpNo(), date)) {
-                ok++;
+        int failed = 0;
+        int page = 0;
+        int size = 200;
+        Page<EmpMaster> empPage;
+        
+        log.info("Starting daily attendance batch for {} (Run ID: {})", date, runId);
+
+        // F1: Break the self-invocation bug by fetching the proxied bean
+        AttendanceProcessingService proxy = applicationContext.getBean(AttendanceProcessingService.class);
+
+        try {
+            do {
+                // F12: Chunking — fetch active employees in batches of 200 to prevent OOM
+                empPage = empMasterRepository.findByStatus("ACTIVE", PageRequest.of(page, size));
+                for (EmpMaster employee : empPage.getContent()) {
+                    if (proxy.processEmployeeDateQuiet(employee.getEmpNo(), date)) {
+                        ok++;
+                    } else {
+                        failed++;
+                    }
+                }
+                page++;
+            } while (empPage.hasNext());
+
+            log.info("Daily attendance batch for {}: {} employees processed successfully, {} failed", date, ok, failed);
+            if (runId != null) {
+                jobRunService.finishJobRun(runId, "COMPLETED", ok + failed, ok, failed, 0, null);
+            }
+        } catch (Exception e) {
+            log.error("Fatal error in daily attendance batch for {}", date, e);
+            if (runId != null) {
+                jobRunService.finishJobRun(runId, "FAILED", ok + failed, ok, failed, 0, "Fatal error: " + e.getMessage());
             }
         }
-        log.info("Daily attendance batch for {}: {} employees processed", date, ok);
     }
 
     @Async("batchTaskExecutor")
-    public void processDateRange(LocalDate startDate, LocalDate endDate) {
+    public void processDateRange(LocalDate startDate, LocalDate endDate, Long runId) {
         LocalDate d = startDate;
-        while (!d.isAfter(endDate)) {
-            processAllActiveEmployeesForDate(d);
-            d = d.plusDays(1);
+        int totalOk = 0;
+        int totalFailed = 0;
+        
+        try {
+            while (!d.isAfter(endDate)) {
+                // Sync process within the async task, don't spawn N async tasks
+                int ok = 0;
+                int failed = 0;
+                int page = 0;
+                int size = 200;
+                Page<EmpMaster> empPage;
+                AttendanceProcessingService proxy = applicationContext.getBean(AttendanceProcessingService.class);
+                
+                do {
+                    empPage = empMasterRepository.findByStatus("ACTIVE", PageRequest.of(page, size));
+                    for (EmpMaster employee : empPage.getContent()) {
+                        if (proxy.processEmployeeDateQuiet(employee.getEmpNo(), d)) {
+                            ok++;
+                        } else {
+                            failed++;
+                        }
+                    }
+                    page++;
+                } while (empPage.hasNext());
+                
+                totalOk += ok;
+                totalFailed += failed;
+                d = d.plusDays(1);
+            }
+            if (runId != null) {
+                jobRunService.finishJobRun(runId, "COMPLETED", totalOk + totalFailed, totalOk, totalFailed, 0, null);
+            }
+        } catch (Exception e) {
+            log.error("Fatal error in attendance range batch", e);
+            if (runId != null) {
+                jobRunService.finishJobRun(runId, "FAILED", totalOk + totalFailed, totalOk, totalFailed, 0, "Fatal error: " + e.getMessage());
+            }
         }
     }
 

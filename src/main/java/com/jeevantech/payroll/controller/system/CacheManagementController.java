@@ -71,7 +71,7 @@ public class CacheManagementController {
 
     @PostMapping("/refresh/master-data")
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
-    @Operation(summary = "Refresh all master data caches", 
+    @Operation(summary = "Refresh all master data caches",
                description = "Invalidates all master data caches (companies, branches, shifts, etc.)")
     public ResponseEntity<ApiResponse<Void>> refreshMasterDataCaches() {
         cacheManagementService.evictCompanyCaches();

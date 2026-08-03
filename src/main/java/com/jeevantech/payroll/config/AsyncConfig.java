@@ -1,15 +1,32 @@
 package com.jeevantech.payroll.config;
 
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.aop.interceptor.AsyncUncaughtExceptionHandler;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.AsyncConfigurer;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
+import java.lang.reflect.Method;
 import java.util.concurrent.Executor;
 
+/**
+ * Async thread-pool configuration.
+ *
+ * H1 fix: Implements AsyncConfigurer and registers a custom
+ * AsyncUncaughtExceptionHandler so exceptions thrown inside @Async void methods
+ * (e.g. computeRunAsync) are always logged with full context instead of being
+ * silently swallowed by Spring's default handler.
+ *
+ * Note: computeRunAsync itself now catches all exceptions and sets FAILED status
+ * (see PayrollRunService). The handler below is a safety-net for any @Async void
+ * method that doesn't have its own try/catch.
+ */
+@Slf4j
 @Configuration
 @EnableAsync
-public class AsyncConfig {
+public class AsyncConfig implements AsyncConfigurer {
 
     @Bean(name = "batchTaskExecutor")
     public Executor batchTaskExecutor() {
@@ -29,7 +46,31 @@ public class AsyncConfig {
         executor.setMaxPoolSize(10);
         executor.setQueueCapacity(100);
         executor.setThreadNamePrefix("PR-Run-");
+        // AbortPolicy (default): if the queue is full, the invoking thread gets a
+        // TaskRejectedException. Because createRun() calls computeRunAsync() AFTER
+        // saving the DRAFT run, the caller will receive a 500. The run stays DRAFT
+        // permanently — operators should monitor queue saturation via metrics.
         executor.initialize();
         return executor;
+    }
+
+    /**
+     * H1 fix: Catches any uncaught exception from an @Async void method and logs
+     * it with full context (class, method, args). Without this, Spring prints only
+     * a one-line warning with no stack trace.
+     */
+    @Override
+    public AsyncUncaughtExceptionHandler getAsyncUncaughtExceptionHandler() {
+        return new AsyncUncaughtExceptionHandler() {
+            @Override
+            public void handleUncaughtException(Throwable ex, Method method, Object... params) {
+                log.error("[ASYNC] Uncaught exception in @Async method '{}.{}' with params {}: {}",
+                        method.getDeclaringClass().getSimpleName(),
+                        method.getName(),
+                        params,
+                        ex.getMessage(),
+                        ex);
+            }
+        };
     }
 }

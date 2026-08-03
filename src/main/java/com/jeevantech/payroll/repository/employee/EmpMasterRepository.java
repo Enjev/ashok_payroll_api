@@ -207,4 +207,5 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
 
         @EntityGraph(attributePaths = { "jobDetail", "jobDetail.branch" })
         List<EmpMaster> findByStatus(String status);
+        org.springframework.data.domain.Page<EmpMaster> findByStatus(String status, org.springframework.data.domain.Pageable pageable);
 }

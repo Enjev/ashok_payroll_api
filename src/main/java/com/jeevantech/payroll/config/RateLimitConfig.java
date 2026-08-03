@@ -10,11 +10,17 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Rate limiting configuration using Bucket4j.
- * 
+ *
  * Auth endpoints are rate limited to prevent brute force attacks:
  * - Login: 5 attempts per minute per IP
  * - Register: 3 attempts per minute per IP
  * - Password reset: 3 attempts per minute per IP
+ *
+ * Batch-trigger endpoints are rate limited to prevent accidental or malicious
+ * concurrent full-company batch runs that exhaust the DB connection pool:
+ * - Attendance daily / range processing: 1 trigger per minute per user
+ * - Monthly consolidation: 1 trigger per minute per user
+ * - Payroll automation: 1 trigger per minute per user
  */
 @Configuration
 public class RateLimitConfig {
@@ -31,10 +37,15 @@ public class RateLimitConfig {
     public static final int PASSWORD_RESET_LIMIT = 3;
     public static final Duration PASSWORD_RESET_REFILL_DURATION = Duration.ofMinutes(1);
 
+    // Rate limit: 1 batch trigger per minute per user — prevents concurrent full-company runs
+    public static final int BATCH_TRIGGER_LIMIT = 1;
+    public static final Duration BATCH_TRIGGER_REFILL_DURATION = Duration.ofMinutes(1);
+
     // Store buckets per IP address
     private final Map<String, Bucket> loginBuckets = new ConcurrentHashMap<>();
     private final Map<String, Bucket> registerBuckets = new ConcurrentHashMap<>();
     private final Map<String, Bucket> passwordResetBuckets = new ConcurrentHashMap<>();
+    private final Map<String, Bucket> batchTriggerBuckets = new ConcurrentHashMap<>();
 
     /**
      * Get or create a bucket for login rate limiting.
@@ -48,6 +59,13 @@ public class RateLimitConfig {
      */
     public Bucket getRegisterBucket(String ipAddress) {
         return registerBuckets.computeIfAbsent(ipAddress, this::createRegisterBucket);
+    }
+
+    /**
+     * Get or create a bucket for batch-trigger rate limiting (keyed by username or IP).
+     */
+    public Bucket getBatchTriggerBucket(String key) {
+        return batchTriggerBuckets.computeIfAbsent(key, this::createBatchTriggerBucket);
     }
 
     /**
@@ -75,6 +93,15 @@ public class RateLimitConfig {
                 .build();
     }
 
+    private Bucket createBatchTriggerBucket(String key) {
+        return Bucket.builder()
+                .addLimit(Bandwidth.builder()
+                        .capacity(BATCH_TRIGGER_LIMIT)
+                        .refillIntervally(BATCH_TRIGGER_LIMIT, BATCH_TRIGGER_REFILL_DURATION)
+                        .build())
+                .build();
+    }
+
     private Bucket createPasswordResetBucket(String key) {
         return Bucket.builder()
                 .addLimit(Bandwidth.builder()
@@ -91,6 +118,7 @@ public class RateLimitConfig {
         loginBuckets.clear();
         registerBuckets.clear();
         passwordResetBuckets.clear();
+        batchTriggerBuckets.clear();
     }
 }
 

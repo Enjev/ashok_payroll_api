@@ -31,8 +31,11 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -47,6 +50,50 @@ public class SalaryCalculationService {
     private final BenefitsNormsRepository benefitsNormsRepository;
     private final EmpExitDetailRepository exitDetailRepository;
 
+    public static class SalaryCalculationContext {
+        public Map<String, List<EmpExitDetail>> exitDetailsByEmp = new HashMap<>();
+        public Map<String, List<EmpAttendDailySummary>> dailySummariesByEmp = new HashMap<>();
+        public Map<String, Integer> otMinutesByEmp = new HashMap<>();
+        public Map<String, EmpSalaryAssignment> activeAssignmentByEmp = new HashMap<>();
+        public Map<String, List<EmpAllowanceDeduction>> customDeductionsByEmp = new HashMap<>();
+    }
+
+    public SalaryCalculationContext buildContext(List<String> empNos, String payMonth, YearMonth yearMonth) {
+        SalaryCalculationContext ctx = new SalaryCalculationContext();
+        if (empNos == null || empNos.isEmpty()) return ctx;
+
+        LocalDate startDate = yearMonth.atDay(1);
+        LocalDate endDate = yearMonth.atEndOfMonth();
+        int year = yearMonth.getYear();
+        int month = yearMonth.getMonthValue();
+
+        // 1. Exit Details
+        List<EmpExitDetail> exits = exitDetailRepository.findByEmployeeEmpNoInAndStatus(empNos, "APPROVED");
+        ctx.exitDetailsByEmp = exits.stream().collect(Collectors.groupingBy(e -> e.getEmployee().getEmpNo()));
+
+        // 2. Daily Summaries
+        List<EmpAttendDailySummary> daily = attendDailySummaryRepository.findByEmployeeInAndMonth(empNos, year, month);
+        ctx.dailySummariesByEmp = daily.stream().collect(Collectors.groupingBy(e -> e.getEmployee().getEmpNo()));
+
+        // 3. Overtime
+        List<Object[]> otData = overtimeRepository.sumApprovedOvertimeMinutesByEmpNos(empNos, startDate, endDate);
+        for (Object[] row : otData) {
+            ctx.otMinutesByEmp.put((String) row[0], ((Number) row[1]).intValue());
+        }
+
+        // 4. Salary Assignments
+        List<EmpSalaryAssignment> assignments = salaryAssignmentRepository.findByEmployee_EmpNoInAndStatusAndEffectiveToIsNull(empNos, "ACTIVE");
+        for (EmpSalaryAssignment a : assignments) {
+            ctx.activeAssignmentByEmp.put(a.getEmployee().getEmpNo(), a);
+        }
+
+        // 5. Custom Deductions
+        List<EmpAllowanceDeduction> deductions = allowanceDeductionRepository.findByEmployee_EmpNoInAndStatus(empNos, "ACTIVE");
+        ctx.customDeductionsByEmp = deductions.stream().collect(Collectors.groupingBy(e -> e.getEmployee().getEmpNo()));
+
+        return ctx;
+    }
+
     /**
      * Used by the UI for real-time preview (does not persist anything)
      */
@@ -59,11 +106,22 @@ public class SalaryCalculationService {
         BenefitsNorms pfNorms = allNorms.stream().filter(n -> "PF".equalsIgnoreCase(n.getBenefitName())).findFirst().orElse(null);
         BenefitsNorms esiNorms = allNorms.stream().filter(n -> "ESI".equalsIgnoreCase(n.getBenefitName())).findFirst().orElse(null);
 
+        SalaryCalculationContext ctx = buildContext(request.getEmpIds(), request.getPayMonth(), yearMonth);
+
         for (String empNo : request.getEmpIds()) {
             Optional<EmpMaster> empOpt = empMasterRepository.findById(empNo);
             if (empOpt.isEmpty()) continue;
 
-            PayrollRunEntry entry = computeForEmployee(empOpt.get(), request.getPayMonth(), yearMonth, pfNorms, esiNorms, null);
+            // Server-side guard: skip terminated/inactive employees even if the
+            // frontend's employee list is stale (e.g. cached page or direct API call).
+            EmpMaster emp = empOpt.get();
+            if (!"ACTIVE".equals(emp.getStatus())) {
+                log.warn("calculatePreview: skipping employee {} — status is '{}', not ACTIVE",
+                        empNo, emp.getStatus());
+                continue;
+            }
+
+            PayrollRunEntry entry = computeForEmployee(emp, request.getPayMonth(), yearMonth, pfNorms, esiNorms, null, ctx);
             if (entry != null) {
                 responses.add(mapToPreviewResponse(entry));
             }
@@ -76,7 +134,8 @@ public class SalaryCalculationService {
      * Can be linked to a PayrollRun if provided.
      */
     public PayrollRunEntry computeForEmployee(EmpMaster emp, String payMonth, YearMonth yearMonth, 
-                                            BenefitsNorms pfNorms, BenefitsNorms esiNorms, PayrollRun run) {
+                                            BenefitsNorms pfNorms, BenefitsNorms esiNorms, PayrollRun run,
+                                            SalaryCalculationContext ctx) {
         
         String empNo = emp.getEmpNo();
         int year = yearMonth.getYear();
@@ -91,7 +150,9 @@ public class SalaryCalculationService {
             startDate = doj;
         }
 
-        List<EmpExitDetail> exitDetails = exitDetailRepository.findByEmployeeEmpNoAndStatus(empNo, "APPROVED");
+        List<EmpExitDetail> exitDetails = (ctx != null) 
+            ? ctx.exitDetailsByEmp.getOrDefault(empNo, new ArrayList<>())
+            : exitDetailRepository.findByEmployeeEmpNoAndStatus(empNo, "APPROVED");
         if (!exitDetails.isEmpty()) {
             LocalDate exitDate = exitDetails.get(0).getLastWorkingDay();
             if (exitDate != null && exitDate.isBefore(endDate)) {
@@ -107,8 +168,9 @@ public class SalaryCalculationService {
         }
 
         // Attendance Data
-        List<EmpAttendDailySummary> dailySummaries = attendDailySummaryRepository
-                .findByEmployeeAndMonth(empNo, year, month);
+        List<EmpAttendDailySummary> dailySummaries = (ctx != null)
+            ? ctx.dailySummariesByEmp.getOrDefault(empNo, new ArrayList<>())
+            : attendDailySummaryRepository.findByEmployeeAndMonth(empNo, year, month);
         
         int weekOffs = 0;
         int holidays = 0;
@@ -154,18 +216,25 @@ public class SalaryCalculationService {
         BigDecimal lopDays = explicitLopDays;
 
         // Overtime Data
-        Integer otMinutes = overtimeRepository.sumApprovedOvertimeMinutes(empNo, startDate, endDate);
+        Integer otMinutes = (ctx != null)
+            ? ctx.otMinutesByEmp.get(empNo)
+            : overtimeRepository.sumApprovedOvertimeMinutes(empNo, startDate, endDate);
         BigDecimal overtimeHours = BigDecimal.ZERO;
         if (otMinutes != null && otMinutes > 0) {
             overtimeHours = new BigDecimal(otMinutes).divide(new BigDecimal("60"), 2, RoundingMode.HALF_UP);
         }
 
         // Salary Details
-        Optional<EmpSalaryAssignment> assignmentOpt = salaryAssignmentRepository
-                .findFirstByEmployee_EmpNoAndStatusAndEffectiveToIsNull(empNo, "ACTIVE");
+        EmpSalaryAssignment assignment = null;
+        if (ctx != null) {
+            assignment = ctx.activeAssignmentByEmp.get(empNo);
+        } else {
+            Optional<EmpSalaryAssignment> assignmentOpt = salaryAssignmentRepository
+                    .findFirstByEmployee_EmpNoAndStatusAndEffectiveToIsNull(empNo, "ACTIVE");
+            if (assignmentOpt.isPresent()) assignment = assignmentOpt.get();
+        }
         
-        if (assignmentOpt.isEmpty()) return null;
-        EmpSalaryAssignment assignment = assignmentOpt.get();
+        if (assignment == null) return null;
 
         BigDecimal totalGrossSetting = assignment.getBasicSalary() != null ? assignment.getBasicSalary() : BigDecimal.ZERO;
         
@@ -228,14 +297,21 @@ public class SalaryCalculationService {
             }
         }
 
-        BigDecimal prorationFactor = workingDaysInMonth > 0 ? paidDays.divide(new BigDecimal(workingDaysInMonth), 4, RoundingMode.HALF_UP) : BigDecimal.ZERO;
-        
+        // prorationFactor: keep 6dp of precision so subsequent multiplications
+        // don't accumulate error. Only round at the final line-item level.
+        BigDecimal prorationFactor = workingDaysInMonth > 0
+                ? paidDays.divide(new BigDecimal(workingDaysInMonth), 6, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+
         java.util.Map<String, BigDecimal> proratedDynamicEarnings = new java.util.HashMap<>();
         for (java.util.Map.Entry<String, BigDecimal> dEntry : dynamicEarningsMap.entrySet()) {
-            proratedDynamicEarnings.put(dEntry.getKey(), dEntry.getValue().multiply(prorationFactor).setScale(2, RoundingMode.HALF_UP));
+            // Multiply at full precision; DO NOT round here yet.
+            proratedDynamicEarnings.put(dEntry.getKey(),
+                    dEntry.getValue().multiply(prorationFactor));
         }
-        
-        BigDecimal grossSalary = baseGross.multiply(prorationFactor).setScale(2, RoundingMode.HALF_UP);
+
+        // Gross: full-precision multiply
+        BigDecimal grossSalary = baseGross.multiply(prorationFactor);
         
         BigDecimal overtimePay = BigDecimal.ZERO;
         if (overtimeHours.compareTo(BigDecimal.ZERO) > 0) {
@@ -244,8 +320,9 @@ public class SalaryCalculationService {
                     : new BigDecimal("8");
             BigDecimal standardMonthlyHours = new BigDecimal(workingDaysInMonth).multiply(categoryWorkingHours);
             if (standardMonthlyHours.compareTo(BigDecimal.ZERO) > 0) {
-                BigDecimal hourlyRate = otBaseAmount.divide(standardMonthlyHours, 2, RoundingMode.HALF_UP);
-                overtimePay = overtimeHours.multiply(hourlyRate).multiply(new BigDecimal("1.5")).setScale(2, RoundingMode.HALF_UP);
+                // Keep intermediate rate at high precision
+                BigDecimal hourlyRate = otBaseAmount.divide(standardMonthlyHours, 6, RoundingMode.HALF_UP);
+                overtimePay = overtimeHours.multiply(hourlyRate).multiply(new BigDecimal("1.5"));
             }
         }
         grossSalary = grossSalary.add(overtimePay);
@@ -269,32 +346,45 @@ public class SalaryCalculationService {
         BigDecimal pfEmployee = BigDecimal.ZERO;
         BigDecimal pfEmployer = BigDecimal.ZERO;
         if (pfNorms != null && (pfNorms.getMinimumLimit() == null || baseBasic.compareTo(pfNorms.getMinimumLimit()) >= 0)) {
-            BigDecimal pfBasis = baseBasic.multiply(prorationFactor).setScale(2, RoundingMode.HALF_UP);
+            // PF basis: use full-precision proration, cap at ceiling, then round once at contribution level
+            BigDecimal pfBasis = baseBasic.multiply(prorationFactor);
             if (pfNorms.getCeilingLimit() != null && pfNorms.getCeilingLimit().compareTo(BigDecimal.ZERO) > 0) {
                 BigDecimal proratedCeiling = pfNorms.getCeilingLimit().multiply(prorationFactor);
                 if (pfBasis.compareTo(proratedCeiling) > 0) {
                     pfBasis = proratedCeiling;
                 }
             }
-            pfEmployee = pfBasis.multiply(pfNorms.getEmployeeContribution()).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-            
+            pfEmployee = pfBasis.multiply(pfNorms.getEmployeeContribution())
+                    .divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP);
+
             BigDecimal totalEmployerPct = pfNorms.getEmployerContribution()
                     .add(pfNorms.getEmployerEPS())
                     .add(pfNorms.getEpfAdmin())
                     .add(pfNorms.getEdli())
                     .add(pfNorms.getEdliAdmin());
-            pfEmployer = pfBasis.multiply(totalEmployerPct).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+            pfEmployer = pfBasis.multiply(totalEmployerPct)
+                    .divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP);
         }
 
         BigDecimal esiEmployee = BigDecimal.ZERO;
         BigDecimal esiEmployer = BigDecimal.ZERO;
         if (esiNorms != null && (esiNorms.getCeilingLimit() == null || baseGross.compareTo(esiNorms.getCeilingLimit()) <= 0)) {
-            esiEmployee = grossSalary.multiply(esiNorms.getEmployeeContribution()).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-            esiEmployer = grossSalary.multiply(esiNorms.getEmployerContribution()).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+            esiEmployee = grossSalary.multiply(esiNorms.getEmployeeContribution()).divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP);
+            esiEmployer = grossSalary.multiply(esiNorms.getEmployerContribution()).divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP);
         }
         
         BigDecimal totalDeductions = pfEmployee.add(esiEmployee).add(customDeductionTotal);
         BigDecimal netSalary = grossSalary.subtract(totalDeductions);
+
+        // Round everything at the final step before persisting
+        grossSalary = grossSalary.setScale(2, RoundingMode.HALF_UP);
+        totalDeductions = totalDeductions.setScale(2, RoundingMode.HALF_UP);
+        netSalary = netSalary.setScale(2, RoundingMode.HALF_UP);
+        pfEmployee = pfEmployee.setScale(2, RoundingMode.HALF_UP);
+        pfEmployer = pfEmployer.setScale(2, RoundingMode.HALF_UP);
+        esiEmployee = esiEmployee.setScale(2, RoundingMode.HALF_UP);
+        esiEmployer = esiEmployer.setScale(2, RoundingMode.HALF_UP);
+        overtimePay = overtimePay.setScale(2, RoundingMode.HALF_UP);
 
         // Build Staging Entry
         PayrollRunEntry entry = PayrollRunEntry.builder()
@@ -316,7 +406,7 @@ public class SalaryCalculationService {
 
         // Attach Lines
         for (java.util.Map.Entry<String, BigDecimal> e : proratedDynamicEarnings.entrySet()) {
-            entry.getLines().add(buildLine(entry, e.getKey(), e.getValue(), "EARNING"));
+            entry.getLines().add(buildLine(entry, e.getKey(), e.getValue().setScale(2, RoundingMode.HALF_UP), "EARNING"));
         }
         entry.getLines().add(buildLine(entry, "PF", pfEmployee, "DEDUCTION"));
         if (esiEmployee.compareTo(BigDecimal.ZERO) > 0) {

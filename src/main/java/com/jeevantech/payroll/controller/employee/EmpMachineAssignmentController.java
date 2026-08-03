@@ -67,14 +67,14 @@ public class EmpMachineAssignmentController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('ATTENDANCE:CREATE')")
     public ResponseEntity<Void> assignMachine(@RequestBody MachineAssignmentRequest request) {
         service.assignMachine(request);
         return ResponseEntity.ok().build();
     }
 
     @PutMapping("/{id}/performance")
-    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('ATTENDANCE:UPDATE')")
     public ResponseEntity<Void> updatePerformance(
             @PathVariable Long id,
             @RequestBody MachineAssignmentRequest request) {
@@ -83,7 +83,7 @@ public class EmpMachineAssignmentController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('ATTENDANCE:DELETE')")
     public ResponseEntity<Void> deleteAssignment(@PathVariable Long id) {
         service.deleteAssignment(id);
         return ResponseEntity.ok().build();

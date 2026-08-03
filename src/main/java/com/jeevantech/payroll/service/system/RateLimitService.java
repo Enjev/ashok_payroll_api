@@ -63,10 +63,25 @@ public class RateLimitService {
     }
 
     /**
+     * Check batch-trigger rate limit for an authenticated user.
+     * Keyed by username so each operator has an independent bucket.
+     * @throws RateLimitExceededException if rate limit is exceeded
+     */
+    public void checkBatchTriggerRateLimit(String username) {
+        Bucket bucket = rateLimitConfig.getBatchTriggerBucket(username);
+        if (!bucket.tryConsume(1)) {
+            log.warn("Batch trigger rate limit exceeded for user: {}", username);
+            throw new RateLimitExceededException(
+                    "Batch job already triggered. Please wait before triggering another run.",
+                    RateLimitConfig.BATCH_TRIGGER_REFILL_DURATION.toSeconds()
+            );
+        }
+    }
+
+    /**
      * Get remaining login attempts for an IP address.
      */
     public long getRemainingLoginAttempts(String ipAddress) {
         return rateLimitConfig.getLoginBucket(ipAddress).getAvailableTokens();
     }
 }
-
