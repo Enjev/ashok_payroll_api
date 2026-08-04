@@ -324,7 +324,10 @@ public class EmployeeService {
         if (basicInfo.getFirstName() != null) employee.setFirstName(basicInfo.getFirstName());
         if (basicInfo.getMiddleName() != null) employee.setMiddleName(basicInfo.getMiddleName());
         if (basicInfo.getLastName() != null) employee.setLastName(basicInfo.getLastName());
-        if (basicInfo.getDob() != null) employee.setDob(basicInfo.getDob());
+        boolean isDraft = employee.getStatus() == null || employee.getStatus().equals("DRAFT");
+        if (isDraft) {
+            if (basicInfo.getDob() != null) employee.setDob(basicInfo.getDob());
+        }
 
         if (basicInfo.getFirstName() != null) {
             String computed = basicInfo.getFirstName() 
@@ -332,11 +335,13 @@ public class EmployeeService {
             employee.setEmpName(computed);
         }
 
-        if (basicInfo.getGenderId() != null) {
-            MasterCommonLookup g = getLookup(basicInfo.getGenderId());
-            if (g != null) employee.setGender(g.getLookupValue());
-        } else if (basicInfo.getGender() != null) {
-            employee.setGender(basicInfo.getGender());
+        if (isDraft) {
+            if (basicInfo.getGenderId() != null) {
+                MasterCommonLookup g = getLookup(basicInfo.getGenderId());
+                if (g != null) employee.setGender(g.getLookupValue());
+            } else if (basicInfo.getGender() != null) {
+                employee.setGender(basicInfo.getGender());
+            }
         }
 
         if (basicInfo.getMaritalStatusId() != null) {
@@ -346,10 +351,12 @@ public class EmployeeService {
             employee.setMaritalStatus(basicInfo.getMaritalStatus());
         }
 
-        if (basicInfo.getNationalityId() != null) {
-            employee.setNationality(getLookupByCategory(basicInfo.getNationalityId(), "NATION", "nationality"));
-        } else if (basicInfo.getNationality() != null) {
-            employee.setNationality(getLookupByValue("NATION", basicInfo.getNationality()));
+        if (isDraft) {
+            if (basicInfo.getNationalityId() != null) {
+                employee.setNationality(getLookupByCategory(basicInfo.getNationalityId(), "NATION", "nationality"));
+            } else if (basicInfo.getNationality() != null) {
+                employee.setNationality(getLookupByValue("NATION", basicInfo.getNationality()));
+            }
         }
 
         if (basicInfo.getMotherTongueId() != null) {
