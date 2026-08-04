@@ -209,7 +209,7 @@ public class EmployeeController {
     // -----------------------------------------------------------------------
 
     @GetMapping("/{empNo}")
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_OWN', 'EMPLOYEE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL') or (hasAuthority('EMPLOYEE:VIEW_OWN') and #empNo == authentication.principal.empNo)")
     @Operation(
         summary = "Get employee by ID",
         description = "Retrieve complete employee profile by employee number with resolved lookup values."
@@ -339,6 +339,7 @@ public class EmployeeController {
     }
 
     @GetMapping("/check-uniqueness")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:CREATE', 'EMPLOYEE:UPDATE')")
     @Operation(
         summary = "Check uniqueness of employee fields",
         description = "Lightweight endpoint to verify if an employee number, email, or name+DOB already exists in the system. " +

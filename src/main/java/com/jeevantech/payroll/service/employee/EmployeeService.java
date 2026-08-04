@@ -381,9 +381,9 @@ public class EmployeeService {
         // View endpoint prefers user roles, so without this sync UI appears unchanged.
         if (basicInfo.getRoleIds() != null) {
             authUserRepository.findByEmployee_EmpNo(empNo).ifPresent(user -> {
-                Set<AuthRole> roles = savedEmployee.getRoles() != null
-                        ? new HashSet<>(savedEmployee.getRoles())
-                        : new HashSet<>();
+                Set<AuthRole> roles = basicInfo.getRoleIds().isEmpty() 
+                        ? new HashSet<>() 
+                        : new HashSet<>(roleRepository.findAllById(basicInfo.getRoleIds()));
                 user.setRoles(roles);
                 authUserRepository.save(user);
             });
@@ -558,20 +558,13 @@ public class EmployeeService {
 
             // Delegate status-transition rule to EmployeeValidationService
             employeeValidationService.validateStatusTransition(currentStatus, newStatus);
-
-            // Validate: Promoting DRAFT → ACTIVE/APPROVED is handled by the controller:
-            // - Use POST /employees or PUT /employees/{empNo} (FullSave group) to activate
-            // a draft.
-            // - The FullSave validation group ensures all required fields are present
-            // before
-            // this service method is reached, so no manual completeness check is needed
-            // here.
-
             employee.setStatus(request.getStatus());
-        } else if (Boolean.TRUE.equals(request.getIsDraft())) {
-            employee.setStatus("DRAFT");
-        } else {
-            employee.setStatus("ACTIVE");
+        } else if (!isExistingEmployee) {
+            if (Boolean.TRUE.equals(request.getIsDraft())) {
+                employee.setStatus("DRAFT");
+            } else {
+                employee.setStatus("ACTIVE");
+            }
         }
 
         return employee;
@@ -586,8 +579,9 @@ public class EmployeeService {
         if (request.getEmpName() != null) {
             employee.setEmpName(request.getEmpName());
         } else if (request.getFirstName() != null) {
-            String computed = request.getFirstName()
-                    + (request.getLastName() != null ? " " + request.getLastName() : "");
+            String fName = request.getFirstName() != null ? request.getFirstName() : employee.getFirstName();
+            String lName = request.getLastName() != null ? request.getLastName() : employee.getLastName();
+            String computed = fName + (lName != null ? " " + lName : "");
             employee.setEmpName(computed);
         }
 

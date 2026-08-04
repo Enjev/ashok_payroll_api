@@ -53,7 +53,7 @@ class PayrollRunServiceTest {
     @BeforeEach
     void setUp() {
         request = new PayrollRunRequest();
-        request.setPayMonth(YearMonth.of(2026, 8));
+        request.setPayMonth("2026-08");
         request.setRunType("REGULAR");
 
         authUser = new AuthUser();
@@ -84,7 +84,7 @@ class PayrollRunServiceTest {
         when(payrollRunRepository.findByPayMonthAndRunType(request.getPayMonth(), request.getRunType()))
                 .thenReturn(Optional.of(revertedRun));
         
-        when(authUserRepository.findByEmployee_EmpNo("admin")).thenReturn(Optional.of(authUser));
+        when(authUserRepository.findByUsername("admin")).thenReturn(Optional.of(authUser));
         
         PayrollRun savedRun = new PayrollRun();
         savedRun.setId(1L);
@@ -102,7 +102,7 @@ class PayrollRunServiceTest {
     void revertRun_ThrowsException_WhenStatusNotRevertible() {
         PayrollRun run = new PayrollRun();
         run.setId(1L);
-        run.setStatus("PUBLISHED"); // Assuming PUBLISHED cannot be reverted
+        run.setStatus("DRAFT"); // DRAFT cannot be reverted, only PUBLISHED
 
         when(payrollRunRepository.findById(1L)).thenReturn(Optional.of(run));
 
