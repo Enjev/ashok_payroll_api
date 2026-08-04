@@ -634,15 +634,7 @@ public class AttendanceService {
         if (weekOffDay == null || weekOffDay.isBlank()) {
             return false;
         }
-        String dayName = date.getDayOfWeek().name(); // e.g. "SATURDAY"
-        // Support comma-separated multi-day week-off patterns
-        String[] parts = weekOffDay.split(",");
-        for (String part : parts) {
-            if (dayName.equals(part.trim().toUpperCase().replace(' ', '_'))) {
-                return true;
-            }
-        }
-        return false;
+        return date.getDayOfWeek().name().equalsIgnoreCase(weekOffDay.trim());
     }
 
     private boolean isApprovedFullDayLeave(String empNo, LocalDate date) {

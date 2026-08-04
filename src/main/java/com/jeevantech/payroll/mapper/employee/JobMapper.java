@@ -48,7 +48,6 @@ public interface JobMapper {
     // weekOffDay is now a String
     @Mapping(target = "weekOffDayId", ignore = true)
     @Mapping(target = "weekOffDayLabel", source = "weekOffDay")
-    @Mapping(target = "weekOffDays", expression = "java(splitWeekOffLookup(entity.getWeekOffDay()))")
     @Mapping(target = "reportingManagers", source = "reportingManagers")
     JobResponse toResponse(EmpJobDetail entity);
 
@@ -110,16 +109,5 @@ public interface JobMapper {
                 .findFirst()
                 .map(rm -> rm.getManager().getEmpNo())
                 .orElse(null);
-    }
-
-    /**
-     * Splits the lookupValue of a WEEK_OFF lookup entry into a list of day names.
-     * e.g. lookup.lookupValue = "SATURDAY,SUNDAY" → ["SATURDAY", "SUNDAY"]
-     */
-    default List<String> splitWeekOffLookup(String weekOffDay) {
-        if (weekOffDay == null || weekOffDay.isBlank()) {
-            return new ArrayList<>();
-        }
-        return Arrays.asList(weekOffDay.split(","));
     }
 }

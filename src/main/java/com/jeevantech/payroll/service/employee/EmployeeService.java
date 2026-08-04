@@ -1247,10 +1247,7 @@ public class EmployeeService {
                     .accommodationId(jd.getAccommodation() != null ? jd.getAccommodation().getLookupId() : null)
                     .accommodationName(jd.getAccommodation() != null ? jd.getAccommodation().getLookupValue() : null)
                     .weekOffDayId(null)
-                    .weekOffDayLabel(jd.getWeekOffDay())
-                    .weekOffDays(jd.getWeekOffDay() != null 
-                            ? Arrays.asList(jd.getWeekOffDay().split(","))
-                            : new ArrayList<>());
+                    .weekOffDayLabel(jd.getWeekOffDay());
 
             job = jobBuilder.build();
 
