@@ -324,7 +324,10 @@ public class EmployeeService {
         if (basicInfo.getFirstName() != null) employee.setFirstName(basicInfo.getFirstName());
         if (basicInfo.getMiddleName() != null) employee.setMiddleName(basicInfo.getMiddleName());
         if (basicInfo.getLastName() != null) employee.setLastName(basicInfo.getLastName());
-        if (basicInfo.getDob() != null) employee.setDob(basicInfo.getDob());
+        boolean isDraft = employee.getStatus() == null || employee.getStatus().equals("DRAFT");
+        if (isDraft) {
+            if (basicInfo.getDob() != null) employee.setDob(basicInfo.getDob());
+        }
 
         if (basicInfo.getFirstName() != null) {
             String computed = basicInfo.getFirstName() 
@@ -332,11 +335,13 @@ public class EmployeeService {
             employee.setEmpName(computed);
         }
 
-        if (basicInfo.getGenderId() != null) {
-            MasterCommonLookup g = getLookup(basicInfo.getGenderId());
-            if (g != null) employee.setGender(g.getLookupValue());
-        } else if (basicInfo.getGender() != null) {
-            employee.setGender(basicInfo.getGender());
+        if (isDraft) {
+            if (basicInfo.getGenderId() != null) {
+                MasterCommonLookup g = getLookup(basicInfo.getGenderId());
+                if (g != null) employee.setGender(g.getLookupValue());
+            } else if (basicInfo.getGender() != null) {
+                employee.setGender(basicInfo.getGender());
+            }
         }
 
         if (basicInfo.getMaritalStatusId() != null) {
@@ -346,10 +351,12 @@ public class EmployeeService {
             employee.setMaritalStatus(basicInfo.getMaritalStatus());
         }
 
-        if (basicInfo.getNationalityId() != null) {
-            employee.setNationality(getLookupByCategory(basicInfo.getNationalityId(), "NATION", "nationality"));
-        } else if (basicInfo.getNationality() != null) {
-            employee.setNationality(getLookupByValue("NATION", basicInfo.getNationality()));
+        if (isDraft) {
+            if (basicInfo.getNationalityId() != null) {
+                employee.setNationality(getLookupByCategory(basicInfo.getNationalityId(), "NATION", "nationality"));
+            } else if (basicInfo.getNationality() != null) {
+                employee.setNationality(getLookupByValue("NATION", basicInfo.getNationality()));
+            }
         }
 
         if (basicInfo.getMotherTongueId() != null) {
@@ -374,9 +381,9 @@ public class EmployeeService {
         // View endpoint prefers user roles, so without this sync UI appears unchanged.
         if (basicInfo.getRoleIds() != null) {
             authUserRepository.findByEmployee_EmpNo(empNo).ifPresent(user -> {
-                Set<AuthRole> roles = savedEmployee.getRoles() != null
-                        ? new HashSet<>(savedEmployee.getRoles())
-                        : new HashSet<>();
+                Set<AuthRole> roles = basicInfo.getRoleIds().isEmpty() 
+                        ? new HashSet<>() 
+                        : new HashSet<>(roleRepository.findAllById(basicInfo.getRoleIds()));
                 user.setRoles(roles);
                 authUserRepository.save(user);
             });
@@ -551,20 +558,13 @@ public class EmployeeService {
 
             // Delegate status-transition rule to EmployeeValidationService
             employeeValidationService.validateStatusTransition(currentStatus, newStatus);
-
-            // Validate: Promoting DRAFT → ACTIVE/APPROVED is handled by the controller:
-            // - Use POST /employees or PUT /employees/{empNo} (FullSave group) to activate
-            // a draft.
-            // - The FullSave validation group ensures all required fields are present
-            // before
-            // this service method is reached, so no manual completeness check is needed
-            // here.
-
             employee.setStatus(request.getStatus());
-        } else if (Boolean.TRUE.equals(request.getIsDraft())) {
-            employee.setStatus("DRAFT");
-        } else {
-            employee.setStatus("ACTIVE");
+        } else if (!isExistingEmployee) {
+            if (Boolean.TRUE.equals(request.getIsDraft())) {
+                employee.setStatus("DRAFT");
+            } else {
+                employee.setStatus("ACTIVE");
+            }
         }
 
         return employee;
@@ -579,8 +579,9 @@ public class EmployeeService {
         if (request.getEmpName() != null) {
             employee.setEmpName(request.getEmpName());
         } else if (request.getFirstName() != null) {
-            String computed = request.getFirstName()
-                    + (request.getLastName() != null ? " " + request.getLastName() : "");
+            String fName = request.getFirstName() != null ? request.getFirstName() : employee.getFirstName();
+            String lName = request.getLastName() != null ? request.getLastName() : employee.getLastName();
+            String computed = fName + (lName != null ? " " + lName : "");
             employee.setEmpName(computed);
         }
 

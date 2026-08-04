@@ -10,6 +10,9 @@ import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendMonthlySummaryRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationContext;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +28,7 @@ public class MonthlyAttendanceConsolidationService {
     private final EmpAttendDailySummaryRepository dailySummaryRepository;
     private final EmpAttendMonthlySummaryRepository monthlySummaryRepository;
     private final EmpMasterRepository empMasterRepository;
+    private final ApplicationContext applicationContext;
 
     @Transactional
     public EmpAttendMonthlySummary consolidateForEmployee(String empNo, int year, int month) {
@@ -140,18 +144,28 @@ public class MonthlyAttendanceConsolidationService {
     public int consolidateAllActiveForMonth(int year, int month) {
         int success = 0;
         int failed = 0;
-        for (EmpMaster e : empMasterRepository.findByStatus("ACTIVE")) {
-            try {
-                consolidateForEmployee(e.getEmpNo(), year, month);
-                success++;
-            } catch (Exception ex) {
-                failed++;
-                // Log the failure instead of silently swallowing it
-                org.slf4j.LoggerFactory.getLogger(MonthlyAttendanceConsolidationService.class)
-                        .warn("Skipped consolidation for emp [{}] for {}-{}: {}",
-                                e.getEmpNo(), year, month, ex.getMessage());
+        int page = 0;
+        int size = 200;
+        Page<EmpMaster> empPage;
+        
+        MonthlyAttendanceConsolidationService proxy = applicationContext.getBean(MonthlyAttendanceConsolidationService.class);
+
+        do {
+            empPage = empMasterRepository.findByStatus("ACTIVE", PageRequest.of(page, size));
+            for (EmpMaster e : empPage.getContent()) {
+                try {
+                    proxy.consolidateForEmployee(e.getEmpNo(), year, month);
+                    success++;
+                } catch (Exception ex) {
+                    failed++;
+                    org.slf4j.LoggerFactory.getLogger(MonthlyAttendanceConsolidationService.class)
+                            .warn("Skipped consolidation for emp [{}] for {}-{}: {}",
+                                    e.getEmpNo(), year, month, ex.getMessage());
+                }
             }
-        }
+            page++;
+        } while (empPage.hasNext());
+
         if (failed > 0) {
             org.slf4j.LoggerFactory.getLogger(MonthlyAttendanceConsolidationService.class)
                     .warn("Monthly consolidation for {}-{} completed with {} success, {} skipped",

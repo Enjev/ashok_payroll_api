@@ -87,25 +87,31 @@ public class SecurityConfig {
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
+                            // Auth endpoints — always public
                             "/api/v1/auth/**",
                             "/api/v1/device-auth/**",
+                            // File serving — public
                             "/api/v1/files/**",
+                            // Public job board — candidates can browse without login
                             "/api/v1/mobile/jobs",
-                            "/api/v1/mobile/jobs/**",
-                            "/api/v1/mobile/applications",
-                            "/api/v1/mobile/applications/**",                                                                                                                                                                                                                                               
-                            "/api/v1/mobile/interviews/**",
-                            "/api/v1/mobile/dashboard/**",
-                            "/api/v1/master/**",
-                            "/api/v1/employees",
+                            "/api/v1/mobile/jobs/{id}",
+                            // Candidate self-service — apply, upload, check status
+                            "/api/v1/mobile/applications/upload",
+                            "/api/v1/mobile/applications/my-status",
+                            // Swagger / API docs
                             "/v3/api-docs/**",
                             "/swagger-ui/**",
                             "/swagger-ui.html",
+                            // Actuator health probes
                             "/actuator/health",
                             "/actuator/health/**",
                             "/actuator/info"
                         ).permitAll()
+                        // POST to /api/v1/mobile/applications is public (candidate submit)
+                        .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/mobile/applications").permitAll()
+                        // Admin actuator requires ADMIN authority
                         .requestMatchers("/actuator/**").hasAuthority("ADMIN")
+                        // Everything else requires a valid JWT
                         .anyRequest().authenticated());
 
         http.authenticationProvider(authenticationProvider());

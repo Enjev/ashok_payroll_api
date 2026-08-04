@@ -36,7 +36,7 @@ public class MasterDataController {
     // ===== Common Lookup Endpoints =====
 
     @GetMapping("/common-lookup")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all common lookups", description = "Retrieve all common lookup values with optional category filter")
     public ResponseEntity<ApiResponse<List<CommonLookupResponse>>> getAllLookups(
             @Parameter(description = "Filter by category code") @RequestParam(name = "categoryCode", required = false) String categoryCode) {
@@ -45,7 +45,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/common-lookup/search")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Common Lookups", description = "Search any common lookup by category code with pagination")
     public ResponseEntity<ApiResponse<PagedResponse<CommonLookupResponse>>> searchLookups(
             @Parameter(description = "Category code") @RequestParam(name = "categoryCode") String categoryCode,
@@ -68,7 +68,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/common-lookup/divisions")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all divisions", description = "Retrieve all division lookups")
     public ResponseEntity<ApiResponse<List<CommonLookupResponse>>> getAllDivisions() {
         List<CommonLookupResponse> lookups = masterDataService.getAllLookups("DIV");
@@ -76,7 +76,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/common-lookup/divisions/search")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Divisions", description = "Search divisions with pagination")
     public ResponseEntity<ApiResponse<PagedResponse<CommonLookupResponse>>> searchDivisions(
             @Parameter(description = "Search term for division name") @RequestParam(required = false) String searchTerm,
@@ -98,7 +98,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/common-lookup/departments")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all departments", description = "Retrieve all department lookups")
     public ResponseEntity<ApiResponse<List<CommonLookupResponse>>> getAllDepartments() {
         List<CommonLookupResponse> lookups = masterDataService.getAllLookups("DEPT");
@@ -106,7 +106,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/common-lookup/departments/search")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Departments", description = "Search departments with pagination")
     public ResponseEntity<ApiResponse<PagedResponse<CommonLookupResponse>>> searchDepartments(
             @Parameter(description = "Search term for department name") @RequestParam(required = false) String searchTerm,
@@ -127,8 +127,38 @@ public class MasterDataController {
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(departments)));
     }
 
+    @GetMapping("/common-lookup/blood-groups")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
+    @Operation(summary = "Get all blood groups", description = "Retrieve all blood group lookups")
+    public ResponseEntity<ApiResponse<List<CommonLookupResponse>>> getAllBloodGroups() {
+        List<CommonLookupResponse> lookups = masterDataService.getAllLookups("BLOOD");
+        return ResponseEntity.ok(ApiResponse.success(lookups));
+    }
+
+    @GetMapping("/common-lookup/blood-groups/search")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
+    @Operation(summary = "Search Blood Groups", description = "Search blood groups with pagination")
+    public ResponseEntity<ApiResponse<PagedResponse<CommonLookupResponse>>> searchBloodGroups(
+            @Parameter(description = "Search term for blood group name") @RequestParam(required = false) String searchTerm,
+            @Parameter(description = "Page number (0-based)") @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "Page size") @RequestParam(defaultValue = "20") int size,
+            @Parameter(description = "Sort field") @RequestParam(defaultValue = "lookupValue") String sortBy,
+            @Parameter(description = "Sort direction (asc/desc)") @RequestParam(defaultValue = "asc") String sortDir) {
+
+        Sort sort = sortDir.equalsIgnoreCase("desc")
+                ? Sort.by(sortBy).descending()
+                : Sort.by(sortBy).ascending();
+
+        Pageable pageable = PageRequest.of(page, size, sort);
+
+        Page<CommonLookupResponse> bloodGroups = masterDataService.searchLookupsByCategory("BLOOD", searchTerm,
+                pageable);
+
+        return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(bloodGroups)));
+    }
+
     @GetMapping("/common-lookup/categories")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all categories", description = "Retrieve all job category lookups")
     public ResponseEntity<ApiResponse<List<CommonLookupResponse>>> getAllCategories() {
         List<CommonLookupResponse> lookups = masterDataService.getAllLookups("CAT");
@@ -136,7 +166,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/common-lookup/categories/search")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Categories", description = "Search job categories with pagination")
     public ResponseEntity<ApiResponse<PagedResponse<CommonLookupResponse>>> searchCategories(
             @Parameter(description = "Search term for category name") @RequestParam(required = false) String searchTerm,
@@ -157,7 +187,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/common-lookup/kyc-categories")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all KYC categories", description = "Retrieve all KYC category lookups")
     public ResponseEntity<ApiResponse<List<CommonLookupResponse>>> getAllKycCategories() {
         List<CommonLookupResponse> lookups = masterDataService.getAllLookups("KYC_TYPE");
@@ -165,7 +195,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/common-lookup/kyc-categories/search")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search KYC Categories", description = "Search KYC categories with pagination")
     public ResponseEntity<ApiResponse<PagedResponse<CommonLookupResponse>>> searchKycCategories(
             @Parameter(description = "Search term for KYC category name") @RequestParam(required = false) String searchTerm,
@@ -187,7 +217,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/common-lookup/{lookupId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get lookup by ID", description = "Retrieve a specific common lookup by ID")
     public ResponseEntity<ApiResponse<CommonLookupResponse>> getLookupById(
             @Parameter(description = "Lookup ID") @PathVariable(name = "lookupId") Integer lookupId) {
@@ -196,7 +226,7 @@ public class MasterDataController {
     }
 
     @PostMapping("/common-lookup")
-    @PreAuthorize("hasAnyAuthority('MASTER:CREATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     @Operation(summary = "Create common lookup", description = "Create a new common lookup entry")
     public ResponseEntity<ApiResponse<CommonLookupResponse>> createLookup(
             @Valid @RequestBody CommonLookupRequest request) {
@@ -206,7 +236,7 @@ public class MasterDataController {
     }
 
     @PutMapping("/common-lookup/{lookupId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:UPDATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     @Operation(summary = "Update common lookup", description = "Update an existing common lookup entry")
     public ResponseEntity<ApiResponse<CommonLookupResponse>> updateLookup(
             @Parameter(description = "Lookup ID") @PathVariable(name = "lookupId") Integer lookupId,
@@ -217,7 +247,7 @@ public class MasterDataController {
     }
 
     @DeleteMapping("/common-lookup/{lookupId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:DELETE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:DELETE')")
     @Operation(summary = "Delete common lookup", description = "Delete a common lookup entry")
     public ResponseEntity<ApiResponse<Void>> deleteLookup(
             @Parameter(description = "Lookup ID") @PathVariable(name = "lookupId") Integer lookupId) {
@@ -228,7 +258,7 @@ public class MasterDataController {
     // ===== Geo Tree Endpoints =====
 
     @GetMapping("/geo-tree")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all geo nodes", description = "Retrieve all geographic nodes with optional type and parentId filters")
     public ResponseEntity<ApiResponse<List<GeoTreeResponse>>> getAllGeoNodes(
             @Parameter(description = "Filter by node type (COUNTRY, STATE, DISTRICT)") @RequestParam(required = false) String nodeType,
@@ -238,7 +268,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/geo-tree/{geoId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get geo node by ID", description = "Retrieve a specific geographic node by ID")
     public ResponseEntity<ApiResponse<GeoTreeResponse>> getGeoNodeById(
             @Parameter(description = "Geo node ID") @PathVariable Integer geoId) {
@@ -247,7 +277,7 @@ public class MasterDataController {
     }
 
     @PostMapping("/geo-tree")
-    @PreAuthorize("hasAnyAuthority('MASTER:CREATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     @Operation(summary = "Create geo node", description = "Create a new geographic node")
     public ResponseEntity<ApiResponse<GeoTreeResponse>> createGeoNode(
             @Valid @RequestBody GeoTreeRequest request) {
@@ -257,7 +287,7 @@ public class MasterDataController {
     }
 
     @PutMapping("/geo-tree/{geoId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:UPDATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     @Operation(summary = "Update geo node", description = "Update an existing geographic node")
     public ResponseEntity<ApiResponse<GeoTreeResponse>> updateGeoNode(
             @Parameter(description = "Geo node ID") @PathVariable Integer geoId,
@@ -268,7 +298,7 @@ public class MasterDataController {
     }
 
     @DeleteMapping("/geo-tree/{geoId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:DELETE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:DELETE')")
     @Operation(summary = "Delete geo node", description = "Delete a geographic node")
     public ResponseEntity<ApiResponse<Void>> deleteGeoNode(
             @Parameter(description = "Geo node ID") @PathVariable Integer geoId) {
@@ -279,7 +309,7 @@ public class MasterDataController {
     // ===== Educational Tree Endpoints ======
 
     @GetMapping("/edu-tree")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all edu nodes", description = "Retrieve all education nodes with optional type filter")
     public ResponseEntity<ApiResponse<List<EduTreeResponse>>> getAllEduNodes(
             @Parameter(description = "Filter by node type (UNIVERSITY, INSTITUTION)") @RequestParam(required = false) String nodeType) {
@@ -288,7 +318,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/edu-tree/institutions")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all institutions", description = "Retrieve all educational institutions")
     public ResponseEntity<ApiResponse<List<EduTreeResponse>>> getAllInstitutions() {
         List<EduTreeResponse> nodes = masterDataService.getAllEduNodes("INSTITUTION");
@@ -296,7 +326,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/edu-tree/universities")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all universities", description = "Retrieve all universities")
     public ResponseEntity<ApiResponse<List<EduTreeResponse>>> getAllUniversities() {
         List<EduTreeResponse> nodes = masterDataService.getAllEduNodes("UNIVERSITY");
@@ -304,7 +334,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/edu-tree/universities/search")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Universities", description = "Search universities with pagination")
     public ResponseEntity<ApiResponse<PagedResponse<EduTreeResponse>>> searchUniversities(
             @Parameter(description = "Search term for university name") @RequestParam(required = false) String searchTerm,
@@ -325,7 +355,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/edu-tree/{eduNodeId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get edu node by ID", description = "Retrieve a specific education node by ID")
     public ResponseEntity<ApiResponse<EduTreeResponse>> getEduNodeById(
             @Parameter(description = "Edu node ID") @PathVariable Integer eduNodeId) {
@@ -334,7 +364,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/universities/{universityId}/institutions")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get institutions by university", description = "Retrieve all institutions belonging to a specific university")
     public ResponseEntity<ApiResponse<List<EduTreeResponse>>> getInstitutionsByUniversity(
             @Parameter(description = "University ID (edu_node_id)") @PathVariable Integer universityId) {
@@ -343,7 +373,7 @@ public class MasterDataController {
     }
 
     @PostMapping("/edu-tree")
-    @PreAuthorize("hasAnyAuthority('MASTER:CREATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     @Operation(summary = "Create edu node", description = "Create a new education node")
     public ResponseEntity<ApiResponse<EduTreeResponse>> createEduNode(
             @Valid @RequestBody EduTreeRequest request) {
@@ -353,7 +383,7 @@ public class MasterDataController {
     }
 
     @PutMapping("/edu-tree/{eduNodeId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:UPDATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     @Operation(summary = "Update edu node", description = "Update an existing education node")
     public ResponseEntity<ApiResponse<EduTreeResponse>> updateEduNode(
             @Parameter(description = "Edu node ID") @PathVariable Integer eduNodeId,
@@ -364,7 +394,7 @@ public class MasterDataController {
     }
 
     @DeleteMapping("/edu-tree/{eduNodeId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:DELETE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:DELETE')")
     @Operation(summary = "Delete edu node", description = "Delete an education node")
     public ResponseEntity<ApiResponse<Void>> deleteEduNode(
             @Parameter(description = "Edu node ID") @PathVariable Integer eduNodeId) {
@@ -375,7 +405,7 @@ public class MasterDataController {
     // ===== Bank Endpoints =====
 
     @GetMapping("/bank")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all active banks", description = "Retrieve all active banks")
     public ResponseEntity<ApiResponse<List<BankResponse>>> getAllBanks() {
         List<BankResponse> banks = bankService.getAllActiveBanks();
@@ -383,7 +413,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/bank/search")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Banks", description = "Search banks with pagination")
     public ResponseEntity<ApiResponse<PagedResponse<BankResponse>>> searchBanks(
             @Parameter(description = "Search term for bank name") @RequestParam(required = false) String searchTerm,
@@ -404,7 +434,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/bank/{bankId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get bank by ID", description = "Retrieve a specific bank by ID")
     public ResponseEntity<ApiResponse<BankResponse>> getBankById(
             @Parameter(description = "Bank ID") @PathVariable Integer bankId) {
@@ -413,7 +443,7 @@ public class MasterDataController {
     }
 
     @PostMapping("/bank")
-    @PreAuthorize("hasAnyAuthority('MASTER:CREATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     @Operation(summary = "Create bank", description = "Create a new bank")
     public ResponseEntity<ApiResponse<BankResponse>> createBank(
             @Valid @RequestBody BankRequest request) {
@@ -423,7 +453,7 @@ public class MasterDataController {
     }
 
     @PutMapping("/bank/{bankId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:UPDATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     @Operation(summary = "Update bank", description = "Update an existing bank")
     public ResponseEntity<ApiResponse<BankResponse>> updateBank(
             @Parameter(description = "Bank ID") @PathVariable Integer bankId,
@@ -433,7 +463,7 @@ public class MasterDataController {
     }
 
     @DeleteMapping("/bank/{bankId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:DELETE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:DELETE')")
     @Operation(summary = "Delete bank", description = "Delete a bank (only if no branches exist)")
     public ResponseEntity<ApiResponse<Void>> deleteBank(
             @Parameter(description = "Bank ID") @PathVariable Integer bankId) {
@@ -442,7 +472,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/bank/{bankId}/branches")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get Branches by Bank ID", description = "Get all branches for a specific bank")
     public ResponseEntity<ApiResponse<PagedResponse<BankBranchResponse>>> getBranchesByBankId(
             @Parameter(description = "Bank ID") @PathVariable Integer bankId,
@@ -466,7 +496,7 @@ public class MasterDataController {
     // ===== Fin Registry Endpoints =====
 
     @GetMapping("/bank-branch")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all bank branches", description = "Retrieve all bank branch details")
     public ResponseEntity<ApiResponse<List<BankBranchResponse>>> getAllBankBranches() {
         List<BankBranchResponse> branches = masterDataService.getAllBankBranches();
@@ -474,7 +504,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/fin-registry/search")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Branches", description = "Search branches with pagination")
     public ResponseEntity<ApiResponse<PagedResponse<BankBranchResponse>>> searchBranches(
             @Parameter(description = "Search term for branch name or IFSC code") @RequestParam(required = false) String searchTerm,
@@ -495,7 +525,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/bank-branch/{branchId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get bank branch by ID", description = "Retrieve bank branch details by ID")
     public ResponseEntity<ApiResponse<BankBranchResponse>> getBankBranchById(
             @Parameter(description = "Branch ID") @PathVariable Integer branchId) {
@@ -504,7 +534,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/bank-branch/ifsc/{ifscCode}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get bank branch by IFSC", description = "Retrieve bank branch details by IFSC code")
     public ResponseEntity<ApiResponse<BankBranchResponse>> getBankBranchByIfsc(
             @Parameter(description = "IFSC code") @PathVariable String ifscCode) {
@@ -513,7 +543,7 @@ public class MasterDataController {
     }
 
     @PostMapping("/bank-branch")
-    @PreAuthorize("hasAnyAuthority('MASTER:CREATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     @Operation(summary = "Create bank branch", description = "Create a new bank branch entry")
     public ResponseEntity<ApiResponse<BankBranchResponse>> createBankBranch(
             @Valid @RequestBody BankBranchRequest request) {
@@ -523,7 +553,7 @@ public class MasterDataController {
     }
 
     @PutMapping("/bank-branch/{branchId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:UPDATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     @Operation(summary = "Update bank branch", description = "Update an existing bank branch entry")
     public ResponseEntity<ApiResponse<BankBranchResponse>> updateBankBranch(
             @Parameter(description = "Branch ID") @PathVariable Integer branchId,
@@ -534,7 +564,7 @@ public class MasterDataController {
     }
 
     @DeleteMapping("/bank-branch/{branchId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:DELETE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:DELETE')")
     @Operation(summary = "Delete bank branch", description = "Delete a bank branch entry")
     public ResponseEntity<ApiResponse<Void>> deleteBankBranch(
             @Parameter(description = "Branch ID") @PathVariable Integer branchId) {
@@ -543,7 +573,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/fin-registry/bank-names")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get distinct bank names", description = "Retrieve all distinct bank names from fin registry")
     public ResponseEntity<ApiResponse<List<String>>> getDistinctBankNames() {
         List<String> bankNames = masterDataService.getDistinctBankNames();

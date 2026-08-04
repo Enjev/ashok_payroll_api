@@ -33,7 +33,7 @@ public class MasterShiftController {
     private final MasterShiftService masterShiftService;
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all shifts", description = "Retrieve all shift master entries")
     public ResponseEntity<ApiResponse<List<ShiftMasterResponse>>> getAllShifts() {
         List<ShiftMasterResponse> shifts = masterShiftService.getAllShifts();
@@ -41,7 +41,7 @@ public class MasterShiftController {
     }
 
     @GetMapping("/active-list")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get active shifts", description = "Retrieve all active shift master entries")
     public ResponseEntity<ApiResponse<List<ShiftMasterResponse>>> getActiveShifts() {
         List<ShiftMasterResponse> shifts = masterShiftService.getActiveShifts();
@@ -49,7 +49,7 @@ public class MasterShiftController {
     }
     
     @GetMapping("/search")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Shifts", description = "Search shifts with pagination")
     public ResponseEntity<ApiResponse<Map<String, Object>>> searchShifts(
             @Parameter(description = "Search term for shift name or code") @RequestParam(name = "searchTerm", required = false) String searchTerm,
@@ -78,7 +78,7 @@ public class MasterShiftController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get shift by ID", description = "Retrieve a specific shift master by ID")
     public ResponseEntity<ApiResponse<ShiftMasterResponse>> getShiftById(
             @Parameter(description = "Shift ID") @PathVariable(name = "id") Integer id) {
@@ -87,7 +87,7 @@ public class MasterShiftController {
     }
 
     @GetMapping("/code/{shiftCode}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get shift by code", description = "Retrieve a specific shift master by code")
     public ResponseEntity<ApiResponse<ShiftMasterResponse>> getShiftByCode(
             @Parameter(description = "Shift Code") @PathVariable(name = "shiftCode") String shiftCode) {
@@ -96,7 +96,7 @@ public class MasterShiftController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('MASTER:CREATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     @Operation(summary = "Create shift", description = "Create a new shift master entry")
     public ResponseEntity<ApiResponse<ShiftMasterResponse>> createShift(
             @Valid @RequestBody ShiftMasterRequest request) {
@@ -106,7 +106,7 @@ public class MasterShiftController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('MASTER:UPDATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     @Operation(summary = "Update shift", description = "Update an existing shift master entry")
     public ResponseEntity<ApiResponse<ShiftMasterResponse>> updateShift(
             @Parameter(description = "Shift ID") @PathVariable(name = "id") Integer id,
@@ -116,7 +116,7 @@ public class MasterShiftController {
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAnyAuthority('MASTER:UPDATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     @Operation(summary = "Update shift status", description = "Activate or deactivate a shift")
     public ResponseEntity<ApiResponse<ShiftMasterResponse>> updateStatus(
             @Parameter(description = "Shift ID") @PathVariable(name = "id") Integer id,

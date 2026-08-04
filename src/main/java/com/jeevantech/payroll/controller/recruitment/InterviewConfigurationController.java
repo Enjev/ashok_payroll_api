@@ -20,25 +20,25 @@ public class InterviewConfigurationController {
     private final InterviewConfigurationService interviewService;
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:EDIT')")
     public ResponseEntity<InterviewConfigurationResponseDTO> createConfiguration(@Valid @RequestBody InterviewConfigurationRequestDTO request) {
         return new ResponseEntity<>(interviewService.createInterviewConfiguration(request), HttpStatus.CREATED);
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:VIEW')")
     public ResponseEntity<List<InterviewConfigurationResponseDTO>> getAllConfigurations() {
         return ResponseEntity.ok(interviewService.getAllConfigurations());
     }
 
     @GetMapping("/job/{jobPostingId}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:VIEW')")
     public ResponseEntity<List<InterviewConfigurationResponseDTO>> getConfigurationsByJob(@PathVariable Long jobPostingId) {
         return ResponseEntity.ok(interviewService.getConfigurationsByJobPosting(jobPostingId));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:EDIT')")
     public ResponseEntity<InterviewConfigurationResponseDTO> updateConfiguration(
             @PathVariable Long id, 
             @Valid @RequestBody InterviewConfigurationRequestDTO request) {
@@ -46,7 +46,7 @@ public class InterviewConfigurationController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:DELETE')")
     public ResponseEntity<Void> deleteConfiguration(@PathVariable Long id) {
         interviewService.deleteInterviewConfiguration(id);
         return ResponseEntity.noContent().build();

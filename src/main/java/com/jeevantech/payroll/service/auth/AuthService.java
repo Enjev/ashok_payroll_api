@@ -58,6 +58,9 @@ public class AuthService {
         @Value("${app.security.password.history-count:3}")
         private int passwordHistoryCount;
 
+        @Value("${app.security.password-reset.expiry-minutes:15}")
+        private int passwordResetExpiryMinutes;
+
         @Transactional
         public LoginResponse login(LoginRequest request) {
                 log.info("Login attempt for username: {}", request.getUsername());
@@ -218,7 +221,7 @@ public class AuthService {
                                 .token(token)
                                 .user(user)
                                 .email(email)
-                                .expiresAt(LocalDateTime.now().plusMinutes(15))
+                                .expiresAt(LocalDateTime.now().plusMinutes(passwordResetExpiryMinutes))
                                 .used(false)
                                 .build();
 
@@ -274,6 +277,44 @@ public class AuthService {
                 passwordResetTokenRepository.save(token);
 
                 log.info("Password reset successfully for user: {}", user.getUsername());
+        }
+
+        @Transactional(readOnly = true)
+        public com.jeevantech.payroll.dto.response.auth.ValidateResetTokenResponse validateResetToken(String resetToken) {
+                log.info("Validating password reset token");
+
+                // Find token
+                com.jeevantech.payroll.entity.auth.PasswordResetToken token = 
+                        passwordResetTokenRepository.findByToken(resetToken)
+                                .orElseThrow(() -> new InvalidCredentialsException("Invalid or expired reset token"));
+
+                // Calculate remaining seconds
+                LocalDateTime now = LocalDateTime.now();
+                long remainingSeconds = 0;
+                
+                if (!token.isExpired()) {
+                        remainingSeconds = java.time.Duration.between(now, token.getExpiresAt()).getSeconds();
+                        // Ensure we don't return negative values
+                        remainingSeconds = Math.max(0, remainingSeconds);
+                }
+
+                // Build response based on token state
+                String message;
+                if (token.getUsed()) {
+                        message = "This reset token has already been used";
+                } else if (token.isExpired()) {
+                        message = "This reset token has expired. Please request a new one.";
+                } else {
+                        message = "Token is valid";
+                }
+
+                return com.jeevantech.payroll.dto.response.auth.ValidateResetTokenResponse.builder()
+                                .isValid(token.isValid())
+                                .isExpired(token.isExpired())
+                                .isUsed(token.getUsed())
+                                .remainingSeconds(remainingSeconds)
+                                .message(message)
+                                .build();
         }
 
         @Transactional

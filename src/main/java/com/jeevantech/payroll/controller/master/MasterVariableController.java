@@ -33,7 +33,7 @@ public class MasterVariableController {
     private final MasterVariableService masterVariableService;
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all variables", description = "Retrieve all variable master entries")
     public ResponseEntity<ApiResponse<List<MasterVariableResponse>>> getAllVariables() {
         List<MasterVariableResponse> variables = masterVariableService.getAllVariables();
@@ -41,7 +41,7 @@ public class MasterVariableController {
     }
     
     @GetMapping("/search")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Variables", description = "Search variables with pagination")
     public ResponseEntity<ApiResponse<Map<String, Object>>> searchVariables(
             @Parameter(description = "Search term for variable name") @RequestParam(required = false) String searchTerm,
@@ -69,7 +69,7 @@ public class MasterVariableController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get variable by ID", description = "Retrieve a specific variable master by ID")
     public ResponseEntity<ApiResponse<MasterVariableResponse>> getVariableById(
             @Parameter(description = "Variable ID") @PathVariable Integer id) {
@@ -78,7 +78,7 @@ public class MasterVariableController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('MASTER:CREATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     @Operation(summary = "Create variable", description = "Create a new variable master entry")
     public ResponseEntity<ApiResponse<MasterVariableResponse>> createVariable(
             @Valid @RequestBody MasterVariableRequest request) {
@@ -88,7 +88,7 @@ public class MasterVariableController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('MASTER:UPDATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     @Operation(summary = "Update variable", description = "Update an existing variable master entry")
     public ResponseEntity<ApiResponse<MasterVariableResponse>> updateVariable(
             @Parameter(description = "Variable ID") @PathVariable Integer id,
