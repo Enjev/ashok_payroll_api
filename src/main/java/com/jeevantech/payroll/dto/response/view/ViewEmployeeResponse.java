@@ -111,7 +111,6 @@ public class ViewEmployeeResponse {
         private Integer accommodationId;
         private String accommodationName;
         /** Split list of day names from the WEEK_OFF lookup value — for display. */
-        private List<String> weekOffDays;
         /** Lookup ID of the WEEK_OFF entry — for pre-filling the dropdown on edit. */
         private Integer weekOffDayId;
         /** Human-readable label of the WEEK_OFF lookup entry. */

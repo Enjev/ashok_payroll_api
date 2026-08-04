@@ -46,7 +46,7 @@ public class EmployeeImportRowDTO {
     private String branch;
     private String ctc;
     private String basicSalary;
-    private String weekOffDays;       // comma-separated e.g. "SATURDAY,SUNDAY"
+    private String weekOffDay;       // e.g. "SUNDAY"
 
     // Bank Details
     private String nameInBank;
