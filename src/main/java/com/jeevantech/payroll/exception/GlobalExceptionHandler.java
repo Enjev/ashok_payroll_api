@@ -281,7 +281,7 @@ public class GlobalExceptionHandler {
                 log.error("Unhandled exception at {}: {}", request.getRequestURI(), ex.getMessage(), ex);
                 ErrorResponse error = ErrorResponse.builder()
                         .status("error")
-                        .message("An unexpected error occurred: " + ex.getClass().getName() + " - " + ex.getMessage())
+                        .message("An internal server error occurred. Please contact support if the issue persists.")
                         .timestamp(LocalDateTime.now())
                         .path(request.getRequestURI())
                         .build();
