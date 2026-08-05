@@ -46,6 +46,9 @@ public class EmpKycDetail extends BaseAuditEntity {
     @Column(name = "attachment", columnDefinition = "TEXT")
     private String attachment; // GCS URL
 
+    @Column(name = "attachment_back", columnDefinition = "TEXT")
+    private String attachmentBack; // GCS URL
+
     @Column(name = "issuing_authority", length = 100)
     private String issuingAuthority;
 
