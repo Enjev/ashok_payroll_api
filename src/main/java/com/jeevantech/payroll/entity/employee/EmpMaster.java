@@ -58,7 +58,7 @@ public class EmpMaster extends BaseAuditEntity {
     private String photo; // GCS URL
 
     @Column(name = "family_photo", columnDefinition = "TEXT")
-    private String familyPhoto; // GCS URL for family photo
+private String familyPhoto; // GCS URL
 
     @Column(name = "gender", nullable = true, length = 20)
     private String gender; // Male, Female, Other
