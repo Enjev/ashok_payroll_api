@@ -47,4 +47,5 @@ public class BasicInfoDTO {
     private List<Integer> roleIds;
 
     private String photo;
+    private String familyPhoto;
 }

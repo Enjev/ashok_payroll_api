@@ -26,6 +26,7 @@ public class ViewEmployeeResponse {
         private String employeeNo;
         private String status;
         private String employeePhotoId;
+        private String familyPhoto;
         private String firstName;
         private String middleName;
         private String lastName;
@@ -219,6 +220,7 @@ public class ViewEmployeeResponse {
         private String status;
         private String accountType; // SALARY, REIMBURSEMENT
         private Boolean isPrimary;
+        private String passbookImage;
 
         // ID fields for prefilling
         private Integer branchId;
@@ -235,6 +237,7 @@ public class ViewEmployeeResponse {
         private String occupation;
         private String heirshipStatus; // "Yes"/"No"
         private Double heirshipPercent;
+        private String uhIdNo;
 
         // ID fields for prefilling
         private Integer familyDetailId;
