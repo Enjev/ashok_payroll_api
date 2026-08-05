@@ -1088,7 +1088,8 @@ public class EmployeeService {
                 .empName(employee.getEmpName())
                 .status(employee.getStatus())
                 .gender(employee.getGender())
-                .dob(employee.getDob());
+                .dob(employee.getDob())
+                .photo(employee.getPhoto());
 
         if (employee.getJobDetail() != null) {
             builder.dateOfJoining(employee.getJobDetail().getDateOfJoining());
@@ -1373,6 +1374,7 @@ public class EmployeeService {
                             .expiryDate(kyc.getExpiryDate() != null ? kyc.getExpiryDate().toString() : null)
                             .kycDetailId(kyc.getId())
                             .kycTypeId(kyc.getKycType() != null ? kyc.getKycType().getLookupId() : null)
+                            .documentPhoto(kyc.getAttachment())
                             .build())
                     .collect(Collectors.toList());
         }

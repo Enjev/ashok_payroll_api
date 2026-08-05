@@ -21,6 +21,7 @@ public class EmployeeSummaryResponse {
     private String designation;
     private String email;
     private String mobileNo;
+    private String photo;
     private LocalDate dateOfJoining;
     private String branchName;
     private String branchCode;

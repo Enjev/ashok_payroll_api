@@ -201,6 +201,8 @@ public class ViewEmployeeResponse {
         private String nameOnKYC;
         private String kycNo;
         private String expiryDate;
+        private String documentPhoto;
+        private String documentPhotoBack;
 
         // ID fields for prefilling
         private Integer kycDetailId;
