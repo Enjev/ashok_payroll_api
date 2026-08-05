@@ -57,4 +57,7 @@ public class EmpBankDetail extends BaseAuditEntity {
     @Column(name = "is_primary")
     @Builder.Default
     private Boolean isPrimary = false;
+
+    @Column(name = "passbook_image", columnDefinition = "TEXT")
+    private String passbookImage; // URL or path for passbook image
 }

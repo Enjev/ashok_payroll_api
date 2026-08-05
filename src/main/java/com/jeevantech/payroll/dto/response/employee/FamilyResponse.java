@@ -20,6 +20,7 @@ public class FamilyResponse {
     private BigDecimal heirshipPct;
     private String occupation;
     private String mobileNo;
+    private String uhIdNo;
 
     // ID fields for prefilling dropdowns
     private Integer relationTypeId;

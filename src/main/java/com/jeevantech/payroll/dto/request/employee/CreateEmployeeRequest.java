@@ -69,6 +69,9 @@ public class CreateEmployeeRequest {
     private String maritalStatus;
     private Integer maritalStatusId;
 
+    private Integer religionId;
+    private String religion;
+
     private Integer nationalityId;
     private String nationality;
 
@@ -108,6 +111,8 @@ public class CreateEmployeeRequest {
 
     @Valid
     private List<FamilyDetailDTO> familyDetails;
+
+    private String familyPhoto;
 
     @Valid
     private List<KycDetailDTO> kycDetails;

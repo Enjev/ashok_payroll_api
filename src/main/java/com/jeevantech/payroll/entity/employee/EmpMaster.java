@@ -57,6 +57,9 @@ public class EmpMaster extends BaseAuditEntity {
     @Column(name = "photo", columnDefinition = "TEXT")
     private String photo; // GCS URL
 
+    @Column(name = "family_photo", columnDefinition = "TEXT")
+    private String familyPhoto; // GCS URL for family photo
+
     @Column(name = "gender", nullable = true, length = 20)
     private String gender; // Male, Female, Other
 
@@ -65,6 +68,11 @@ public class EmpMaster extends BaseAuditEntity {
 
     @Column(name = "marital_status", length = 20)
     private String maritalStatus; // Single, Married, Divorced, Widowed
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "religion_fk", referencedColumnName = "lookup_id")
+    @Audited(targetAuditMode = RelationTargetAuditMode.NOT_AUDITED)
+    private MasterCommonLookup religionLookup;
 
     @Column(name = "status", length = 20)
     private String status; // DRAFT, ACTIVE, INACTIVE

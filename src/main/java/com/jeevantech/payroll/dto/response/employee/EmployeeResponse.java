@@ -21,6 +21,7 @@ public class EmployeeResponse {
     private String lastName; // New
 
     private String photo;
+    private String familyPhoto;
 
     private String gender;
     private Integer genderId; // New
@@ -29,6 +30,9 @@ public class EmployeeResponse {
 
     private String maritalStatus;
     private Integer maritalStatusId; // New
+
+    private Integer religionId;
+    private String religion;
 
     
     private String nationality;

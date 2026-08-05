@@ -21,5 +21,6 @@ public class BenefitResponse {
     private String pfNo;
     private String uanNo;
     private String esiNo;
+    private String uhIdNo;
 }
 

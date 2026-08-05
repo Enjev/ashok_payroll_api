@@ -365,6 +365,10 @@ public class EmployeeService {
             employee.setMotherTongue(getLookupByValue("LANG", basicInfo.getMotherTongue()));
         }
 
+        if (basicInfo.getReligionId() != null) {
+            employee.setReligionLookup(getLookupByCategory(basicInfo.getReligionId(), "RELIGION", "religion"));
+        }
+
         handleEmployeeRoles(employee, basicInfo.getRoleIds());
 
         if (basicInfo.getIsUser() != null) {
@@ -593,6 +597,8 @@ public class EmployeeService {
             employee.setLastName(request.getLastName());
         if (request.getPhoto() != null)
             employee.setPhoto(request.getPhoto());
+        if (request.getFamilyPhoto() != null)
+            employee.setFamilyPhoto(request.getFamilyPhoto());
         if (request.getDob() != null)
             employee.setDob(request.getDob());
 
@@ -635,6 +641,15 @@ public class EmployeeService {
             }
         }
 
+        // Religion
+        if (request.getReligionId() != null) {
+            try {
+                employee.setReligionLookup(getLookupByCategory(request.getReligionId(), "RELIGION", "religion"));
+            } catch (ResourceNotFoundException e) {
+                log.warn("Religion lookup not found for id: {}, skipping", request.getReligionId());
+            }
+        }
+
         // Handle Roles
         handleEmployeeRoles(employee, request.getRoleIds());
     }
@@ -672,6 +687,7 @@ public class EmployeeService {
                 .middleName(request.getMiddleName())
                 .lastName(request.getLastName())
                 .photo(request.getPhoto())
+                .familyPhoto(request.getFamilyPhoto())
                 .dob(request.getDob());
 
         // Handle Gender
@@ -712,6 +728,15 @@ public class EmployeeService {
                 employee.setMotherTongue(getLookupByValue("LANG", request.getMotherTongue()));
             } catch (ResourceNotFoundException e) {
                 log.warn("Mother tongue lookup not found for value: {}, skipping", request.getMotherTongue());
+            }
+        }
+
+        // Handle religion
+        if (request.getReligionId() != null) {
+            try {
+                employee.setReligionLookup(getLookupByCategory(request.getReligionId(), "RELIGION", "religion"));
+            } catch (ResourceNotFoundException e) {
+                log.warn("Religion lookup not found for id: {}, skipping", request.getReligionId());
             }
         }
 
@@ -1023,6 +1048,10 @@ public class EmployeeService {
         if (employee.getMotherTongue() != null) {
             response.setMotherTongue(employee.getMotherTongue().getLookupValue());
             response.setMotherTongueId(employee.getMotherTongue().getLookupId());
+        }
+        if (employee.getReligionLookup() != null) {
+            response.setReligion(employee.getReligionLookup().getLookupValue());
+            response.setReligionId(employee.getReligionLookup().getLookupId());
         }
 
         // Delegate to specialized services for building responses
