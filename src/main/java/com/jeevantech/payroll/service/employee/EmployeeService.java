@@ -319,6 +319,24 @@ public class EmployeeService {
     // =========================================================================
 
     @Transactional
+    public void updatePhoto(String empNo, String photoUrl) {
+        log.info("Updating profile photo for employee: {}", empNo);
+        EmpMaster emp = empMasterRepository.findById(empNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + empNo));
+        emp.setPhoto(photoUrl);
+        empMasterRepository.save(emp);
+    }
+
+    @Transactional
+    public void updateFamilyPhoto(String empNo, String familyPhotoUrl) {
+        log.info("Updating family photo for employee: {}", empNo);
+        EmpMaster emp = empMasterRepository.findById(empNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + empNo));
+        emp.setFamilyPhoto(familyPhotoUrl);
+        empMasterRepository.save(emp);
+    }
+
+    @Transactional
     public EmployeeResponse updateBasicInfo(String empNo, BasicInfoDTO basicInfo) {
         log.info("Updating basic info for employee: {}", empNo);
         EmpMaster employee = empMasterRepository.findById(empNo)
