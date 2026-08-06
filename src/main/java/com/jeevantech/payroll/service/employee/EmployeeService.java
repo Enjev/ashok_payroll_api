@@ -52,6 +52,7 @@ public class EmployeeService {
     private final EmpMasterRepository empMasterRepository;
     private final EmpContactDetailRepository contactDetailRepository;
     private final EmpJobDetailRepository empJobDetailRepository;
+    private final EmpFamilyDetailRepository empFamilyDetailRepository;
     private final MasterCommonLookupRepository lookupRepository;
     private final MasterBankBranchRepository bankBranchRepository;
 
@@ -71,6 +72,9 @@ public class EmployeeService {
 
     // Validation
     private final EmployeeValidationService employeeValidationService;
+
+    // Grade assignment — used to populate gradeSalary for Worker category
+    private final EmpWorkGradeAssignmentRepository workGradeAssignmentRepository;
 
     /**
      * Create or update a complete employee record.
@@ -107,6 +111,13 @@ public class EmployeeService {
     @Transactional
     public EmployeeResponse createOrUpdateEmployee(CreateEmployeeRequest request, boolean isExplicitUpdate) {
         log.info("Creating/Updating employee: {}, isExplicitUpdate={}", request.getEmpNo(), isExplicitUpdate);
+
+        // NEW REQUIREMENT: familyPhoto requires at least one family member
+        if (request.getFamilyPhoto() != null && !request.getFamilyPhoto().isEmpty()) {
+            if (request.getFamilyDetails() == null || request.getFamilyDetails().isEmpty()) {
+                throw new IllegalArgumentException("Cannot upload family photo without any family members.");
+            }
+        }
 
         String empNoToCheck = request.getEmpNo() != null ? request.getEmpNo() : request.getEmployeeNo();
         boolean exists = empMasterRepository.existsByEmpNo(empNoToCheck);
@@ -202,7 +213,27 @@ public class EmployeeService {
         Page<EmpMaster> employees = empMasterRepository.searchEmployees(normalizedSearchTerm, departmentId,
                 designationId, branchId, divisionId, categoryId, gender, status,
                 countryId, stateId, districtId, accommodationId, shiftId, unassignedSalaryOnly, assignedSalaryOnly, pageable);
-        return employees.map(this::buildEmployeeSummary);
+
+        if (employees.isEmpty()) {
+            return employees.map(emp -> buildEmployeeSummary(emp, null));
+        }
+
+        List<String> empNos = employees.stream().map(EmpMaster::getEmpNo).collect(Collectors.toList());
+        List<com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment> activeGrades = 
+                workGradeAssignmentRepository.findAllByEmployee_EmpNoInAndStatus(empNos, "ACTIVE");
+
+        Map<String, com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment> latestGrades = activeGrades.stream()
+                .collect(Collectors.toMap(
+                        g -> g.getEmployee().getEmpNo(),
+                        g -> g,
+                        (g1, g2) -> {
+                            if (g1.getEffectiveDate() == null) return g2;
+                            if (g2.getEffectiveDate() == null) return g1;
+                            return g1.getEffectiveDate().isAfter(g2.getEffectiveDate()) ? g1 : g2;
+                        }
+                ));
+
+        return employees.map(emp -> buildEmployeeSummary(emp, latestGrades.get(emp.getEmpNo())));
     }
 
     /**
@@ -316,6 +347,33 @@ public class EmployeeService {
     // =========================================================================
 
     @Transactional
+    public void updatePhoto(String empNo, String photoUrl) {
+        log.info("Updating profile photo for employee: {}", empNo);
+        EmpMaster emp = empMasterRepository.findById(empNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + empNo));
+        emp.setPhoto(photoUrl);
+        empMasterRepository.save(emp);
+    }
+
+    @Transactional
+    public void updateFamilyPhoto(String empNo, String familyPhotoUrl) {
+        log.info("Updating family photo for employee: {}", empNo);
+        EmpMaster emp = empMasterRepository.findById(empNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + empNo));
+                
+        // NEW REQUIREMENT: familyPhoto requires at least one family member
+        if (familyPhotoUrl != null && !familyPhotoUrl.isEmpty()) {
+            List<EmpFamilyDetail> familyDetails = empFamilyDetailRepository.findByEmployee_EmpNo(empNo);
+            if (familyDetails == null || familyDetails.isEmpty()) {
+                throw new IllegalArgumentException("Cannot upload family photo without any family members.");
+            }
+        }
+        
+        emp.setFamilyPhoto(familyPhotoUrl);
+        empMasterRepository.save(emp);
+    }
+
+    @Transactional
     public EmployeeResponse updateBasicInfo(String empNo, BasicInfoDTO basicInfo) {
         log.info("Updating basic info for employee: {}", empNo);
         EmpMaster employee = empMasterRepository.findById(empNo)
@@ -365,6 +423,10 @@ public class EmployeeService {
             employee.setMotherTongue(getLookupByValue("LANG", basicInfo.getMotherTongue()));
         }
 
+        if (basicInfo.getReligionId() != null) {
+            employee.setReligionLookup(getLookupByCategory(basicInfo.getReligionId(), "RELIGION", "religion"));
+        }
+
         handleEmployeeRoles(employee, basicInfo.getRoleIds());
 
         if (basicInfo.getIsUser() != null) {
@@ -373,6 +435,9 @@ public class EmployeeService {
 
         if (basicInfo.getPhoto() != null) {
             employee.setPhoto(basicInfo.getPhoto());
+        }
+        if (basicInfo.getFamilyPhoto() != null) {
+            employee.setFamilyPhoto(basicInfo.getFamilyPhoto());
         }
 
         EmpMaster savedEmployee = empMasterRepository.save(employee);
@@ -593,6 +658,8 @@ public class EmployeeService {
             employee.setLastName(request.getLastName());
         if (request.getPhoto() != null)
             employee.setPhoto(request.getPhoto());
+        if (request.getFamilyPhoto() != null)
+            employee.setFamilyPhoto(request.getFamilyPhoto());
         if (request.getDob() != null)
             employee.setDob(request.getDob());
 
@@ -635,6 +702,15 @@ public class EmployeeService {
             }
         }
 
+        // Religion
+        if (request.getReligionId() != null) {
+            try {
+                employee.setReligionLookup(getLookupByCategory(request.getReligionId(), "RELIGION", "religion"));
+            } catch (ResourceNotFoundException e) {
+                log.warn("Religion lookup not found for id: {}, skipping", request.getReligionId());
+            }
+        }
+
         // Handle Roles
         handleEmployeeRoles(employee, request.getRoleIds());
     }
@@ -672,6 +748,7 @@ public class EmployeeService {
                 .middleName(request.getMiddleName())
                 .lastName(request.getLastName())
                 .photo(request.getPhoto())
+                .familyPhoto(request.getFamilyPhoto())
                 .dob(request.getDob());
 
         // Handle Gender
@@ -712,6 +789,15 @@ public class EmployeeService {
                 employee.setMotherTongue(getLookupByValue("LANG", request.getMotherTongue()));
             } catch (ResourceNotFoundException e) {
                 log.warn("Mother tongue lookup not found for value: {}, skipping", request.getMotherTongue());
+            }
+        }
+
+        // Handle religion
+        if (request.getReligionId() != null) {
+            try {
+                employee.setReligionLookup(getLookupByCategory(request.getReligionId(), "RELIGION", "religion"));
+            } catch (ResourceNotFoundException e) {
+                log.warn("Religion lookup not found for id: {}, skipping", request.getReligionId());
             }
         }
 
@@ -1024,6 +1110,10 @@ public class EmployeeService {
             response.setMotherTongue(employee.getMotherTongue().getLookupValue());
             response.setMotherTongueId(employee.getMotherTongue().getLookupId());
         }
+        if (employee.getReligionLookup() != null) {
+            response.setReligion(employee.getReligionLookup().getLookupValue());
+            response.setReligionId(employee.getReligionLookup().getLookupId());
+        }
 
         // Delegate to specialized services for building responses
         response.setFitnessDetail(fitnessService.buildFitnessResponse(employee.getFitnessDetail()));
@@ -1083,13 +1173,14 @@ public class EmployeeService {
         return response;
     }
 
-    private EmployeeSummaryResponse buildEmployeeSummary(EmpMaster employee) {
+    private EmployeeSummaryResponse buildEmployeeSummary(EmpMaster employee, com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment grade) {
         EmployeeSummaryResponse.EmployeeSummaryResponseBuilder builder = EmployeeSummaryResponse.builder()
                 .empNo(employee.getEmpNo())
                 .empName(employee.getEmpName())
                 .status(employee.getStatus())
                 .gender(employee.getGender())
-                .dob(employee.getDob());
+                .dob(employee.getDob())
+                .photo(employee.getPhoto());
 
         if (employee.getJobDetail() != null) {
             builder.dateOfJoining(employee.getJobDetail().getDateOfJoining());
@@ -1118,6 +1209,13 @@ public class EmployeeService {
             builder.reportingTo(allManagers);
         }
 
+        if (grade != null) {
+            builder.gradeSalary(grade.getTotalSalary());
+            if (grade.getWorkGrade() != null) {
+                builder.gradeAssigned(grade.getWorkGrade().getGrade());
+            }
+        }
+
         EmpContactDetail contact = employee.getPrimaryContact();
         if (contact != null) {
             builder.email(contact.getEmailId())
@@ -1141,6 +1239,7 @@ public class EmployeeService {
                 .employeeNo(employee.getEmpNo())
                 .status(employee.getStatus())
                 .employeePhotoId(employee.getPhoto())
+                .familyPhoto(employee.getFamilyPhoto())
                 .firstName(employee.getFirstName())
                 .middleName(employee.getMiddleName())
                 .lastName(employee.getLastName())
@@ -1246,11 +1345,8 @@ public class EmployeeService {
                     .salaryCategoryId(jd.getSalaryCategory() != null ? jd.getSalaryCategory().getId() : null)
                     .accommodationId(jd.getAccommodation() != null ? jd.getAccommodation().getLookupId() : null)
                     .accommodationName(jd.getAccommodation() != null ? jd.getAccommodation().getLookupValue() : null)
-                    .weekOffDayId(null)
-                    .weekOffDayLabel(jd.getWeekOffDay())
-                    .weekOffDays(jd.getWeekOffDay() != null 
-                            ? Arrays.asList(jd.getWeekOffDay().split(","))
-                            : new ArrayList<>());
+                    .weekOffDayId(jd.getWeekOffDay() != null ? lookupRepository.findByCategoryCodeAndLookupValue("WEEK_OFF", jd.getWeekOffDay()).map(com.jeevantech.payroll.entity.master.MasterCommonLookup::getLookupId).orElse(null) : null)
+                    .weekOffDayLabel(jd.getWeekOffDay());
 
             job = jobBuilder.build();
 
@@ -1374,6 +1470,8 @@ public class EmployeeService {
                             .expiryDate(kyc.getExpiryDate() != null ? kyc.getExpiryDate().toString() : null)
                             .kycDetailId(kyc.getId())
                             .kycTypeId(kyc.getKycType() != null ? kyc.getKycType().getLookupId() : null)
+                            .documentPhoto(kyc.getAttachment())
+                            .documentPhotoBack(kyc.getAttachmentBack())
                             .build())
                     .collect(Collectors.toList());
         }
@@ -1400,6 +1498,7 @@ public class EmployeeService {
                         .accountType(bd.getAccountType())
                         .isPrimary(bd.getIsPrimary())
                         .branchId(branchId)
+                        .passbookImage(bd.getPassbookImage())
                         .build());
             }
         }
@@ -1419,6 +1518,7 @@ public class EmployeeService {
                             .heirshipPercent(fam.getHeirshipPct() != null ? fam.getHeirshipPct().doubleValue() : null)
                             .familyDetailId(fam.getId())
                             .relationTypeId(fam.getRelationType() != null ? fam.getRelationType().getLookupId() : null)
+                            .uhIdNo(fam.getUhIdNo())
                             .build())
                     .collect(Collectors.toList());
         }

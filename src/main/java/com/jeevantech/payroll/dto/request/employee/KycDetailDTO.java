@@ -39,6 +39,7 @@ public class KycDetailDTO {
 
     private LocalDate expiryDate;
     private String attachment;          // GCS URL or base64
+    private String attachmentBack;      // GCS URL or base64
     private Integer documentPhotoId;    // Payload field
     private Integer documentPhotoBackId;// Payload field
 

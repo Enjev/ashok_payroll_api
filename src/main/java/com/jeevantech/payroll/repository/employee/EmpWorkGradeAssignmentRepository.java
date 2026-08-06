@@ -26,4 +26,16 @@ public interface EmpWorkGradeAssignmentRepository extends JpaRepository<EmpWorkG
 
     @EntityGraph(attributePaths = {"employee", "workGrade", "additionalWorkGrade"})
     Optional<EmpWorkGradeAssignment> findByEmployeeEmpNo(String empNo);
+
+    /**
+     * Fetch the most recent ACTIVE grade assignment for a given employee.
+     * Used by EmployeeService to populate gradeSalary for Worker category employees.
+     */
+    @EntityGraph(attributePaths = {"workGrade"})
+    Optional<EmpWorkGradeAssignment> findTopByEmployee_EmpNoAndStatusOrderByEffectiveDateDesc(
+            String empNo, String status);
+
+    @EntityGraph(attributePaths = {"workGrade"})
+    java.util.List<EmpWorkGradeAssignment> findAllByEmployee_EmpNoInAndStatus(
+            java.util.List<String> empNos, String status);
 }

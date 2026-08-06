@@ -43,6 +43,7 @@ public class CreateEmployeeRequest {
     private String lastName;
 
     private String photo; // Base64 encoded or GCS URL
+    private String familyPhoto; // Base64 encoded or GCS URL
 
     // -- Gender --
     // Either gender (string) or genderId (lookup) must be provided on a full save
@@ -68,6 +69,9 @@ public class CreateEmployeeRequest {
 
     private String maritalStatus;
     private Integer maritalStatusId;
+
+    private Integer religionId;
+    private String religion;
 
     private Integer nationalityId;
     private String nationality;

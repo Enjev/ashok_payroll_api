@@ -27,6 +27,7 @@ public class BenefitDetailDTO {
     private String pfNo;
     private String uanNo;
     private String esiNo;
+    private String uhIdNo;
 
     public static BenefitDetailDTO fromJson(String json) {
         // Assuming you have a JSON library to parse the JSON string

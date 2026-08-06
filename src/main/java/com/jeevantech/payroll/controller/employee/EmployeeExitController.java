@@ -43,7 +43,7 @@ public class EmployeeExitController {
     }
 
     @PutMapping("/resignations/{exitId}/approve")
-    @PreAuthorize("hasAuthority('EMPLOYEE:APPROVE_EXIT')")
+    @PreAuthorize("hasAuthority('EMPLOYEE:APPROVE')")
     @Operation(summary = "Approve resignation", description = "Approve a pending resignation request")
     public ResponseEntity<ApiResponse<ResignationResponse>> approveResignation(
             @Parameter(description = "Exit Detail ID") @PathVariable Integer exitId,
@@ -54,7 +54,7 @@ public class EmployeeExitController {
     }
 
     @PutMapping("/resignations/{exitId}/reject")
-    @PreAuthorize("hasAuthority('EMPLOYEE:APPROVE_EXIT')")
+    @PreAuthorize("hasAuthority('EMPLOYEE:APPROVE')")
     @Operation(summary = "Reject resignation", description = "Reject a pending resignation request")
     public ResponseEntity<ApiResponse<ResignationResponse>> rejectResignation(
             @Parameter(description = "Exit Detail ID") @PathVariable Integer exitId,
@@ -76,7 +76,7 @@ public class EmployeeExitController {
     }
 
     @GetMapping("/resignations/pending-approvals/{approverEmpNo}")
-    @PreAuthorize("hasAuthority('EMPLOYEE:APPROVE_EXIT')")
+    @PreAuthorize("hasAuthority('EMPLOYEE:APPROVE')")
     @Operation(summary = "Get pending resignations", description = "Get all pending resignation approvals for a manager")
     public ResponseEntity<ApiResponse<List<ResignationResponse>>> getPendingResignations(
             @Parameter(description = "Approver Employee Number") @PathVariable String approverEmpNo) {

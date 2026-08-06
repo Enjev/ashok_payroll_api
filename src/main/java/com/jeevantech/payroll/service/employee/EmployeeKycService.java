@@ -79,6 +79,7 @@ public class EmployeeKycService {
         kyc.setNameInKyc(dto.getNameInKyc());
         kyc.setExpiryDate(dto.getExpiryDate());
         kyc.setAttachment(dto.getAttachment());
+        kyc.setAttachmentBack(dto.getAttachmentBack());
         kyc.setIssuingAuthority(dto.getIssuingAuthority());
         kyc.setIssueDate(dto.getIssueDate());
 
