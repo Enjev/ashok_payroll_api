@@ -49,5 +49,4 @@ public class FamilyDetailDTO {
     private String mobileNo;
     private String uhIdNo;
     private String relationType;
-    private String uhIdNo;
 }

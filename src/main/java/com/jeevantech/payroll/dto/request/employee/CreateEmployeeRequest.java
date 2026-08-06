@@ -113,8 +113,6 @@ public class CreateEmployeeRequest {
     @Valid
     private List<FamilyDetailDTO> familyDetails;
 
-    private String familyPhoto;
-
     @Valid
     private List<KycDetailDTO> kycDetails;
 

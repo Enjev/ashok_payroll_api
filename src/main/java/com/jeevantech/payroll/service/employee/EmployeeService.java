@@ -72,6 +72,9 @@ public class EmployeeService {
     // Validation
     private final EmployeeValidationService employeeValidationService;
 
+    // Grade assignment — used to populate gradeSalary for Worker category
+    private final EmpWorkGradeAssignmentRepository workGradeAssignmentRepository;
+
     /**
      * Create or update a complete employee record.
      */
@@ -1150,6 +1153,16 @@ public class EmployeeService {
             }
             builder.reportingTo(allManagers);
         }
+
+        // Populate grade salary for Worker category employees
+        workGradeAssignmentRepository
+                .findTopByEmployee_EmpNoAndStatusOrderByEffectiveDateDesc(employee.getEmpNo(), "ACTIVE")
+                .ifPresent(grade -> {
+                    builder.gradeSalary(grade.getTotalSalary());
+                    if (grade.getWorkGrade() != null) {
+                        builder.gradeAssigned(grade.getWorkGrade().getGrade());
+                    }
+                });
 
         EmpContactDetail contact = employee.getPrimaryContact();
         if (contact != null) {

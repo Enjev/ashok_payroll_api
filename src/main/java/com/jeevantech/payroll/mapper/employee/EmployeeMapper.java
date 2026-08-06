@@ -58,6 +58,8 @@ public interface EmployeeMapper {
     @Mapping(target = "email", ignore = true) // Set from primary contact
     @Mapping(target = "mobileNo", ignore = true) // Set from primary contact
     @Mapping(target = "reportingTo", ignore = true) // Set manually in EmployeeService
+    @Mapping(target = "gradeSalary", ignore = true) // Set manually from EmpWorkGradeAssignment in EmployeeService
+    @Mapping(target = "gradeAssigned", ignore = true) // Set manually from EmpWorkGradeAssignment in EmployeeService
     EmployeeSummaryResponse toSummaryResponse(EmpMaster employee);
 
     List<EmployeeSummaryResponse> toSummaryResponseList(List<EmpMaster> employees);

@@ -5,6 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 @Data
@@ -28,5 +29,12 @@ public class EmployeeSummaryResponse {
     private Integer branchId;
     private String salaryCategoryName;
     private String reportingTo;
+
+    /** Populated only when the employee belongs to Worker category.
+     *  Sourced from the active EmpWorkGradeAssignment.totalSalary. */
+    private BigDecimal gradeSalary;
+
+    /** Grade name from the active EmpWorkGradeAssignment, for display purposes. */
+    private String gradeAssigned;
 }
 
