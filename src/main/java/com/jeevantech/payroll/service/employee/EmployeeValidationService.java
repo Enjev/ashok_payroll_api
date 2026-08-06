@@ -69,7 +69,18 @@ public class EmployeeValidationService {
     public void validate(CreateEmployeeRequest request, boolean isUpdate) {
         validateUniqueContactDetails(request, isUpdate);
         validateUniqueNameAndDob(request, isUpdate);
+        validateFamilyPhotoRequirement(request);
+    }
 
+    /**
+     * Validate that if a family photo is uploaded, at least one family member is present.
+     */
+    void validateFamilyPhotoRequirement(CreateEmployeeRequest request) {
+        if (!isBlank(request.getFamilyPhoto())) {
+            if (request.getFamilyDetails() == null || request.getFamilyDetails().isEmpty()) {
+                throw new ValidationException("At least one family member is required if a family group photo is uploaded.");
+            }
+        }
     }
 
     /**
