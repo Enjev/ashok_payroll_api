@@ -72,6 +72,9 @@ public class EmployeeService {
     // Validation
     private final EmployeeValidationService employeeValidationService;
 
+    // Grade assignment — used to populate gradeSalary for Worker category
+    private final EmpWorkGradeAssignmentRepository workGradeAssignmentRepository;
+
     /**
      * Create or update a complete employee record.
      */
@@ -365,6 +368,10 @@ public class EmployeeService {
             employee.setMotherTongue(getLookupByValue("LANG", basicInfo.getMotherTongue()));
         }
 
+        if (basicInfo.getReligionId() != null) {
+            employee.setReligionLookup(getLookupByCategory(basicInfo.getReligionId(), "RELIGION", "religion"));
+        }
+
         handleEmployeeRoles(employee, basicInfo.getRoleIds());
 
         if (basicInfo.getIsUser() != null) {
@@ -373,6 +380,9 @@ public class EmployeeService {
 
         if (basicInfo.getPhoto() != null) {
             employee.setPhoto(basicInfo.getPhoto());
+        }
+        if (basicInfo.getFamilyPhoto() != null) {
+            employee.setFamilyPhoto(basicInfo.getFamilyPhoto());
         }
 
         EmpMaster savedEmployee = empMasterRepository.save(employee);
@@ -593,6 +603,8 @@ public class EmployeeService {
             employee.setLastName(request.getLastName());
         if (request.getPhoto() != null)
             employee.setPhoto(request.getPhoto());
+        if (request.getFamilyPhoto() != null)
+            employee.setFamilyPhoto(request.getFamilyPhoto());
         if (request.getDob() != null)
             employee.setDob(request.getDob());
 
@@ -635,6 +647,15 @@ public class EmployeeService {
             }
         }
 
+        // Religion
+        if (request.getReligionId() != null) {
+            try {
+                employee.setReligionLookup(getLookupByCategory(request.getReligionId(), "RELIGION", "religion"));
+            } catch (ResourceNotFoundException e) {
+                log.warn("Religion lookup not found for id: {}, skipping", request.getReligionId());
+            }
+        }
+
         // Handle Roles
         handleEmployeeRoles(employee, request.getRoleIds());
     }
@@ -672,6 +693,7 @@ public class EmployeeService {
                 .middleName(request.getMiddleName())
                 .lastName(request.getLastName())
                 .photo(request.getPhoto())
+                .familyPhoto(request.getFamilyPhoto())
                 .dob(request.getDob());
 
         // Handle Gender
@@ -712,6 +734,15 @@ public class EmployeeService {
                 employee.setMotherTongue(getLookupByValue("LANG", request.getMotherTongue()));
             } catch (ResourceNotFoundException e) {
                 log.warn("Mother tongue lookup not found for value: {}, skipping", request.getMotherTongue());
+            }
+        }
+
+        // Handle religion
+        if (request.getReligionId() != null) {
+            try {
+                employee.setReligionLookup(getLookupByCategory(request.getReligionId(), "RELIGION", "religion"));
+            } catch (ResourceNotFoundException e) {
+                log.warn("Religion lookup not found for id: {}, skipping", request.getReligionId());
             }
         }
 
@@ -1024,6 +1055,10 @@ public class EmployeeService {
             response.setMotherTongue(employee.getMotherTongue().getLookupValue());
             response.setMotherTongueId(employee.getMotherTongue().getLookupId());
         }
+        if (employee.getReligionLookup() != null) {
+            response.setReligion(employee.getReligionLookup().getLookupValue());
+            response.setReligionId(employee.getReligionLookup().getLookupId());
+        }
 
         // Delegate to specialized services for building responses
         response.setFitnessDetail(fitnessService.buildFitnessResponse(employee.getFitnessDetail()));
@@ -1089,7 +1124,8 @@ public class EmployeeService {
                 .empName(employee.getEmpName())
                 .status(employee.getStatus())
                 .gender(employee.getGender())
-                .dob(employee.getDob());
+                .dob(employee.getDob())
+                .photo(employee.getPhoto());
 
         if (employee.getJobDetail() != null) {
             builder.dateOfJoining(employee.getJobDetail().getDateOfJoining());
@@ -1118,6 +1154,16 @@ public class EmployeeService {
             builder.reportingTo(allManagers);
         }
 
+        // Populate grade salary for Worker category employees
+        workGradeAssignmentRepository
+                .findTopByEmployee_EmpNoAndStatusOrderByEffectiveDateDesc(employee.getEmpNo(), "ACTIVE")
+                .ifPresent(grade -> {
+                    builder.gradeSalary(grade.getTotalSalary());
+                    if (grade.getWorkGrade() != null) {
+                        builder.gradeAssigned(grade.getWorkGrade().getGrade());
+                    }
+                });
+
         EmpContactDetail contact = employee.getPrimaryContact();
         if (contact != null) {
             builder.email(contact.getEmailId())
@@ -1141,6 +1187,7 @@ public class EmployeeService {
                 .employeeNo(employee.getEmpNo())
                 .status(employee.getStatus())
                 .employeePhotoId(employee.getPhoto())
+                .familyPhoto(employee.getFamilyPhoto())
                 .firstName(employee.getFirstName())
                 .middleName(employee.getMiddleName())
                 .lastName(employee.getLastName())
@@ -1371,6 +1418,8 @@ public class EmployeeService {
                             .expiryDate(kyc.getExpiryDate() != null ? kyc.getExpiryDate().toString() : null)
                             .kycDetailId(kyc.getId())
                             .kycTypeId(kyc.getKycType() != null ? kyc.getKycType().getLookupId() : null)
+                            .documentPhoto(kyc.getAttachment())
+                            .documentPhotoBack(kyc.getAttachmentBack())
                             .build())
                     .collect(Collectors.toList());
         }
@@ -1397,6 +1446,7 @@ public class EmployeeService {
                         .accountType(bd.getAccountType())
                         .isPrimary(bd.getIsPrimary())
                         .branchId(branchId)
+                        .passbookImage(bd.getPassbookImage())
                         .build());
             }
         }
@@ -1416,6 +1466,7 @@ public class EmployeeService {
                             .heirshipPercent(fam.getHeirshipPct() != null ? fam.getHeirshipPct().doubleValue() : null)
                             .familyDetailId(fam.getId())
                             .relationTypeId(fam.getRelationType() != null ? fam.getRelationType().getLookupId() : null)
+                            .uhIdNo(fam.getUhIdNo())
                             .build())
                     .collect(Collectors.toList());
         }

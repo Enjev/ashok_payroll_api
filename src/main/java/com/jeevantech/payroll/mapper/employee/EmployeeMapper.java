@@ -25,6 +25,8 @@ public interface EmployeeMapper {
     @Mapping(target = "nationality", source = "nationality.lookupValue")
     @Mapping(target = "motherTongueId", source = "motherTongue.lookupId")
     @Mapping(target = "motherTongue", source = "motherTongue.lookupValue")
+    @Mapping(target = "religionId", source = "religionLookup.lookupId")
+    @Mapping(target = "religion", source = "religionLookup.lookupValue")
     @Mapping(target = "jobDetail", source = "jobDetail")
     @Mapping(target = "fitnessDetail", source = "fitnessDetail")
     @Mapping(target = "benefitDetail", source = "benefitDetail")
@@ -56,6 +58,8 @@ public interface EmployeeMapper {
     @Mapping(target = "email", ignore = true) // Set from primary contact
     @Mapping(target = "mobileNo", ignore = true) // Set from primary contact
     @Mapping(target = "reportingTo", ignore = true) // Set manually in EmployeeService
+    @Mapping(target = "gradeSalary", ignore = true) // Set manually from EmpWorkGradeAssignment in EmployeeService
+    @Mapping(target = "gradeAssigned", ignore = true) // Set manually from EmpWorkGradeAssignment in EmployeeService
     EmployeeSummaryResponse toSummaryResponse(EmpMaster employee);
 
     List<EmployeeSummaryResponse> toSummaryResponseList(List<EmpMaster> employees);
@@ -64,6 +68,7 @@ public interface EmployeeMapper {
     
     @Mapping(target = "nationality", ignore = true) // Resolved via lookup
     @Mapping(target = "motherTongue", ignore = true) // Resolved via lookup
+    @Mapping(target = "religionLookup", ignore = true) // Resolved via lookup
     @Mapping(target = "jobDetail", ignore = true) // Handled separately
     @Mapping(target = "fitnessDetail", ignore = true)
     @Mapping(target = "benefitDetail", ignore = true)
@@ -81,6 +86,7 @@ public interface EmployeeMapper {
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     @Mapping(target = "nationality", ignore = true)
     @Mapping(target = "motherTongue", ignore = true)
+    @Mapping(target = "religionLookup", ignore = true)
     @Mapping(target = "roleIds", ignore = true)
     @Mapping(target = "roles", ignore = true)
     @Mapping(target = "userId", ignore = true)

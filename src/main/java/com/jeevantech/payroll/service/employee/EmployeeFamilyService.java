@@ -76,6 +76,7 @@ public class EmployeeFamilyService {
         family.setHeirshipPct(dto.getHeirshipPct());
         family.setOccupation(dto.getOccupation());
         family.setMobileNo(dto.getMobileNo());
+        family.setUhIdNo(dto.getUhIdNo());
 
         // Handle relation type
         if (dto.getRelationTypeId() != null) {
