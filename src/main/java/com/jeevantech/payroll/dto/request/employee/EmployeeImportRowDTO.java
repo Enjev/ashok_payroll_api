@@ -60,6 +60,12 @@ public class EmployeeImportRowDTO {
     private String kycNumber;
     private String nameInKyc;
 
+    // Benefit Details
+    private String pfNo;
+    private String uanNo;
+    private String esiNo;
+    private String uhIdNo;
+
     // Validation Errors — list of human-readable error messages for this row
     private List<String> errors;
 }

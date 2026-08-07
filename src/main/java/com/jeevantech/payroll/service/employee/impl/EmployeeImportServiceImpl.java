@@ -61,6 +61,10 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
         {"KYC Type",         "N", "Optional. E.g. Aadhar/PAN/Passport",                           "Aadhar"},
         {"KYC Number",       "N", "Optional. The actual document number.",                         "1234 5678 9012"},
         {"Name in KYC",      "N", "Optional. Name as in KYC document.",                            "RAVI KUMAR SHARMA"},
+        {"PF Number",        "N", "Optional. Valid PF number format.",                         "PF1234567890"},
+        {"ESI Number",       "N", "Optional. Valid ESI number format.",                        "ESI123456789"},
+        {"UAN Number",       "N", "Optional. 12 digit UAN.",                                   "100123456789"},
+        {"UHID Number",      "N", "Optional. Health ID number.",                               "UHID00112233"}
     };
 
     private static final String[] GENDER_OPTIONS         = {"Male", "Female", "Other"};
@@ -409,7 +413,8 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                     row.getWeekOffDay(), row.getAccommodation(),
                     row.getNameInBank(), row.getAccountNumber(), row.getIfscCode(),
                     row.getBankName(), row.getBranchName(), row.getAccountType(),
-                    row.getKycType(), row.getKycNumber(), row.getNameInKyc()
+                    row.getKycType(), row.getKycNumber(), row.getNameInKyc(),
+                    row.getPfNo(), row.getEsiNo(), row.getUanNo(), row.getUhIdNo()
                 };
 
                 for (int i = 0; i < values.length; i++) {
@@ -462,6 +467,10 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
             .kycType(getCellValue(row, 27))
             .kycNumber(getCellValue(row, 28))
             .nameInKyc(getCellValue(row, 29))
+            .pfNo(getCellValue(row, 30))
+            .esiNo(getCellValue(row, 31))
+            .uanNo(getCellValue(row, 32))
+            .uhIdNo(getCellValue(row, 33))
             .build();
     }
 
@@ -554,4 +563,5 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
         return style;
     }
 }
+
 
