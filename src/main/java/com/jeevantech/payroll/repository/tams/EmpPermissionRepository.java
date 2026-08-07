@@ -53,6 +53,22 @@ public interface EmpPermissionRepository extends JpaRepository<EmpPermission, Lo
             @Param("year") Integer year,
             @Param("month") Integer month);
 
+    @Query("SELECT SUM(p.durationMins) FROM EmpPermission p WHERE p.employee.empNo = :empNo AND " +
+           "p.reqType = 'PERMISSION' AND p.status IN ('APPROVED', 'PENDING_APPROVAL') AND " +
+           "YEAR(p.reqDate) = :year AND MONTH(p.reqDate) = :month")
+    Integer sumApprovedAndPendingPermissionMinutesForMonth(
+            @Param("empNo") String empNo,
+            @Param("year") Integer year,
+            @Param("month") Integer month);
+
+    @Query("SELECT COUNT(p) FROM EmpPermission p WHERE p.employee.empNo = :empNo AND " +
+           "p.reqType = 'PERMISSION' AND p.status IN ('APPROVED', 'PENDING_APPROVAL') AND " +
+           "YEAR(p.reqDate) = :year AND MONTH(p.reqDate) = :month")
+    Long countApprovedAndPendingPermissionsForMonth(
+            @Param("empNo") String empNo,
+            @Param("year") Integer year,
+            @Param("month") Integer month);
+
     /**
      * Find permission/on-duty records with flexible filtering for reports
      * Supports optional filters: search (empName/empNo), status, reqType, departmentId, branchId, date range

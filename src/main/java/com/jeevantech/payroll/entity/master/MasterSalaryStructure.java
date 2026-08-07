@@ -23,10 +23,12 @@ public class MasterSalaryStructure extends BaseAuditEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "salary_category_id", nullable = false)
     private MasterSalaryCategory salaryCategory;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "variable_id", nullable = false)
     private MasterVariable variable;
