@@ -51,5 +51,8 @@ public class EmpFamilyDetail extends BaseAuditEntity {
 
     @Column(name = "mobile_no", length = 15)
     private String mobileNo;
+
+    @Column(name = "uh_id_no", length = 50)
+    private String uhIdNo;
 }
 

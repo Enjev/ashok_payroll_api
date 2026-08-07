@@ -136,6 +136,9 @@ public class EmployeeBankService {
             bankDetail.setAccountType("SALARY");
         }
         bankDetail.setIsPrimary(Boolean.TRUE.equals(dto.getIsPrimary()));
+        if (dto.getPassbookImage() != null) {
+            bankDetail.setPassbookImage(dto.getPassbookImage());
+        }
     }
 
     /**

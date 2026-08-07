@@ -73,4 +73,6 @@ public class BankDetailDTO {
 
     @NotNull(groups = ValidationGroups.FullSave.class, message = "Primary account flag is required")
     private Boolean isPrimary;
+
+private String passbookImage; // GCS URL
 }

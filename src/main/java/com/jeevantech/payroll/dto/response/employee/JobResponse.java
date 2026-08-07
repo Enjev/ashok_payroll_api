@@ -47,7 +47,6 @@ public class JobResponse {
     // A structured list for easier frontend consumption
     private List<ManagerInfo> reportingManagers;
     /** Split list of day names derived from the WEEK_OFF lookup value, e.g. ["SATURDAY","SUNDAY"]. Used for display. */
-    private List<String> weekOffDays;
     /** ID of the WEEK_OFF lookup entry — used to pre-fill the week-off dropdown on edit. */
     private Integer weekOffDayId;
     /** Display label of the WEEK_OFF lookup entry, e.g. "Saturday & Sunday". */

@@ -58,5 +58,8 @@ public class EmpBenefitDetail extends BaseAuditEntity {
 
     @Column(name = "esi_no", length = 50)
     private String esiNo;
+
+    @Column(name = "uh_id_no", length = 50)
+    private String uhIdNo;
 }
 

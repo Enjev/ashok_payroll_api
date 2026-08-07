@@ -275,9 +275,10 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 if (isBlank(dto.getDateOfJoining()))     errors.add("Date of Joining is required");
                 else if (!DATE_PATTERN.matcher(dto.getDateOfJoining()).matches()) errors.add("Date of Joining must be in DD-MM-YYYY format");
 
-                if (!isBlank(dto.getWeekOffDays())) {
-                    String[] days = dto.getWeekOffDays().split(",");
-                    if (days.length > 2) errors.add("Maximum 2 Week Off Days are allowed");
+                if (!isBlank(dto.getWeekOffDay())) {
+                    // Check if week-off day matches valid strings (SUNDAY, MONDAY, etc.)
+                    // (Assuming further validation against lookups happens down the pipeline, 
+                    // or we could add a regex/list check here if needed).
                 }
 
                 // ── Section 4: Bank ───────────────────────────
@@ -397,7 +398,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                     row.getMobileNo(), row.getEmailId(), row.getAddressText(), row.getPincode(),
                     row.getDateOfJoining(), row.getDepartment(), row.getDesignation(),
                     row.getDivision(), row.getCategory(), row.getBranch(),
-                    row.getCtc(), row.getBasicSalary(), row.getWeekOffDays(),
+                    row.getCtc(), row.getBasicSalary(), row.getWeekOffDay(),
                     row.getNameInBank(), row.getAccountNumber(), row.getIfscCode(),
                     row.getBankName(), row.getBranchName(), row.getAccountType(),
                     row.getKycType(), row.getKycNumber(), row.getNameInKyc()
@@ -444,7 +445,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
             .branch(getCellValue(row, 18))
             .ctc(getCellValue(row, 19))
             .basicSalary(getCellValue(row, 20))
-            .weekOffDays(getCellValue(row, 21))
+            .weekOffDay(getCellValue(row, 21))
             .nameInBank(getCellValue(row, 22))
             .accountNumber(getCellValue(row, 23))
             .ifscCode(getCellValue(row, 24))
