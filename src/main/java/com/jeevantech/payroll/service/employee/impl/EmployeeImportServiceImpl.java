@@ -52,7 +52,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
         {"Branch",           "N", "Optional. Must match branch master.",                           "Chennai HQ"},
         {"CTC",              "N", "Optional. Annual CTC in rupees. Numbers only.",                 "600000"},
         {"Basic Salary",     "N", "Optional. Monthly basic. Numbers only.",                        "25000"},
-        {"Week Off Days",    "N", "Optional. Comma-separated. E.g. SATURDAY,SUNDAY (max 2).",     "SATURDAY,SUNDAY"},
+        {"Week Off Day",     "N", "Optional. Select from dropdown (e.g. Sunday, Monday).",        "Sunday"},
         {"Name in Bank",     "Y", "Required. Name exactly as in bank records.",                    "Ravi Kumar Sharma"},
         {"Account Number",   "Y", "Required. 9 to 18 digits. Numbers only.",                       "12345678901"},
         {"IFSC Code",        "Y", "Required. Format: 4 letters + 0 + 6 alphanumeric. E.g. SBIN0001234.", "SBIN0001234"},
@@ -68,6 +68,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
     private static final String[] MARITAL_OPTIONS        = {"Single", "Married", "Divorced", "Widowed"};
     private static final String[] ACCOUNT_TYPE_OPTIONS   = {"Savings", "Current"};
     private static final String[] KYC_TYPE_OPTIONS       = {"Aadhar", "PAN", "Passport", "Voter ID", "Driving Licence"};
+    private static final String[] WEEK_DAY_OPTIONS       = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
 
     // ─── Validation Patterns ─────────────────────────────────────────────────
     private static final Pattern MOBILE_PATTERN  = Pattern.compile("^[6-9][0-9]{9}$");
@@ -136,6 +137,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
             // Dropdowns (data validations)
             addDropdown(dataSheet, GENDER_OPTIONS,       3, 3);  // Gender column (index 3)
             addDropdown(dataSheet, MARITAL_OPTIONS,      5, 5);  // Marital Status column (index 5)
+            addDropdown(dataSheet, WEEK_DAY_OPTIONS,     21, 21); // Week Off Day
             addDropdown(dataSheet, ACCOUNT_TYPE_OPTIONS, 27, 27); // Account Type
             addDropdown(dataSheet, KYC_TYPE_OPTIONS,     28, 28); // KYC Type
 
@@ -276,9 +278,9 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 else if (!DATE_PATTERN.matcher(dto.getDateOfJoining()).matches()) errors.add("Date of Joining must be in DD-MM-YYYY format");
 
                 if (!isBlank(dto.getWeekOffDay())) {
-                    // Check if week-off day matches valid strings (SUNDAY, MONDAY, etc.)
-                    // (Assuming further validation against lookups happens down the pipeline, 
-                    // or we could add a regex/list check here if needed).
+                    if (Arrays.stream(WEEK_DAY_OPTIONS).noneMatch(day -> day.equalsIgnoreCase(dto.getWeekOffDay().trim()))) {
+                        errors.add("Week Off Day must be a valid day (e.g. Sunday, Monday)");
+                    }
                 }
 
                 // ── Section 4: Bank ───────────────────────────
