@@ -130,7 +130,7 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "AND (:districtId IS NULL OR (district IS NOT NULL AND district.geoId = :districtId)) " +
                         "AND (:accommodationId IS NULL OR (accom IS NOT NULL AND accom.lookupId = :accommodationId)) " +
                         "AND (:shiftId IS NULL OR EXISTS (SELECT 1 FROM EmpShiftRoster sr WHERE sr.employee = e AND sr.shift.shiftId = :shiftId)) " +
-                        "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.effectiveTo IS NULL)) " +
+                        "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) " +
                         "AND (:assignedSalaryOnly IS NULL OR :assignedSalaryOnly = false OR EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status = 'ACTIVE' AND sa.effectiveTo IS NULL))")
         Page<EmpMaster> searchEmployees(
                         @Param("searchTerm") String searchTerm,

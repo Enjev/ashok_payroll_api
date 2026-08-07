@@ -16,6 +16,10 @@ import com.jeevantech.payroll.repository.auth.AuthUserRepository;
 import com.jeevantech.payroll.repository.employee.EmpJobDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.employee.EmpReportingManagerRepository;
+import com.jeevantech.payroll.repository.salary.EmpSalaryAssignmentRepository;
+import com.jeevantech.payroll.repository.master.MasterPermissionSettingRepository;
+import com.jeevantech.payroll.entity.salary.EmpSalaryAssignment;
+import com.jeevantech.payroll.entity.master.MasterPermissionSetting;
 import com.jeevantech.payroll.repository.tams.EmpPermissionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,6 +45,8 @@ public class PermissionService {
     private final EmpReportingManagerRepository reportingManagerRepository;
     private final AuthUserRepository authUserRepository;
     private final AttendanceService attendanceService;
+    private final EmpSalaryAssignmentRepository empSalaryAssignmentRepository;
+    private final MasterPermissionSettingRepository masterPermissionSettingRepository;
 
     @Transactional
     public PermissionResponse applyPermission(PermissionRequest request) {
@@ -61,8 +67,43 @@ public class PermissionService {
             throw new ValidationException("To time must be after from time");
         }
 
-        if ("PERMISSION".equals(request.getReqType()) && durationMins > 120) {
-            throw new ValidationException("Permission duration cannot exceed 120 minutes (2 hours). Requested duration: " + durationMins + " minutes");
+        if ("PERMISSION".equals(request.getReqType())) {
+            EmpSalaryAssignment salaryAssignment = empSalaryAssignmentRepository
+                    .findFirstByEmployee_EmpNoAndStatusAndEffectiveToIsNull(request.getEmpNo(), "APPROVED")
+                    .orElseThrow(() -> new ValidationException("Employee does not have an active approved salary assignment. Cannot apply for permission."));
+
+            if (salaryAssignment.getSalaryCategory() == null) {
+                throw new ValidationException("Employee does not have a salary category. Cannot determine permission limits.");
+            }
+
+            MasterPermissionSetting setting = masterPermissionSettingRepository
+                    .findBySalaryCategoryId(salaryAssignment.getSalaryCategory().getId())
+                    .orElseThrow(() -> new ValidationException("Permission settings are not configured for your salary category."));
+
+            if (!Boolean.TRUE.equals(setting.getIsPermissionAllowed())) {
+                throw new ValidationException("Permissions are not allowed for your assigned salary category.");
+            }
+
+            int year = request.getReqDate().getYear();
+            int month = request.getReqDate().getMonthValue();
+
+            // Check slots
+            Long slotsTaken = permissionRepository.countApprovedAndPendingPermissionsForMonth(request.getEmpNo(), year, month);
+            long totalTakenSlots = slotsTaken != null ? slotsTaken : 0L;
+            if (totalTakenSlots >= setting.getSlots()) {
+                throw new ValidationException("You have reached the maximum allowed permission slots (" + setting.getSlots() + ") for this month.");
+            }
+
+            // Check total hours
+            Integer minutesTaken = permissionRepository.sumApprovedAndPendingPermissionMinutesForMonth(request.getEmpNo(), year, month);
+            int totalTakenMinutes = minutesTaken != null ? minutesTaken : 0;
+            int totalAllowedMinutes = setting.getTotalHours() != null ? (setting.getTotalHours() * 60) : 0;
+
+            if (totalTakenMinutes + durationMins > totalAllowedMinutes) {
+                throw new ValidationException(String.format(
+                        "Request exceeds allowed permission hours. Allowed: %d hrs. Taken/Pending: %d mins. Requested: %d mins.",
+                        setting.getTotalHours(), totalTakenMinutes, durationMins));
+            }
         }
 
         EmpPermission permission = EmpPermission.builder()
