@@ -8,6 +8,7 @@ import com.jeevantech.payroll.service.system.TodoItemService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -22,6 +23,7 @@ public class TodoItemController {
     private final TodoItemService todoItemService;
 
     @PostMapping
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<TodoItemResponseDTO>> createTodo(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @RequestBody TodoItemRequestDTO request) {
@@ -30,6 +32,7 @@ public class TodoItemController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<TodoItemResponseDTO>> updateTodo(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @PathVariable Integer id,
@@ -39,6 +42,7 @@ public class TodoItemController {
     }
 
     @PutMapping("/{id}/toggle")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<TodoItemResponseDTO>> toggleTodoStatus(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @PathVariable Integer id) {
@@ -47,6 +51,7 @@ public class TodoItemController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<Void>> deleteTodo(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @PathVariable Integer id) {
@@ -55,6 +60,7 @@ public class TodoItemController {
     }
 
     @GetMapping
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<List<TodoItemResponseDTO>>> getTodosByDate(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {

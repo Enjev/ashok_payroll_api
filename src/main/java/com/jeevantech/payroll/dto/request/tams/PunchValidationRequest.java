@@ -30,4 +30,7 @@ public class PunchValidationRequest {
     @Pattern(regexp = "^(IN|OUT)$", message = "Punch direction must be IN or OUT")
     @Schema(description = "Punch direction: IN or OUT", example = "IN", requiredMode = Schema.RequiredMode.REQUIRED)
     private String punchDirection;
+    
+    @Schema(description = "Exact time of punch. If omitted, current time is used.", example = "2026-05-02T09:00:00")
+    private java.time.LocalDateTime punchTime;
 }

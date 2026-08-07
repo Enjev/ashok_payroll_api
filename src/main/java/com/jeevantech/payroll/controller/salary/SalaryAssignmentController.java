@@ -15,6 +15,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
@@ -31,6 +32,7 @@ public class SalaryAssignmentController {
     private final SalaryAssignmentService assignmentService;
 
     @GetMapping
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN')")
     @Operation(summary = "List assignments")
     public ResponseEntity<ApiResponse<Map<String, Object>>> list(
             @RequestParam(required = false) String empNo,
@@ -49,6 +51,7 @@ public class SalaryAssignmentController {
     }
 
     @GetMapping("/{empNo}/current")
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN')")
     @Operation(summary = "Current active assignment — returns null data if no assignment exists")
     public ResponseEntity<ApiResponse<SalaryAssignmentResponse>> current(@PathVariable String empNo) {
         SalaryAssignmentResponse response = assignmentService.getCurrent(empNo).orElse(null);
@@ -56,18 +59,21 @@ public class SalaryAssignmentController {
     }
 
     @GetMapping("/{empNo}/history")
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN')")
     @Operation(summary = "Assignment history")
     public ResponseEntity<ApiResponse<List<SalaryAssignmentResponse>>> history(@PathVariable String empNo) {
         return ResponseEntity.ok(ApiResponse.success(assignmentService.history(empNo)));
     }
 
     @GetMapping("/{empNo}/audit")
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN')")
     @Operation(summary = "Audit logs for assignment")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getAuditHistory(@PathVariable String empNo) {
         return ResponseEntity.ok(ApiResponse.success(assignmentService.getAuditHistory(empNo)));
     }
 
     @PostMapping
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:CREATE')")
     @Operation(summary = "Create assignment")
     public ResponseEntity<ApiResponse<SalaryAssignmentResponse>> create(
             @Valid @RequestBody SalaryAssignmentCreateRequest request) {
@@ -75,6 +81,7 @@ public class SalaryAssignmentController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:EDIT')")
     @Operation(summary = "Update open assignment")
     public ResponseEntity<ApiResponse<SalaryAssignmentResponse>> update(
             @PathVariable Long id,
@@ -83,12 +90,14 @@ public class SalaryAssignmentController {
     }
 
     @PutMapping("/{id}/approve")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:APPROVE')")
     @Operation(summary = "Approve assignment")
     public ResponseEntity<ApiResponse<SalaryAssignmentResponse>> approve(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success("Approved", assignmentService.approve(id)));
     }
 
     @PutMapping("/{id}/reject")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:APPROVE')")
     @Operation(summary = "Reject assignment")
     public ResponseEntity<ApiResponse<SalaryAssignmentResponse>> reject(
             @PathVariable Long id,
@@ -97,6 +106,7 @@ public class SalaryAssignmentController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:DELETE')")
     @Operation(summary = "Delete open assignment")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
         assignmentService.delete(id);

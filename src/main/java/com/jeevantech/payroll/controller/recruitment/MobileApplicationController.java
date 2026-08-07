@@ -66,14 +66,14 @@ public class MobileApplicationController {
 
     // Admin/Manager view - List applications for a specific job
     @GetMapping("/job/{jobPostingId}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:VIEW')")
     public ResponseEntity<List<JobApplicationResponseDTO>> getApplicationsForJob(@PathVariable Long jobPostingId) {
         return ResponseEntity.ok(applicationService.getApplicationsByJob(jobPostingId));
     }
 
     // Admin/Manager view - List all applications (Forced DevTools reload)
     @GetMapping("/all")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:VIEW')")
     public ResponseEntity<?> getAllApplications() {
         try {
             return ResponseEntity.ok(applicationService.getAllApplications());
@@ -85,14 +85,14 @@ public class MobileApplicationController {
 
     // Admin/Manager view - Get specific application details
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:VIEW')")
     public ResponseEntity<JobApplicationResponseDTO> getApplicationById(@PathVariable Long id) {
         return ResponseEntity.ok(applicationService.getApplicationById(id));
     }
 
     // Admin/Manager view - Delete an application
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:DELETE')")
     public ResponseEntity<Void> deleteApplication(@PathVariable Long id) {
         applicationService.deleteApplication(id);
         return ResponseEntity.noContent().build();
@@ -100,7 +100,7 @@ public class MobileApplicationController {
 
     // Admin/Manager view - Add a remark
     @PostMapping("/{id}/remarks")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:EDIT')")
     public ResponseEntity<ApplicationRemarkResponseDTO> addRemark(
             @PathVariable Long id, 
             @Valid @RequestBody ApplicationRemarkRequestDTO request) {
@@ -109,7 +109,7 @@ public class MobileApplicationController {
 
     // Admin/Manager view - Update application status directly
     @PutMapping("/{id}/status")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:EDIT')")
     public ResponseEntity<JobApplicationResponseDTO> updateStatus(
             @PathVariable Long id, 
             @RequestParam String status) {
@@ -118,7 +118,7 @@ public class MobileApplicationController {
 
     // Admin/Manager view - Assign candidate to an interview setup
     @PostMapping("/{id}/assign-interview")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:EDIT')")
     public ResponseEntity<JobApplicationResponseDTO> assignInterview(
             @PathVariable Long id, 
             @RequestParam Long interviewConfigId) {
@@ -127,7 +127,7 @@ public class MobileApplicationController {
 
     // Admin/Manager view - Process a candidate's interview round (add remarks, proceed, reject, offer, hire)
     @PostMapping("/{id}/process-round")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:EDIT')")
     public ResponseEntity<JobApplicationResponseDTO> processInterviewRound(
             @PathVariable Long id, 
             @Valid @RequestBody InterviewActionRequestDTO request) {
@@ -136,7 +136,7 @@ public class MobileApplicationController {
 
     // Admin/Manager view - Get offer details for an application
     @GetMapping("/{id}/offer")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:VIEW')")
     public ResponseEntity<JobOfferResponseDTO> getOffer(@PathVariable Long id) {
         try {
             return ResponseEntity.ok(jobOfferService.getOfferByApplicationId(id));
@@ -147,7 +147,7 @@ public class MobileApplicationController {
 
     // Admin/Manager view - Save or update offer details for an application
     @PostMapping("/{id}/offer")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'MANAGER')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:EDIT')")
     public ResponseEntity<JobOfferResponseDTO> saveOffer(
             @PathVariable Long id,
             @RequestBody JobOfferRequestDTO request) {

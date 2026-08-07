@@ -71,21 +71,11 @@ public class MasterShift extends BaseAuditEntity {
     private Integer earlyInMins;
 
     /**
-     * How many minutes BEFORE shift endTime an employee is allowed to punch OUT.
-     * If null, no early punch-out restriction is enforced.
+     * How many minutes AFTER shift endTime an employee is allowed to punch OUT.
+     * If null, no late punch-out restriction is enforced.
      */
-    @Column(name = "early_out_mins")
-    private Integer earlyOutMins;
-
-    // Legacy fields for backward compatibility
-    @Column(name = "in_punch_time")
-    private LocalTime inPunchTime;
-
-    @Column(name = "out_punch_time")
-    private LocalTime outPunchTime;
-
-    @Column(name = "shift_in_minutes")
-    private Integer shiftInMinutes;
+    @Column(name = "late_out_mins")
+    private Integer lateOutMins;
 
     @Column(name = "status")
     private Integer status;
@@ -93,4 +83,12 @@ public class MasterShift extends BaseAuditEntity {
     @Column(name = "is_active", nullable = false)
     @Builder.Default
     private Boolean isActive = true;
+
+    /**
+     * True if the shift ends on the next calendar day (e.g., 10 PM to 6 AM).
+     */
+    @Column(name = "is_next_day", nullable = false)
+    @Builder.Default
+    private Boolean isNextDay = false;
+
 }

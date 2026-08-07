@@ -32,20 +32,20 @@ public class MobileJobController {
 
     // Admin view
     @GetMapping("/all")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:VIEW')")
     public ResponseEntity<List<JobPostingResponseDTO>> getAllJobs() {
         return ResponseEntity.ok(jobPostingService.getAllJobPostings());
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:EDIT')")
     public ResponseEntity<JobPostingResponseDTO> createJob(@Valid @RequestBody JobPostingRequestDTO request) {
         JobPostingResponseDTO created = jobPostingService.createJobPosting(request);
         return new ResponseEntity<>(created, HttpStatus.CREATED);
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:EDIT')")
     public ResponseEntity<JobPostingResponseDTO> updateJob(
             @PathVariable Long id, 
             @Valid @RequestBody JobPostingRequestDTO request) {
@@ -53,7 +53,7 @@ public class MobileJobController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR')")
+    @PreAuthorize("hasAuthority('RECRUITMENT:DELETE')")
     public ResponseEntity<Void> deleteJob(@PathVariable Long id) {
         jobPostingService.deleteJobPosting(id);
         return ResponseEntity.noContent().build();

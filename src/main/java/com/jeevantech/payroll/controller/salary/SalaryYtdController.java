@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -22,6 +23,7 @@ public class SalaryYtdController {
     private final SalaryYtdService ytdService;
 
     @GetMapping
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'PAYSLIP:VIEW_OWN')")
     @Operation(summary = "YTD statement")
     public ResponseEntity<ApiResponse<Map<String, Object>>> ytd(
             @RequestParam String empNo,
@@ -31,6 +33,7 @@ public class SalaryYtdController {
     }
 
     @GetMapping("/pf")
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'PAYSLIP:VIEW_OWN')")
     @Operation(summary = "PF YTD")
     public ResponseEntity<ApiResponse<Map<String, Object>>> pf(
             @RequestParam String empNo,
@@ -40,6 +43,7 @@ public class SalaryYtdController {
     }
 
     @GetMapping("/export")
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'PAYSLIP:VIEW_OWN')")
     @Operation(summary = "Export placeholder (deferred binary export)")
     public ResponseEntity<ApiResponse<Map<String, String>>> export(
             @RequestParam String empNo,
@@ -53,6 +57,7 @@ public class SalaryYtdController {
     }
 
     @GetMapping("/summary")
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'PAYSLIP:VIEW_OWN')")
     @Operation(summary = "Admin summary placeholder")
     public ResponseEntity<ApiResponse<Map<String, String>>> summary(@RequestParam String fy) {
         IndianFinancialYear.validateFormat(fy);

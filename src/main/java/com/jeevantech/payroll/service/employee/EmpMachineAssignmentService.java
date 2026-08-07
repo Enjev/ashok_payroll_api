@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -69,6 +70,8 @@ public class EmpMachineAssignmentService {
                         .designationId(rowDesignationId)
                         .designationName(rowDesignationName)
                         .departmentId(rowDepartmentId)
+                        .workCapacityIds(row.length > 16 && row[16] != null ? Collections.singletonList(((Number) row[16]).intValue()) : new ArrayList<>())
+                        .jobDetailIds(row.length > 17 && row[17] != null ? Collections.singletonList(((Number) row[17]).intValue()) : new ArrayList<>())
                         .build());
             }
         }
@@ -77,14 +80,15 @@ public class EmpMachineAssignmentService {
 
     @Transactional(readOnly = true)
     public List<MachineAssignmentResponse> getPendingPerformanceAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
-        List<EmpMachineAssignment> assignments = repository.findPendingPerformanceAssignmentsForDate(date);
+        List<EmpMachineAssignment> assignments = repository.findAllPendingPerformanceAssignments();
         List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, date);
         return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
     }
 
     @Transactional(readOnly = true)
     public List<MachineAssignmentResponse> getCompletedAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
-        List<EmpMachineAssignment> assignments = repository.findCompletedAssignmentsForDate(date);
+        java.time.LocalDateTime cutoffTime = java.time.LocalDateTime.now().minusHours(12);
+        List<EmpMachineAssignment> assignments = repository.findCompletedAssignmentsSince(cutoffTime);
         List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, date);
         return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
     }
@@ -143,14 +147,20 @@ public class EmpMachineAssignmentService {
                 if (details.length > 15 && details[15] != null) {
                     response.setDepartmentId(((Number) details[15]).intValue());
                 }
+                if (details.length > 16 && details[16] != null) {
+                    response.setWorkCapacityIds(Collections.singletonList(((Number) details[16]).intValue()));
+                }
+                if (details.length > 17 && details[17] != null) {
+                    response.setJobDetailIds(Collections.singletonList(((Number) details[17]).intValue()));
+                }
             }
             
-            if (assignment.getWorkCapacityId() != null) {
-                workCapacityRepository.findById(assignment.getWorkCapacityId())
+            if (assignment.getWorkCapacityIds() != null && !assignment.getWorkCapacityIds().isEmpty()) {
+                workCapacityRepository.findById(assignment.getWorkCapacityIds().get(0))
                         .ifPresent(wc -> response.setDisplayWorkCapacity(wc.getCapacityName()));
             }
-            if (assignment.getJobDetailId() != null) {
-                jobDetailRepository.findById(assignment.getJobDetailId())
+            if (assignment.getJobDetailIds() != null && !assignment.getJobDetailIds().isEmpty()) {
+                jobDetailRepository.findById(assignment.getJobDetailIds().get(0))
                         .ifPresent(jd -> response.setDisplayJobDesc(jd.getJobDetailName()));
             }
             return response;
@@ -163,8 +173,8 @@ public class EmpMachineAssignmentService {
                 .empNo(request.getEmpNo())
                 .machineId(request.getMachineId())
                 .shiftId(request.getShiftId())
-                .workCapacityId(request.getWorkCapacityId())
-                .jobDetailId(request.getJobDetailId())
+                .workCapacityIds(request.getWorkCapacityIds())
+                .jobDetailIds(request.getJobDetailIds())
                 .effectiveFrom(LocalDate.now())
                 .status("ACTIVE")
                 .build();
@@ -184,10 +194,19 @@ public class EmpMachineAssignmentService {
 
     @Transactional
     public void deleteAssignment(Long id) {
-        if (!repository.existsById(id)) {
-            throw new ResourceNotFoundException("EmpMachineAssignment", "id", id);
+        EmpMachineAssignment assignment = repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("EmpMachineAssignment", "id", id));
+                
+        if (assignment.getPerformance() != null && !assignment.getPerformance().trim().isEmpty()) {
+            // If performance is logged (Tab 3), revert it to pending (Tab 2) by clearing the fields
+            assignment.setPerformance(null);
+            assignment.setEfficiencyText(null);
+            assignment.setWorkHours(null);
+            repository.save(assignment);
+        } else {
+            // If performance is NOT logged (Tab 2), hard delete the assignment completely (reverts to Tab 1)
+            repository.deleteById(id);
         }
-        repository.deleteById(id);
     }
 
     private MachineAssignmentResponse mapToResponse(EmpMachineAssignment assignment) {
@@ -236,6 +255,8 @@ public class EmpMachineAssignmentService {
                 .designationId(designationId)
                 .designationName(designationName)
                 .departmentId(departmentId)
+                .workCapacityIds(assignment.getWorkCapacityIds())
+                .jobDetailIds(assignment.getJobDetailIds())
                 .build();
     }
 }

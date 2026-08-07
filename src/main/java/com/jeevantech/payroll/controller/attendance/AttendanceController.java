@@ -92,7 +92,7 @@ public class AttendanceController {
     @Operation(summary = "Validate punch", description = "Validate punch for conflicts (approved leave, holiday, weekoff)")
     public ResponseEntity<ApiResponse<PunchValidationResponse>> validatePunch(
             @RequestBody PunchValidationRequest request) {
-        PunchValidationResponse validation = attendanceService.validatePunchConflicts(request.getEmpNo(), request.getPunchDate(), request.getPunchDirection());
+        PunchValidationResponse validation = attendanceService.validatePunchConflicts(request.getEmpNo(), request.getPunchDate(), request.getPunchDirection(), request.getPunchTime());
         return ResponseEntity.ok(ApiResponse.success(validation));
     }
 

@@ -6,7 +6,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -52,6 +55,22 @@ public class GlobalExceptionHandler {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
         }
 
+        @ExceptionHandler(PayrollRunStateException.class)
+        public ResponseEntity<ErrorResponse> handlePayrollRunStateException(
+                        PayrollRunStateException ex,
+                        HttpServletRequest request) {
+                log.warn("Payroll run state conflict: {}", ex.getMessage());
+
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(ex.getMessage())
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+        }
+
         @ExceptionHandler(DuplicateResourceException.class)
         public ResponseEntity<ErrorResponse> handleDuplicateResourceException(
                         DuplicateResourceException ex,
@@ -77,6 +96,38 @@ public class GlobalExceptionHandler {
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
                                 .message("Invalid username or password")
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error);
+        }
+
+        @ExceptionHandler({ UsernameNotFoundException.class, AuthenticationServiceException.class })
+        public ResponseEntity<ErrorResponse> handleUsernameNotFoundException(
+                        Exception ex,
+                        HttpServletRequest request) {
+                log.error("Authentication failed: {}", ex.getMessage());
+
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message("Invalid username or password")
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error);
+        }
+
+        @ExceptionHandler(AuthenticationException.class)
+        public ResponseEntity<ErrorResponse> handleAuthenticationException(
+                        AuthenticationException ex,
+                        HttpServletRequest request) {
+                log.error("Authentication failed: {}", ex.getMessage());
+
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message("Authentication failed: " + ex.getMessage())
                                 .timestamp(LocalDateTime.now())
                                 .path(request.getRequestURI())
                                 .build();
@@ -230,7 +281,7 @@ public class GlobalExceptionHandler {
                 log.error("Unhandled exception at {}: {}", request.getRequestURI(), ex.getMessage(), ex);
                 ErrorResponse error = ErrorResponse.builder()
                         .status("error")
-                        .message("An unexpected error occurred: " + ex.getClass().getName() + " - " + ex.getMessage())
+                        .message("An internal server error occurred: " + ex.getMessage())
                         .timestamp(LocalDateTime.now())
                         .path(request.getRequestURI())
                         .build();

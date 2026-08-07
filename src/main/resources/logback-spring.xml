@@ -69,7 +69,7 @@
     <!-- Staging profile -->
     <springProfile name="staging">
         <root level="INFO">
-            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="JSON"/>
         </root>
         <logger name="com.jeevantech.payroll" level="DEBUG"/>
     </springProfile>

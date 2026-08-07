@@ -478,7 +478,7 @@ public class AllowanceDeductionService {
     private Integer generateNextAssignId() {
         try {
             Object result = entityManager.createNativeQuery(
-                    "SELECT COALESCE(MAX(assign_id), 0) + 1 FROM emp_allowance_deduction"
+                    "SELECT nextval('emp_allowance_deduction_assign_id_seq')"
             ).getSingleResult();
             Integer nextId = ((Number) result).intValue();
             log.debug("Generated next assignId: {}", nextId);

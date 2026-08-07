@@ -1,6 +1,6 @@
 # JeevanTech Payroll System
 
-A comprehensive HR Payroll Management System with complete Employee Lifecycle Management, built with Spring Boot 4.0.0 and Java 21.
+A comprehensive HR and Payroll Management System with complete Employee Lifecycle Management, built with Spring Boot 4.0.0 and Java 21.
 
 ---
 
