@@ -23,4 +23,6 @@ public interface EmpSalaryAssignmentRepository
     Page<EmpSalaryAssignment> findByEmployee_EmpNo(String empNo, Pageable pageable);
 
     boolean existsByEmployee_EmpNoAndEffectiveToIsNull(String empNo);
+    
+    boolean existsByEmployee_EmpNoAndStatusInAndEffectiveToIsNull(String empNo, List<String> statuses);
 }
