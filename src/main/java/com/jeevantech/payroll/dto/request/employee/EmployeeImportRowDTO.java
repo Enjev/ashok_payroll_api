@@ -44,8 +44,7 @@ public class EmployeeImportRowDTO {
     private String division;
     private String category;
     private String branch;
-    private String ctc;
-    private String basicSalary;
+    private String accommodation;
     private String weekOffDay;       // e.g. "SUNDAY"
 
     // Bank Details

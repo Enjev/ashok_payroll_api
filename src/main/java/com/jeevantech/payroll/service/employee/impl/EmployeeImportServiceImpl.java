@@ -42,17 +42,16 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
         {"Blood Group",      "N", "Optional. E.g. A+, B-, O+",                                    "B+"},
         {"Mobile No",        "Y", "Required. 10 digits. Must start with 6, 7, 8 or 9.",           "9876543210"},
         {"Email ID",         "Y", "Required. Valid email format. Must be unique.",                 "ravi@company.com"},
-        {"Address",          "N", "Optional. Full residential address.",                           "123, Anna Nagar, Chennai"},
+        {"Current Address",  "N", "Optional. Full residential address.",                           "123, Anna Nagar, Chennai"},
         {"Pincode",          "N", "Optional. Exactly 6 digits.",                                   "600040"},
         {"Date of Joining",  "Y", "Required. Format: DD-MM-YYYY. Cannot be a future date.",        "01-01-2024"},
         {"Department",       "N", "Optional. Must match master table.",                            "Engineering"},
         {"Designation",      "N", "Optional. Must match master table.",                            "Software Engineer"},
         {"Division",         "N", "Optional. Must match master table.",                            "Technology"},
-        {"Category",         "N", "Optional. Must match master table.",                            "Full-Time"},
+        {"Salary Category",  "N", "Optional. Must match master table.",                            "Full-Time"},
         {"Branch",           "N", "Optional. Must match branch master.",                           "Chennai HQ"},
-        {"CTC",              "N", "Optional. Annual CTC in rupees. Numbers only.",                 "600000"},
-        {"Basic Salary",     "N", "Optional. Monthly basic. Numbers only.",                        "25000"},
-        {"Week Off Day",     "N", "Optional. Select from dropdown (e.g. Sunday, Monday).",        "Sunday"},
+        {"Week Off Days",    "N", "Optional. Comma-separated. E.g. SATURDAY,SUNDAY (max 2).",     "SATURDAY,SUNDAY"},
+        {"Accommodation",    "N", "Optional. Company Provided or Own.",                            "Company Provided"},
         {"Name in Bank",     "Y", "Required. Name exactly as in bank records.",                    "Ravi Kumar Sharma"},
         {"Account Number",   "Y", "Required. 9 to 18 digits. Numbers only.",                       "12345678901"},
         {"IFSC Code",        "Y", "Required. Format: 4 letters + 0 + 6 alphanumeric. E.g. SBIN0001234.", "SBIN0001234"},
@@ -137,9 +136,8 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
             // Dropdowns (data validations)
             addDropdown(dataSheet, GENDER_OPTIONS,       3, 3);  // Gender column (index 3)
             addDropdown(dataSheet, MARITAL_OPTIONS,      5, 5);  // Marital Status column (index 5)
-            addDropdown(dataSheet, WEEK_DAY_OPTIONS,     21, 21); // Week Off Day
-            addDropdown(dataSheet, ACCOUNT_TYPE_OPTIONS, 27, 27); // Account Type
-            addDropdown(dataSheet, KYC_TYPE_OPTIONS,     28, 28); // KYC Type
+            addDropdown(dataSheet, ACCOUNT_TYPE_OPTIONS, 26, 26); // Account Type
+            addDropdown(dataSheet, KYC_TYPE_OPTIONS,     27, 27); // KYC Type
 
             // ── Sheet 2: Instructions ────────────────────────────────────────
             buildInstructionsSheet(workbook, instructionsSheet);
@@ -278,8 +276,16 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 else if (!DATE_PATTERN.matcher(dto.getDateOfJoining()).matches()) errors.add("Date of Joining must be in DD-MM-YYYY format");
 
                 if (!isBlank(dto.getWeekOffDay())) {
-                    if (Arrays.stream(WEEK_DAY_OPTIONS).noneMatch(day -> day.equalsIgnoreCase(dto.getWeekOffDay().trim()))) {
-                        errors.add("Week Off Day must be a valid day (e.g. Sunday, Monday)");
+                    String[] days = dto.getWeekOffDay().split(",");
+                    if (days.length > 2) {
+                        errors.add("Week Off Days cannot exceed 2 days");
+                    } else {
+                        for (String d : days) {
+                            if (Arrays.stream(WEEK_DAY_OPTIONS).noneMatch(opt -> opt.equalsIgnoreCase(d.trim()))) {
+                                errors.add("Week Off Days must contain valid days (e.g. Sunday, Monday)");
+                                break;
+                            }
+                        }
                     }
                 }
 
@@ -400,7 +406,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                     row.getMobileNo(), row.getEmailId(), row.getAddressText(), row.getPincode(),
                     row.getDateOfJoining(), row.getDepartment(), row.getDesignation(),
                     row.getDivision(), row.getCategory(), row.getBranch(),
-                    row.getCtc(), row.getBasicSalary(), row.getWeekOffDay(),
+                    row.getWeekOffDay(), row.getAccommodation(),
                     row.getNameInBank(), row.getAccountNumber(), row.getIfscCode(),
                     row.getBankName(), row.getBranchName(), row.getAccountType(),
                     row.getKycType(), row.getKycNumber(), row.getNameInKyc()
@@ -445,18 +451,17 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
             .division(getCellValue(row, 16))
             .category(getCellValue(row, 17))
             .branch(getCellValue(row, 18))
-            .ctc(getCellValue(row, 19))
-            .basicSalary(getCellValue(row, 20))
-            .weekOffDay(getCellValue(row, 21))
-            .nameInBank(getCellValue(row, 22))
-            .accountNumber(getCellValue(row, 23))
-            .ifscCode(getCellValue(row, 24))
-            .bankName(getCellValue(row, 25))
-            .branchName(getCellValue(row, 26))
-            .accountType(getCellValue(row, 27))
-            .kycType(getCellValue(row, 28))
-            .kycNumber(getCellValue(row, 29))
-            .nameInKyc(getCellValue(row, 30))
+            .weekOffDay(getCellValue(row, 19))
+            .accommodation(getCellValue(row, 20))
+            .nameInBank(getCellValue(row, 21))
+            .accountNumber(getCellValue(row, 22))
+            .ifscCode(getCellValue(row, 23))
+            .bankName(getCellValue(row, 24))
+            .branchName(getCellValue(row, 25))
+            .accountType(getCellValue(row, 26))
+            .kycType(getCellValue(row, 27))
+            .kycNumber(getCellValue(row, 28))
+            .nameInKyc(getCellValue(row, 29))
             .build();
     }
 
@@ -549,3 +554,4 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
         return style;
     }
 }
+
