@@ -72,7 +72,8 @@ public class EmployeeJobService {
         }
         boolean salaryLocked = false;
         try {
-            salaryLocked = salaryAssignmentRepository.existsByEmployee_EmpNoAndEffectiveToIsNull(employee.getEmpNo());
+            salaryLocked = salaryAssignmentRepository.existsByEmployee_EmpNoAndStatusInAndEffectiveToIsNull(
+                    employee.getEmpNo(), java.util.Arrays.asList("ACTIVE", "PENDING_APPROVAL"));
         } catch (Exception e) {
             log.warn("Could not check salary assignment lock for emp {}: {} — defaulting to unlocked", employee.getEmpNo(), e.getMessage());
         }

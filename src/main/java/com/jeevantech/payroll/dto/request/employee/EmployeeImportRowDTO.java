@@ -44,8 +44,7 @@ public class EmployeeImportRowDTO {
     private String division;
     private String category;
     private String branch;
-    private String ctc;
-    private String basicSalary;
+    private String accommodation;
     private String weekOffDay;       // e.g. "SUNDAY"
 
     // Bank Details
@@ -60,6 +59,12 @@ public class EmployeeImportRowDTO {
     private String kycType;           // Aadhar / PAN / Passport
     private String kycNumber;
     private String nameInKyc;
+
+    // Benefit Details
+    private String pfNo;
+    private String uanNo;
+    private String esiNo;
+    private String uhIdNo;
 
     // Validation Errors — list of human-readable error messages for this row
     private List<String> errors;
