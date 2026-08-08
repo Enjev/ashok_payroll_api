@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
+
 @Repository
 public interface MasterRateMultiplierRepository extends JpaRepository<MasterRateMultiplier, Integer> {
 
@@ -16,4 +18,6 @@ public interface MasterRateMultiplierRepository extends JpaRepository<MasterRate
            "LOWER(r.salaryCategory) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
            "LOWER(r.multiplier) LIKE LOWER(CONCAT('%', :searchTerm, '%')))")
     Page<MasterRateMultiplier> searchByTerm(@Param("searchTerm") String searchTerm, Pageable pageable);
+
+    List<MasterRateMultiplier> findByStatus(Integer status);
 }

@@ -10,6 +10,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
@@ -23,11 +24,15 @@ public class MasterPermissionSettingController {
     private final MasterPermissionSettingService permissionSettingService;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> searchSettings(
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
-        Pageable pageable = PageRequest.of(page, size);
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "id") String sortBy,
+            @RequestParam(defaultValue = "desc") String sortDir) {
+        int cappedSize = Math.min(size, 200);
+        Pageable pageable = PageRequest.of(page, cappedSize);
         Page<MasterPermissionSettingResponse> result = permissionSettingService.searchPermissionSettings(search, pageable);
         
         Map<String, Object> response = new HashMap<>();
@@ -41,6 +46,7 @@ public class MasterPermissionSettingController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     public ResponseEntity<ApiResponse<MasterPermissionSettingResponse>> createSetting(
             @Valid @RequestBody MasterPermissionSettingRequest request) {
         MasterPermissionSettingResponse response = permissionSettingService.createSetting(request);
@@ -48,6 +54,7 @@ public class MasterPermissionSettingController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     public ResponseEntity<ApiResponse<MasterPermissionSettingResponse>> updateSetting(
             @PathVariable Integer id,
             @Valid @RequestBody MasterPermissionSettingRequest request) {

@@ -2,6 +2,7 @@ package com.jeevantech.payroll.service.master.impl;
 
 import com.jeevantech.payroll.dto.master.RateMultiplierDTO;
 import com.jeevantech.payroll.entity.master.MasterRateMultiplier;
+import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.repository.master.MasterRateMultiplierRepository;
 import com.jeevantech.payroll.service.master.RateMultiplierService;
 import lombok.RequiredArgsConstructor;
@@ -32,7 +33,7 @@ public class RateMultiplierServiceImpl implements RateMultiplierService {
     @Transactional
     public RateMultiplierDTO updateRateMultiplier(Integer id, RateMultiplierDTO dto) {
         MasterRateMultiplier entity = repository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Rate multiplier not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Rate multiplier", "id", id));
         entity.setSalaryCategory(dto.getSalaryCategory());
         entity.setMultiplier(dto.getMultiplier());
         entity.setStatus(dto.getStatus());
@@ -42,8 +43,9 @@ public class RateMultiplierServiceImpl implements RateMultiplierService {
 
     @Override
     public RateMultiplierDTO getRateMultiplierById(Integer id) {
+        // H3 fix
         MasterRateMultiplier entity = repository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Rate multiplier not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Rate multiplier", "id", id));
         return mapToDTO(entity);
     }
 
@@ -56,6 +58,9 @@ public class RateMultiplierServiceImpl implements RateMultiplierService {
     @Override
     @Transactional
     public void deleteRateMultiplier(Integer id) {
+        // H4 fix: verify existence first so callers get 404 rather than an uncaught 500
+        repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Rate multiplier", "id", id));
         repository.deleteById(id);
     }
 

@@ -6,6 +6,7 @@ import com.jeevantech.payroll.service.master.RateMultiplierService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -29,7 +30,7 @@ public class RateMultiplierController {
     @PostMapping
     @Operation(summary = "Create Rate Multiplier")
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
-    public ResponseEntity<ApiResponse<RateMultiplierDTO>> create(@RequestBody RateMultiplierDTO request) {
+    public ResponseEntity<ApiResponse<RateMultiplierDTO>> create(@Valid @RequestBody RateMultiplierDTO request) {
         RateMultiplierDTO response = service.createRateMultiplier(request);
         return ResponseEntity.ok(ApiResponse.success("Rate multiplier created successfully", response));
     }
@@ -39,7 +40,7 @@ public class RateMultiplierController {
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     public ResponseEntity<ApiResponse<RateMultiplierDTO>> update(
             @PathVariable(name = "id") Integer id,
-            @RequestBody RateMultiplierDTO request) {
+            @Valid @RequestBody RateMultiplierDTO request) {
         RateMultiplierDTO response = service.updateRateMultiplier(id, request);
         return ResponseEntity.ok(ApiResponse.success("Rate multiplier updated successfully", response));
     }
@@ -66,7 +67,9 @@ public class RateMultiplierController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        // Cap page size to prevent unbounded queries (M6)
+        int cappedSize = Math.min(size, 200);
+        Pageable pageable = PageRequest.of(page, cappedSize, sort);
         Page<RateMultiplierDTO> rateMultipliers = service.searchRateMultipliers(searchTerm, pageable);
 
         Map<String, Object> response = new HashMap<>();

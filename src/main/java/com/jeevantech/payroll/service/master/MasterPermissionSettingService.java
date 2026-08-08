@@ -65,6 +65,13 @@ public class MasterPermissionSettingService {
     private void updateEntityFromRequest(MasterPermissionSetting setting, MasterPermissionSettingRequest request) {
         setting.setIsPermissionAllowed(request.getIsPermissionAllowed());
         if (Boolean.TRUE.equals(request.getIsPermissionAllowed())) {
+            // H6: Enforce non-null, positive totalHours and slots when permission is allowed
+            if (request.getTotalHours() == null || request.getTotalHours() <= 0) {
+                throw new ValidationException("Total hours must be provided and greater than 0 when permission is allowed");
+            }
+            if (request.getSlots() == null || request.getSlots() <= 0) {
+                throw new ValidationException("Slots must be provided and greater than 0 when permission is allowed");
+            }
             setting.setTotalHours(request.getTotalHours());
             setting.setSlots(request.getSlots());
         } else {

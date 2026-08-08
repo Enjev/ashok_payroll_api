@@ -87,11 +87,12 @@ public class PermissionService {
             int year = request.getReqDate().getYear();
             int month = request.getReqDate().getMonthValue();
 
-            // Check slots
+            // Check slots — null-guard to prevent NPE from Integer auto-unboxing (C3)
             Long slotsTaken = permissionRepository.countApprovedAndPendingPermissionsForMonth(request.getEmpNo(), year, month);
             long totalTakenSlots = slotsTaken != null ? slotsTaken : 0L;
-            if (totalTakenSlots >= setting.getSlots()) {
-                throw new ValidationException("You have reached the maximum allowed permission slots (" + setting.getSlots() + ") for this month.");
+            long maxSlots = setting.getSlots() != null ? setting.getSlots().longValue() : 0L;
+            if (totalTakenSlots >= maxSlots) {
+                throw new ValidationException("You have reached the maximum allowed permission slots (" + maxSlots + ") for this month.");
             }
 
             // Check total hours
@@ -100,9 +101,10 @@ public class PermissionService {
             int totalAllowedMinutes = setting.getTotalHours() != null ? (setting.getTotalHours() * 60) : 0;
 
             if (totalTakenMinutes + durationMins > totalAllowedMinutes) {
+                int allowedHours = setting.getTotalHours() != null ? setting.getTotalHours() : 0;
                 throw new ValidationException(String.format(
                         "Request exceeds allowed permission hours. Allowed: %d hrs. Taken/Pending: %d mins. Requested: %d mins.",
-                        setting.getTotalHours(), totalTakenMinutes, durationMins));
+                        allowedHours, totalTakenMinutes, durationMins));
             }
         }
 
