@@ -2,6 +2,7 @@ package com.jeevantech.payroll.service.master.impl;
 
 import com.jeevantech.payroll.dto.master.AttendanceRewardDTO;
 import com.jeevantech.payroll.entity.master.MasterAttendanceReward;
+import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.repository.master.MasterAttendanceRewardRepository;
 import com.jeevantech.payroll.service.master.AttendanceRewardService;
 import lombok.RequiredArgsConstructor;
@@ -34,22 +35,23 @@ public class AttendanceRewardServiceImpl implements AttendanceRewardService {
     @Transactional
     public AttendanceRewardDTO updateAttendanceReward(Integer id, AttendanceRewardDTO dto) {
         MasterAttendanceReward entity = repository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Attendance reward not found"));
-        
+                .orElseThrow(() -> new ResourceNotFoundException("Attendance reward", "id", id));
+
         entity.setDescription(dto.getDescription());
         entity.setMinLeaves(dto.getMinLeaves());
         entity.setMaxLeaves(dto.getMaxLeaves());
         entity.setRewardAmount(dto.getRewardAmount());
         entity.setStatus(dto.getStatus());
-        
+
         entity = repository.save(entity);
         return mapToDTO(entity);
     }
 
     @Override
     public AttendanceRewardDTO getAttendanceRewardById(Integer id) {
+        // H3 fix
         MasterAttendanceReward entity = repository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Attendance reward not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Attendance reward", "id", id));
         return mapToDTO(entity);
     }
 
@@ -62,6 +64,9 @@ public class AttendanceRewardServiceImpl implements AttendanceRewardService {
     @Override
     @Transactional
     public void deleteAttendanceReward(Integer id) {
+        // H4 fix: verify existence first so callers get 404 rather than an uncaught 500
+        repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Attendance reward", "id", id));
         repository.deleteById(id);
     }
 

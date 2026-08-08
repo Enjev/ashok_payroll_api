@@ -6,6 +6,7 @@ import com.jeevantech.payroll.service.master.FoodDeductionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -29,7 +30,7 @@ public class FoodDeductionController {
     @PostMapping
     @Operation(summary = "Create Food Deduction")
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
-    public ResponseEntity<ApiResponse<FoodDeductionDTO>> create(@RequestBody FoodDeductionDTO request) {
+    public ResponseEntity<ApiResponse<FoodDeductionDTO>> create(@Valid @RequestBody FoodDeductionDTO request) {
         FoodDeductionDTO response = service.createFoodDeduction(request);
         return ResponseEntity.ok(ApiResponse.success("Food deduction created successfully", response));
     }
@@ -39,7 +40,7 @@ public class FoodDeductionController {
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     public ResponseEntity<ApiResponse<FoodDeductionDTO>> update(
             @PathVariable(name = "id") Integer id,
-            @RequestBody FoodDeductionDTO request) {
+            @Valid @RequestBody FoodDeductionDTO request) {
         FoodDeductionDTO response = service.updateFoodDeduction(id, request);
         return ResponseEntity.ok(ApiResponse.success("Food deduction updated successfully", response));
     }
@@ -66,7 +67,9 @@ public class FoodDeductionController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        // Cap page size to prevent unbounded queries (M6)
+        int cappedSize = Math.min(size, 200);
+        Pageable pageable = PageRequest.of(page, cappedSize, sort);
         Page<FoodDeductionDTO> deductions = service.searchFoodDeductions(searchTerm, pageable);
 
         Map<String, Object> response = new HashMap<>();

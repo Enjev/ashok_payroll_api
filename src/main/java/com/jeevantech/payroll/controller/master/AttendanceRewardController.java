@@ -6,6 +6,7 @@ import com.jeevantech.payroll.service.master.AttendanceRewardService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -29,7 +30,7 @@ public class AttendanceRewardController {
     @PostMapping
     @Operation(summary = "Create Attendance Reward")
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
-    public ResponseEntity<ApiResponse<AttendanceRewardDTO>> create(@RequestBody AttendanceRewardDTO request) {
+    public ResponseEntity<ApiResponse<AttendanceRewardDTO>> create(@Valid @RequestBody AttendanceRewardDTO request) {
         AttendanceRewardDTO response = service.createAttendanceReward(request);
         return ResponseEntity.ok(ApiResponse.success("Attendance reward created successfully", response));
     }
@@ -39,7 +40,7 @@ public class AttendanceRewardController {
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     public ResponseEntity<ApiResponse<AttendanceRewardDTO>> update(
             @PathVariable(name = "id") Integer id,
-            @RequestBody AttendanceRewardDTO request) {
+            @Valid @RequestBody AttendanceRewardDTO request) {
         AttendanceRewardDTO response = service.updateAttendanceReward(id, request);
         return ResponseEntity.ok(ApiResponse.success("Attendance reward updated successfully", response));
     }
@@ -66,7 +67,9 @@ public class AttendanceRewardController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        // Cap page size to prevent unbounded queries (M6)
+        int cappedSize = Math.min(size, 200);
+        Pageable pageable = PageRequest.of(page, cappedSize, sort);
         Page<AttendanceRewardDTO> rewards = service.searchAttendanceRewards(searchTerm, pageable);
 
         Map<String, Object> response = new HashMap<>();

@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
+
 @Repository
 public interface MasterAttendanceRewardRepository extends JpaRepository<MasterAttendanceReward, Integer> {
 
@@ -15,4 +17,6 @@ public interface MasterAttendanceRewardRepository extends JpaRepository<MasterAt
            "(:searchTerm IS NULL OR :searchTerm = '' OR " +
            "LOWER(r.description) LIKE LOWER(CONCAT('%', :searchTerm, '%')))")
     Page<MasterAttendanceReward> searchByTerm(@Param("searchTerm") String searchTerm, Pageable pageable);
+
+    List<MasterAttendanceReward> findByStatus(Integer status);
 }
