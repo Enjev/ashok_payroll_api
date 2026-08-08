@@ -58,6 +58,8 @@ public class RateMultiplierController {
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> search(
             @Parameter(description = "Search term") @RequestParam(name = "searchTerm", required = false) String searchTerm,
+            @Parameter(description = "Salary Category ID") @RequestParam(name = "categoryId", required = false) Integer categoryId,
+            @Parameter(description = "Entity") @RequestParam(name = "entity", required = false) String entity,
             @Parameter(description = "Page number (0-based)") @RequestParam(name = "page", defaultValue = "0") int page,
             @Parameter(description = "Page size") @RequestParam(name = "size", defaultValue = "20") int size,
             @Parameter(description = "Sort field") @RequestParam(name = "sortBy", defaultValue = "salaryCategory") String sortBy,
@@ -70,7 +72,7 @@ public class RateMultiplierController {
         // Cap page size to prevent unbounded queries (M6)
         int cappedSize = Math.min(size, 200);
         Pageable pageable = PageRequest.of(page, cappedSize, sort);
-        Page<RateMultiplierDTO> rateMultipliers = service.searchRateMultipliers(searchTerm, pageable);
+        Page<RateMultiplierDTO> rateMultipliers = service.searchRateMultipliers(searchTerm, categoryId, entity, pageable);
 
         Map<String, Object> response = new HashMap<>();
         response.put("content", rateMultipliers.getContent());

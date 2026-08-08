@@ -2,8 +2,10 @@ package com.jeevantech.payroll.service.master.impl;
 
 import com.jeevantech.payroll.dto.master.RateMultiplierDTO;
 import com.jeevantech.payroll.entity.master.MasterRateMultiplier;
+import com.jeevantech.payroll.entity.master.MasterSalaryCategory;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.repository.master.MasterRateMultiplierRepository;
+import com.jeevantech.payroll.repository.master.MasterSalaryCategoryRepository;
 import com.jeevantech.payroll.service.master.RateMultiplierService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -16,11 +18,19 @@ import org.springframework.transaction.annotation.Transactional;
 public class RateMultiplierServiceImpl implements RateMultiplierService {
 
     private final MasterRateMultiplierRepository repository;
+    private final MasterSalaryCategoryRepository salaryCategoryRepository;
 
     @Override
     @Transactional
     public RateMultiplierDTO createRateMultiplier(RateMultiplierDTO dto) {
+        MasterSalaryCategory category = null;
+        if (dto.getSalaryCategoryId() != null) {
+            category = salaryCategoryRepository.findById(dto.getSalaryCategoryId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Salary category", "id", dto.getSalaryCategoryId()));
+        }
+        
         MasterRateMultiplier entity = MasterRateMultiplier.builder()
+                .masterSalaryCategory(category)
                 .salaryCategory(dto.getSalaryCategory())
                 .multiplier(dto.getMultiplier())
                 .status(dto.getStatus())
@@ -34,6 +44,13 @@ public class RateMultiplierServiceImpl implements RateMultiplierService {
     public RateMultiplierDTO updateRateMultiplier(Integer id, RateMultiplierDTO dto) {
         MasterRateMultiplier entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Rate multiplier", "id", id));
+                
+        MasterSalaryCategory category = null;
+        if (dto.getSalaryCategoryId() != null) {
+            category = salaryCategoryRepository.findById(dto.getSalaryCategoryId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Salary category", "id", dto.getSalaryCategoryId()));
+        }
+        entity.setMasterSalaryCategory(category);
         entity.setSalaryCategory(dto.getSalaryCategory());
         entity.setMultiplier(dto.getMultiplier());
         entity.setStatus(dto.getStatus());
@@ -50,8 +67,8 @@ public class RateMultiplierServiceImpl implements RateMultiplierService {
     }
 
     @Override
-    public Page<RateMultiplierDTO> searchRateMultipliers(String searchTerm, Pageable pageable) {
-        Page<MasterRateMultiplier> page = repository.searchByTerm(searchTerm, pageable);
+    public Page<RateMultiplierDTO> searchRateMultipliers(String searchTerm, Integer categoryId, String entity, Pageable pageable) {
+        Page<MasterRateMultiplier> page = repository.searchByFilters(searchTerm, categoryId, entity, pageable);
         return page.map(this::mapToDTO);
     }
 
@@ -67,6 +84,8 @@ public class RateMultiplierServiceImpl implements RateMultiplierService {
     private RateMultiplierDTO mapToDTO(MasterRateMultiplier entity) {
         return RateMultiplierDTO.builder()
                 .id(entity.getId())
+                .salaryCategoryId(entity.getMasterSalaryCategory() != null ? entity.getMasterSalaryCategory().getId() : null)
+                .salaryCategoryName(entity.getMasterSalaryCategory() != null ? entity.getMasterSalaryCategory().getCategoryName() : null)
                 .salaryCategory(entity.getSalaryCategory())
                 .multiplier(entity.getMultiplier())
                 .status(entity.getStatus())

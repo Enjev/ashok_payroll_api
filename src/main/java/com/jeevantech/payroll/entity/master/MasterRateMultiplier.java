@@ -24,6 +24,10 @@ public class MasterRateMultiplier extends BaseAuditEntity {
     @Column(name = "salary_category", nullable = false, length = 50)
     private String salaryCategory;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "salary_category_id")
+    private MasterSalaryCategory masterSalaryCategory;
+
     @Column(name = "multiplier", nullable = false, length = 20)
     private String multiplier;
 

@@ -16,8 +16,14 @@ public interface MasterRateMultiplierRepository extends JpaRepository<MasterRate
     @Query("SELECT r FROM MasterRateMultiplier r WHERE " +
            "(:searchTerm IS NULL OR :searchTerm = '' OR " +
            "LOWER(r.salaryCategory) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
-           "LOWER(r.multiplier) LIKE LOWER(CONCAT('%', :searchTerm, '%')))")
-    Page<MasterRateMultiplier> searchByTerm(@Param("searchTerm") String searchTerm, Pageable pageable);
+           "LOWER(r.multiplier) LIKE LOWER(CONCAT('%', :searchTerm, '%'))) AND " +
+           "(:categoryId IS NULL OR r.masterSalaryCategory.id = :categoryId) AND " +
+           "(:entity IS NULL OR :entity = '' OR LOWER(r.salaryCategory) = LOWER(:entity))")
+    Page<MasterRateMultiplier> searchByFilters(
+            @Param("searchTerm") String searchTerm, 
+            @Param("categoryId") Integer categoryId, 
+            @Param("entity") String entity, 
+            Pageable pageable);
 
     List<MasterRateMultiplier> findByStatus(Integer status);
 }
