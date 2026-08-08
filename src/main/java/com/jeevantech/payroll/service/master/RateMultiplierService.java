@@ -8,6 +8,6 @@ public interface RateMultiplierService {
     RateMultiplierDTO createRateMultiplier(RateMultiplierDTO dto);
     RateMultiplierDTO updateRateMultiplier(Integer id, RateMultiplierDTO dto);
     RateMultiplierDTO getRateMultiplierById(Integer id);
-    Page<RateMultiplierDTO> searchRateMultipliers(String searchTerm, Pageable pageable);
+    Page<RateMultiplierDTO> searchRateMultipliers(String searchTerm, Integer categoryId, String entity, Pageable pageable);
     void deleteRateMultiplier(Integer id);
 }

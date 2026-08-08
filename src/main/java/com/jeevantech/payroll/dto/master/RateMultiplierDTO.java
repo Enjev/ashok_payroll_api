@@ -13,6 +13,9 @@ import lombok.NoArgsConstructor;
 public class RateMultiplierDTO {
     private Integer id;
 
+    private Integer salaryCategoryId;
+    private String salaryCategoryName;
+
     // NOTE: this field is conceptually a "multiplier type" (e.g. Holiday, Overtime),
     // not a link to MasterSalaryCategory. TODO: rename to multiplierType in a future refactor (M1).
     @NotBlank(message = "Salary category / multiplier type is required")
