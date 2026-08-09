@@ -17,8 +17,18 @@ import java.math.BigDecimal;
 public class AttendanceRewardDTO {
     private Integer id;
 
-    @NotBlank(message = "Description is required")
-    private String description;
+    @NotNull(message = "Salary Category is required")
+    private Integer salaryCategoryId;
+
+    private String salaryCategoryName;
+
+    @NotNull(message = "Variable Type is required")
+    private Integer variableType;
+
+    @NotNull(message = "Variable is required")
+    private Integer variableId;
+
+    private String variableName;
 
     @NotNull(message = "Minimum leaves is required")
     @DecimalMin(value = "0", message = "Minimum leaves cannot be negative")

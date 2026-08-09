@@ -58,9 +58,10 @@ public class FoodDeductionController {
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> search(
             @Parameter(description = "Search term") @RequestParam(name = "searchTerm", required = false) String searchTerm,
+            @Parameter(description = "Category ID") @RequestParam(name = "categoryId", required = false) Integer categoryId,
             @Parameter(description = "Page number (0-based)") @RequestParam(name = "page", defaultValue = "0") int page,
             @Parameter(description = "Page size") @RequestParam(name = "size", defaultValue = "20") int size,
-            @Parameter(description = "Sort field") @RequestParam(name = "sortBy", defaultValue = "ruleName") String sortBy,
+            @Parameter(description = "Sort field") @RequestParam(name = "sortBy", defaultValue = "id") String sortBy,
             @Parameter(description = "Sort direction (asc/desc)") @RequestParam(name = "sortDir", defaultValue = "asc") String sortDir) {
 
         Sort sort = sortDir.equalsIgnoreCase("desc")
@@ -70,7 +71,7 @@ public class FoodDeductionController {
         // Cap page size to prevent unbounded queries (M6)
         int cappedSize = Math.min(size, 200);
         Pageable pageable = PageRequest.of(page, cappedSize, sort);
-        Page<FoodDeductionDTO> deductions = service.searchFoodDeductions(searchTerm, pageable);
+        Page<FoodDeductionDTO> deductions = service.searchFoodDeductions(searchTerm, categoryId, pageable);
 
         Map<String, Object> response = new HashMap<>();
         response.put("content", deductions.getContent());
