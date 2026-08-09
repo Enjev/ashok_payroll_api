@@ -22,8 +22,16 @@ public class MasterAttendanceReward extends BaseAuditEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
 
-    @Column(name = "description", nullable = false, length = 255)
-    private String description;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "salary_category_id")
+    private MasterSalaryCategory salaryCategory;
+
+    @Column(name = "variable_type")
+    private Integer variableType;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "variable_id")
+    private MasterVariable variable;
 
     @Column(name = "min_leaves", nullable = false, precision = 5, scale = 2)
     private BigDecimal minLeaves;

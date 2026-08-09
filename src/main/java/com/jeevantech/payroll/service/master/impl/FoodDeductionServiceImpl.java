@@ -2,8 +2,12 @@ package com.jeevantech.payroll.service.master.impl;
 
 import com.jeevantech.payroll.dto.master.FoodDeductionDTO;
 import com.jeevantech.payroll.entity.master.MasterFoodDeduction;
+import com.jeevantech.payroll.entity.master.MasterSalaryCategory;
+import com.jeevantech.payroll.entity.master.MasterVariable;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.repository.master.MasterFoodDeductionRepository;
+import com.jeevantech.payroll.repository.master.MasterSalaryCategoryRepository;
+import com.jeevantech.payroll.repository.master.MasterVariableRepository;
 import com.jeevantech.payroll.service.master.FoodDeductionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -16,13 +20,22 @@ import org.springframework.transaction.annotation.Transactional;
 public class FoodDeductionServiceImpl implements FoodDeductionService {
 
     private final MasterFoodDeductionRepository repository;
+    private final MasterSalaryCategoryRepository categoryRepository;
+    private final MasterVariableRepository variableRepository;
 
     @Override
     @Transactional
     public FoodDeductionDTO createFoodDeduction(FoodDeductionDTO dto) {
+        MasterSalaryCategory category = categoryRepository.findById(dto.getSalaryCategoryId())
+                .orElseThrow(() -> new ResourceNotFoundException("Salary Category", "id", dto.getSalaryCategoryId()));
+
+        MasterVariable variable = variableRepository.findById(dto.getVariableId())
+                .orElseThrow(() -> new ResourceNotFoundException("Variable", "id", dto.getVariableId()));
+
         MasterFoodDeduction entity = MasterFoodDeduction.builder()
-                .ruleName(dto.getRuleName())
-                .salaryCategory(dto.getSalaryCategory())
+                .salaryCategory(category)
+                .variableType(dto.getVariableType() != null ? dto.getVariableType() : 2) // Default 2: Deduction
+                .variable(variable)
                 .accommodationProvided(dto.getAccommodationProvided())
                 .deductionAmountPerDay(dto.getDeductionAmountPerDay())
                 .deductOnLeave(dto.getDeductOnLeave())
@@ -40,8 +53,15 @@ public class FoodDeductionServiceImpl implements FoodDeductionService {
         MasterFoodDeduction entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Food deduction rule", "id", id));
 
-        entity.setRuleName(dto.getRuleName());
-        entity.setSalaryCategory(dto.getSalaryCategory());
+        MasterSalaryCategory category = categoryRepository.findById(dto.getSalaryCategoryId())
+                .orElseThrow(() -> new ResourceNotFoundException("Salary Category", "id", dto.getSalaryCategoryId()));
+
+        MasterVariable variable = variableRepository.findById(dto.getVariableId())
+                .orElseThrow(() -> new ResourceNotFoundException("Variable", "id", dto.getVariableId()));
+
+        entity.setSalaryCategory(category);
+        entity.setVariableType(dto.getVariableType() != null ? dto.getVariableType() : 2);
+        entity.setVariable(variable);
         entity.setAccommodationProvided(dto.getAccommodationProvided());
         entity.setDeductionAmountPerDay(dto.getDeductionAmountPerDay());
         entity.setDeductOnLeave(dto.getDeductOnLeave());
@@ -61,8 +81,8 @@ public class FoodDeductionServiceImpl implements FoodDeductionService {
     }
 
     @Override
-    public Page<FoodDeductionDTO> searchFoodDeductions(String searchTerm, Pageable pageable) {
-        Page<MasterFoodDeduction> page = repository.searchByTerm(searchTerm, pageable);
+    public Page<FoodDeductionDTO> searchFoodDeductions(String searchTerm, Integer categoryId, Pageable pageable) {
+        Page<MasterFoodDeduction> page = repository.searchByTerm(searchTerm, categoryId, pageable);
         return page.map(this::mapToDTO);
     }
 
@@ -78,8 +98,11 @@ public class FoodDeductionServiceImpl implements FoodDeductionService {
     private FoodDeductionDTO mapToDTO(MasterFoodDeduction entity) {
         return FoodDeductionDTO.builder()
                 .id(entity.getId())
-                .ruleName(entity.getRuleName())
-                .salaryCategory(entity.getSalaryCategory())
+                .salaryCategoryId(entity.getSalaryCategory() != null ? entity.getSalaryCategory().getId() : null)
+                .salaryCategoryName(entity.getSalaryCategory() != null ? entity.getSalaryCategory().getCategoryName() : null)
+                .variableType(entity.getVariableType())
+                .variableId(entity.getVariable() != null ? entity.getVariable().getId() : null)
+                .variableName(entity.getVariable() != null ? entity.getVariable().getVariableName() : null)
                 .accommodationProvided(entity.getAccommodationProvided())
                 .deductionAmountPerDay(entity.getDeductionAmountPerDay())
                 .deductOnLeave(entity.getDeductOnLeave())

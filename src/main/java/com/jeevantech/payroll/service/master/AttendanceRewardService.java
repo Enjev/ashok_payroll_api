@@ -8,6 +8,6 @@ public interface AttendanceRewardService {
     AttendanceRewardDTO createAttendanceReward(AttendanceRewardDTO dto);
     AttendanceRewardDTO updateAttendanceReward(Integer id, AttendanceRewardDTO dto);
     AttendanceRewardDTO getAttendanceRewardById(Integer id);
-    Page<AttendanceRewardDTO> searchAttendanceRewards(String searchTerm, Pageable pageable);
+    Page<AttendanceRewardDTO> searchAttendanceRewards(String searchTerm, Integer categoryId, Pageable pageable);
     void deleteAttendanceReward(Integer id);
 }

@@ -23,11 +23,16 @@ public class MasterFoodDeduction extends BaseAuditEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
 
-    @Column(name = "rule_name", nullable = false, length = 255)
-    private String ruleName;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "salary_category_id")
+    private MasterSalaryCategory salaryCategory;
 
-    @Column(name = "salary_category", nullable = false, length = 100)
-    private String salaryCategory;
+    @Column(name = "variable_type")
+    private Integer variableType;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "variable_id")
+    private MasterVariable variable;
 
     @Column(name = "accommodation_provided", nullable = false)
     private Integer accommodationProvided;
