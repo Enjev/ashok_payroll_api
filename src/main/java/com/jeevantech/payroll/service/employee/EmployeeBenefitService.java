@@ -73,6 +73,9 @@ public class EmployeeBenefitService {
         if (dto.getEsiNo() != null) {
             benefit.setEsiNo(dto.getEsiNo());
         }
+        if (dto.getUhIdNo() != null) {
+            benefit.setUhIdNo(dto.getUhIdNo());
+        }
 
         employee.setBenefitDetail(benefit);
     }

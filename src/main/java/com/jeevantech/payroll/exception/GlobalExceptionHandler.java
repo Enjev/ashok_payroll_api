@@ -55,6 +55,22 @@ public class GlobalExceptionHandler {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
         }
 
+        @ExceptionHandler(PayrollRunStateException.class)
+        public ResponseEntity<ErrorResponse> handlePayrollRunStateException(
+                        PayrollRunStateException ex,
+                        HttpServletRequest request) {
+                log.warn("Payroll run state conflict: {}", ex.getMessage());
+
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(ex.getMessage())
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+        }
+
         @ExceptionHandler(DuplicateResourceException.class)
         public ResponseEntity<ErrorResponse> handleDuplicateResourceException(
                         DuplicateResourceException ex,
@@ -265,7 +281,7 @@ public class GlobalExceptionHandler {
                 log.error("Unhandled exception at {}: {}", request.getRequestURI(), ex.getMessage(), ex);
                 ErrorResponse error = ErrorResponse.builder()
                         .status("error")
-                        .message("An unexpected error occurred: " + ex.getClass().getName() + " - " + ex.getMessage())
+                        .message("An internal server error occurred: " + ex.getMessage())
                         .timestamp(LocalDateTime.now())
                         .path(request.getRequestURI())
                         .build();

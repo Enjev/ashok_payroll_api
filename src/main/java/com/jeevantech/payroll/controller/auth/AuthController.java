@@ -32,7 +32,7 @@ public class AuthController {
     public ResponseEntity<ApiResponse<LoginResponse>> login(
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest httpRequest) {
-        // Rate limit check
+        // Rate limit check — always enforced; disable via app.security.rate-limit.enabled=false in env if needed
         rateLimitService.checkLoginRateLimit(getClientIP(httpRequest));
 
         LoginResponse response = authService.login(request);
@@ -73,6 +73,20 @@ public class AuthController {
         authService.forgotPassword(request.getEmail());
         return ResponseEntity.ok(ApiResponse.success(
                 "If an account exists with this email, a password reset link will be sent.", null));
+    }
+
+    @GetMapping("/validate-reset-token")
+    @Operation(summary = "Validate password reset token", 
+               description = "Check if a password reset token is valid and get remaining time")
+    public ResponseEntity<ApiResponse<com.jeevantech.payroll.dto.response.auth.ValidateResetTokenResponse>> validateResetToken(
+            @RequestParam("token") String token,
+            HttpServletRequest httpRequest) {
+        // Rate limit check to prevent token enumeration attacks
+        rateLimitService.checkPasswordResetRateLimit(getClientIP(httpRequest));
+        
+        com.jeevantech.payroll.dto.response.auth.ValidateResetTokenResponse response = 
+                authService.validateResetToken(token);
+        return ResponseEntity.ok(ApiResponse.success("Token validation completed", response));
     }
 
     @PostMapping("/reset-password")

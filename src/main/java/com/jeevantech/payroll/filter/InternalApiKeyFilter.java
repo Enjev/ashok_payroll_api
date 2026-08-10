@@ -14,6 +14,8 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Collections;
 
 /**
@@ -51,7 +53,9 @@ public class InternalApiKeyFilter extends OncePerRequestFilter {
         String apiKey = request.getHeader(API_KEY_HEADER);
         if (StringUtils.hasText(apiKey)
                 && StringUtils.hasText(internalApiKey)
-                && apiKey.equals(internalApiKey)) {
+                && MessageDigest.isEqual(
+                        apiKey.getBytes(StandardCharsets.UTF_8),
+                        internalApiKey.getBytes(StandardCharsets.UTF_8))) {
 
             log.debug("Internal API key authenticated for: {}", request.getRequestURI());
 

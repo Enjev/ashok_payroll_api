@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.dto.response.salary;
 
+
 import lombok.Builder;
 import lombok.Data;
 
@@ -47,5 +48,6 @@ public class SalaryPreviewResponse {
         private BigDecimal lopDeduction;
         private BigDecimal customAllowances;
         private BigDecimal customDeductions;
+        private java.util.Map<String, BigDecimal> dynamicEarnings;
     }
 }

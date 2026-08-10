@@ -2,28 +2,30 @@ server:
   port: ${SERVER_PORT:8080}
 
 spring:
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 10MB
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://168.231.103.17:5432/ashok_payroll_staging}
-    username: ${SPRING_DATASOURCE_USERNAME:staging_admin}
-    password: ${SPRING_DATASOURCE_PASSWORD:JGJGAjg234jGJAGDJLAu}
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: 10
+      maximum-pool-size: 50
       minimum-idle: 2
       connection-timeout: 30000
 
   mail:
     host: ${SPRING_MAIL_HOST:smtp.gmail.com}
     port: ${SPRING_MAIL_PORT:587}
-    username: ${SPRING_MAIL_USERNAME:}
-    password: ${SPRING_MAIL_PASSWORD:}
+    username: ${SPRING_MAIL_USERNAME}
+    password: ${SPRING_MAIL_PASSWORD}
     properties:
       mail:
         smtp:
           auth: true
           starttls:
-            enable: true
-          ssl:
             enable: true
           connectiontimeout: 5000
           timeout: 5000
@@ -46,36 +48,41 @@ spring:
       hibernate:
         format_sql: true
 
-# JWT Secret
+# JWT Secret and Storage
 app:
   jwt:
-    secret: ${APP_JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+    secret: ${APP_JWT_SECRET}
     expiration-ms: 86400000
     refresh-expiration-ms: 604800000
   storage:
-    endpoint: ${APP_STORAGE_ENDPOINT:http://s3-dimh04yx1tgaoa25d6lt8y8v.66.116.235.77.sslip.io}
-    access-key: ${APP_STORAGE_ACCESS_KEY:AAAKHAWAY8SDRLGAU9DR}
-    secret-key: ${APP_STORAGE_SECRET_KEY:MKfAtxjExmP0/XV/JSg167zEou33oeJRmPi3ryiR}
+    endpoint: ${APP_STORAGE_ENDPOINT}
+    access-key: ${APP_STORAGE_ACCESS_KEY}
+    secret-key: ${APP_STORAGE_SECRET_KEY}
     bucket: ${APP_STORAGE_BUCKET:payrollbeta}
     region: ${APP_STORAGE_REGION:us-east-1}
-    public-url-prefix: ${APP_STORAGE_PUBLIC_URL_PREFIX:http://s3-dimh04yx1tgaoa25d6lt8y8v.66.116.235.77.sslip.io/payrollbeta}
+    public-url-prefix: ${APP_STORAGE_PUBLIC_URL_PREFIX}
 
-security:
-  method:
-    enabled: false
 
 management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when-authorized
   health:
     mail:
       enabled: false
 
+security:
+  method:
+    enabled: true
+
 logging:
   level:
-    root: DEBUG
-    com.jeevantech.payroll: DEBUG
-    com.jeevantech.payroll.config.RequestLoggingInterceptor: INFO # Request/Response metadata
-    com.jeevantech.payroll.config.RequestResponseLoggingFilter: DEBUG # Enable body logging in dev
-    org.springframework.security: DEBUG
-    org.springframework.web: DEBUG
-    org.hibernate.SQL: DEBUG
-    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+    root: WARN
+    com.jeevantech.payroll: INFO
+    org.springframework.security: WARN
+    org.springframework.web: WARN
+    org.hibernate.SQL: WARN

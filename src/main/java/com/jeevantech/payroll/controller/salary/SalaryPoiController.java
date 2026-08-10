@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -26,6 +27,7 @@ public class SalaryPoiController {
     private final SalaryPoiService poiService;
 
     @GetMapping
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN', 'SALARY_ASSIGNMENT:EDIT')")
     @Operation(summary = "List POI for employee and FY")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> list(
             @RequestParam String empNo,
@@ -35,6 +37,7 @@ public class SalaryPoiController {
     }
 
     @GetMapping("/all")
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN', 'SALARY_ASSIGNMENT:EDIT')")
     @Operation(summary = "Get all POI by FY")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getAll(@RequestParam String fy) {
         IndianFinancialYear.validateFormat(fy);
@@ -42,6 +45,7 @@ public class SalaryPoiController {
     }
 
     @PostMapping(consumes = "multipart/form-data")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:EDIT')")
     @Operation(summary = "Upload POI document")
     public ResponseEntity<ApiResponse<Map<String, Object>>> upload(
             @RequestParam String empNo,
@@ -58,12 +62,14 @@ public class SalaryPoiController {
     }
 
     @PutMapping("/{id}/verify")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:APPROVE')")
     @Operation(summary = "Verify POI")
     public ResponseEntity<ApiResponse<Map<String, Object>>> verify(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(poiService.verify(id)));
     }
 
     @PutMapping("/{id}/reject")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:APPROVE')")
     @Operation(summary = "Reject POI")
     public ResponseEntity<ApiResponse<Map<String, Object>>> reject(
             @PathVariable Long id,

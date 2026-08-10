@@ -19,4 +19,5 @@ public class BankResponse {
     private String status;
     private String accountType;
     private Boolean isPrimary;
+    private String passbookImage;
 }

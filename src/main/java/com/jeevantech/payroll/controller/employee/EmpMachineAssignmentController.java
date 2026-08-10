@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
 import java.util.List;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @RestController
 @RequestMapping("/api/v1/employee/machine-assignment")
@@ -20,52 +21,60 @@ public class EmpMachineAssignmentController {
 
 
     @GetMapping("/unassigned")
+    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
     public ResponseEntity<?> getUnassignedEmployees(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) Integer branchId,
             @RequestParam(required = false) Integer departmentId,
-            @RequestParam(required = false) Integer designationId) {
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer shiftId) {
         if (date == null) {
             date = LocalDate.now();
         }
         try {
-            return ResponseEntity.ok(service.getUnassignedEmployees(date, branchId, departmentId, designationId));
+            return ResponseEntity.ok(service.getUnassignedEmployees(date, branchId, departmentId, designationId, shiftId));
         } catch (Exception e) {
             return ResponseEntity.status(500).body("Error: " + e.getMessage() + " | Cause: " + (e.getCause() != null ? e.getCause().getMessage() : "null"));
         }
     }
 
     @GetMapping("/pending-performance")
+    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
     public ResponseEntity<List<MachineAssignmentResponse>> getPendingPerformanceAssignments(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) Integer branchId,
             @RequestParam(required = false) Integer departmentId,
-            @RequestParam(required = false) Integer designationId) {
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer shiftId) {
         if (date == null) {
             date = LocalDate.now();
         }
-        return ResponseEntity.ok(service.getPendingPerformanceAssignments(date, branchId, departmentId, designationId));
+        return ResponseEntity.ok(service.getPendingPerformanceAssignments(date, branchId, departmentId, designationId, shiftId));
     }
 
     @GetMapping("/completed")
+    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
     public ResponseEntity<List<MachineAssignmentResponse>> getCompletedAssignments(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) Integer branchId,
             @RequestParam(required = false) Integer departmentId,
-            @RequestParam(required = false) Integer designationId) {
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer shiftId) {
         if (date == null) {
             date = LocalDate.now();
         }
-        return ResponseEntity.ok(service.getCompletedAssignments(date, branchId, departmentId, designationId));
+        return ResponseEntity.ok(service.getCompletedAssignments(date, branchId, departmentId, designationId, shiftId));
     }
 
     @PostMapping
+    @PreAuthorize("hasAuthority('ATTENDANCE:CREATE')")
     public ResponseEntity<Void> assignMachine(@RequestBody MachineAssignmentRequest request) {
         service.assignMachine(request);
         return ResponseEntity.ok().build();
     }
 
     @PutMapping("/{id}/performance")
+    @PreAuthorize("hasAuthority('ATTENDANCE:UPDATE')")
     public ResponseEntity<Void> updatePerformance(
             @PathVariable Long id,
             @RequestBody MachineAssignmentRequest request) {
@@ -74,6 +83,7 @@ public class EmpMachineAssignmentController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('ATTENDANCE:DELETE')")
     public ResponseEntity<Void> deleteAssignment(@PathVariable Long id) {
         service.deleteAssignment(id);
         return ResponseEntity.ok().build();

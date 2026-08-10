@@ -200,8 +200,26 @@ public class EmployeeController {
     @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
     @Operation(summary = "Update family info", description = "Update family member details.")
     public ResponseEntity<ApiResponse<EmployeeResponse>> updateFamilyInfo(
-            @PathVariable String empNo, @Validated(ValidationGroups.FullSave.class) @RequestBody List<FamilyDetailDTO> request) {
+            @PathVariable String empNo, @Validated(ValidationGroups.FullSave.class) @RequestBody List<com.jeevantech.payroll.dto.request.employee.FamilyDetailDTO> request) {
         return ResponseEntity.ok(ApiResponse.success(employeeService.updateFamilyInfo(empNo, request)));
+    }
+
+    @PatchMapping("/{empNo}/photo")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(summary = "Update employee profile photo", description = "Updates the employee profile photo.")
+    public ResponseEntity<ApiResponse<Void>> updateEmployeePhoto(
+            @PathVariable String empNo, @RequestBody java.util.Map<String, String> payload) {
+        employeeService.updatePhoto(empNo, payload.get("photoUrl"));
+        return ResponseEntity.ok(ApiResponse.success("Profile photo updated successfully", null));
+    }
+
+    @PatchMapping("/{empNo}/family-photo")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(summary = "Update employee family photo", description = "Updates the employee family photo.")
+    public ResponseEntity<ApiResponse<Void>> updateEmployeeFamilyPhoto(
+            @PathVariable String empNo, @RequestBody java.util.Map<String, String> payload) {
+        employeeService.updateFamilyPhoto(empNo, payload.get("familyPhotoUrl"));
+        return ResponseEntity.ok(ApiResponse.success("Family photo updated successfully", null));
     }
 
     // -----------------------------------------------------------------------
@@ -209,7 +227,7 @@ public class EmployeeController {
     // -----------------------------------------------------------------------
 
     @GetMapping("/{empNo}")
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_OWN', 'EMPLOYEE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL') or (hasAuthority('EMPLOYEE:VIEW_OWN') and #empNo == authentication.principal.empNo)")
     @Operation(
         summary = "Get employee by ID",
         description = "Retrieve complete employee profile by employee number with resolved lookup values."
@@ -339,6 +357,7 @@ public class EmployeeController {
     }
 
     @GetMapping("/check-uniqueness")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:CREATE', 'EMPLOYEE:UPDATE')")
     @Operation(
         summary = "Check uniqueness of employee fields",
         description = "Lightweight endpoint to verify if an employee number, email, or name+DOB already exists in the system. " +

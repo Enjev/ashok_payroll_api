@@ -31,6 +31,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
     // ─── Column Definitions ───────────────────────────────────────────────────
     private static final String[][] COLUMNS = {
         // { Header Label, Required (Y/N), Validation Hint, Example Value }
+        {"Employee ID",      "Y", "Required. Text. Unique. Max 10 chars.",                         "100021"},
         {"First Name",       "Y", "Required. Text. Max 50 chars.",                                 "Ravi"},
         {"Middle Name",      "N", "Optional. Text.",                                               "Kumar"},
         {"Last Name",        "N", "Optional. Text.",                                               "Sharma"},
@@ -42,17 +43,16 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
         {"Blood Group",      "N", "Optional. E.g. A+, B-, O+",                                    "B+"},
         {"Mobile No",        "Y", "Required. 10 digits. Must start with 6, 7, 8 or 9.",           "9876543210"},
         {"Email ID",         "Y", "Required. Valid email format. Must be unique.",                 "ravi@company.com"},
-        {"Address",          "N", "Optional. Full residential address.",                           "123, Anna Nagar, Chennai"},
+        {"Current Address",  "N", "Optional. Full residential address.",                           "123, Anna Nagar, Chennai"},
         {"Pincode",          "N", "Optional. Exactly 6 digits.",                                   "600040"},
         {"Date of Joining",  "Y", "Required. Format: DD-MM-YYYY. Cannot be a future date.",        "01-01-2024"},
         {"Department",       "N", "Optional. Must match master table.",                            "Engineering"},
         {"Designation",      "N", "Optional. Must match master table.",                            "Software Engineer"},
         {"Division",         "N", "Optional. Must match master table.",                            "Technology"},
-        {"Category",         "N", "Optional. Must match master table.",                            "Full-Time"},
+        {"Salary Category",  "N", "Optional. Must match master table.",                            "Full-Time"},
         {"Branch",           "N", "Optional. Must match branch master.",                           "Chennai HQ"},
-        {"CTC",              "N", "Optional. Annual CTC in rupees. Numbers only.",                 "600000"},
-        {"Basic Salary",     "N", "Optional. Monthly basic. Numbers only.",                        "25000"},
         {"Week Off Days",    "N", "Optional. Comma-separated. E.g. SATURDAY,SUNDAY (max 2).",     "SATURDAY,SUNDAY"},
+        {"Accommodation",    "N", "Optional. Company Provided or Own.",                            "Company Provided"},
         {"Name in Bank",     "Y", "Required. Name exactly as in bank records.",                    "Ravi Kumar Sharma"},
         {"Account Number",   "Y", "Required. 9 to 18 digits. Numbers only.",                       "12345678901"},
         {"IFSC Code",        "Y", "Required. Format: 4 letters + 0 + 6 alphanumeric. E.g. SBIN0001234.", "SBIN0001234"},
@@ -62,12 +62,20 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
         {"KYC Type",         "N", "Optional. E.g. Aadhar/PAN/Passport",                           "Aadhar"},
         {"KYC Number",       "N", "Optional. The actual document number.",                         "1234 5678 9012"},
         {"Name in KYC",      "N", "Optional. Name as in KYC document.",                            "RAVI KUMAR SHARMA"},
+        {"Is PF",            "N", "Optional. Select: Yes/No. Enable PF benefits.",                "No"},
+        {"PF Number",        "N", "Optional. Valid PF number format.",                         "PF1234567890"},
+        {"Is ESI",           "N", "Optional. Select: Yes/No. Enable ESI benefits.",                "No"},
+        {"ESI Number",       "N", "Optional. Valid ESI number format.",                        "ESI123456789"},
+        {"UAN Number",       "N", "Optional. 12 digit UAN.",                                   "100123456789"},
+        {"UHID Number",      "N", "Optional. Health ID number.",                               "UHID00112233"}
     };
 
     private static final String[] GENDER_OPTIONS         = {"Male", "Female", "Other"};
     private static final String[] MARITAL_OPTIONS        = {"Single", "Married", "Divorced", "Widowed"};
     private static final String[] ACCOUNT_TYPE_OPTIONS   = {"Savings", "Current"};
     private static final String[] KYC_TYPE_OPTIONS       = {"Aadhar", "PAN", "Passport", "Voter ID", "Driving Licence"};
+    private static final String[] WEEK_DAY_OPTIONS       = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+    private static final String[] YES_NO_OPTIONS         = {"Yes", "No"};
 
     // ─── Validation Patterns ─────────────────────────────────────────────────
     private static final Pattern MOBILE_PATTERN  = Pattern.compile("^[6-9][0-9]{9}$");
@@ -134,10 +142,12 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
             }
 
             // Dropdowns (data validations)
-            addDropdown(dataSheet, GENDER_OPTIONS,       3, 3);  // Gender column (index 3)
-            addDropdown(dataSheet, MARITAL_OPTIONS,      5, 5);  // Marital Status column (index 5)
+            addDropdown(dataSheet, GENDER_OPTIONS,       4, 4);  // Gender column (index 4)
+            addDropdown(dataSheet, MARITAL_OPTIONS,      6, 6);  // Marital Status column (index 6)
             addDropdown(dataSheet, ACCOUNT_TYPE_OPTIONS, 27, 27); // Account Type
             addDropdown(dataSheet, KYC_TYPE_OPTIONS,     28, 28); // KYC Type
+            addDropdown(dataSheet, YES_NO_OPTIONS,       31, 31); // Is PF
+            addDropdown(dataSheet, YES_NO_OPTIONS,       33, 33); // Is ESI
 
             // ── Sheet 2: Instructions ────────────────────────────────────────
             buildInstructionsSheet(workbook, instructionsSheet);
@@ -225,6 +235,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
     @Override
     public EmployeeImportResultDTO validateImport(MultipartFile file) throws IOException {
         List<EmployeeImportRowDTO> rows = new ArrayList<>();
+        Set<String> seenEmpNos   = new HashSet<>();
         Set<String> seenEmails   = new HashSet<>();
         Set<String> seenMobiles  = new HashSet<>();
         Set<String> seenKycNos   = new HashSet<>();
@@ -243,6 +254,19 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
 
                 EmployeeImportRowDTO dto = parseRow(row, i + 1);
                 List<String> errors = new ArrayList<>();
+
+                // ── Section 0: Employee ID (EmpNo) ────────────
+                if (isBlank(dto.getEmpNo())) {
+                    errors.add("Employee ID is required");
+                } else {
+                    if (seenEmpNos.contains(dto.getEmpNo())) {
+                        errors.add("Employee ID is duplicated within this sheet");
+                    } else if (empMasterRepository.existsById(dto.getEmpNo())) {
+                        errors.add("Employee ID already exists in the database");
+                    } else {
+                        seenEmpNos.add(dto.getEmpNo());
+                    }
+                }
 
                 // ── Section 1: Bio-Data ───────────────────────
                 if (isBlank(dto.getFirstName()))         errors.add("First Name is required");
@@ -275,9 +299,18 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 if (isBlank(dto.getDateOfJoining()))     errors.add("Date of Joining is required");
                 else if (!DATE_PATTERN.matcher(dto.getDateOfJoining()).matches()) errors.add("Date of Joining must be in DD-MM-YYYY format");
 
-                if (!isBlank(dto.getWeekOffDays())) {
-                    String[] days = dto.getWeekOffDays().split(",");
-                    if (days.length > 2) errors.add("Maximum 2 Week Off Days are allowed");
+                if (!isBlank(dto.getWeekOffDay())) {
+                    String[] days = dto.getWeekOffDay().split(",");
+                    if (days.length > 2) {
+                        errors.add("Week Off Days cannot exceed 2 days");
+                    } else {
+                        for (String d : days) {
+                            if (Arrays.stream(WEEK_DAY_OPTIONS).noneMatch(opt -> opt.equalsIgnoreCase(d.trim()))) {
+                                errors.add("Week Off Days must contain valid days (e.g. Sunday, Monday)");
+                                break;
+                            }
+                        }
+                    }
                 }
 
                 // ── Section 4: Bank ───────────────────────────
@@ -300,6 +333,20 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                     if (seenKycNos.contains(dto.getKycNumber()))
                         errors.add("KYC Number is duplicated within this sheet");
                     else seenKycNos.add(dto.getKycNumber());
+                }
+
+                // ── Section 6: Benefits Toggles & Validations ──
+                if (!isBlank(dto.getIsPf()) && !isOneOf(dto.getIsPf(), YES_NO_OPTIONS)) {
+                    errors.add("Is PF must be Yes or No");
+                }
+                if ("Yes".equalsIgnoreCase(dto.getIsPf()) && isBlank(dto.getPfNo())) {
+                    errors.add("PF Number is required when PF is enabled (Yes)");
+                }
+                if (!isBlank(dto.getIsEsi()) && !isOneOf(dto.getIsEsi(), YES_NO_OPTIONS)) {
+                    errors.add("Is ESI must be Yes or No");
+                }
+                if ("Yes".equalsIgnoreCase(dto.getIsEsi()) && isBlank(dto.getEsiNo())) {
+                    errors.add("ESI Number is required when ESI is enabled (Yes)");
                 }
 
                 dto.setErrors(errors);
@@ -391,16 +438,17 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 dataRow.getCell(0).setCellStyle(rowStyle);
 
                 String[] values = {
-                    row.getFirstName(), row.getMiddleName(), row.getLastName(),
+                    row.getEmpNo(), row.getFirstName(), row.getMiddleName(), row.getLastName(),
                     row.getGender(), row.getDateOfBirth(), row.getMaritalStatus(),
                     row.getNationality(), row.getMotherTongue(), row.getBloodGroup(),
                     row.getMobileNo(), row.getEmailId(), row.getAddressText(), row.getPincode(),
                     row.getDateOfJoining(), row.getDepartment(), row.getDesignation(),
                     row.getDivision(), row.getCategory(), row.getBranch(),
-                    row.getCtc(), row.getBasicSalary(), row.getWeekOffDays(),
+                    row.getWeekOffDay(), row.getAccommodation(),
                     row.getNameInBank(), row.getAccountNumber(), row.getIfscCode(),
                     row.getBankName(), row.getBranchName(), row.getAccountType(),
-                    row.getKycType(), row.getKycNumber(), row.getNameInKyc()
+                    row.getKycType(), row.getKycNumber(), row.getNameInKyc(),
+                    row.getIsPf(), row.getPfNo(), row.getIsEsi(), row.getEsiNo(), row.getUanNo(), row.getUhIdNo()
                 };
 
                 for (int i = 0; i < values.length; i++) {
@@ -423,28 +471,28 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
     private EmployeeImportRowDTO parseRow(Row row, int rowNum) {
         return EmployeeImportRowDTO.builder()
             .rowNumber(rowNum)
-            .firstName(getCellValue(row, 0))
-            .middleName(getCellValue(row, 1))
-            .lastName(getCellValue(row, 2))
-            .gender(getCellValue(row, 3))
-            .dateOfBirth(getCellValue(row, 4))
-            .maritalStatus(getCellValue(row, 5))
-            .nationality(getCellValue(row, 6))
-            .motherTongue(getCellValue(row, 7))
-            .bloodGroup(getCellValue(row, 8))
-            .mobileNo(getCellValue(row, 9))
-            .emailId(getCellValue(row, 10))
-            .addressText(getCellValue(row, 11))
-            .pincode(getCellValue(row, 12))
-            .dateOfJoining(getCellValue(row, 13))
-            .department(getCellValue(row, 14))
-            .designation(getCellValue(row, 15))
-            .division(getCellValue(row, 16))
-            .category(getCellValue(row, 17))
-            .branch(getCellValue(row, 18))
-            .ctc(getCellValue(row, 19))
-            .basicSalary(getCellValue(row, 20))
-            .weekOffDays(getCellValue(row, 21))
+            .empNo(getCellValue(row, 0))
+            .firstName(getCellValue(row, 1))
+            .middleName(getCellValue(row, 2))
+            .lastName(getCellValue(row, 3))
+            .gender(getCellValue(row, 4))
+            .dateOfBirth(getCellValue(row, 5))
+            .maritalStatus(getCellValue(row, 6))
+            .nationality(getCellValue(row, 7))
+            .motherTongue(getCellValue(row, 8))
+            .bloodGroup(getCellValue(row, 9))
+            .mobileNo(getCellValue(row, 10))
+            .emailId(getCellValue(row, 11))
+            .addressText(getCellValue(row, 12))
+            .pincode(getCellValue(row, 13))
+            .dateOfJoining(getCellValue(row, 14))
+            .department(getCellValue(row, 15))
+            .designation(getCellValue(row, 16))
+            .division(getCellValue(row, 17))
+            .category(getCellValue(row, 18))
+            .branch(getCellValue(row, 19))
+            .weekOffDay(getCellValue(row, 20))
+            .accommodation(getCellValue(row, 21))
             .nameInBank(getCellValue(row, 22))
             .accountNumber(getCellValue(row, 23))
             .ifscCode(getCellValue(row, 24))
@@ -454,6 +502,12 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
             .kycType(getCellValue(row, 28))
             .kycNumber(getCellValue(row, 29))
             .nameInKyc(getCellValue(row, 30))
+            .isPf(getCellValue(row, 31))
+            .pfNo(getCellValue(row, 32))
+            .isEsi(getCellValue(row, 33))
+            .esiNo(getCellValue(row, 34))
+            .uanNo(getCellValue(row, 35))
+            .uhIdNo(getCellValue(row, 36))
             .build();
     }
 
@@ -546,3 +600,5 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
         return style;
     }
 }
+
+

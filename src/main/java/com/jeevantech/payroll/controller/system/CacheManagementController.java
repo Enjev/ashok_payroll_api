@@ -25,7 +25,7 @@ public class CacheManagementController {
     private final CacheManagementService cacheManagementService;
 
     @GetMapping("/names")
-    @PreAuthorize("hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all cache names", description = "Returns list of all configured cache names")
     public ResponseEntity<ApiResponse<Collection<String>>> getCacheNames() {
         Collection<String> cacheNames = cacheManagementService.getCacheNames();
@@ -33,7 +33,7 @@ public class CacheManagementController {
     }
 
     @GetMapping("/stats")
-    @PreAuthorize("hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get cache statistics", description = "Returns statistics for all caches including hit rate, size, etc.")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getCacheStats() {
         Map<String, Object> stats = cacheManagementService.getCacheStats();
@@ -41,7 +41,7 @@ public class CacheManagementController {
     }
 
     @PostMapping("/invalidate/all")
-    @PreAuthorize("hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Invalidate all caches", description = "Clears all application caches. Use with caution.")
     public ResponseEntity<ApiResponse<Void>> invalidateAllCaches() {
         cacheManagementService.invalidateAllCaches();
@@ -49,7 +49,7 @@ public class CacheManagementController {
     }
 
     @PostMapping("/invalidate/{cacheName}")
-    @PreAuthorize("hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Invalidate specific cache", description = "Clears a specific cache by name")
     public ResponseEntity<ApiResponse<Void>> invalidateCache(@PathVariable String cacheName) {
         boolean success = cacheManagementService.invalidateCache(cacheName);
@@ -62,7 +62,7 @@ public class CacheManagementController {
     }
 
     @PostMapping("/refresh/lookups")
-    @PreAuthorize("hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Refresh lookup caches", description = "Invalidates and refreshes all lookup-related caches")
     public ResponseEntity<ApiResponse<Void>> refreshLookupCaches() {
         cacheManagementService.evictLookupCaches();
@@ -70,8 +70,8 @@ public class CacheManagementController {
     }
 
     @PostMapping("/refresh/master-data")
-    @PreAuthorize("hasAuthority('ADMIN')")
-    @Operation(summary = "Refresh all master data caches", 
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
+    @Operation(summary = "Refresh all master data caches",
                description = "Invalidates all master data caches (companies, branches, shifts, etc.)")
     public ResponseEntity<ApiResponse<Void>> refreshMasterDataCaches() {
         cacheManagementService.evictCompanyCaches();

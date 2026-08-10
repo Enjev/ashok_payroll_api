@@ -32,7 +32,7 @@ public class MasterJobDetailController {
     private final MasterJobDetailService service;
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('MASTER:CREATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     @Operation(summary = "Create Job Detail")
     public ResponseEntity<ApiResponse<JobDetailResponse>> createJobDetail(@Valid @RequestBody JobDetailRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -40,21 +40,21 @@ public class MasterJobDetailController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('MASTER:UPDATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     @Operation(summary = "Update Job Detail")
     public ResponseEntity<ApiResponse<JobDetailResponse>> updateJobDetail(@PathVariable Integer id, @Valid @RequestBody JobDetailRequest request) {
         return ResponseEntity.ok(ApiResponse.success("Job Detail updated successfully", service.updateJobDetail(id, request)));
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'VIEW_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get Job Detail by ID")
     public ResponseEntity<ApiResponse<JobDetailResponse>> getJobDetailById(@PathVariable Integer id) {
         return ResponseEntity.ok(ApiResponse.success(service.getJobDetailById(id)));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('MASTER:DELETE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:DELETE')")
     @Operation(summary = "Delete Job Detail")
     public ResponseEntity<ApiResponse<Void>> deleteJobDetail(@PathVariable Integer id) {
         service.deleteJobDetail(id);
@@ -62,7 +62,7 @@ public class MasterJobDetailController {
     }
 
     @GetMapping("/search")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'VIEW_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Job Details")
     public ResponseEntity<ApiResponse<PagedResponse<JobDetailResponse>>> searchJobDetails(
             @RequestParam(required = false) String search,
@@ -77,7 +77,7 @@ public class MasterJobDetailController {
     }
 
     @GetMapping("/active")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'VIEW_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all active Job Details")
     public ResponseEntity<ApiResponse<List<JobDetailResponse>>> getActiveJobDetails() {
         return ResponseEntity.ok(ApiResponse.success(service.getActiveJobDetails()));

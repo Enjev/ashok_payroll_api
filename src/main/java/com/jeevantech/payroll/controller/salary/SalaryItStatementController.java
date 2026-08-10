@@ -11,11 +11,13 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @RestController
 @RequestMapping("/api/v1/salary/it-statement")
 @RequiredArgsConstructor
 @SecurityRequirement(name = "Bearer Authentication")
+@PreAuthorize("hasAuthority('IT_STATEMENT:VIEW_ALL')")
 @Tag(name = "IT Statement", description = "Tax statement (computation deferred)")
 public class SalaryItStatementController {
 

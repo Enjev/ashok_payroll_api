@@ -33,7 +33,7 @@ public class MasterBranchController {
     private final MasterBranchService branchService;
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('MASTER:CREATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     @Operation(summary = "Create branch", description = "Create a new branch")
     public ResponseEntity<ApiResponse<BranchResponse>> createBranch(
             @Valid @RequestBody BranchRequest request) {
@@ -43,7 +43,7 @@ public class MasterBranchController {
     }
 
     @PutMapping("/{branchId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:UPDATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     @Operation(summary = "Update branch", description = "Update an existing branch")
     public ResponseEntity<ApiResponse<BranchResponse>> updateBranch(
             @Parameter(description = "Branch ID") @PathVariable("branchId") Integer branchId,
@@ -53,7 +53,7 @@ public class MasterBranchController {
     }
 
     @GetMapping("/{branchId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get branch by ID", description = "Retrieve a branch by its ID")
     public ResponseEntity<ApiResponse<BranchResponse>> getBranchById(
             @Parameter(description = "Branch ID") @PathVariable("branchId") Integer branchId) {
@@ -62,7 +62,7 @@ public class MasterBranchController {
     }
 
     @GetMapping("/code/{branchCode}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get branch by code", description = "Retrieve a branch by its code")
     public ResponseEntity<ApiResponse<BranchResponse>> getBranchByCode(
             @Parameter(description = "Branch Code") @PathVariable("branchCode") String branchCode) {
@@ -71,7 +71,7 @@ public class MasterBranchController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all branches", description = "Retrieve all branches")
     public ResponseEntity<ApiResponse<List<BranchResponse>>> getAllBranches() {
         List<BranchResponse> branches = branchService.getAllBranches();
@@ -79,7 +79,7 @@ public class MasterBranchController {
     }
 
     @GetMapping("/active-list")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get active branches", description = "Retrieve all active branches")
     public ResponseEntity<ApiResponse<List<BranchResponse>>> getActiveBranches() {
         List<BranchResponse> branches = branchService.getActiveBranches();
@@ -87,7 +87,7 @@ public class MasterBranchController {
     }
 
     @GetMapping("/company/{companyId}")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get branches by company", description = "Retrieve all branches for a company")
     public ResponseEntity<ApiResponse<List<BranchResponse>>> getBranchesByCompany(
             @Parameter(description = "Company ID") @PathVariable("companyId") Integer companyId) {
@@ -96,7 +96,7 @@ public class MasterBranchController {
     }
 
     @GetMapping("/company/{companyId}/active-list")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get active branches by company", description = "Retrieve all active branches for a company")
     public ResponseEntity<ApiResponse<List<BranchResponse>>> getActiveBranchesByCompany(
             @Parameter(description = "Company ID") @PathVariable("companyId") Integer companyId) {
@@ -105,7 +105,7 @@ public class MasterBranchController {
     }
     
     @GetMapping("/search")
-    @PreAuthorize("hasAnyAuthority('MASTER:VIEW_ALL', 'MASTER:CREATE', 'MASTER:UPDATE', 'MASTER:DELETE', 'VIEW_MASTERS', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Branches", description = "Search branches with pagination")
     public ResponseEntity<ApiResponse<Map<String, Object>>> searchBranches(
             @Parameter(description = "Search term for branch name, code, or company name") @RequestParam(value = "searchTerm", required = false) String searchTerm,
@@ -133,7 +133,7 @@ public class MasterBranchController {
     }
 
     @PatchMapping("/{branchId}/status")
-    @PreAuthorize("hasAnyAuthority('MASTER:UPDATE', 'MANAGE_MASTERS')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     @Operation(summary = "Update branch status", description = "Activate or deactivate a branch")
     public ResponseEntity<ApiResponse<BranchResponse>> updateStatus(
             @Parameter(description = "Branch ID") @PathVariable("branchId") Integer branchId,

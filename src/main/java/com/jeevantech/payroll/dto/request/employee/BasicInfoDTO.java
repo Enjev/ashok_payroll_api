@@ -34,6 +34,9 @@ public class BasicInfoDTO {
     private Integer maritalStatusId;
     private String maritalStatus;
 
+    private Integer religionId;
+    private String religion;
+
     private Integer nationalityId;
     private String nationality;
 
@@ -44,4 +47,5 @@ public class BasicInfoDTO {
     private List<Integer> roleIds;
 
     private String photo;
+    private String familyPhoto;
 }

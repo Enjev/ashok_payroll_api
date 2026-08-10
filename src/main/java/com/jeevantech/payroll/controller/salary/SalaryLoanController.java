@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -27,6 +28,7 @@ public class SalaryLoanController {
     private final SalaryLoanService loanService;
 
     @GetMapping
+    @PreAuthorize("hasAnyAuthority('LOAN:VIEW_ALL', 'LOAN:VIEW_OWN', 'LOAN:CREATE')")
     @Operation(summary = "List loans")
     public ResponseEntity<ApiResponse<Map<String, Object>>> list(
             @RequestParam(required = false) String empNo,
@@ -41,6 +43,7 @@ public class SalaryLoanController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAuthority('LOAN:CREATE')")
     @Operation(summary = "Create loan and repayment schedule")
     public ResponseEntity<ApiResponse<Map<String, Object>>> create(@RequestBody Map<String, Object> body) {
         BigDecimal ir = body.get("interestRate") != null ? new BigDecimal(body.get("interestRate").toString()) : null;
@@ -59,18 +62,21 @@ public class SalaryLoanController {
     }
 
     @GetMapping("/{id}/schedule")
+    @PreAuthorize("hasAnyAuthority('LOAN:VIEW_ALL', 'LOAN:VIEW_OWN', 'LOAN:CREATE')")
     @Operation(summary = "Repayment schedule")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> schedule(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(loanService.schedule(id)));
     }
 
     @PutMapping("/{id}/close")
+    @PreAuthorize("hasAuthority('LOAN:CREATE')")
     @Operation(summary = "Close loan")
     public ResponseEntity<ApiResponse<Map<String, Object>>> close(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(loanService.closeLoan(id)));
     }
 
     @PutMapping("/{id}/manual-repayment")
+    @PreAuthorize("hasAuthority('LOAN:CREATE')")
     @Operation(summary = "Record a manual repayment")
     public ResponseEntity<ApiResponse<Map<String, Object>>> manualRepayment(
             @PathVariable Long id,

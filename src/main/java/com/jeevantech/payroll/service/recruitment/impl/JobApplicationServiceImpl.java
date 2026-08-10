@@ -119,6 +119,21 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         }
 
         ApplicationRemark saved = remarkRepository.save(remark);
+
+        if (request.getStatusUpdatedTo() != null && !request.getStatusUpdatedTo().trim().isEmpty()) {
+            String status = request.getStatusUpdatedTo().toUpperCase();
+            String jobTitle = application.getJobPosting() != null ? application.getJobPosting().getTitle() : "Position";
+            if ("INTERVIEW_COMPLETED".equals(status)) {
+                emailService.sendInterviewCompletedEmail(application.getApplicantEmail(), application.getApplicantName(), jobTitle);
+            } else if ("HIRED".equals(status) || "SELECTED".equals(status)) {
+                emailService.sendHiredSelectedEmail(application.getApplicantEmail(), application.getApplicantName(), jobTitle, null);
+            } else if ("OFFERED".equals(status)) {
+                emailService.sendJobOfferEmail(application.getApplicantEmail(), application.getApplicantName(), jobTitle, "As per offer details", null);
+            } else {
+                emailService.sendApplicantStatusUpdateEmail(application.getApplicantEmail(), application.getApplicantName(), jobTitle, request.getStatusUpdatedTo(), request.getRemarkText());
+            }
+        }
+
         return mapRemarkToDTO(saved);
     }
 
@@ -140,7 +155,9 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         String jobTitle = saved.getJobPosting() != null ? saved.getJobPosting().getTitle() : "Position";
         String normStatus = (status != null ? status : "").toUpperCase();
 
-        if ("HIRED".equals(normStatus) || "SELECTED".equals(normStatus)) {
+        if ("INTERVIEW_COMPLETED".equals(normStatus)) {
+            emailService.sendInterviewCompletedEmail(saved.getApplicantEmail(), saved.getApplicantName(), jobTitle);
+        } else if ("HIRED".equals(normStatus) || "SELECTED".equals(normStatus)) {
             emailService.sendHiredSelectedEmail(saved.getApplicantEmail(), saved.getApplicantName(), jobTitle, null);
         } else if ("OFFERED".equals(normStatus)) {
             emailService.sendJobOfferEmail(saved.getApplicantEmail(), saved.getApplicantName(), jobTitle, "As per offer details", null);
@@ -244,7 +261,9 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         String jobTitle = saved.getJobPosting() != null ? saved.getJobPosting().getTitle() : "Position";
         String status = saved.getStatus();
 
-        if ("HIRED".equals(status)) {
+        if ("INTERVIEW_COMPLETED".equals(status)) {
+            emailService.sendInterviewCompletedEmail(saved.getApplicantEmail(), saved.getApplicantName(), jobTitle);
+        } else if ("HIRED".equals(status)) {
             emailService.sendHiredSelectedEmail(saved.getApplicantEmail(), saved.getApplicantName(), jobTitle, null);
         } else if ("OFFERED".equals(status)) {
             emailService.sendJobOfferEmail(saved.getApplicantEmail(), saved.getApplicantName(), jobTitle, "As per offer details", null);

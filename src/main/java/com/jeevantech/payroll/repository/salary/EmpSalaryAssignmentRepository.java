@@ -16,9 +16,13 @@ public interface EmpSalaryAssignmentRepository
 
     Optional<EmpSalaryAssignment> findFirstByEmployee_EmpNoAndStatusAndEffectiveToIsNull(String empNo, String status);
 
+    List<EmpSalaryAssignment> findByEmployee_EmpNoInAndStatusAndEffectiveToIsNull(List<String> empNos, String status);
+
     List<EmpSalaryAssignment> findByEmployee_EmpNoOrderByEffectiveDateDesc(String empNo);
 
     Page<EmpSalaryAssignment> findByEmployee_EmpNo(String empNo, Pageable pageable);
 
     boolean existsByEmployee_EmpNoAndEffectiveToIsNull(String empNo);
+    
+    boolean existsByEmployee_EmpNoAndStatusInAndEffectiveToIsNull(String empNo, List<String> statuses);
 }
