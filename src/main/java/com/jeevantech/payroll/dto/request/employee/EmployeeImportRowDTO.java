@@ -61,7 +61,9 @@ public class EmployeeImportRowDTO {
     private String nameInKyc;
 
     // Benefit Details
+    private String isPf;              // Yes / No
     private String pfNo;
+    private String isEsi;             // Yes / No
     private String uanNo;
     private String esiNo;
     private String uhIdNo;
