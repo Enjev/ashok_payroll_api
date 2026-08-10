@@ -11,8 +11,17 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface MasterFoodDeductionRepository extends JpaRepository<MasterFoodDeduction, Integer> {
 
-    @Query("SELECT r FROM MasterFoodDeduction r WHERE " +
-           "(:categoryId IS NULL OR r.salaryCategory.id = :categoryId) AND " +
+    @Query(value = "SELECT r FROM MasterFoodDeduction r " +
+           "LEFT JOIN FETCH r.salaryCategory " +
+           "LEFT JOIN FETCH r.variable " +
+           "WHERE (:categoryId IS NULL OR r.salaryCategory.id = :categoryId) AND " +
+           "(:searchTerm IS NULL OR :searchTerm = '' OR " +
+           "LOWER(r.variable.variableName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
+           "LOWER(r.salaryCategory.categoryName) LIKE LOWER(CONCAT('%', :searchTerm, '%')))",
+           countQuery = "SELECT count(r) FROM MasterFoodDeduction r " +
+           "LEFT JOIN r.salaryCategory " +
+           "LEFT JOIN r.variable " +
+           "WHERE (:categoryId IS NULL OR r.salaryCategory.id = :categoryId) AND " +
            "(:searchTerm IS NULL OR :searchTerm = '' OR " +
            "LOWER(r.variable.variableName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
            "LOWER(r.salaryCategory.categoryName) LIKE LOWER(CONCAT('%', :searchTerm, '%')))")

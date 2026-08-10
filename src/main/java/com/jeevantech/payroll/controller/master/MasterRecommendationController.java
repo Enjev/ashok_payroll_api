@@ -69,8 +69,9 @@ public class MasterRecommendationController {
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(defaultValue = "name") String sortBy,
             @RequestParam(defaultValue = "asc") String sortDir) {
+        int cappedSize = Math.min(size, 200);
         Sort sort = sortDir.equalsIgnoreCase("desc") ? Sort.by(sortBy).descending() : Sort.by(sortBy).ascending();
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, cappedSize, sort);
         Page<RecommendationResponse> results = service.searchRecommendations(search, pageable);
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(results)));
     }
