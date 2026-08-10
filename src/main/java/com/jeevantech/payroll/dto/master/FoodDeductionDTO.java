@@ -17,10 +17,15 @@ import java.math.BigDecimal;
 public class FoodDeductionDTO {
     private Integer id;
 
-    @NotBlank(message = "Rule name is required")
-    private String ruleName;
+    @NotNull(message = "Salary Category ID is required")
+    private Integer salaryCategoryId;
+    private String salaryCategoryName;
 
-    private String salaryCategory;
+    private Integer variableType;
+
+    @NotNull(message = "Variable ID is required")
+    private Integer variableId;
+    private String variableName;
     private Integer accommodationProvided;
 
     @NotNull(message = "Deduction amount per day is required")

@@ -2,6 +2,10 @@ server:
   port: ${SERVER_PORT:8080}
 
 spring:
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 10MB
   datasource:
     url: ${SPRING_DATASOURCE_URL}
     username: ${SPRING_DATASOURCE_USERNAME}
@@ -70,6 +74,10 @@ management:
   health:
     mail:
       enabled: false
+
+security:
+  method:
+    enabled: true
 
 logging:
   level:

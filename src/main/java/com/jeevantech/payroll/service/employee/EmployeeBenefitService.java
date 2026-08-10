@@ -64,17 +64,17 @@ public class EmployeeBenefitService {
         if (dto.getIsResidence() != null) {
             benefit.setIsResidence(dto.getIsResidence());
         }
-        boolean isDraft = employee.getStatus() == null || employee.getStatus().equals("DRAFT");
-        if (isDraft) {
-            if (dto.getPfNo() != null) {
-                benefit.setPfNo(dto.getPfNo());
-            }
-            if (dto.getUanNo() != null) {
-                benefit.setUanNo(dto.getUanNo());
-            }
+        if (dto.getPfNo() != null) {
+            benefit.setPfNo(dto.getPfNo());
+        }
+        if (dto.getUanNo() != null) {
+            benefit.setUanNo(dto.getUanNo());
         }
         if (dto.getEsiNo() != null) {
             benefit.setEsiNo(dto.getEsiNo());
+        }
+        if (dto.getUhIdNo() != null) {
+            benefit.setUhIdNo(dto.getUhIdNo());
         }
 
         employee.setBenefitDetail(benefit);
