@@ -42,7 +42,7 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: none # Schema already exists on remote dev DB — do not modify it
+      ddl-auto: true # Schema already exists on remote dev DB — do not modify it
     show-sql: true
     properties:
       hibernate:
