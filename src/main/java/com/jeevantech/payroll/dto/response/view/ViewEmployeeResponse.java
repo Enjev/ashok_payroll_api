@@ -168,6 +168,7 @@ public class ViewEmployeeResponse {
         private String uanNo;
         private String esi;
         private String esiNo;
+        private String uhIdNo;
         private Double voluntaryPfPercent;
         private String travel;
         private String food;

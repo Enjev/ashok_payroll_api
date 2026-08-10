@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.stream.Collectors;
+import org.springframework.dao.DataIntegrityViolationException;
 
 @Service
 @RequiredArgsConstructor
@@ -29,9 +30,13 @@ public class MasterRecommendationService {
         MasterRecommendation recommendation = new MasterRecommendation();
         recommendation.setName(request.getName());
         recommendation.setPhoneNumber(request.getPhoneNumber());
-        recommendation.setIsActive(request.getIsActive() != null && request.getIsActive() ? 1 : 0);
+        recommendation.setIsActive(request.getIsActive() == null || request.getIsActive() ? 1 : 0);
 
-        return RecommendationResponse.fromEntity(repository.save(recommendation));
+        try {
+            return RecommendationResponse.fromEntity(repository.save(recommendation));
+        } catch (DataIntegrityViolationException e) {
+            throw new IllegalArgumentException("Recommendation with this name already exists");
+        }
     }
 
     @Transactional
@@ -46,9 +51,13 @@ public class MasterRecommendationService {
 
         recommendation.setName(request.getName());
         recommendation.setPhoneNumber(request.getPhoneNumber());
-        recommendation.setIsActive(request.getIsActive() != null && request.getIsActive() ? 1 : 0);
+        recommendation.setIsActive(request.getIsActive() == null || request.getIsActive() ? 1 : 0);
 
-        return RecommendationResponse.fromEntity(repository.save(recommendation));
+        try {
+            return RecommendationResponse.fromEntity(repository.save(recommendation));
+        } catch (DataIntegrityViolationException e) {
+            throw new IllegalArgumentException("Recommendation with this name already exists");
+        }
     }
 
     @Transactional(readOnly = true)

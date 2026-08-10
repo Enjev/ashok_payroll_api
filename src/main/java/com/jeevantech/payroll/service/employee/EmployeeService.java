@@ -1430,6 +1430,7 @@ public class EmployeeService {
                     .uanNo(bd.getUanNo())
                     .esi(Boolean.TRUE.equals(bd.getIsEsi()) ? "Yes" : "No")
                     .esiNo(bd.getEsiNo())
+                    .uhIdNo(bd.getUhIdNo())
                     .voluntaryPfPercent(bd.getVolPfPct() != null ? bd.getVolPfPct().doubleValue() : null)
                     .travel(Boolean.TRUE.equals(bd.getIsTravel()) ? "Yes" : "No")
                     .food(Boolean.TRUE.equals(bd.getIsFood()) ? "Yes" : "No")

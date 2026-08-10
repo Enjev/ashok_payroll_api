@@ -35,6 +35,19 @@ public class FileUploadController {
             return ResponseEntity.badRequest().body(ApiResponse.error("File is empty"));
         }
 
+        String contentType = file.getContentType();
+        if (contentType == null || (!contentType.equals("image/jpeg") && !contentType.equals("image/png") && !contentType.equals("application/pdf"))) {
+            return ResponseEntity.badRequest().body(ApiResponse.error("Invalid file type. Only JPEG, PNG, and PDF are allowed."));
+        }
+
+        String originalName = file.getOriginalFilename();
+        if (originalName == null || (!originalName.toLowerCase().endsWith(".jpg") && 
+            !originalName.toLowerCase().endsWith(".jpeg") && 
+            !originalName.toLowerCase().endsWith(".png") && 
+            !originalName.toLowerCase().endsWith(".pdf"))) {
+            return ResponseEntity.badRequest().body(ApiResponse.error("Invalid file extension."));
+        }
+
         String folder = switch (type) {
             case "employee" -> "employee-photos";
             case "idProof" -> "id-proofs";

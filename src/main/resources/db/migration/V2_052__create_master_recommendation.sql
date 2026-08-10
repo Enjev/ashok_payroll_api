@@ -9,4 +9,4 @@ CREATE TABLE master_recommendation (
     updated_by VARCHAR(100)
 );
 
-CREATE INDEX idx_master_recommendation_name ON master_recommendation(name);
+CREATE UNIQUE INDEX idx_master_recommendation_name ON master_recommendation(LOWER(name));

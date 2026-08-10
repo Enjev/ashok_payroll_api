@@ -18,20 +18,21 @@ import org.springframework.transaction.annotation.Transactional;
 public class AttendanceRewardServiceImpl implements AttendanceRewardService {
 
     private final MasterAttendanceRewardRepository repository;
+    private final com.jeevantech.payroll.repository.master.MasterSalaryCategoryRepository categoryRepository;
+    private final com.jeevantech.payroll.repository.master.MasterVariableRepository variableRepository;
 
     @Override
     @Transactional
     public AttendanceRewardDTO createAttendanceReward(AttendanceRewardDTO dto) {
         MasterAttendanceReward entity = new MasterAttendanceReward();
-        
-        MasterSalaryCategory category = new MasterSalaryCategory();
-        category.setId(dto.getSalaryCategoryId());
+        MasterSalaryCategory category = categoryRepository.findById(dto.getSalaryCategoryId())
+                .orElseThrow(() -> new ResourceNotFoundException("Salary category", "id", dto.getSalaryCategoryId()));
         entity.setSalaryCategory(category);
         
         entity.setVariableType(dto.getVariableType() != null ? dto.getVariableType() : 1);
         
-        MasterVariable variable = new MasterVariable();
-        variable.setId(dto.getVariableId());
+        MasterVariable variable = variableRepository.findById(dto.getVariableId())
+                .orElseThrow(() -> new ResourceNotFoundException("Variable", "id", dto.getVariableId()));
         entity.setVariable(variable);
 
         entity.setMinLeaves(dto.getMinLeaves());
@@ -48,14 +49,14 @@ public class AttendanceRewardServiceImpl implements AttendanceRewardService {
         MasterAttendanceReward entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Attendance reward", "id", id));
 
-        MasterSalaryCategory category = new MasterSalaryCategory();
-        category.setId(dto.getSalaryCategoryId());
+        MasterSalaryCategory category = categoryRepository.findById(dto.getSalaryCategoryId())
+                .orElseThrow(() -> new ResourceNotFoundException("Salary category", "id", dto.getSalaryCategoryId()));
         entity.setSalaryCategory(category);
         
         entity.setVariableType(dto.getVariableType() != null ? dto.getVariableType() : 1);
         
-        MasterVariable variable = new MasterVariable();
-        variable.setId(dto.getVariableId());
+        MasterVariable variable = variableRepository.findById(dto.getVariableId())
+                .orElseThrow(() -> new ResourceNotFoundException("Variable", "id", dto.getVariableId()));
         entity.setVariable(variable);
         entity.setMinLeaves(dto.getMinLeaves());
         entity.setMaxLeaves(dto.getMaxLeaves());
