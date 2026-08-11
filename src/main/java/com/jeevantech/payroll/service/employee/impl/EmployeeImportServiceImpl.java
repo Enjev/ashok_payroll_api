@@ -58,7 +58,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
         {"IFSC Code",        "Y", "Required. Format: 4 letters + 0 + 6 alphanumeric. E.g. SBIN0001234.", "SBIN0001234"},
         {"Bank Name",        "N", "Optional. Name of the bank.",                                   "State Bank of India"},
         {"Bank Branch Name", "N", "Optional. Name of the bank branch.",                            "Anna Nagar Branch"},
-        {"Account Type",     "N", "Optional. Select: Savings/Current",                             "Savings"},
+        {"Account Type",     "N", "Optional. Select: Savings/Current/Salary Account",                             "Savings"},
         {"KYC Type",         "N", "Optional. E.g. Aadhar/PAN/Passport",                           "Aadhar"},
         {"KYC Number",       "N", "Optional. The actual document number.",                         "1234 5678 9012"},
         {"Name in KYC",      "N", "Optional. Name as in KYC document.",                            "RAVI KUMAR SHARMA"},
@@ -72,7 +72,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
 
     private static final String[] GENDER_OPTIONS         = {"Male", "Female", "Other"};
     private static final String[] MARITAL_OPTIONS        = {"Single", "Married", "Divorced", "Widowed"};
-    private static final String[] ACCOUNT_TYPE_OPTIONS   = {"Savings", "Current"};
+    private static final String[] ACCOUNT_TYPE_OPTIONS   = {"Savings", "Current", "Salary Account"};
     private static final String[] KYC_TYPE_OPTIONS       = {"Aadhar", "PAN", "Passport", "Voter ID", "Driving Licence"};
     private static final String[] WEEK_DAY_OPTIONS       = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
     private static final String[] YES_NO_OPTIONS         = {"Yes", "No"};
@@ -244,7 +244,11 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
         try (XSSFWorkbook workbook = new XSSFWorkbook(file.getInputStream())) {
             XSSFSheet sheet = workbook.getSheet("Employee Data");
             if (sheet == null) {
-                throw new IllegalArgumentException("Invalid template: 'Employee Data' sheet not found. Please download the official template.");
+                if (workbook.getNumberOfSheets() > 0) {
+                    sheet = workbook.getSheetAt(0); // Fallback to the first sheet
+                } else {
+                    throw new IllegalArgumentException("Invalid template: No sheets found in the Excel file.");
+                }
             }
 
             // Start from row index 2 (0=note, 1=header, 2=sample → skip to 3)
@@ -326,7 +330,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                     errors.add("IFSC Code must be in format: 4 letters + 0 + 6 alphanumeric (e.g. SBIN0001234)");
 
                 if (!isBlank(dto.getAccountType()) && !isOneOf(dto.getAccountType(), ACCOUNT_TYPE_OPTIONS))
-                    errors.add("Account Type must be Savings or Current");
+                    errors.add("Account Type must be Savings, Current or Salary Account");
 
                 // ── Section 5: KYC duplicate check ───────────
                 if (!isBlank(dto.getKycNumber())) {
