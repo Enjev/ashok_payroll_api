@@ -42,7 +42,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
         {"Mother Tongue",    "N", "Optional. Text.",                                               "Tamil"},
         {"Blood Group",      "N", "Optional. E.g. A+, B-, O+",                                    "B+"},
         {"Mobile No",        "Y", "Required. 10 digits. Must start with 6, 7, 8 or 9.",           "9876543210"},
-        {"Email ID",         "Y", "Required. Valid email format. Must be unique.",                 "ravi@company.com"},
+        {"Email ID",         "N", "Optional. Valid email format. Must be unique.",                 "ravi@company.com"},
         {"Current Address",  "N", "Optional. Full residential address.",                           "123, Anna Nagar, Chennai"},
         {"Pincode",          "N", "Optional. Exactly 6 digits.",                                   "600040"},
         {"Date of Joining",  "Y", "Required. Format: DD-MM-YYYY. Cannot be a future date.",        "01-01-2024"},
@@ -251,6 +251,22 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 }
             }
 
+            // Pre-fetch existing employee IDs to solve N+1 query issue
+            Set<String> extractedEmpNos = new HashSet<>();
+            for (int i = 3; i <= sheet.getLastRowNum(); i++) {
+                Row row = sheet.getRow(i);
+                if (row == null || isRowEmpty(row)) continue;
+                String empNo = getCellValue(row, 0);
+                if (!isBlank(empNo)) {
+                    extractedEmpNos.add(empNo);
+                }
+            }
+            
+            Set<String> dbExistingEmpNos = new HashSet<>();
+            if (!extractedEmpNos.isEmpty()) {
+                dbExistingEmpNos = empMasterRepository.findExistingEmpNos(extractedEmpNos);
+            }
+
             // Start from row index 2 (0=note, 1=header, 2=sample → skip to 3)
             for (int i = 3; i <= sheet.getLastRowNum(); i++) {
                 Row row = sheet.getRow(i);
@@ -265,7 +281,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 } else {
                     if (seenEmpNos.contains(dto.getEmpNo())) {
                         errors.add("Employee ID is duplicated within this sheet");
-                    } else if (empMasterRepository.existsById(dto.getEmpNo())) {
+                    } else if (dbExistingEmpNos.contains(dto.getEmpNo())) {
                         errors.add("Employee ID already exists in the database");
                     } else {
                         seenEmpNos.add(dto.getEmpNo());
@@ -287,10 +303,11 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 else if (seenMobiles.contains(dto.getMobileNo())) errors.add("Mobile No is duplicated within this sheet");
                 else seenMobiles.add(dto.getMobileNo());
 
-                if (isBlank(dto.getEmailId()))           errors.add("Email ID is required");
-                else if (!EMAIL_PATTERN.matcher(dto.getEmailId()).matches()) errors.add("Email ID is not a valid email format");
-                else if (seenEmails.contains(dto.getEmailId().toLowerCase())) errors.add("Email ID is duplicated within this sheet");
-                else seenEmails.add(dto.getEmailId().toLowerCase());
+                if (!isBlank(dto.getEmailId())) {
+                    if (!EMAIL_PATTERN.matcher(dto.getEmailId()).matches()) errors.add("Email ID is not a valid email format");
+                    else if (seenEmails.contains(dto.getEmailId().toLowerCase())) errors.add("Email ID is duplicated within this sheet");
+                    else seenEmails.add(dto.getEmailId().toLowerCase());
+                }
 
                 if (!isBlank(dto.getPincode())) {
                     try {

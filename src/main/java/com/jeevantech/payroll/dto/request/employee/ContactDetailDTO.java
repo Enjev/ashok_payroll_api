@@ -47,8 +47,6 @@ public class ContactDetailDTO {
 
     private String resMobileNo;
 
-    /** Required for a complete (active) employee record. */
-    @NotBlank(groups = ValidationGroups.FullSave.class, message = "Email is required")
     @Email(
         groups = {ValidationGroups.DraftSave.class, ValidationGroups.FullSave.class},
         message = "Email should be valid"
