@@ -20,6 +20,7 @@ public class UserResponse {
     private Boolean canLogin;
     private LocalDateTime lastLoginAt;
     private Boolean forcePwChange;
+    private String employeePhotoId;
     private List<String> roles;
 }
 
