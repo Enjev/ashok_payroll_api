@@ -96,6 +96,7 @@ public class AuthService {
                                 .userId(userPrincipal.getUserId())
                                 .username(userPrincipal.getUsername())
                                 .empNo(userPrincipal.getEmpNo())
+                                .employeePhotoId(user.getEmployee() != null ? user.getEmployee().getPhoto() : null)
                                 .roles(roles)
                                 .build();
 
@@ -404,6 +405,7 @@ public class AuthService {
                                 .empNo(user.getEmployee().getEmpNo())
                                 .username(user.getUsername())
                                 .isActive(user.getIsActive())
+                                .employeePhotoId(user.getEmployee() != null ? user.getEmployee().getPhoto() : null)
                                 .lastLoginAt(user.getLastLoginAt())
                                 .forcePwChange(user.getForcePwChange())
                                 .roles(roles)

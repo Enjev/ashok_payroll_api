@@ -55,7 +55,7 @@ public class OvertimeController {
     }
 
     @PutMapping("/{overtimeId}/reject")
-    @PreAuthorize("hasAuthority('APPROVE_OVERTIME')")
+    @PreAuthorize("hasAuthority('OVERTIME:APPROVE')")
     @Operation(summary = "Reject OT", description = "Reject an overtime request")
     public ResponseEntity<ApiResponse<OvertimeResponse>> rejectOvertime(
             @Parameter(description = "Overtime ID") @PathVariable("overtimeId") Long overtimeId,
@@ -85,7 +85,7 @@ public class OvertimeController {
     }
 
     @GetMapping("/pending-approvals/{approverEmpNo}")
-    @PreAuthorize("hasAuthority('APPROVE_OVERTIME')")
+    @PreAuthorize("hasAuthority('OVERTIME:APPROVE')")
     @Operation(summary = "Get pending approvals", description = "Get pending overtime approvals for an approver")
     public ResponseEntity<ApiResponse<List<OvertimeResponse>>> getPendingApprovals(
             @Parameter(description = "Approver Employee Number") @PathVariable("approverEmpNo") String approverEmpNo) {
@@ -94,7 +94,7 @@ public class OvertimeController {
     }
 
     @GetMapping("/approvals/{approverEmpNo}")
-    @PreAuthorize("hasAuthority('APPROVE_OVERTIME')")
+    @PreAuthorize("hasAuthority('OVERTIME:APPROVE')")
     @Operation(summary = "Get all approvals", description = "Get all overtime approvals for an approver (history)")
     public ResponseEntity<ApiResponse<List<OvertimeResponse>>> getAllApprovals(
             @Parameter(description = "Approver Employee Number") @PathVariable("approverEmpNo") String approverEmpNo) {
