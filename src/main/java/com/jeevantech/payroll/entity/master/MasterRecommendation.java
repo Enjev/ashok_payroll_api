@@ -4,6 +4,8 @@ import com.jeevantech.payroll.entity.BaseAuditEntity;
 import jakarta.persistence.*;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
+import java.math.BigDecimal;
+
 
 @EqualsAndHashCode(callSuper = true)
 @Entity
@@ -24,4 +26,7 @@ public class MasterRecommendation extends BaseAuditEntity {
 
     @Column(name = "is_active", nullable = false, columnDefinition = "integer default 1")
     private Integer isActive = 1;
+
+    @Column(name = "amt_per_day", precision = 12, scale = 2)
+    private BigDecimal amtPerDay;
 }

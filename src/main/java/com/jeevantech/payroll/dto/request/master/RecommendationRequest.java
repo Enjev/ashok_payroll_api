@@ -1,9 +1,11 @@
 package com.jeevantech.payroll.dto.request.master;
 
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
+import java.math.BigDecimal;
 
 @Data
 public class RecommendationRequest {
@@ -18,4 +20,7 @@ public class RecommendationRequest {
     private String phoneNumber;
 
     private Boolean isActive;
+
+    @DecimalMin(value = "0.0", inclusive = true, message = "Amount per day must be 0 or greater")
+    private BigDecimal amtPerDay;
 }

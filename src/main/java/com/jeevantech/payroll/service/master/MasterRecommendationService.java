@@ -31,6 +31,7 @@ public class MasterRecommendationService {
         recommendation.setName(request.getName());
         recommendation.setPhoneNumber(request.getPhoneNumber());
         recommendation.setIsActive(request.getIsActive() == null || request.getIsActive() ? 1 : 0);
+        recommendation.setAmtPerDay(request.getAmtPerDay());
 
         try {
             return RecommendationResponse.fromEntity(repository.save(recommendation));
@@ -52,6 +53,7 @@ public class MasterRecommendationService {
         recommendation.setName(request.getName());
         recommendation.setPhoneNumber(request.getPhoneNumber());
         recommendation.setIsActive(request.getIsActive() == null || request.getIsActive() ? 1 : 0);
+        recommendation.setAmtPerDay(request.getAmtPerDay());
 
         try {
             return RecommendationResponse.fromEntity(repository.save(recommendation));
