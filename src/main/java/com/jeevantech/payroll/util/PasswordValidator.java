@@ -12,7 +12,7 @@ public class PasswordValidator {
     private static final Pattern UPPERCASE_PATTERN = Pattern.compile("[A-Z]");
     private static final Pattern LOWERCASE_PATTERN = Pattern.compile("[a-z]");
     private static final Pattern DIGIT_PATTERN = Pattern.compile("[0-9]");
-    private static final Pattern SPECIAL_CHAR_PATTERN = Pattern.compile("[@$!%*?&]");
+    private static final Pattern SPECIAL_CHAR_PATTERN = Pattern.compile("[^A-Za-z0-9]");
 
     public void validatePassword(String password) {
         if (password == null || password.length() < MIN_LENGTH) {
@@ -32,7 +32,7 @@ public class PasswordValidator {
         }
 
         if (!SPECIAL_CHAR_PATTERN.matcher(password).find()) {
-            throw new InvalidPasswordException("Password must contain at least one special character (@$!%*?&)");
+            throw new InvalidPasswordException("Password must contain at least one special character");
         }
     }
 }

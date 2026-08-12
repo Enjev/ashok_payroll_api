@@ -77,9 +77,12 @@ public class MasterRecommendationController {
     }
 
     @GetMapping("/active")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all active Recommendations")
     public ResponseEntity<ApiResponse<List<RecommendationResponse>>> getActiveRecommendations() {
-        return ResponseEntity.ok(ApiResponse.success(service.getActiveRecommendations()));
+        return ResponseEntity.ok()
+                .header("Cache-Control", "no-cache, no-store, must-revalidate")
+                .header("Pragma", "no-cache")
+                .header("Expires", "0")
+                .body(ApiResponse.success(service.getActiveRecommendations()));
     }
 }
