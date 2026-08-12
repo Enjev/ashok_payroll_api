@@ -182,6 +182,9 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
         @Query("SELECT COUNT(e) > 0 FROM EmpMaster e WHERE e.empNo = :empNo")
         boolean existsByEmpNo(@Param("empNo") String empNo);
 
+        @Query("SELECT e.empNo FROM EmpMaster e WHERE e.empNo IN :empNos")
+        java.util.Set<String> findExistingEmpNos(@Param("empNos") java.util.Set<String> empNos);
+
         /**
          * Check if an employee with the same first name, last name, middle name, and date of birth already exists.
          * Middle name is treated as a distinct value — null only matches null, a non-null only matches the same value.

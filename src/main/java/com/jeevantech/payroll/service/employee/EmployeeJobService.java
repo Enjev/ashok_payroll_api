@@ -126,6 +126,10 @@ public class EmployeeJobService {
             MasterBranch branch = branchRepository.findById(dto.getBranchId())
                     .orElseThrow(() -> new ResourceNotFoundException("Branch", "id", dto.getBranchId()));
             job.setBranch(branch);
+        } else if (dto.getBranch() != null) {
+            MasterBranch branch = branchRepository.findByBranchNameIgnoreCase(dto.getBranch())
+                    .orElseThrow(() -> new ResourceNotFoundException("Branch", "name", dto.getBranch()));
+            job.setBranch(branch);
         }
 
         // Handle salary category (blocked when an open salary assignment exists — use salary module)
