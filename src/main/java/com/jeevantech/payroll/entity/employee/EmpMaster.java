@@ -88,6 +88,9 @@ private String familyPhoto; // GCS URL
     private MasterCommonLookup motherTongue;
 
     // One-to-One relationships (not audited - they have their own audit)
+    @Column(name = "recommendation_id")
+    private Integer recommendationId;
+
     @NotAudited
     @OneToOne(mappedBy = "employee", cascade = CascadeType.ALL, orphanRemoval = true)
     private EmpFitnessDetail fitnessDetail;

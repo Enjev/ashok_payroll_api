@@ -55,6 +55,7 @@ public class EmployeeService {
     private final EmpFamilyDetailRepository empFamilyDetailRepository;
     private final MasterCommonLookupRepository lookupRepository;
     private final MasterBankBranchRepository bankBranchRepository;
+    private final MasterRecommendationRepository recommendationRepository;
 
     // Specialized services
     private final EmployeeContactService contactService;
@@ -1106,6 +1107,12 @@ public class EmployeeService {
             response.setNationality(employee.getNationality().getLookupValue());
             response.setNationalityId(employee.getNationality().getLookupId());
         }
+
+        if (employee.getRecommendationId() != null) {
+            response.setRecommendationId(employee.getRecommendationId());
+            recommendationRepository.findById(employee.getRecommendationId())
+                .ifPresent(rec -> response.setRecommendation(rec.getName()));
+        }
         if (employee.getMotherTongue() != null) {
             response.setMotherTongue(employee.getMotherTongue().getLookupValue());
             response.setMotherTongueId(employee.getMotherTongue().getLookupId());
@@ -1251,6 +1258,9 @@ public class EmployeeService {
                 .genderId(null) // Not stored in entity as ID
                 .maritalStatusId(null) // Not stored in entity as ID
                 .nationalityId(employee.getNationality() != null ? employee.getNationality().getLookupId() : null)
+                .recommendationId(employee.getRecommendationId())
+                .recommendation(employee.getRecommendationId() != null ? 
+                    recommendationRepository.findById(employee.getRecommendationId()).map(com.jeevantech.payroll.entity.master.MasterRecommendation::getName).orElse(null) : null)
                 .motherTongueId(employee.getMotherTongue() != null ? employee.getMotherTongue().getLookupId() : null)
                 .isUser(employee.getUserId() != null)
                 .userId(employee.getUserId())

@@ -49,6 +49,8 @@ public class ViewEmployeeResponse {
         private Integer maritalStatusId;
         private Integer nationalityId;
         private Integer motherTongueId;
+        private Integer recommendationId;
+        private String recommendation;
 
         // User account information
         private Boolean isUser;
