@@ -57,4 +57,7 @@ public class EmployeeResponse {
     private Boolean isUser;
     private Integer userId;
     private List<Integer> roleIds;
+
+    private Integer recommendationId;
+    private String recommendation;
 }
