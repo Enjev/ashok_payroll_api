@@ -79,6 +79,9 @@ public class CreateEmployeeRequest {
     private Integer motherTongueId;
     private String motherTongue;
 
+    private Integer recommendationId;
+    private String recommendation;
+
     private String bloodGroup;
 
     @Valid

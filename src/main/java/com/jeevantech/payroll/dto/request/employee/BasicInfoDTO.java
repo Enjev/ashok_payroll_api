@@ -43,6 +43,9 @@ public class BasicInfoDTO {
     private Integer motherTongueId;
     private String motherTongue;
 
+    private Integer recommendationId;
+    private String recommendation;
+
     private Boolean isUser;
     private List<Integer> roleIds;
 
