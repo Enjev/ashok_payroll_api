@@ -32,6 +32,8 @@ public interface MasterBranchRepository extends JpaRepository<MasterBranch, Inte
 
     List<MasterBranch> findByBranchNameContainingIgnoreCase(String branchName);
     
+    Optional<MasterBranch> findByBranchNameIgnoreCase(String branchName);
+    
     @Query("SELECT b FROM MasterBranch b LEFT JOIN FETCH b.company c WHERE " +
            "(:searchTerm IS NULL OR :searchTerm = '' OR " +
            "LOWER(b.branchName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +

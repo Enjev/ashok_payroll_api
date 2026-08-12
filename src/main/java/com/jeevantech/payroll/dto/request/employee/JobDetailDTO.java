@@ -57,6 +57,7 @@ public class JobDetailDTO {
     private Integer weekOffDayId;
 
     private Integer branchId;      // FK to master_branch (TAMS integration)
+    private String branch;         // Alternative to branchId
 
     private BigDecimal ctc;
     private BigDecimal basicSalary;

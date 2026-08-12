@@ -35,8 +35,7 @@ public class ContactDetailDTO {
     @Builder.Default
     private Boolean isPrimary = false;
 
-    /** Required for a complete (active) employee record. */
-    @NotBlank(groups = ValidationGroups.FullSave.class, message = "Mobile number is required")
+    /** Optional for a complete (active) employee record. */
     /** Format check also applied on draft saves so partial data is still well-formed. */
     @Pattern(
         regexp = "^[6-9][0-9]{9}$",
@@ -47,6 +46,7 @@ public class ContactDetailDTO {
 
     private String resMobileNo;
 
+    /** Optional for a complete (active) employee record. */
     @Email(
         groups = {ValidationGroups.DraftSave.class, ValidationGroups.FullSave.class},
         message = "Email should be valid"
