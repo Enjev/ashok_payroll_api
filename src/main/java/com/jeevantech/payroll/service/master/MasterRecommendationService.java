@@ -14,6 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
+// import org.springframework.cache.annotation.Cacheable;
+// import org.springframework.cache.annotation.CacheEvict;
+// import com.jeevantech.payroll.config.CacheConfig;
 
 @Service
 @RequiredArgsConstructor
@@ -22,6 +25,7 @@ public class MasterRecommendationService {
     private final MasterRecommendationRepository repository;
 
     @Transactional
+    // @CacheEvict(value = CacheConfig.CACHE_RECOMMENDATIONS, allEntries = true)
     public RecommendationResponse createRecommendation(RecommendationRequest request) {
         if (repository.existsByNameIgnoreCase(request.getName())) {
             throw new IllegalArgumentException("Recommendation with this name already exists");
@@ -41,6 +45,7 @@ public class MasterRecommendationService {
     }
 
     @Transactional
+    // @CacheEvict(value = CacheConfig.CACHE_RECOMMENDATIONS, allEntries = true)
     public RecommendationResponse updateRecommendation(Integer id, RecommendationRequest request) {
         MasterRecommendation recommendation = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Recommendation not found"));
@@ -76,6 +81,7 @@ public class MasterRecommendationService {
     }
 
     @Transactional(readOnly = true)
+    // @Cacheable(value = CacheConfig.CACHE_RECOMMENDATIONS, key = "'active'")
     public List<RecommendationResponse> getActiveRecommendations() {
         return repository.findAllActive().stream()
                 .map(RecommendationResponse::fromEntity)
@@ -83,6 +89,7 @@ public class MasterRecommendationService {
     }
 
     @Transactional
+    // @CacheEvict(value = CacheConfig.CACHE_RECOMMENDATIONS, allEntries = true)
     public void deleteRecommendation(Integer id) {
         MasterRecommendation recommendation = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Recommendation not found"));
