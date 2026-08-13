@@ -45,6 +45,9 @@ public class AttendanceDevice extends BaseAuditEntity {
     @Column(name = "android_device_id", length = 255)
     private String androidDeviceId;
 
+    @Column(name = "essl_serial", length = 100)
+    private String esslSerial; // eSSL biometric device serial number for sync agent mapping
+
     @Column(name = "is_active", nullable = false)
     @Builder.Default
     private Boolean isActive = true;

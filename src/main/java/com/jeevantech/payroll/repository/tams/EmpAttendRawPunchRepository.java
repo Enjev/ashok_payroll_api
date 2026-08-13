@@ -34,5 +34,11 @@ public interface EmpAttendRawPunchRepository extends JpaRepository<EmpAttendRawP
     List<EmpAttendRawPunch> findByBranchAndDate(@Param("branchId") Integer branchId, @Param("date") LocalDate date);
 
     List<EmpAttendRawPunch> findByDailySummarySummaryId(Long summaryId);
+
+    /**
+     * Duplicate protection: returns true if an identical punch already exists.
+     * Used by the eSSL sync agent endpoint to skip already-imported punches.
+     */
+    boolean existsByEmployee_EmpNoAndPunchTime(String empNo, java.time.LocalDateTime punchTime);
 }
 
