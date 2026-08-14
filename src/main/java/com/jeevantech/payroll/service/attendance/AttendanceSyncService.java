@@ -171,9 +171,17 @@ public class AttendanceSyncService {
         }
 
         // 2. Resolve employee code → EmpMaster
-        EmpMaster employee = empMasterRepository.findById(punch.getEmployeeCode())
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "Employee not found: " + punch.getEmployeeCode()));
+        Optional<EmpMaster> employeeOpt = empMasterRepository.findById(punch.getEmployeeCode());
+        if (employeeOpt.isEmpty()) {
+            // Employee not yet imported into payroll — log and skip, do NOT throw.
+            // Throwing causes the agent to retry this batch endlessly, since the punch
+            // will never succeed until the employee is added.
+            log.warn("SYNC: Employee '{}' not found in payroll system — punch skipped (device={}, time={}). " +
+                            "Import the employee into payroll to start recording their punches.",
+                    punch.getEmployeeCode(), punch.getDeviceSerial(), punch.getPunchTime());
+            throw new DuplicatePunchException(); // reuse skip-silently path
+        }
+        EmpMaster employee = employeeOpt.get();
 
         // 3. Duplicate check — composite key: emp + device + punchTime (§2.4 of procedure doc)
         //    The device_id stored in the DB is "eSSL-<serial>" (set below in PunchRequest).
