@@ -36,6 +36,7 @@ public class SecurityConfig {
     private final JwtAuthenticationEntryPoint unauthorizedHandler;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final InternalApiKeyFilter internalApiKeyFilter;
+    private final com.jeevantech.payroll.filter.SyncAgentAuthFilter syncAgentAuthFilter;
 
     @Value("${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:4200,http://localhost:8081,http://localhost:8082,http://localhost:8083}")
     private String corsAllowedOrigins;
@@ -118,6 +119,9 @@ public class SecurityConfig {
         http.addFilterBefore(jwtAuthenticationFilter,
         UsernamePasswordAuthenticationFilter.class);
         http.addFilterBefore(internalApiKeyFilter,
+        JwtAuthenticationFilter.class);
+        // Sync agent filter runs before JWT — handles its own path
+        http.addFilterBefore(syncAgentAuthFilter,
         JwtAuthenticationFilter.class);
 
         return http.build();

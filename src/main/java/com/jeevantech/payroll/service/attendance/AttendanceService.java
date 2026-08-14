@@ -141,6 +141,7 @@ public class AttendanceService {
                 .punchDirection(request.getPunchDirection())
                 .deviceId(request.getDeviceId())
                 .punchLocation(request.getPunchLocation())
+                .punchSource(request.getPunchSource() != null ? request.getPunchSource() : "MANUAL")
                 .dailySummary(summary)
                 .build();
 

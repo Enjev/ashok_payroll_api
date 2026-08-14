@@ -62,6 +62,12 @@ app:
     region: ${APP_STORAGE_REGION:us-east-1}
     public-url-prefix: ${APP_STORAGE_PUBLIC_URL_PREFIX}
 
+# eSSL Sync Agent — pre-shared secret used by the Windows sync agent
+sync:
+  agent:
+    api-key: ${SYNC_AGENT_API_KEY:}  # Set this env var in production; leave blank to disable sync endpoint
+
+
 management:
   endpoints:
     web:

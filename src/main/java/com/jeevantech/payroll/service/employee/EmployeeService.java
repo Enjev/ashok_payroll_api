@@ -1262,6 +1262,8 @@ public class EmployeeService {
                 .recommendation(employee.getRecommendationId() != null ? 
                     recommendationRepository.findById(employee.getRecommendationId()).map(com.jeevantech.payroll.entity.master.MasterRecommendation::getName).orElse(null) : null)
                 .motherTongueId(employee.getMotherTongue() != null ? employee.getMotherTongue().getLookupId() : null)
+                .religionId(employee.getReligionLookup() != null ? employee.getReligionLookup().getLookupId() : null)
+                .religion(employee.getReligionLookup() != null ? employee.getReligionLookup().getLookupValue() : null)
                 .isUser(employee.getUserId() != null)
                 .userId(employee.getUserId())
                 .roleIds(employeeRoleIds)
@@ -1273,7 +1275,7 @@ public class EmployeeService {
                     .ifPresent(l -> basic.setGenderId(l.getLookupId()));
         }
         if (employee.getMaritalStatus() != null) {
-            lookupRepository.findByCategoryCodeAndLookupValue("MARITAL", employee.getMaritalStatus())
+            lookupRepository.findByCategoryCodeAndLookupValue("MARITAL_STATUS", employee.getMaritalStatus())
                     .ifPresent(l -> basic.setMaritalStatusId(l.getLookupId()));
         }
 
