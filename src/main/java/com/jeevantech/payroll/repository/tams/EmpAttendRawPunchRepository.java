@@ -36,9 +36,17 @@ public interface EmpAttendRawPunchRepository extends JpaRepository<EmpAttendRawP
     List<EmpAttendRawPunch> findByDailySummarySummaryId(Long summaryId);
 
     /**
-     * Duplicate protection: returns true if an identical punch already exists.
-     * Used by the eSSL sync agent endpoint to skip already-imported punches.
+     * Duplicate protection (legacy): checks emp + punchTime only.
+     * Retained for backward compatibility with manual punch recording.
      */
     boolean existsByEmployee_EmpNoAndPunchTime(String empNo, java.time.LocalDateTime punchTime);
+
+    /**
+     * Duplicate protection (eSSL sync): checks emp + device + punchTime.
+     * Matches the unique punch identity defined in attendance-sync-procedure.md:
+     *   "combine employee code + device serial number + punch time into one unique string."
+     * Device serial is stored in the device_id column (prefixed with "eSSL-" by the sync service).
+     */
+    boolean existsByEmployee_EmpNoAndDeviceIdAndPunchTime(String empNo, String deviceId, java.time.LocalDateTime punchTime);
 }
 

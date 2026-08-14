@@ -23,6 +23,9 @@ import java.util.List;
 @Schema(description = "Batch sync request from the eSSL attendance sync agent")
 public class EsslSyncRequest {
 
+    @Schema(description = "Optional identifier for the sync agent instance (useful for multi-site deployments)", example = "AGENT-HO-01")
+    private String agentId;
+
     @NotEmpty(message = "Punches list must not be empty")
     @Valid
     @Schema(description = "List of raw punches from eSSL biometric device")

@@ -3,6 +3,7 @@ package com.jeevantech.payroll.controller.attendance;
 import com.jeevantech.payroll.dto.request.tams.EsslSyncRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.tams.EsslSyncResult;
+import com.jeevantech.payroll.dto.response.tams.EsslSyncStatusResponse;
 import com.jeevantech.payroll.service.attendance.AttendanceSyncService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -75,5 +76,29 @@ public class AttendanceSyncController {
     )
     public ResponseEntity<ApiResponse<String>> health() {
         return ResponseEntity.ok(ApiResponse.success("Sync endpoint is healthy", "OK"));
+    }
+
+    /**
+     * Monitoring status endpoint — Section 5 of attendance-sync-procedure.md.
+     *
+     * Returns:
+     * - Last successful/failed run time and outcome
+     * - Record counts (received / accepted / duplicates / errors)
+     * - Last 20 sync runs for history
+     * - Overall watermark (latest punch time seen across all runs)
+     *
+     * Auth: same X-Sync-Agent-Key as the sync endpoint (SYNC_AGENT authority).
+     * Also accessible by ATTENDANCE:ADMIN users so HR can check health from the dashboard.
+     */
+    @GetMapping("/status")
+    @PreAuthorize("hasAnyAuthority('SYNC_AGENT', 'ATTENDANCE:ADMIN')")
+    @Operation(
+            summary = "Sync status / monitoring page",
+            description = "Returns the last sync run result and a history of the 20 most recent batches. " +
+                    "Covers the monitoring requirements from §5 of attendance-sync-procedure.md."
+    )
+    public ResponseEntity<ApiResponse<EsslSyncStatusResponse>> status() {
+        EsslSyncStatusResponse statusResponse = attendanceSyncService.getSyncStatus();
+        return ResponseEntity.ok(ApiResponse.success("Sync status retrieved", statusResponse));
     }
 }
