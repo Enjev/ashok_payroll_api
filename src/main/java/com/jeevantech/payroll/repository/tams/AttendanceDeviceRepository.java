@@ -25,4 +25,6 @@ public interface AttendanceDeviceRepository extends JpaRepository<AttendanceDevi
     Page<AttendanceDevice> findByIsActiveTrue(Pageable pageable);
 
     Page<AttendanceDevice> findAll(Pageable pageable);
+
+    Optional<AttendanceDevice> findByEsslSerial(String esslSerial);
 }

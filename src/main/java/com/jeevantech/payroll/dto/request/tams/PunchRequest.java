@@ -42,5 +42,9 @@ public class PunchRequest {
     @Size(max = 255, message = "Punch location must not exceed 255 characters")
     @Schema(description = "Punch location", example = "Main Entrance")
     private String punchLocation;
+
+    @Schema(description = "Punch source: MANUAL, FACE, DEVICE, or ESSL. Defaults to MANUAL.", example = "ESSL",
+            allowableValues = {"MANUAL", "FACE", "DEVICE", "ESSL"})
+    private String punchSource;
 }
 
