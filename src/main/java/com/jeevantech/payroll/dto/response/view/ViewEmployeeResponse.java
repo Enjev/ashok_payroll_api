@@ -50,7 +50,9 @@ public class ViewEmployeeResponse {
         private Integer nationalityId;
         private Integer motherTongueId;
         private Integer recommendationId;
+        private Integer religionId;
         private String recommendation;
+        private String religion;
 
         // User account information
         private Boolean isUser;
