@@ -23,6 +23,7 @@ public class UserPrincipal implements UserDetails {
     private String empNo;
     private boolean isActive;
     private boolean canLogin;
+    private Integer sessionVersion;
     private Collection<? extends GrantedAuthority> authorities;
 
     public static UserPrincipal create(AuthUser user) {
@@ -55,6 +56,7 @@ public class UserPrincipal implements UserDetails {
                 user.getEmployee().getEmpNo(),
                 user.getIsActive(),
                 user.getCanLogin() != null ? user.getCanLogin() : false,
+                user.getSessionVersion() != null ? user.getSessionVersion() : 1,
                 authorities);
     }
 
