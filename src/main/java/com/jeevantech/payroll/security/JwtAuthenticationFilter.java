@@ -1,11 +1,13 @@
 package com.jeevantech.payroll.security;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -15,29 +17,68 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.Map;
+import java.util.Objects;
 
+/**
+ * JWT Authentication Filter — runs once per request.
+ *
+ * Validation order:
+ *   1. JWT signature & expiry   (tokenProvider.validateToken)
+ *   2. Session version           (tokenVersion must match DB value)
+ *   3. Load UserDetails & set SecurityContext
+ *
+ * If the session version mismatches, the filter writes a structured JSON 401
+ * with error code SESSION_INVALIDATED and short-circuits the filter chain.
+ * The frontend Axios interceptor detects this code and forces a logout redirect.
+ */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
-    private final JwtTokenProvider tokenProvider;
-    private final CustomUserDetailsService userDetailsService;
+    private final JwtTokenProvider          tokenProvider;
+    private final CustomUserDetailsService  userDetailsService;
+    private final SessionVersionCacheService sessionVersionCache;
 
     @Override
-    protected void doFilterInternal(HttpServletRequest request, 
-                                    HttpServletResponse response, 
-                                    FilterChain filterChain) throws ServletException, IOException {
+    protected void doFilterInternal(HttpServletRequest  request,
+                                    HttpServletResponse response,
+                                    FilterChain         filterChain) throws ServletException, IOException {
         try {
             String jwt = getJwtFromRequest(request);
 
             if (StringUtils.hasText(jwt) && tokenProvider.validateToken(jwt)) {
-                String username = tokenProvider.getUsernameFromToken(jwt);
+
+                // ── Step 1: Extract userId from the token ──────────────────
+                Long userId = tokenProvider.getUserIdFromToken(jwt);
+
+                // ── Step 2: Session Version Guard ──────────────────────────
+                // Device tokens (kiosk) are exempt — they use a separate auth path
+                // and do not participate in the single-session policy.
+                if (!tokenProvider.isDeviceToken(jwt)) {
+                    Integer tokenVersion = tokenProvider.getSessionVersionFromToken(jwt);
+                    Integer dbVersion    = sessionVersionCache.getSessionVersion(Math.toIntExact(userId));
+
+                    if (!Objects.equals(tokenVersion, dbVersion)) {
+                        log.warn("SESSION_INVALIDATED — version mismatch for userId={}. " +
+                                 "Token version={}, DB version={}",
+                                 userId, tokenVersion, dbVersion);
+                        writeSessionInvalidatedResponse(response);
+                        return; // Short-circuit: do NOT continue filter chain
+                    }
+                }
+                // ───────────────────────────────────────────────────────────
+
+                // ── Step 3: Load user and set SecurityContext ───────────────
+                String      username    = tokenProvider.getUsernameFromToken(jwt);
                 UserDetails userDetails = userDetailsService.loadUserByUsername(username);
-                
-                UsernamePasswordAuthenticationToken authentication = 
-                        new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
-                authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+
+                UsernamePasswordAuthenticationToken authentication =
+                        new UsernamePasswordAuthenticationToken(
+                                userDetails, null, userDetails.getAuthorities());
+                authentication.setDetails(
+                        new WebAuthenticationDetailsSource().buildDetails(request));
 
                 SecurityContextHolder.getContext().setAuthentication(authentication);
                 log.debug("Set authentication for user: {}", username);
@@ -49,6 +90,24 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
+    /**
+     * Writes a structured JSON 401 response that the frontend can distinguish
+     * from a generic 401 (e.g. missing token).
+     * The error code SESSION_INVALIDATED is matched in api.client.ts.
+     */
+    private void writeSessionInvalidatedResponse(HttpServletResponse response) throws IOException {
+        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
+
+        Map<String, String> body = Map.of(
+            "error",   "SESSION_INVALIDATED",
+            "message", "Your session has been terminated because your account signed in on another device. Please log in again."
+        );
+
+        new ObjectMapper().writeValue(response.getWriter(), body);
+    }
+
     private String getJwtFromRequest(HttpServletRequest request) {
         String bearerToken = request.getHeader("Authorization");
         if (StringUtils.hasText(bearerToken) && bearerToken.startsWith("Bearer ")) {
@@ -57,4 +116,3 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         return null;
     }
 }
-

@@ -33,7 +33,7 @@ public class RoleController {
     private final RoleService roleService;
 
     @GetMapping("/roles")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all roles", description = "Retrieve all roles")
     public ResponseEntity<ApiResponse<List<RoleResponse>>> getAllRoles() {
         List<RoleResponse> roles = roleService.getAllRoles();
@@ -41,7 +41,7 @@ public class RoleController {
     }
 
     @GetMapping("/roles/{roleId}")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get role by ID", description = "Retrieve a specific role with its permissions")
     public ResponseEntity<ApiResponse<RoleResponse>> getRoleById(
             @Parameter(description = "Role ID") @PathVariable Integer roleId) {
@@ -50,7 +50,7 @@ public class RoleController {
     }
 
     @PostMapping("/roles")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:CREATE')")
     @Operation(summary = "Create role", description = "Create a new role")
     public ResponseEntity<ApiResponse<RoleResponse>> createRole(
             @Valid @RequestBody RoleRequest request) {
@@ -60,7 +60,7 @@ public class RoleController {
     }
 
     @PutMapping("/roles/{roleId}")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:UPDATE')")
     @Operation(summary = "Update role", description = "Update an existing role")
     public ResponseEntity<ApiResponse<RoleResponse>> updateRole(
             @Parameter(description = "Role ID") @PathVariable Integer roleId,
@@ -71,7 +71,7 @@ public class RoleController {
     }
 
     @DeleteMapping("/roles/{roleId}")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:DELETE')")
     @Operation(summary = "Delete role", description = "Delete a role")
     public ResponseEntity<ApiResponse<Void>> deleteRole(
             @Parameter(description = "Role ID") @PathVariable Integer roleId) {
@@ -80,7 +80,7 @@ public class RoleController {
     }
 
     @GetMapping("/roles/search")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Roles", description = "Search roles with pagination")
     public ResponseEntity<ApiResponse<Map<String, Object>>> searchRoles(
             @Parameter(description = "Search term for role code or name") @RequestParam(required = false) String searchTerm,
@@ -110,7 +110,7 @@ public class RoleController {
     // ===== Role Permission Management =====
 
     @GetMapping("/roles/{roleId}/permissions")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get permissions for a role", description = "Retrieve all permissions assigned to a specific role")
     public ResponseEntity<ApiResponse<List<PermissionResponse>>> getPermissionsForRole(
             @Parameter(description = "Role ID") @PathVariable Integer roleId) {
@@ -119,7 +119,7 @@ public class RoleController {
     }
 
     @PutMapping("/roles/{roleId}/permissions/{permId}")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:UPDATE')")
     @Operation(summary = "Update role permission", description = "Grant or revoke a permission for a role")
     public ResponseEntity<ApiResponse<Void>> updateRolePermission(
             @Parameter(description = "Role ID") @PathVariable Integer roleId,
@@ -131,7 +131,7 @@ public class RoleController {
     }
 
     @PostMapping("/roles/{roleId}/permissions")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:CREATE')")
     @Operation(summary = "Assign permissions to role", description = "Assign one or more permissions to a role")
     public ResponseEntity<ApiResponse<Void>> assignPermissionsToRole(
             @Parameter(description = "Role ID") @PathVariable Integer roleId,
@@ -193,7 +193,7 @@ public class RoleController {
     }
 
     @PostMapping("/updateRolePermission")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:CREATE')")
     @Operation(summary = "Update role permission (Legacy)", description = "Legacy endpoint for granting or revoking a permission for a role")
     public ResponseEntity<Map<String, Object>> updateRolePermissionLegacy(
             @Valid @RequestBody UpdateRolePermissionRequest request) {

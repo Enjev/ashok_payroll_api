@@ -51,6 +51,7 @@ public class AuthService {
         private final PasswordValidator passwordValidator;
         private final com.jeevantech.payroll.security.CustomUserDetailsService userDetailsService;
         private final EmailService emailService;
+        private final com.jeevantech.payroll.security.SessionVersionCacheService sessionVersionCache;
 
         @Value("${app.jwt.expiration-ms}")
         private long jwtExpirationMs;
@@ -72,18 +73,34 @@ public class AuthService {
 
                 UserPrincipal userPrincipal = (UserPrincipal) authentication.getPrincipal();
 
-                // Generate access and refresh tokens
-                String accessToken = tokenProvider.generateToken(authentication);
-                String refreshToken = tokenProvider.generateRefreshToken(
-                                userPrincipal.getUsername(),
-                                userPrincipal.getUserId().longValue());
-
-                // Update last login time
+                // ── Session Version Rotation ───────────────────────────────────
+                // Increment the version on the entity. This ensures the L1 cache 
+                // is updated and the version is saved along with lastLoginAt.
                 AuthUser user = userRepository.findById(userPrincipal.getUserId())
                                 .orElseThrow(() -> new ResourceNotFoundException("User", "id",
                                                 userPrincipal.getUserId()));
+                
+                int newSessionVersion = (user.getSessionVersion() != null ? user.getSessionVersion() : 0) + 1;
+                user.setSessionVersion(newSessionVersion);
                 user.setLastLoginAt(LocalDateTime.now());
                 userRepository.save(user);
+
+                // Evict the stale cache entry so the next filter validation
+                // immediately reads the new version from DB.
+                sessionVersionCache.evictForUser(userPrincipal.getUserId());
+                // ──────────────────────────────────────────────────────────────
+
+                // Generate access and refresh tokens — both carry the new version
+                String accessToken = tokenProvider.generateAccessToken(
+                                userPrincipal.getUsername(),
+                                userPrincipal.getUserId().longValue(),
+                                userPrincipal.getEmpNo(),
+                                authentication,
+                                newSessionVersion);
+                String refreshToken = tokenProvider.generateRefreshToken(
+                                userPrincipal.getUsername(),
+                                userPrincipal.getUserId().longValue(),
+                                newSessionVersion);
 
                 // Get roles
                 List<String> roles = authentication.getAuthorities().stream()
@@ -105,8 +122,7 @@ public class AuthService {
                                 .refreshToken(refreshToken)
                                 .tokenType("Bearer")
                                 .expiresIn(tokenProvider.getAccessTokenExpirationMs() / 1000) // Convert to seconds
-                                .refreshExpiresIn(tokenProvider.getRefreshTokenExpirationMs() / 1000) // Convert to
-                                                                                                      // seconds
+                                .refreshExpiresIn(tokenProvider.getRefreshTokenExpirationMs() / 1000)
                                 .user(userInfo)
                                 .build();
         }
@@ -322,7 +338,7 @@ public class AuthService {
         public com.jeevantech.payroll.dto.response.auth.TokenRefreshResponse refreshToken(String refreshToken) {
                 log.info("Token refresh attempt");
 
-                // Validate refresh token
+                // Validate refresh token signature and expiry
                 if (!tokenProvider.validateToken(refreshToken) || !tokenProvider.validateRefreshToken(refreshToken)) {
                         throw new InvalidCredentialsException("Invalid or expired refresh token");
                 }
@@ -330,6 +346,18 @@ public class AuthService {
                 // Extract user information from refresh token
                 String username = tokenProvider.getUsernameFromToken(refreshToken);
                 Long userId = tokenProvider.getUserIdFromToken(refreshToken);
+
+                // ── Session Version Check on Refresh ──────────────────────────
+                // Reject the refresh if the version in the token no longer matches
+                // the DB version (i.e. user logged in on another device since this token was issued)
+                Integer tokenVersion = tokenProvider.getSessionVersionFromToken(refreshToken);
+                Integer dbVersion = userRepository.findSessionVersionByUserId(Math.toIntExact(userId)).orElse(null);
+
+                if (tokenVersion == null || !tokenVersion.equals(dbVersion)) {
+                        log.warn("Refresh token rejected due to session version mismatch for userId={}", userId);
+                        throw new InvalidCredentialsException("SESSION_INVALIDATED");
+                }
+                // ──────────────────────────────────────────────────────────────
 
                 // Load user details
                 AuthUser user = userRepository.findByUsername(username)
@@ -348,9 +376,14 @@ public class AuthService {
                                 null,
                                 userPrincipal.getAuthorities());
 
-                // Generate new tokens
-                String newAccessToken = tokenProvider.generateToken(authentication);
-                String newRefreshToken = tokenProvider.generateRefreshToken(username, userId);
+                // Issue new tokens carrying the same (still-valid) session version
+                String newAccessToken = tokenProvider.generateAccessToken(
+                                userPrincipal.getUsername(),
+                                userPrincipal.getUserId().longValue(),
+                                userPrincipal.getEmpNo(),
+                                authentication,
+                                dbVersion);
+                String newRefreshToken = tokenProvider.generateRefreshToken(username, userId, dbVersion);
 
                 return com.jeevantech.payroll.dto.response.auth.TokenRefreshResponse.builder()
                                 .accessToken(newAccessToken)
