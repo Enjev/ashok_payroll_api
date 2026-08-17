@@ -1,0 +1,124 @@
+package com.jeevantech.payroll.service.employee;
+
+import com.jeevantech.payroll.dto.response.employee.MachineAssignmentResponse;
+import com.jeevantech.payroll.entity.employee.EmpMachineAssignment;
+import com.jeevantech.payroll.entity.employee.EmpJobDetail;
+import com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment;
+import com.jeevantech.payroll.repository.employee.EmpMachineAssignmentRepository;
+import com.jeevantech.payroll.repository.employee.EmpWorkGradeAssignmentRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class PerformanceDashboardService {
+
+    private final EmpMachineAssignmentRepository assignmentRepository;
+    private final EmpWorkGradeAssignmentRepository gradeAssignmentRepository;
+
+    @Transactional(readOnly = true)
+    public List<MachineAssignmentResponse> getDashboardDataByRange(
+            LocalDate startDate, LocalDate endDate, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
+
+        // 1. Fetch completed assignments for the date range
+        List<EmpMachineAssignment> assignments = assignmentRepository.findCompletedAssignmentsBetween(startDate, endDate);
+
+        // 2. Extract unique employee numbers
+        List<String> empNos = assignments.stream()
+                .map(EmpMachineAssignment::getEmpNo)
+                .distinct()
+                .collect(Collectors.toList());
+
+        // 3. Fetch active grade assignments for these employees
+        List<EmpWorkGradeAssignment> gradeAssignments = gradeAssignmentRepository.findAllByEmployee_EmpNoInAndStatus(empNos, "ACTIVE");
+
+        // 4. Create a map of empNo -> grade string
+        Map<String, String> empGradeMap = gradeAssignments.stream()
+                .filter(ga -> ga.getWorkGrade() != null)
+                .collect(Collectors.toMap(
+                        ga -> ga.getEmployee().getEmpNo(),
+                        ga -> ga.getWorkGrade().getGrade(),
+                        (existing, replacement) -> existing // In case of duplicates, keep the first one
+                ));
+
+        // 5. Map entities to response DTOs and set the explicit grade
+        List<MachineAssignmentResponse> responses = assignments.stream()
+                .map(assignment -> {
+                    MachineAssignmentResponse response = mapToResponse(assignment);
+                    response.setGrade(empGradeMap.getOrDefault(assignment.getEmpNo(), "-"));
+                    return response;
+                })
+                .collect(Collectors.toList());
+
+        // 6. Apply additional filtering
+        return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
+    }
+
+    private List<MachineAssignmentResponse> filterAssignments(
+            List<MachineAssignmentResponse> list, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
+        return list.stream().filter(item -> {
+            if (branchId != null && !branchId.equals(item.getBranchId())) return false;
+            if (departmentId != null && !departmentId.equals(item.getDepartmentId())) return false;
+            if (designationId != null && !designationId.equals(item.getDesignationId())) return false;
+            if (shiftId != null && !shiftId.equals(item.getShiftId())) return false;
+            return true;
+        }).collect(Collectors.toList());
+    }
+
+    private MachineAssignmentResponse mapToResponse(EmpMachineAssignment assignment) {
+        String division = "-";
+        String department = "-";
+        Integer branchId = null;
+        String branchName = null;
+        Integer designationId = null;
+        String designationName = null;
+        Integer departmentId = null;
+
+        if (assignment.getEmployee() != null && assignment.getEmployee().getJobDetail() != null) {
+            EmpJobDetail jd = assignment.getEmployee().getJobDetail();
+            if (jd.getDivision() != null) {
+                division = jd.getDivision().getLookupValue();
+            }
+            if (jd.getDepartment() != null) {
+                department = jd.getDepartment().getLookupValue();
+                departmentId = jd.getDepartment().getLookupId();
+            }
+            if (jd.getBranch() != null) {
+                branchId = jd.getBranch().getBranchId();
+                branchName = jd.getBranch().getBranchName();
+            }
+            if (jd.getDesignation() != null) {
+                designationId = jd.getDesignation().getLookupId();
+                designationName = jd.getDesignation().getLookupValue();
+            }
+        }
+        
+        return MachineAssignmentResponse.builder()
+                .id(assignment.getId().toString())
+                .empNo(assignment.getEmpNo())
+                .empName(assignment.getEmployee() != null ? assignment.getEmployee().getFirstName() + " " + assignment.getEmployee().getLastName() : "-")
+                .division(division)
+                .department(department)
+                .machineId(assignment.getMachineId())
+                .machineNo(assignment.getMachine() != null ? assignment.getMachine().getMachineName() : "-")
+                .shiftId(assignment.getShiftId())
+                .shiftName(assignment.getShift() != null ? assignment.getShift().getShiftName() : "-")
+                .efficiencyText(assignment.getEfficiencyText())
+                .workHours(assignment.getWorkHours())
+                .performance(assignment.getPerformance())
+                .branchId(branchId)
+                .branchName(branchName)
+                .designationId(designationId)
+                .designationName(designationName)
+                .departmentId(departmentId)
+                .workCapacityIds(assignment.getWorkCapacityIds())
+                .jobDetailIds(assignment.getJobDetailIds())
+                .build();
+    }
+}
