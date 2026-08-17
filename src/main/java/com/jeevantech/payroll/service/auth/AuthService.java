@@ -74,18 +74,20 @@ public class AuthService {
                 UserPrincipal userPrincipal = (UserPrincipal) authentication.getPrincipal();
 
                 // ── Session Version Rotation ───────────────────────────────────
-                // Atomically increment the version. This single write immediately
-                // invalidates ALL previously issued tokens for this user on ANY device.
-                userRepository.incrementSessionVersion(userPrincipal.getUserId());
+                // Increment the version on the entity. This ensures the L1 cache 
+                // is updated and the version is saved along with lastLoginAt.
+                AuthUser user = userRepository.findById(userPrincipal.getUserId())
+                                .orElseThrow(() -> new ResourceNotFoundException("User", "id",
+                                                userPrincipal.getUserId()));
+                
+                int newSessionVersion = (user.getSessionVersion() != null ? user.getSessionVersion() : 0) + 1;
+                user.setSessionVersion(newSessionVersion);
+                user.setLastLoginAt(LocalDateTime.now());
+                userRepository.save(user);
 
                 // Evict the stale cache entry so the next filter validation
                 // immediately reads the new version from DB.
                 sessionVersionCache.evictForUser(userPrincipal.getUserId());
-
-                // Fetch the new session version that was just set in the DB
-                Integer newSessionVersion = userRepository
-                                .findSessionVersionByUserId(userPrincipal.getUserId())
-                                .orElse(1);
                 // ──────────────────────────────────────────────────────────────
 
                 // Generate access and refresh tokens — both carry the new version
@@ -99,13 +101,6 @@ public class AuthService {
                                 userPrincipal.getUsername(),
                                 userPrincipal.getUserId().longValue(),
                                 newSessionVersion);
-
-                // Update last login time
-                AuthUser user = userRepository.findById(userPrincipal.getUserId())
-                                .orElseThrow(() -> new ResourceNotFoundException("User", "id",
-                                                userPrincipal.getUserId()));
-                user.setLastLoginAt(LocalDateTime.now());
-                userRepository.save(user);
 
                 // Get roles
                 List<String> roles = authentication.getAuthorities().stream()

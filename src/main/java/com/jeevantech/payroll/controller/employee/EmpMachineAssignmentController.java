@@ -66,6 +66,18 @@ public class EmpMachineAssignmentController {
         return ResponseEntity.ok(service.getCompletedAssignments(date, branchId, departmentId, designationId, shiftId));
     }
 
+    @GetMapping("/completed/range")
+    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    public ResponseEntity<List<MachineAssignmentResponse>> getCompletedAssignmentsByRange(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer shiftId) {
+        return ResponseEntity.ok(service.getCompletedAssignmentsByRange(startDate, endDate, branchId, departmentId, designationId, shiftId));
+    }
+
     @PostMapping
     @PreAuthorize("hasAuthority('ATTENDANCE:CREATE')")
     public ResponseEntity<Void> assignMachine(@RequestBody MachineAssignmentRequest request) {

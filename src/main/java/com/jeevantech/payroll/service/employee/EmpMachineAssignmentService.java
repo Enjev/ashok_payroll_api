@@ -93,6 +93,15 @@ public class EmpMachineAssignmentService {
         return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
     }
 
+    @Transactional(readOnly = true)
+    public List<MachineAssignmentResponse> getCompletedAssignmentsByRange(LocalDate startDate, LocalDate endDate, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
+        List<EmpMachineAssignment> assignments = repository.findCompletedAssignmentsBetween(startDate, endDate);
+        List<MachineAssignmentResponse> responses = assignments.stream()
+                .map(this::mapToResponse)
+                .collect(Collectors.toList());
+        return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
+    }
+
     private List<MachineAssignmentResponse> filterAssignments(List<MachineAssignmentResponse> list, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
         return list.stream().filter(item -> {
             if (branchId != null && !branchId.equals(item.getBranchId())) return false;
