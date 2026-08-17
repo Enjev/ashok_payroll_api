@@ -38,6 +38,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -176,7 +177,7 @@ public class AttendanceService {
      * Searches today's and yesterday's roster to find the shift window the punch falls into.
      */
     private LocalDate resolvePunchDate(String empNo, LocalDateTime punchTime, String punchDirection) {
-        LocalDate dateToday = punchTime.toLocalDate();
+        LocalDate dateToday     = punchTime.toLocalDate();
         LocalDate dateYesterday = dateToday.minusDays(1);
 
         // 1. Check Yesterday's Roster (in case it's a Next-Day shift or late punch out)
@@ -184,16 +185,25 @@ public class AttendanceService {
         if (yesterdayRosterOpt.isPresent()) {
             MasterShift yesterdayShift = yesterdayRosterOpt.get().getShift();
             int lateOutMins = yesterdayShift.getLateOutMins() != null ? yesterdayShift.getLateOutMins() : 360; // default 6h buffer
-            
+
+            // A-11: Only 1 calendar day of look-back is supported. If lateOutMins is configured
+            // beyond 12 hours, a punch could theoretically belong to 2 days ago — which this logic
+            // cannot handle. Log a warning so it's visible during debugging.
+            if (lateOutMins > 720) {
+                log.warn("resolvePunchDate: shift [{}] has lateOutMins={} (>12h). Only 1-day look-back " +
+                         "is supported — punches more than 1 calendar day old may be misattributed. " +
+                         "empNo={}, punchTime={}", yesterdayShift.getShiftId(), lateOutMins, empNo, punchTime);
+            }
+
             LocalDateTime shiftExpectedStart = dateYesterday.atTime(yesterdayShift.getStartTime());
-            LocalDateTime shiftExpectedEnd = dateYesterday.atTime(yesterdayShift.getEndTime());
+            LocalDateTime shiftExpectedEnd   = dateYesterday.atTime(yesterdayShift.getEndTime());
             if (Boolean.TRUE.equals(yesterdayShift.getIsNextDay())) {
                 shiftExpectedEnd = shiftExpectedEnd.plusDays(1);
             }
-            
+
             LocalDateTime maxValidTime = shiftExpectedEnd.plusMinutes(lateOutMins);
-            
-            // If the punch happens before the max valid time of yesterday's shift, it belongs to yesterday
+
+            // If the punch happens before the max valid time of yesterday's shift, it belongs to yesterday.
             // E.g., Next-Day shift ends at 6 AM today + 2 hours late out = 8 AM today. A 7 AM punch belongs to yesterday.
             if (!punchTime.isAfter(maxValidTime)) {
                 // Ensure it's not actually the start of today's shift (if today's shift exists and punch is closer to today's start)
@@ -213,6 +223,7 @@ public class AttendanceService {
         // Default to Today's date
         return dateToday;
     }
+
 
     @Transactional(readOnly = true)
     public PunchValidationResponse validatePunchConflicts(String empNo, LocalDate punchDate, String punchDirection, LocalDateTime punchTime) {
@@ -329,20 +340,26 @@ public class AttendanceService {
                 .build();
     }
 
+
     @Transactional
     public AttendanceSummaryResponse confirmPunch(ConfirmPunchRequest request) {
-        LocalDate punchDate = request.getPunchTime() != null
-                ? request.getPunchTime().toLocalDate()
-                : LocalDate.now();
+        // A-10: Resolve the logical attendance date FIRST using the same resolvePunchDate() logic
+        // that recordPunch() uses internally. Using raw punchTime.toLocalDate() here would cause
+        // validatePunchConflicts() and the requiresAction write-back to target the wrong date for
+        // night-shift OUT punches that fall after midnight (e.g. 05:30 AM belongs to yesterday).
+        LocalDateTime punchTime = request.getPunchTime() != null
+                ? request.getPunchTime()
+                : LocalDateTime.now();
+        LocalDate logicalDate = resolvePunchDate(request.getEmpNo(), punchTime, request.getPunchDirection());
 
         PunchValidationResponse validation = validatePunchConflicts(
-                request.getEmpNo(), punchDate, request.getPunchDirection(), request.getPunchTime());
+                request.getEmpNo(), logicalDate, request.getPunchDirection(), punchTime);
 
         PunchRequest punchRequest = PunchRequest.builder()
                 .empNo(request.getEmpNo())
                 .branchId(request.getBranchId())
                 .punchDirection(request.getPunchDirection())
-                .punchTime(request.getPunchTime())
+                .punchTime(punchTime)
                 .deviceId(request.getDeviceId())
                 .punchLocation(request.getPunchLocation())
                 .build();
@@ -350,7 +367,8 @@ public class AttendanceService {
         AttendanceSummaryResponse summary = recordPunch(punchRequest);
 
         if (validation.isRequiresAction()) {
-            dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), punchDate)
+            // Write the flag back to the correct logical date's summary record
+            dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), logicalDate)
                     .ifPresent(summaryEntity -> {
                         summaryEntity.setRequiresAction(true);
                         summaryEntity.setActionType(validation.getActionType());
@@ -360,6 +378,7 @@ public class AttendanceService {
 
         return summary;
     }
+
 
     private EmpAttendDailySummary createDailySummary(EmpMaster employee, MasterBranch branch, LocalDate date) {
         // Get shift for the employee
@@ -444,7 +463,7 @@ public class AttendanceService {
 
         punches.sort((p1, p2) -> p1.getPunchTime().compareTo(p2.getPunchTime()));
 
-        LocalDateTime lastInTime = null;
+        LocalDateTime lastInTime  = null;
         LocalDateTime firstOutTime = null;
 
         for (EmpAttendRawPunch punch : punches) {
@@ -457,14 +476,13 @@ public class AttendanceService {
             }
         }
 
-        LocalTime firstIn = lastInTime != null ? lastInTime.toLocalTime() : null;
-        LocalTime lastOut = firstOutTime != null ? firstOutTime.toLocalTime() : null;
-
-        summary.setFirstInTime(firstIn);
-        summary.setLastOutTime(lastOut);
+        // Write LocalTime values to entity fields (DB column type is LocalTime — schema unchanged).
+        // All threshold comparisons below use the full LocalDateTime to be midnight-safe.
+        summary.setFirstInTime(lastInTime  != null ? lastInTime.toLocalTime()  : null);
+        summary.setLastOutTime(firstOutTime != null ? firstOutTime.toLocalTime() : null);
 
         int totalPermMins = summary.getPermissionMins() != null ? summary.getPermissionMins() : 0;
-        int totalOdMins = summary.getOnDutyMins() != null ? summary.getOnDutyMins() : 0;
+        int totalOdMins   = summary.getOnDutyMins()     != null ? summary.getOnDutyMins()     : 0;
 
         Optional<EmpLeaveRequest> leaveOpt = leaveRequestRepository.findApprovedLeaveOnDate(
                 summary.getEmployee().getEmpNo(), summary.getAttendDate());
@@ -501,35 +519,60 @@ public class AttendanceService {
 
             if (summary.getShift() != null) {
                 MasterShift shift = summary.getShift();
-                LocalTime lateThreshold = shift.getGraceInTime() != null
+
+                // A-9: Use LocalDateTime for late-entry and early-exit threshold comparisons.
+                // LocalTime comparison is broken for night shifts — e.g. a punch-out at 22:30 for a shift
+                // ending at 06:00 would pass "22:30.isBefore(06:00) = false" and never be flagged.
+                // Anchor all thresholds to attendDate; add 1 day for the shift end when isNextDay=true.
+                LocalDate attendDate = summary.getAttendDate();
+
+                // --- Late Entry ---
+                LocalTime lateThresholdTime = shift.getGraceInTime() != null
                         ? shift.getGraceInTime()
                         : shift.getStartTime();
-                
-                LocalTime maxPermittedInTime = lateThreshold;
+                LocalDateTime lateThresholdDt = attendDate.atTime(lateThresholdTime);
+
+                // Extend the threshold if an approved Permission covers the late-arrival window
                 for (EmpPermission p : approvedRequests) {
-                    if (p.getFromTime() != null && !p.getFromTime().isAfter(maxPermittedInTime)) {
-                        if (p.getToTime() != null && p.getToTime().isAfter(maxPermittedInTime)) {
-                            maxPermittedInTime = p.getToTime();
+                    if ("PERMISSION".equals(p.getReqType())
+                            && p.getFromTime() != null && p.getToTime() != null) {
+                        LocalDateTime permFrom = attendDate.atTime(p.getFromTime());
+                        LocalDateTime permTo   = attendDate.atTime(p.getToTime());
+                        if (!permFrom.isAfter(lateThresholdDt) && permTo.isAfter(lateThresholdDt)) {
+                            lateThresholdDt = permTo;
                         }
                     }
                 }
-                if (firstIn.isAfter(maxPermittedInTime)) {
+                if (lastInTime.isAfter(lateThresholdDt)) {
                     summary.setIsLateEntry(true);
                 }
 
-                LocalTime earlyExitThreshold = shift.getGraceOutTime() != null
+                // --- Early Exit ---
+                LocalTime earlyExitThresholdTime = shift.getGraceOutTime() != null
                         ? shift.getGraceOutTime()
                         : shift.getEndTime();
-                
-                LocalTime minPermittedOutTime = earlyExitThreshold;
+                LocalDateTime earlyExitThresholdDt = attendDate.atTime(earlyExitThresholdTime);
+                // For next-day shifts, the exit threshold is on the following calendar day
+                if (Boolean.TRUE.equals(shift.getIsNextDay())) {
+                    earlyExitThresholdDt = earlyExitThresholdDt.plusDays(1);
+                } else if (earlyExitThresholdDt.toLocalTime().isBefore(shift.getStartTime())) {
+                    // Legacy guard: endTime < startTime but isNextDay not set — treat end as next day
+                    earlyExitThresholdDt = earlyExitThresholdDt.plusDays(1);
+                }
+
+                // Allow earlier exit if an approved Permission covers the departure window
                 for (EmpPermission p : approvedRequests) {
-                    if (p.getToTime() != null && !p.getToTime().isBefore(minPermittedOutTime)) {
-                        if (p.getFromTime() != null && p.getFromTime().isBefore(minPermittedOutTime)) {
-                            minPermittedOutTime = p.getFromTime();
+                    if ("PERMISSION".equals(p.getReqType())
+                            && p.getFromTime() != null && p.getToTime() != null) {
+                        // Anchor permission times to attendDate; permission toTime may also be next-day
+                        LocalDateTime permTo   = attendDate.atTime(p.getToTime());
+                        LocalDateTime permFrom = attendDate.atTime(p.getFromTime());
+                        if (!permTo.isBefore(earlyExitThresholdDt) && permFrom.isBefore(earlyExitThresholdDt)) {
+                            earlyExitThresholdDt = permFrom;
                         }
                     }
                 }
-                if (lastOut.isBefore(minPermittedOutTime)) {
+                if (firstOutTime.isBefore(earlyExitThresholdDt)) {
                     summary.setIsEarlyExit(true);
                 }
             }
@@ -552,18 +595,17 @@ public class AttendanceService {
                 } else {
                     summary.setStatus("HALF_DAY");
                 }
-                long expectedHalfMins = expectedWorkMins / 2;
                 long otMins = effectiveMins > expectedWorkMins ? (effectiveMins - expectedWorkMins) : 0;
                 summary.setOvertimeMins((int) otMins);
             } else {
                 summary.setStatus("ABSENT");
                 summary.setOvertimeMins((int) effectiveMins); // Convert all worked minutes into OT since they are marked absent
             }
-        } else if (firstIn != null) {
+        } else if (summary.getFirstInTime() != null) {
             summary.setStatus("ANOMALY");
             summary.setRequiresAction(true);
             summary.setActionType("MISSING_OUT_PUNCH");
-        } else if (lastOut != null) {
+        } else if (summary.getLastOutTime() != null) {
             summary.setStatus("ANOMALY");
             summary.setRequiresAction(true);
             summary.setActionType("MISSING_IN_PUNCH");
@@ -571,21 +613,38 @@ public class AttendanceService {
             summary.setStatus("ON_DUTY");
             summary.setTotalWorkHours(BigDecimal.valueOf(totalOdMins)
                     .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP));
-            // A-6: Evaluate late/early flags for OD-only days when shift info is available
+            // A-6: Evaluate late/early flags for OD-only days when shift info is available.
+            // Fix: use LocalDateTime anchored to attendDate+isNextDay for the shift end comparison
+            // to correctly handle night shifts where shift.endTime < shift.startTime.
             if (summary.getShift() != null) {
                 MasterShift shift = summary.getShift();
-                // If the employee has an approved OD that covers the full shift window, no late/early flags
+                LocalDate attendDate = summary.getAttendDate();
+
+                LocalDateTime shiftStartDt = attendDate.atTime(shift.getStartTime());
+                LocalDateTime shiftEndDt   = attendDate.atTime(shift.getEndTime());
+                if (Boolean.TRUE.equals(shift.getIsNextDay())) {
+                    shiftEndDt = shiftEndDt.plusDays(1);
+                } else if (shiftEndDt.toLocalTime().isBefore(shift.getStartTime())) {
+                    shiftEndDt = shiftEndDt.plusDays(1); // legacy guard
+                }
+
+                final LocalDateTime finalShiftStartDt = shiftStartDt;
+                final LocalDateTime finalShiftEndDt   = shiftEndDt;
+
+                // If any single approved OD request covers the full shift window, no late/early flags
                 boolean fullOdCoversShift = approvedRequests.stream()
                         .filter(p -> "ON_DUTY".equals(p.getReqType()))
                         .anyMatch(p -> p.getFromTime() != null && p.getToTime() != null
-                                && !p.getFromTime().isAfter(shift.getStartTime())
-                                && !p.getToTime().isBefore(shift.getEndTime()));
+                                && !attendDate.atTime(p.getFromTime()).isAfter(finalShiftStartDt)
+                                && !attendDate.atTime(p.getToTime()).isBefore(finalShiftEndDt));
                 if (!fullOdCoversShift) {
-                    // Partial OD: check if start-time implies late entry
+                    // Partial OD: check if all OD requests start after the grace-in time
+                    LocalTime graceIn = shift.getGraceInTime() != null
+                            ? shift.getGraceInTime() : shift.getStartTime();
+                    LocalDateTime graceInDt = attendDate.atTime(graceIn);
                     boolean odStartsLate = approvedRequests.stream()
                             .filter(p -> "ON_DUTY".equals(p.getReqType()) && p.getFromTime() != null)
-                            .allMatch(p -> p.getFromTime().isAfter(shift.getGraceInTime() != null
-                                    ? shift.getGraceInTime() : shift.getStartTime()));
+                            .allMatch(p -> attendDate.atTime(p.getFromTime()).isAfter(graceInDt));
                     summary.setIsLateEntry(odStartsLate);
                 }
             }
@@ -630,12 +689,18 @@ public class AttendanceService {
      * A-2: Determines if a given date is a week-off for the employee.
      * Supports comma-separated multiple week-off days stored in weekOffDay field,
      * e.g. "SUNDAY", "SATURDAY,SUNDAY", or "SATURDAY, SUNDAY".
+     *
+     * Fix: previously used equalsIgnoreCase on the full string, which silently ignored
+     * the second day for multi-day values like "SATURDAY,SUNDAY".
      */
     private static boolean isWeekOff(LocalDate date, String weekOffDay) {
         if (weekOffDay == null || weekOffDay.isBlank()) {
             return false;
         }
-        return date.getDayOfWeek().name().equalsIgnoreCase(weekOffDay.trim());
+        String dayName = date.getDayOfWeek().name();
+        return Arrays.stream(weekOffDay.split(","))
+                     .map(String::trim)
+                     .anyMatch(day -> day.equalsIgnoreCase(dayName));
     }
 
     private boolean isApprovedFullDayLeave(String empNo, LocalDate date) {
@@ -663,6 +728,15 @@ public class AttendanceService {
         return false;
     }
 
+    /**
+     * Resolves the expected work duration in minutes for a shift.
+     *
+     * <p>Primary path: uses the pre-computed {@code workDurationMins} stored on the shift entity.</p>
+     * <p>Fallback path: recomputes from start/end times using a stable reference date (Jan 1, 2000)
+     * to correctly handle next-day shifts (e.g., 22:00 → 06:00). This avoids the negative-duration
+     * bug that occurs when {@code Duration.between(LocalTime, LocalTime)} is used directly for
+     * shifts that span midnight.</p>
+     */
     private static int resolveExpectedWorkMins(MasterShift shift) {
         if (shift == null) {
             // A-4: Log a warning when no shift is assigned — defaulting to 8 hours
@@ -674,9 +748,25 @@ public class AttendanceService {
         if (shift.getWorkDurationMins() != null && shift.getWorkDurationMins() > 0) {
             return shift.getWorkDurationMins();
         }
-        int gross = (int) Duration.between(shift.getStartTime(), shift.getEndTime()).toMinutes();
-        int br = shift.getBreakDurationMins() != null ? shift.getBreakDurationMins() : 0;
-        int net = gross - br;
+        // A-8: Fallback — workDurationMins is null/0 (e.g. legacy data or failed migration).
+        // Must use LocalDateTime with a stable reference date to correctly compute next-day shift duration.
+        // Duration.between(LocalTime, LocalTime) gives negative minutes for night shifts like 22:00→06:00.
+        LocalDate refDate = LocalDate.of(2000, 1, 1);
+        LocalDateTime startDt = refDate.atTime(shift.getStartTime());
+        LocalDateTime endDt   = refDate.atTime(shift.getEndTime());
+        if (Boolean.TRUE.equals(shift.getIsNextDay())) {
+            endDt = endDt.plusDays(1);
+        } else if (startDt.isAfter(endDt)) {
+            // Legacy guard: startTime > endTime but isNextDay was not set — treat as next-day
+            org.slf4j.LoggerFactory.getLogger(AttendanceService.class)
+                    .warn("Shift [{}] has startTime {} after endTime {} but isNextDay=false. " +
+                          "Treating as next-day for workDurationMins fallback calculation.",
+                            shift.getShiftId(), shift.getStartTime(), shift.getEndTime());
+            endDt = endDt.plusDays(1);
+        }
+        int gross = (int) Duration.between(startDt, endDt).toMinutes();
+        int br    = shift.getBreakDurationMins() != null ? shift.getBreakDurationMins() : 0;
+        int net   = gross - br;
         return net > 0 ? net : 8 * 60;
     }
 

@@ -48,6 +48,20 @@ spring:
       hibernate:
         format_sql: true
 
+  # ── Caffeine In-Memory Cache ───────────────────────────────────────────────
+  # session-versions: caches per-user sessionVersion lookups to avoid a DB
+  #   query on every authenticated request. TTL of 30s balances performance
+  #   with invalidation speed. The cache is also evicted programmatically on
+  #   every login, so real-world invalidation is near-instant (< 1 request cycle).
+  cache:
+    type: caffeine
+    cache-names:
+      - session-versions
+    caffeine:
+      spec: maximumSize=5000,expireAfterWrite=30s
+  # ──────────────────────────────────────────────────────────────────────────
+
+
 # JWT Secret and Storage
 app:
   jwt:

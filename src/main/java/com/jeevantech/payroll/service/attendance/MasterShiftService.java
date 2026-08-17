@@ -113,24 +113,30 @@ public class MasterShiftService {
         java.time.LocalDate refDate = java.time.LocalDate.of(2000, 1, 1);
         java.time.LocalDateTime startDateTime = java.time.LocalDateTime.of(refDate, shift.getStartTime());
         java.time.LocalDateTime endDateTime = java.time.LocalDateTime.of(refDate, shift.getEndTime());
-        
+
         if (Boolean.TRUE.equals(shift.getIsNextDay())) {
             endDateTime = endDateTime.plusDays(1);
         } else if (startDateTime.isAfter(endDateTime)) {
-            // Fallback for legacy data
+            // Shift spans midnight (endTime < startTime) but isNextDay was not explicitly set.
+            // Force isNextDay=true to keep the entity consistent: resolvePunchDate() and the
+            // late/early-exit engine both depend on this flag being truthful.
+            log.warn("Shift [{}] update: startTime {} is after endTime {} and isNextDay was not set to true. " +
+                     "Auto-correcting isNextDay=true to prevent inconsistent shift state.",
+                    shiftId, shift.getStartTime(), shift.getEndTime());
+            shift.setIsNextDay(true);
             endDateTime = endDateTime.plusDays(1);
         }
-        
+
         long totalMinutes = java.time.Duration.between(startDateTime, endDateTime).toMinutes();
         int breakDuration = shift.getBreakDurationMins() != null ? shift.getBreakDurationMins() : 0;
-        
+
         if (totalMinutes <= 0 || totalMinutes > 1440) {
             throw new ValidationException("Shift scheduled duration must be greater than 0 and cannot exceed 24 hours.");
         }
         if (breakDuration >= totalMinutes) {
             throw new ValidationException("Break duration must be less than the scheduled shift duration.");
         }
-        
+
         int calculatedWorkDuration = (int) totalMinutes - breakDuration;
         shift.setWorkDurationMins(Math.max(calculatedWorkDuration, 0));
 
