@@ -29,7 +29,7 @@ public class AccessRoleController {
     private final AccessRoleService accessRoleService;
 
     @GetMapping("/access-roles")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all access roles", description = "Retrieve all access roles with pagination and search")
     public ResponseEntity<ApiResponse<Page<AccessRoleResponse>>> getAllAccessRoles(
             @Parameter(description = "Search term") @RequestParam(required = false) String searchTerm,
@@ -40,7 +40,7 @@ public class AccessRoleController {
     }
 
     @GetMapping("/access-roles/{accessId}")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get access role by ID", description = "Retrieve a specific access role by ID")
     public ResponseEntity<ApiResponse<AccessRoleResponse>> getAccessRoleById(
             @Parameter(description = "Access Role ID") @PathVariable Integer accessId) {
@@ -49,7 +49,7 @@ public class AccessRoleController {
     }
 
     @PostMapping("/access-roles")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:CREATE')")
     @Operation(summary = "Create access role", description = "Create a new access role")
     public ResponseEntity<ApiResponse<AccessRoleResponse>> createAccessRole(
             @Valid @RequestBody AccessRoleRequest request) {
@@ -59,7 +59,7 @@ public class AccessRoleController {
     }
 
     @PutMapping("/access-roles/{accessId}")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:UPDATE')")
     @Operation(summary = "Update access role", description = "Update an existing access role")
     public ResponseEntity<ApiResponse<AccessRoleResponse>> updateAccessRole(
             @Parameter(description = "Access Role ID") @PathVariable Integer accessId,
@@ -70,7 +70,7 @@ public class AccessRoleController {
     }
 
     @DeleteMapping("/access-roles/{accessId}")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:DELETE')")
     @Operation(summary = "Delete access role", description = "Delete an access role")
     public ResponseEntity<ApiResponse<Void>> deleteAccessRole(
             @Parameter(description = "Access Role ID") @PathVariable Integer accessId) {
@@ -129,7 +129,7 @@ public class AccessRoleController {
 
     @Tag(name = "Access Role Management (Legacy)")
     @PostMapping("/insertAccessRole")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:CREATE')")
     @Operation(summary = "Create access role (Legacy)", description = "Legacy endpoint for creating access role")
     public ResponseEntity<Map<String, Object>> insertAccessRole(
             @RequestBody Map<String, Object> request) {
@@ -152,7 +152,7 @@ public class AccessRoleController {
 
     @Tag(name = "Access Role Management (Legacy)")
     @PostMapping("/updateAccessRole")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:CREATE')")
     @Operation(summary = "Update access role (Legacy)", description = "Legacy endpoint for updating access role")
     public ResponseEntity<Map<String, Object>> updateAccessRoleLegacy(
             @RequestBody Map<String, Object> request) {
@@ -189,7 +189,7 @@ public class AccessRoleController {
 
     @Tag(name = "Access Role Management (Legacy)")
     @PostMapping("/deleteAccessRole")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:CREATE')")
     @Operation(summary = "Delete access role (Legacy)", description = "Legacy endpoint for deleting access role")
     public ResponseEntity<Map<String, Object>> deleteAccessRoleLegacy(
             @RequestBody Map<String, Object> request) {

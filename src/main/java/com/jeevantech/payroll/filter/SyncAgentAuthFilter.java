@@ -42,8 +42,8 @@ public class SyncAgentAuthFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        // Only apply this filter to the sync endpoint
-        return !request.getRequestURI().equals(SYNC_PATH);
+        // Apply this filter to the sync endpoint and all sub-paths (/health, /status)
+        return !request.getRequestURI().startsWith(SYNC_PATH);
     }
 
     @Override

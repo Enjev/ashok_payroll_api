@@ -56,6 +56,16 @@ public class AuthUser extends BaseAuditEntity {
     @Builder.Default
     private Boolean forcePwChange = true;
 
+    /**
+     * Session version counter — incremented on every new login.
+     * The current value is embedded in the JWT at issuance.
+     * On every request, the filter compares the JWT claim against this DB value.
+     * A mismatch means the token was issued for a previous session → 401.
+     */
+    @Column(name = "session_version", nullable = false)
+    @Builder.Default
+    private Integer sessionVersion = 1;
+
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
         name = "auth_user_role",

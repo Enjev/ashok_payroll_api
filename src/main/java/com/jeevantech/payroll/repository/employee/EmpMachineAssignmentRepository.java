@@ -21,6 +21,9 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
     @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.performance IS NOT NULL AND ema.performance != '' AND ema.updatedDateTime >= :cutoffTime")
     List<EmpMachineAssignment> findCompletedAssignmentsSince(@Param("cutoffTime") java.time.LocalDateTime cutoffTime);
 
+    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.performance IS NOT NULL AND ema.performance != '' AND ema.effectiveFrom >= :startDate AND ema.effectiveFrom <= :endDate")
+    List<EmpMachineAssignment> findCompletedAssignmentsBetween(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
     @Query(value = "SELECT e.emp_no as empNo, " +
             "CONCAT(e.first_name, ' ', e.last_name) as empName, " +
             "d.lookup_value as department, " +
