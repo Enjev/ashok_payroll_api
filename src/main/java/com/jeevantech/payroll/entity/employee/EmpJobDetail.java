@@ -23,8 +23,7 @@ import java.util.List;
        indexes = {
            @Index(name = "idx_job_emp_no", columnList = "emp_no"),
            @Index(name = "idx_job_branch", columnList = "branch_id"),
-           @Index(name = "idx_job_department", columnList = "department_fk"),
-           @Index(name = "idx_job_reports_to", columnList = "reports_no")
+           @Index(name = "idx_job_department", columnList = "department_fk")
        })
 @Getter
 @Setter
