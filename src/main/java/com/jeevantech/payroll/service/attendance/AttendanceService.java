@@ -59,6 +59,10 @@ public class AttendanceService {
     private final EmpLeaveRequestRepository leaveRequestRepository;
     private final com.jeevantech.payroll.repository.employee.EmpJobDetailRepository jobDetailRepository;
 
+    // Lazy injection to avoid circular dependency (AttendanceDecideService → dailySummaryRepo)
+    @org.springframework.context.annotation.Lazy
+    private final AttendanceDecideService attendanceDecideService;
+
     // ==================== Shift Roster Management ====================
 
     @Transactional
@@ -793,6 +797,15 @@ public class AttendanceService {
                 .orElseGet(() -> createDailySummary(employee, branch, date));
         updateDailySummary(summary);
         summary = dailySummaryRepository.save(summary);
+
+        // Sync flagged records to the decide staging table
+        try {
+            attendanceDecideService.syncStagingForSummary(summary);
+        } catch (Exception ex) {
+            log.warn("Non-critical: failed to sync decide staging for emp={} date={}: {}",
+                    empNo, date, ex.getMessage());
+        }
+
         return mapToAttendanceSummaryResponse(summary);
     }
 
