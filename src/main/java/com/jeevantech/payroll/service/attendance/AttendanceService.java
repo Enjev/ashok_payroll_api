@@ -30,6 +30,7 @@ import com.jeevantech.payroll.entity.tams.EmpPermission;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -111,7 +112,9 @@ public class AttendanceService {
 
     // ==================== Punch Recording ====================
 
-    @Transactional
+    // REQUIRES_NEW so a single punch's failure (e.g. from AttendanceSyncService's batch loop)
+    // commits/rolls back on its own instead of marking a caller's shared transaction rollback-only.
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public AttendanceSummaryResponse recordPunch(PunchRequest request) {
         log.info("Recording punch for employee: {} - {}", request.getEmpNo(), request.getPunchDirection());
 
