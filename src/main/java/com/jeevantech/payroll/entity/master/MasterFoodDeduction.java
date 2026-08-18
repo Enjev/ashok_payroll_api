@@ -10,7 +10,7 @@ import java.math.BigDecimal;
 @Table(name = "master_food_deduction",
        indexes = {
            @Index(name = "idx_food_deduction_status", columnList = "status"),
-           @Index(name = "idx_food_deduction_category", columnList = "salary_category")
+           @Index(name = "idx_food_deduction_category", columnList = "salary_category_id")
        })
 @Getter
 @Setter
