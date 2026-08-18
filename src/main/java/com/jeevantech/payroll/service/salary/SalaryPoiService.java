@@ -73,7 +73,7 @@ public class SalaryPoiService {
                     .orElseThrow(() -> new ResourceNotFoundException("Declaration", "id", declarationId));
         }
 
-        String fileUrl = fileStorageService.uploadFile(file, "poi");
+        String objectKey = fileStorageService.uploadFile(file, "poi");
 
         EmpPoi poi = EmpPoi.builder()
                 .employee(emp)
@@ -82,7 +82,7 @@ public class SalaryPoiService {
                 .section(section)
                 .docType(docType)
                 .amountClaimed(amountClaimed)
-                .fileUrl(fileUrl)
+                .fileUrl(objectKey)
                 .remarks(remarks)
                 .status("PENDING")
                 .build();
@@ -118,7 +118,7 @@ public class SalaryPoiService {
         m.put("financialYear", p.getFinancialYear());
         m.put("section", p.getSection());
         m.put("amountClaimed", p.getAmountClaimed());
-        m.put("fileUrl", p.getFileUrl());
+        m.put("fileUrl", fileStorageService.toPresignedUrl(p.getFileUrl()));
         m.put("status", p.getStatus());
         return m;
     }

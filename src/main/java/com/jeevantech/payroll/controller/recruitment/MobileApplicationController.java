@@ -54,8 +54,8 @@ public class MobileApplicationController {
             default -> "applicant-documents";
         };
 
-        String fileUrl = fileStorageService.uploadFile(file, folder);
-        return ResponseEntity.ok(ApiResponse.success("Uploaded successfully", Map.of("url", fileUrl)));
+        String objectKey = fileStorageService.uploadFile(file, folder);
+        return ResponseEntity.ok(ApiResponse.success("Uploaded successfully", Map.of("key", objectKey)));
     }
 
     // Public/Candidate view - Check status

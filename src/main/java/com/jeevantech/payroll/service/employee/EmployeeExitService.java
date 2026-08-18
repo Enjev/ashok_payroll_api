@@ -11,6 +11,7 @@ import com.jeevantech.payroll.exception.EmployeeNotFoundException;
 import com.jeevantech.payroll.repository.employee.EmpExitDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpJobDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
+import com.jeevantech.payroll.service.storage.FileStorageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -28,6 +29,7 @@ public class EmployeeExitService {
     private final EmpExitDetailRepository empExitDetailRepository;
     private final EmpMasterRepository empMasterRepository;
     private final EmpJobDetailRepository empJobDetailRepository;
+    private final FileStorageService fileStorageService;
 
     @Transactional
     public ResignationResponse initiateExitProcess(String empNo, ExitProcessRequest request) {
@@ -204,7 +206,7 @@ public class EmployeeExitService {
                 .otherReason(exitDetail.getOtherReason())
                 .personalEmailAddress(exitDetail.getPersonalEmailAddress())
                 .notes(exitDetail.getNotes())
-                .resignationLetter(exitDetail.getResignationLetterPath())
+                .resignationLetter(fileStorageService.toPresignedUrl(exitDetail.getResignationLetterPath()))
                 .status(exitDetail.getStatus())
                 .approverEmpNo(exitDetail.getApproverEmpNo())
                 .approverRemarks(exitDetail.getApproverRemarks())

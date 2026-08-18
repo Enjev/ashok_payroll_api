@@ -17,6 +17,7 @@ import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.master.MasterLeaveTypeRepository;
 import com.jeevantech.payroll.repository.tams.EmpLeaveBalanceRepository;
 import com.jeevantech.payroll.repository.tams.EmpLeaveRequestRepository;
+import com.jeevantech.payroll.service.storage.FileStorageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -53,6 +54,7 @@ public class LeaveRequestService {
     private final com.jeevantech.payroll.repository.employee.EmpJobDetailRepository jobDetailRepository;
     private final com.jeevantech.payroll.repository.auth.AuthUserRepository authUserRepository;
     private final AttendanceProcessingService attendanceProcessingService;
+    private final FileStorageService fileStorageService;
 
     // ==================== Apply Leave ====================
 
@@ -611,7 +613,7 @@ public class LeaveRequestService {
                 .status(entity.getStatus())
                 .approverComments(entity.getApproverComments())
                 .alternateContactName(entity.getAlternateContactName())
-                .attachmentPath(entity.getAttachmentPath())
+                .attachmentPath(fileStorageService.toPresignedUrl(entity.getAttachmentPath()))
                 .createdBy(entity.getCreatedBy())
                 .createdDateTime(entity.getCreatedDateTime())
                 .updatedBy(entity.getUpdatedBy())

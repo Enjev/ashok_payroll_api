@@ -75,6 +75,7 @@ app:
     bucket: ${APP_STORAGE_BUCKET:payrollbeta}
     region: ${APP_STORAGE_REGION:us-east-1}
     public-url-prefix: ${APP_STORAGE_PUBLIC_URL_PREFIX}
+    presigned-url-expiry-seconds: ${APP_STORAGE_PRESIGNED_URL_EXPIRY_SECONDS:900}
 
 # eSSL Sync Agent — pre-shared secret used by the Windows sync agent
 sync:

@@ -9,6 +9,7 @@ import com.jeevantech.payroll.repository.master.MasterCommonLookupRepository;
 import com.jeevantech.payroll.repository.recruitment.JobApplicationRepository;
 import com.jeevantech.payroll.repository.recruitment.JobOfferRepository;
 import com.jeevantech.payroll.service.recruitment.JobOfferService;
+import com.jeevantech.payroll.service.storage.FileStorageService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,15 +20,18 @@ public class JobOfferServiceImpl implements JobOfferService {
     private final JobApplicationRepository jobApplicationRepository;
     private final MasterCommonLookupRepository lookupRepository;
     private final com.jeevantech.payroll.service.system.EmailService emailService;
+    private final FileStorageService fileStorageService;
 
     public JobOfferServiceImpl(JobOfferRepository jobOfferRepository,
                                JobApplicationRepository jobApplicationRepository,
                                MasterCommonLookupRepository lookupRepository,
-                               com.jeevantech.payroll.service.system.EmailService emailService) {
+                               com.jeevantech.payroll.service.system.EmailService emailService,
+                               FileStorageService fileStorageService) {
         this.jobOfferRepository = jobOfferRepository;
         this.jobApplicationRepository = jobApplicationRepository;
         this.lookupRepository = lookupRepository;
         this.emailService = emailService;
+        this.fileStorageService = fileStorageService;
     }
 
     @Override
@@ -171,7 +175,7 @@ public class JobOfferServiceImpl implements JobOfferService {
         dto.setInsuranceDetails(entity.getInsuranceDetails());
 
         dto.setStatus(entity.getStatus());
-        dto.setOfferLetterUrl(entity.getOfferLetterUrl());
+        dto.setOfferLetterUrl(fileStorageService.toPresignedUrl(entity.getOfferLetterUrl()));
         dto.setCreatedDateTime(entity.getCreatedDateTime());
         return dto;
     }
