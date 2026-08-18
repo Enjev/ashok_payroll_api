@@ -126,8 +126,19 @@ public class AttendanceService {
             throw new ValidationException("Cannot record punch: employee [" + request.getEmpNo() + "] is not active (status: " + employee.getStatus() + ")");
         }
 
-        MasterBranch branch = branchRepository.findById(request.getBranchId())
-                .orElseThrow(() -> new ResourceNotFoundException("Branch", "branchId", request.getBranchId()));
+        // Device-originated punches (e.g. eSSL sync) may not know the branch — fall back to the
+        // employee's job-detail branch in that case, same resolution validatePunchConflicts() uses.
+        MasterBranch branch;
+        if (request.getBranchId() != null) {
+            branch = branchRepository.findById(request.getBranchId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Branch", "branchId", request.getBranchId()));
+        } else {
+            EmpJobDetail job = employee.getJobDetail();
+            branch = job != null ? job.getBranch() : null;
+            if (branch == null) {
+                throw new ResourceNotFoundException("Branch", "empNo", request.getEmpNo());
+            }
+        }
 
         LocalDateTime punchTime = request.getPunchTime() != null ? request.getPunchTime() : LocalDateTime.now();
         LocalDate punchDate = resolvePunchDate(request.getEmpNo(), punchTime, request.getPunchDirection());

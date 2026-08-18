@@ -55,8 +55,23 @@ public class FileUploadController {
             default -> "documents";
         };
 
-        String fileUrl = fileStorageService.uploadFile(file, folder);
-        log.info("File uploaded type={}, size={}, url={}", type, file.getSize(), fileUrl);
-        return ResponseEntity.ok(ApiResponse.success(Map.of("url", fileUrl)));
+        String objectKey = fileStorageService.uploadFile(file, folder);
+        log.info("File uploaded type={}, size={}, key={}", type, file.getSize(), objectKey);
+        return ResponseEntity.ok(ApiResponse.success(Map.of("key", objectKey)));
+    }
+
+    @PostMapping("/refresh-url")
+    @Operation(summary = "Refresh a presigned asset URL",
+            description = "Given an object key or a previously issued URL (including one that has expired), " +
+                    "returns a fresh presigned URL. Call this from the UI when an idle session causes a " +
+                    "previously loaded image/document link to stop working.")
+    public ResponseEntity<ApiResponse<Map<String, String>>> refreshUrl(@RequestBody Map<String, String> payload) {
+        String value = payload.get("value");
+        if (value == null || value.isBlank()) {
+            return ResponseEntity.badRequest().body(ApiResponse.error("value is required"));
+        }
+
+        String freshUrl = fileStorageService.toPresignedUrl(value);
+        return ResponseEntity.ok(ApiResponse.success(Map.of("url", freshUrl)));
     }
 }

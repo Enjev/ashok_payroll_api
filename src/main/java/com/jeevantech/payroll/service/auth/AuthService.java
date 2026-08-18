@@ -18,6 +18,7 @@ import com.jeevantech.payroll.repository.employee.EmpContactDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.security.JwtTokenProvider;
 import com.jeevantech.payroll.security.UserPrincipal;
+import com.jeevantech.payroll.service.storage.FileStorageService;
 import com.jeevantech.payroll.util.PasswordValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -52,6 +53,7 @@ public class AuthService {
         private final com.jeevantech.payroll.security.CustomUserDetailsService userDetailsService;
         private final EmailService emailService;
         private final com.jeevantech.payroll.security.SessionVersionCacheService sessionVersionCache;
+        private final FileStorageService fileStorageService;
 
         @Value("${app.jwt.expiration-ms}")
         private long jwtExpirationMs;
@@ -113,7 +115,9 @@ public class AuthService {
                                 .userId(userPrincipal.getUserId())
                                 .username(userPrincipal.getUsername())
                                 .empNo(userPrincipal.getEmpNo())
-                                .employeePhotoId(user.getEmployee() != null ? user.getEmployee().getPhoto() : null)
+                                .employeePhotoId(user.getEmployee() != null
+                                                ? fileStorageService.toPresignedUrl(user.getEmployee().getPhoto())
+                                                : null)
                                 .roles(roles)
                                 .build();
 
@@ -438,7 +442,9 @@ public class AuthService {
                                 .empNo(user.getEmployee().getEmpNo())
                                 .username(user.getUsername())
                                 .isActive(user.getIsActive())
-                                .employeePhotoId(user.getEmployee() != null ? user.getEmployee().getPhoto() : null)
+                                .employeePhotoId(user.getEmployee() != null
+                                                ? fileStorageService.toPresignedUrl(user.getEmployee().getPhoto())
+                                                : null)
                                 .lastLoginAt(user.getLastLoginAt())
                                 .forcePwChange(user.getForcePwChange())
                                 .roles(roles)
