@@ -64,9 +64,22 @@ public class AttendanceDecideService {
             existing.stream()
                     .filter(s -> "PENDING".equals(s.getDecision()))
                     .forEach(stagingRepository::delete);
+            
+            // Gateway unlock: Normal record, no action required
+            summary.setRequiresAction(false);
+            summary.setIsResolved(true);
+            summary.setActionType(null);
+            dailySummaryRepository.save(summary);
+
             log.debug("No flags for summary {}, cleared any stale pending staging records", summary.getSummaryId());
             return;
         }
+
+        // Gateway lock: Anomalies found, lock the summary until HR decides
+        summary.setRequiresAction(true);
+        summary.setIsResolved(false);
+        summary.setActionType(flagsToCreate.get(0)); // Store primary flag
+        dailySummaryRepository.save(summary);
 
         for (String flag : flagsToCreate) {
             upsertStagingRecord(summary, flag);
@@ -123,6 +136,17 @@ public class AttendanceDecideService {
             int otMins = summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0;
             if (otMins >= OT_THRESHOLD_MINS) {
                 flags.add("OT_ABOVE_THRESHOLD");
+            }
+        }
+
+        // Preserve existing manual punch action types that aren't evaluated here
+        if (Boolean.TRUE.equals(summary.getRequiresAction()) && summary.getActionType() != null) {
+            String type = summary.getActionType();
+            if (type.equals("UNMATCHED_PUNCH") || type.equals("EARLY_PUNCH_IN") || type.equals("LATE_PUNCH_OUT") ||
+                type.equals("WORKED_ON_LEAVE") || type.equals("WORKED_ON_HOLIDAY") || type.equals("WORKED_ON_WEEKOFF")) {
+                if (!flags.contains(type)) {
+                    flags.add(type);
+                }
             }
         }
 
@@ -310,7 +334,7 @@ public class AttendanceDecideService {
         record = stagingRepository.save(record);
 
         // Mark daily summary as rejected-in-decide
-        markSummaryRejected(record.getDailySummary());
+        markSummaryRejected(record);
 
         log.info("Rejected decide record {} for emp={} date={}", decideId,
                 record.getEmployee().getEmpNo(), record.getAttendDate());
@@ -368,23 +392,37 @@ public class AttendanceDecideService {
             if (record.getDecidedStatus()  != null) managed.setStatus(record.getDecidedStatus());
         }
 
-        // Mark as resolved so register knows it has been through decide flow
-        managed.setIsResolved(true);
-        managed.setResolvedBy(record.getDecidedBy());
-        managed.setResolvedAt(record.getDecidedAt());
+        // Only mark resolved if no OTHER pending staging records exist for this summary
+        long pendingOther = stagingRepository.findByDailySummarySummaryId(managed.getSummaryId())
+                .stream().filter(s -> "PENDING".equals(s.getDecision()) && !s.getDecideId().equals(record.getDecideId()))
+                .count();
+
+        if (pendingOther == 0) {
+            managed.setIsResolved(true);
+            managed.setResolvedBy(record.getDecidedBy());
+            managed.setResolvedAt(record.getDecidedAt());
+        }
 
         dailySummaryRepository.save(managed);
     }
 
-    private void markSummaryRejected(EmpAttendDailySummary summary) {
+    private void markSummaryRejected(EmpAttendDecideStaging record) {
+        EmpAttendDailySummary summary = record.getDailySummary();
         if (summary == null) return;
         Optional<EmpAttendDailySummary> opt = dailySummaryRepository.findById(summary.getSummaryId());
         if (opt.isEmpty()) return;
         EmpAttendDailySummary managed = opt.get();
-        // Mark resolved=true so it is excluded from pending view, but keep original status
-        managed.setIsResolved(true);
-        managed.setResolvedBy(currentUser());
-        managed.setResolvedAt(LocalDateTime.now());
+        
+        long pendingOther = stagingRepository.findByDailySummarySummaryId(managed.getSummaryId())
+                .stream().filter(s -> "PENDING".equals(s.getDecision()) && !s.getDecideId().equals(record.getDecideId()))
+                .count();
+
+        if (pendingOther == 0) {
+            // Mark resolved=true so it is excluded from pending view, but keep original status
+            managed.setIsResolved(true);
+            managed.setResolvedBy(currentUser());
+            managed.setResolvedAt(LocalDateTime.now());
+        }
         dailySummaryRepository.save(managed);
     }
 
