@@ -428,6 +428,10 @@ public class EmployeeService {
             employee.setReligionLookup(getLookupByCategory(basicInfo.getReligionId(), "RELIGION", "religion"));
         }
 
+        if (basicInfo.getRecommendationId() != null) {
+            employee.setRecommendationId(basicInfo.getRecommendationId());
+        }
+
         handleEmployeeRoles(employee, basicInfo.getRoleIds());
 
         if (basicInfo.getIsUser() != null) {
