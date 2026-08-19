@@ -129,9 +129,12 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "AND (:stateId IS NULL OR (state IS NOT NULL AND state.geoId = :stateId)) " +
                         "AND (:districtId IS NULL OR (district IS NOT NULL AND district.geoId = :districtId)) " +
                         "AND (:accommodationId IS NULL OR (accom IS NOT NULL AND accom.lookupId = :accommodationId)) " +
-                        "AND (:shiftId IS NULL OR EXISTS (SELECT 1 FROM EmpShiftRoster sr WHERE sr.employee = e AND sr.shift.shiftId = :shiftId)) " +
-                        "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) " +
-                        "AND (:assignedSalaryOnly IS NULL OR :assignedSalaryOnly = false OR EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status = 'ACTIVE' AND sa.effectiveTo IS NULL))")
+                        "AND (:shiftId IS NULL OR EXISTS (SELECT 1 FROM EmpShiftRoster sr WHERE sr.employee = e AND sr.shift.shiftId = :shiftId)) "
+                        +
+                        "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) "
+                        +
+                        "AND (:assignedSalaryOnly IS NULL OR :assignedSalaryOnly = false OR EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status = 'ACTIVE' AND sa.effectiveTo IS NULL)) " +
+                        "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status = 'ACTIVE'))")
         Page<EmpMaster> searchEmployees(
                         @Param("searchTerm") String searchTerm,
                         @Param("departmentId") Integer departmentId,
@@ -148,36 +151,36 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         @Param("shiftId") Integer shiftId,
                         @Param("unassignedSalaryOnly") Boolean unassignedSalaryOnly,
                         @Param("assignedSalaryOnly") Boolean assignedSalaryOnly,
+                        @Param("unassignedGradeOnly") Boolean unassignedGradeOnly,
                         Pageable pageable);
 
         @Query("SELECT new com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse(" +
-               "e.empNo, e.empName, dept.lookupValue, desg.lookupValue, br.branchName) " +
-               "FROM EmpMaster e " +
-               "LEFT JOIN e.jobDetail j " +
-               "LEFT JOIN j.department dept " +
-               "LEFT JOIN j.designation desg " +
-               "LEFT JOIN j.branch br " +
-               "LEFT JOIN j.division div " +
-               "LEFT JOIN j.category cat " +
-               "WHERE (:query IS NULL OR :query = '' OR " +
-               "LOWER(e.empName) LIKE LOWER(CONCAT('%', :query, '%')) " +
-               "OR LOWER(e.empNo) LIKE LOWER(CONCAT('%', :query, '%'))) " +
-               "AND (:deptId IS NULL OR dept.lookupId = :deptId) " +
-               "AND (:desigId IS NULL OR desg.lookupId = :desigId) " +
-               "AND (:branchId IS NULL OR br.branchId = :branchId) " +
-               "AND (:divisionId IS NULL OR div.lookupId = :divisionId) " +
-               "AND (:categoryId IS NULL OR cat.lookupId = :categoryId) " +
-               "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender))")
+                        "e.empNo, e.empName, dept.lookupValue, desg.lookupValue, br.branchName) " +
+                        "FROM EmpMaster e " +
+                        "LEFT JOIN e.jobDetail j " +
+                        "LEFT JOIN j.department dept " +
+                        "LEFT JOIN j.designation desg " +
+                        "LEFT JOIN j.branch br " +
+                        "LEFT JOIN j.division div " +
+                        "LEFT JOIN j.category cat " +
+                        "WHERE (:query IS NULL OR :query = '' OR " +
+                        "LOWER(e.empName) LIKE LOWER(CONCAT('%', :query, '%')) " +
+                        "OR LOWER(e.empNo) LIKE LOWER(CONCAT('%', :query, '%'))) " +
+                        "AND (:deptId IS NULL OR dept.lookupId = :deptId) " +
+                        "AND (:desigId IS NULL OR desg.lookupId = :desigId) " +
+                        "AND (:branchId IS NULL OR br.branchId = :branchId) " +
+                        "AND (:divisionId IS NULL OR div.lookupId = :divisionId) " +
+                        "AND (:categoryId IS NULL OR cat.lookupId = :categoryId) " +
+                        "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender))")
         List<com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse> searchQuick(
-                @Param("query") String query, 
-                @Param("deptId") Integer deptId,
-                @Param("desigId") Integer desigId,
-                @Param("branchId") Integer branchId,
-                @Param("divisionId") Integer divisionId,
-                @Param("categoryId") Integer categoryId,
-                @Param("gender") String gender,
-                Limit limit);
-
+                        @Param("query") String query,
+                        @Param("deptId") Integer deptId,
+                        @Param("desigId") Integer desigId,
+                        @Param("branchId") Integer branchId,
+                        @Param("divisionId") Integer divisionId,
+                        @Param("categoryId") Integer categoryId,
+                        @Param("gender") String gender,
+                        Limit limit);
 
         @Query("SELECT COUNT(e) > 0 FROM EmpMaster e WHERE e.empNo = :empNo")
         boolean existsByEmpNo(@Param("empNo") String empNo);
@@ -186,29 +189,34 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
         java.util.Set<String> findExistingEmpNos(@Param("empNos") java.util.Set<String> empNos);
 
         /**
-         * Check if an employee with the same first name, last name, middle name, and date of birth already exists.
-         * Middle name is treated as a distinct value — null only matches null, a non-null only matches the same value.
+         * Check if an employee with the same first name, last name, middle name, and
+         * date of birth already exists.
+         * Middle name is treated as a distinct value — null only matches null, a
+         * non-null only matches the same value.
          *
-         * @param firstName  first name (case-insensitive)
-         * @param middleName middle name (nullable; null matches only null)
-         * @param lastName   last name (case-insensitive)
-         * @param dob        date of birth
+         * @param firstName    first name (case-insensitive)
+         * @param middleName   middle name (nullable; null matches only null)
+         * @param lastName     last name (case-insensitive)
+         * @param dob          date of birth
          * @param excludeEmpNo optional employee number to exclude (for updates)
          * @return {@code true} if a matching employee exists
          */
         @Query("SELECT COUNT(e) > 0 FROM EmpMaster e WHERE " +
-               "LOWER(e.firstName) = LOWER(:firstName) " +
-               "AND LOWER(e.lastName) = LOWER(:lastName) " +
-               "AND e.dob = :dob " +
-               "AND ((:middleName IS NULL AND e.middleName IS NULL) OR (:middleName IS NOT NULL AND e.middleName = :middleName)) " +
-               "AND (:excludeEmpNo IS NULL OR e.empNo <> :excludeEmpNo)")
+                        "LOWER(e.firstName) = LOWER(:firstName) " +
+                        "AND LOWER(e.lastName) = LOWER(:lastName) " +
+                        "AND e.dob = :dob " +
+                        "AND ((:middleName IS NULL AND e.middleName IS NULL) OR (:middleName IS NOT NULL AND e.middleName = :middleName)) "
+                        +
+                        "AND (:excludeEmpNo IS NULL OR e.empNo <> :excludeEmpNo)")
         boolean existsByNameAndDob(@Param("firstName") String firstName,
-                                   @Param("middleName") String middleName,
-                                   @Param("lastName") String lastName,
-                                   @Param("dob") java.time.LocalDate dob,
-                                   @Param("excludeEmpNo") String excludeEmpNo);
+                        @Param("middleName") String middleName,
+                        @Param("lastName") String lastName,
+                        @Param("dob") java.time.LocalDate dob,
+                        @Param("excludeEmpNo") String excludeEmpNo);
 
         @EntityGraph(attributePaths = { "jobDetail", "jobDetail.branch" })
         List<EmpMaster> findByStatus(String status);
-        org.springframework.data.domain.Page<EmpMaster> findByStatus(String status, org.springframework.data.domain.Pageable pageable);
+
+        org.springframework.data.domain.Page<EmpMaster> findByStatus(String status,
+                        org.springframework.data.domain.Pageable pageable);
 }

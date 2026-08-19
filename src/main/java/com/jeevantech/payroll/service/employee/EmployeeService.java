@@ -202,7 +202,7 @@ public class EmployeeService {
     public Page<EmployeeSummaryResponse> searchEmployees(String searchTerm, Integer departmentId,
             Integer designationId, Integer branchId, Integer divisionId, Integer categoryId, String gender,
             String status, Integer countryId, Integer stateId, Integer districtId, Integer accommodationId,
-            Integer shiftId, Boolean unassignedSalaryOnly, Boolean assignedSalaryOnly, Pageable pageable) {
+            Integer shiftId, Boolean unassignedSalaryOnly, Boolean assignedSalaryOnly, Boolean unassignedGradeOnly, Pageable pageable) {
         // Trim and normalize search term
         String normalizedSearchTerm = (searchTerm != null && !searchTerm.trim().isEmpty())
                 ? searchTerm.trim()
@@ -213,7 +213,7 @@ public class EmployeeService {
 
         Page<EmpMaster> employees = empMasterRepository.searchEmployees(normalizedSearchTerm, departmentId,
                 designationId, branchId, divisionId, categoryId, gender, status,
-                countryId, stateId, districtId, accommodationId, shiftId, unassignedSalaryOnly, assignedSalaryOnly, pageable);
+                countryId, stateId, districtId, accommodationId, shiftId, unassignedSalaryOnly, assignedSalaryOnly, unassignedGradeOnly, pageable);
 
         if (employees.isEmpty()) {
             return employees.map(emp -> buildEmployeeSummary(emp, null));

@@ -72,4 +72,8 @@ public interface AuthUserRepository extends JpaRepository<AuthUser, Integer> {
      */
     @Query("SELECT u.sessionVersion FROM AuthUser u WHERE u.userId = :userId")
     Optional<Integer> findSessionVersionByUserId(@Param("userId") Integer userId);
+
+    @Modifying
+    @Query("UPDATE AuthUser u SET u.lastActiveAt = :lastActiveAt WHERE u.userId = :userId")
+    int updateLastActiveAt(@Param("userId") Integer userId, @Param("lastActiveAt") java.time.LocalDateTime lastActiveAt);
 }

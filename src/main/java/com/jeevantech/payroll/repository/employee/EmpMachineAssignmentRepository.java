@@ -57,6 +57,6 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
             "LEFT JOIN master_common_lookup dv_emp ON dv_emp.lookup_id = jd_emp.division_fk " +
             "LEFT JOIN master_branch b_emp ON b_emp.branch_id = jd_emp.branch_id " +
             "LEFT JOIN master_common_lookup desg_emp ON desg_emp.lookup_id = jd_emp.designation_fk " +
-            "ORDER BY att.first_in_time ASC", nativeQuery = true)
+            "ORDER BY att.first_in_time DESC", nativeQuery = true)
     List<Object[]> findPunchedInEmployeesForDate(@Param("date") LocalDate date);
 }
