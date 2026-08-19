@@ -23,6 +23,9 @@ public class EsslSyncResult {
     private int errors;
     private LocalDateTime processedAt;
 
+    /** The explicit list of UID strings (emp|device|time) that successfully saved. */
+    private List<String> successfulPunchIds;
+
     /** Details for any punch that failed to process. */
     private List<SyncError> syncErrors;
 

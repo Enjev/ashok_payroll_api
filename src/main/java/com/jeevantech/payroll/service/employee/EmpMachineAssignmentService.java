@@ -113,65 +113,91 @@ public class EmpMachineAssignmentService {
     }
 
     private List<MachineAssignmentResponse> mapAssignmentsWithDetails(List<EmpMachineAssignment> assignments, LocalDate date) {
+        if (assignments.isEmpty()) return Collections.emptyList();
+
         List<Object[]> punchedInDetails = repository.findPunchedInEmployeesForDate(date);
         java.util.Map<String, Object[]> detailsMap = punchedInDetails.stream()
                 .collect(Collectors.toMap(row -> (String) row[0], row -> row, (existing, replacement) -> existing));
 
+        // Bulk load Work Capacities
+        List<Integer> wcIds = assignments.stream()
+                .filter(a -> a.getWorkCapacityIds() != null && !a.getWorkCapacityIds().isEmpty())
+                .map(a -> a.getWorkCapacityIds().get(0))
+                .distinct()
+                .collect(Collectors.toList());
+        java.util.Map<Integer, String> wcMap = new java.util.HashMap<>();
+        if (!wcIds.isEmpty()) {
+            workCapacityRepository.findAllById(wcIds).forEach(wc -> wcMap.put(wc.getCapacityId(), wc.getCapacityName()));
+        }
+
+        // Bulk load Job Details
+        List<Integer> jdIds = assignments.stream()
+                .filter(a -> a.getJobDetailIds() != null && !a.getJobDetailIds().isEmpty())
+                .map(a -> a.getJobDetailIds().get(0))
+                .distinct()
+                .collect(Collectors.toList());
+        java.util.Map<Integer, String> jdMap = new java.util.HashMap<>();
+        if (!jdIds.isEmpty()) {
+            jobDetailRepository.findAllById(jdIds).forEach(jd -> jdMap.put(jd.getJobDetailId(), jd.getJobDetailName()));
+        }
+
         return assignments.stream().map(assignment -> {
-            MachineAssignmentResponse response = mapToResponse(assignment);
+            MachineAssignmentResponse response;
             Object[] details = detailsMap.get(assignment.getEmpNo());
+            
             if (details != null) {
+                // Fast path: populate completely from native query, bypassing lazy-loaded relationships
+                response = MachineAssignmentResponse.builder()
+                        .id(assignment.getId().toString())
+                        .empNo(assignment.getEmpNo())
+                        .machineId(assignment.getMachineId())
+                        .shiftId(assignment.getShiftId())
+                        .workCapacityIds(assignment.getWorkCapacityIds())
+                        .jobDetailIds(assignment.getJobDetailIds())
+                        .efficiencyText(assignment.getEfficiencyText())
+                        .workHours(assignment.getWorkHours())
+                        .performance(assignment.getPerformance())
+                        .build();
+
+                response.setEmpName((String) details[1]);
                 response.setDepartment((String) details[2]);
                 response.setDivision((String) details[3]);
                 response.setGrade((String) details[4]);
-                // Set default capacities from grade if needed, but override below
                 response.setDisplayWorkCapacity((String) details[5]);
                 response.setDisplayJobDesc((String) details[6]);
-                if (details.length > 7 && details[7] != null) {
-                    response.setShiftName((String) details[7]);
+                
+                if (details.length > 7 && details[7] != null) response.setShiftName((String) details[7]);
+                if (details.length > 8 && details[8] != null && response.getShiftId() == null) {
+                    response.setShiftId(((Number) details[8]).intValue());
                 }
-                if (details.length > 8 && details[8] != null) {
-                    if (response.getShiftId() == null) {
-                        response.setShiftId(((Number) details[8]).intValue());
-                    }
-                }
-                if (details.length > 9 && details[9] != null) {
-                    response.setPunchInTime(details[9].toString());
-                }
-                if (details.length > 10 && details[10] != null) {
-                    response.setDisplayEfficiency(details[10].toString());
-                }
-                if (details.length > 11 && details[11] != null) {
-                    response.setBranchId(((Number) details[11]).intValue());
-                }
-                if (details.length > 12 && details[12] != null) {
-                    response.setBranchName((String) details[12]);
-                }
-                if (details.length > 13 && details[13] != null) {
-                    response.setDesignationId(((Number) details[13]).intValue());
-                }
-                if (details.length > 14 && details[14] != null) {
-                    response.setDesignationName((String) details[14]);
-                }
-                if (details.length > 15 && details[15] != null) {
-                    response.setDepartmentId(((Number) details[15]).intValue());
-                }
-                if (details.length > 16 && details[16] != null) {
+                if (details.length > 9 && details[9] != null) response.setPunchInTime(details[9].toString());
+                if (details.length > 10 && details[10] != null) response.setDisplayEfficiency(details[10].toString());
+                if (details.length > 11 && details[11] != null) response.setBranchId(((Number) details[11]).intValue());
+                if (details.length > 12 && details[12] != null) response.setBranchName((String) details[12]);
+                if (details.length > 13 && details[13] != null) response.setDesignationId(((Number) details[13]).intValue());
+                if (details.length > 14 && details[14] != null) response.setDesignationName((String) details[14]);
+                if (details.length > 15 && details[15] != null) response.setDepartmentId(((Number) details[15]).intValue());
+                if (details.length > 16 && details[16] != null && response.getWorkCapacityIds() == null) {
                     response.setWorkCapacityIds(Collections.singletonList(((Number) details[16]).intValue()));
                 }
-                if (details.length > 17 && details[17] != null) {
+                if (details.length > 17 && details[17] != null && response.getJobDetailIds() == null) {
                     response.setJobDetailIds(Collections.singletonList(((Number) details[17]).intValue()));
                 }
+            } else {
+                // Slow path: fallback to lazy loading only if native query missed this employee
+                response = mapToResponse(assignment);
             }
             
+            // Apply bulk fetched names directly from memory map (O(1) lookup vs N+1 queries)
             if (assignment.getWorkCapacityIds() != null && !assignment.getWorkCapacityIds().isEmpty()) {
-                workCapacityRepository.findById(assignment.getWorkCapacityIds().get(0))
-                        .ifPresent(wc -> response.setDisplayWorkCapacity(wc.getCapacityName()));
+                String name = wcMap.get(assignment.getWorkCapacityIds().get(0));
+                if (name != null) response.setDisplayWorkCapacity(name);
             }
             if (assignment.getJobDetailIds() != null && !assignment.getJobDetailIds().isEmpty()) {
-                jobDetailRepository.findById(assignment.getJobDetailIds().get(0))
-                        .ifPresent(jd -> response.setDisplayJobDesc(jd.getJobDetailName()));
+                String name = jdMap.get(assignment.getJobDetailIds().get(0));
+                if (name != null) response.setDisplayJobDesc(name);
             }
+            
             return response;
         }).collect(Collectors.toList());
     }

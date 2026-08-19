@@ -48,5 +48,10 @@ public interface EmpAttendRawPunchRepository extends JpaRepository<EmpAttendRawP
      * Device serial is stored in the device_id column (prefixed with "eSSL-" by the sync service).
      */
     boolean existsByEmployee_EmpNoAndDeviceIdAndPunchTime(String empNo, String deviceId, java.time.LocalDateTime punchTime);
+
+    /**
+     * Bulk duplicate protection: fetches all punches for a list of employees within the batch's time window.
+     */
+    List<EmpAttendRawPunch> findByEmployeeEmpNoInAndPunchTimeBetween(List<String> empNos, LocalDateTime startTime, LocalDateTime endTime);
 }
 
