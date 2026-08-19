@@ -20,7 +20,12 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import com.jeevantech.payroll.entity.tams.EmpAttendRawPunch;
 
 /**
  * Processes batches of raw punch events arriving from the eSSL Sync Agent.
@@ -57,24 +62,102 @@ public class AttendanceSyncService {
     @Transactional
     public EsslSyncResult processSyncBatch(EsslSyncRequest request) {
         List<EsslSyncResult.SyncError> errors = new ArrayList<>();
+        List<String> successfulPunchIds = new ArrayList<>();
         int accepted = 0;
         int duplicatesSkipped = 0;
         LocalDateTime latestPunchTime = null;
 
-        for (EsslSyncRequest.EsslPunch punch : request.getPunches()) {
-            try {
-                processSinglePunch(punch);
-                accepted++;
+        List<EsslSyncRequest.EsslPunch> punches = request.getPunches();
+        if (punches == null || punches.isEmpty()) {
+            return EsslSyncResult.builder()
+                    .totalReceived(0).accepted(0).duplicatesSkipped(0).errors(0)
+                    .processedAt(LocalDateTime.now())
+                    .build();
+        }
 
-                // Track the latest punch time in this batch for watermark reporting
+        // 1. Bulk Extract Identifiers
+        List<String> deviceSerials = punches.stream()
+                .map(EsslSyncRequest.EsslPunch::getDeviceSerial)
+                .distinct().toList();
+        List<String> empCodes = punches.stream()
+                .map(EsslSyncRequest.EsslPunch::getEmployeeCode)
+                .distinct().toList();
+        
+        LocalDateTime minTime = punches.stream().map(EsslSyncRequest.EsslPunch::getPunchTime).min(Comparator.naturalOrder()).orElse(LocalDateTime.MIN);
+        LocalDateTime maxTime = punches.stream().map(EsslSyncRequest.EsslPunch::getPunchTime).max(Comparator.naturalOrder()).orElse(LocalDateTime.MAX);
+
+        // 2. Bulk Fetch from Database
+        Map<String, AttendanceDevice> deviceMap = deviceRepository.findByEsslSerialIn(deviceSerials).stream()
+                .collect(Collectors.toMap(AttendanceDevice::getEsslSerial, Function.identity(), (a, b) -> a));
+        
+        Map<String, EmpMaster> empMap = empMasterRepository.findAllById(empCodes).stream()
+                .collect(Collectors.toMap(EmpMaster::getEmpNo, Function.identity(), (a, b) -> a));
+
+        List<EmpAttendRawPunch> existingPunches = rawPunchRepository.findByEmployeeEmpNoInAndPunchTimeBetween(empCodes, minTime, maxTime);
+        Set<String> existingPunchKeys = existingPunches.stream()
+                .map(p -> p.getEmployee().getEmpNo() + "|" + p.getDeviceId() + "|" + p.getPunchTime().toString())
+                .collect(Collectors.toSet());
+
+        // 3. Process Punches In Memory
+        for (EsslSyncRequest.EsslPunch punch : punches) {
+            String punchUid = punch.getEmployeeCode() + "|" + punch.getDeviceSerial() + "|" + punch.getPunchTime().toString();
+            try {
+                // Resolve Device
+                AttendanceDevice device = deviceMap.get(punch.getDeviceSerial());
+                Integer branchId = null;
+                if (device != null) {
+                    if (!Boolean.TRUE.equals(device.getIsActive())) {
+                        throw new IllegalStateException("Device is deactivated: " + punch.getDeviceSerial());
+                    }
+                    branchId = device.getBranch() != null ? device.getBranch().getBranchId() : null;
+                } else {
+                    log.warn("SYNC: Unknown device serial '{}' — punch accepted without branch mapping", punch.getDeviceSerial());
+                }
+
+                // Resolve Employee
+                EmpMaster employee = empMap.get(punch.getEmployeeCode());
+                if (employee == null) {
+                    // Employee missing = ERROR, not duplicate! This forces HR to add them and agent to retry.
+                    throw new IllegalStateException("Employee '" + punch.getEmployeeCode() + "' not found in payroll system. Import them to record punches.");
+                }
+
+                // Duplicate Check
+                String esslDeviceId = "eSSL-" + punch.getDeviceSerial();
+                String checkKey = employee.getEmpNo() + "|" + esslDeviceId + "|" + punch.getPunchTime().toString();
+                if (existingPunchKeys.contains(checkKey)) {
+                    duplicatesSkipped++;
+                    log.debug("SYNC: Duplicate skipped — emp={}, device={}, time={}", punch.getEmployeeCode(), punch.getDeviceSerial(), punch.getPunchTime());
+                    // Since it's already in our DB, we tell the Python agent it successfully saved so it drops it from queue
+                    successfulPunchIds.add(punchUid);
+                    continue;
+                }
+
+                // Validate
+                String direction = punch.getPunchType();
+                if (!"IN".equalsIgnoreCase(direction) && !"OUT".equalsIgnoreCase(direction)) {
+                    throw new IllegalArgumentException("Invalid punch type: " + direction + ". Must be IN or OUT.");
+                }
+
+                // Delegate
+                PunchRequest punchRequest = PunchRequest.builder()
+                        .empNo(employee.getEmpNo())
+                        .branchId(branchId)
+                        .punchTime(punch.getPunchTime())
+                        .punchDirection(direction.toUpperCase())
+                        .deviceId(esslDeviceId)
+                        .punchLocation("eSSL-" + punch.getDeviceSerial())
+                        .punchSource("ESSL")
+                        .build();
+
+                attendanceService.recordPunch(punchRequest);
+                
+                accepted++;
+                successfulPunchIds.add(punchUid);
+
                 if (latestPunchTime == null || punch.getPunchTime().isAfter(latestPunchTime)) {
                     latestPunchTime = punch.getPunchTime();
                 }
 
-            } catch (DuplicatePunchException e) {
-                duplicatesSkipped++;
-                log.debug("SYNC: Duplicate skipped — emp={}, device={}, time={}",
-                        punch.getEmployeeCode(), punch.getDeviceSerial(), punch.getPunchTime());
             } catch (Exception e) {
                 log.warn("SYNC: Failed to process punch — emp={}, device={}, time={}, reason={}",
                         punch.getEmployeeCode(), punch.getDeviceSerial(), punch.getPunchTime(), e.getMessage());
@@ -87,14 +170,12 @@ public class AttendanceSyncService {
             }
         }
 
-        int total = request.getPunches().size();
+        int total = punches.size();
         log.info("SYNC: Batch complete — total={}, accepted={}, duplicates={}, errors={}",
                 total, accepted, duplicatesSkipped, errors.size());
 
-        // Determine overall batch status
         String batchStatus = resolveBatchStatus(accepted, duplicatesSkipped, errors.size(), total);
 
-        // Persist run log for monitoring (§5 of attendance-sync-procedure.md)
         persistRunLog(request.getAgentId(), total, accepted, duplicatesSkipped,
                 errors.size(), latestPunchTime, batchStatus, null);
 
@@ -104,6 +185,7 @@ public class AttendanceSyncService {
                 .duplicatesSkipped(duplicatesSkipped)
                 .errors(errors.size())
                 .processedAt(LocalDateTime.now())
+                .successfulPunchIds(successfulPunchIds)
                 .syncErrors(errors.isEmpty() ? null : errors)
                 .build();
     }
@@ -140,75 +222,6 @@ public class AttendanceSyncService {
         );
 
         return builder.build();
-    }
-
-    // -------------------------------------------------------------------------
-    // Internal helpers
-    // -------------------------------------------------------------------------
-
-    /**
-     * Process one punch event.
-     *
-     * Duplicate identity (§2.4): employeeCode + deviceSerial + punchTime
-     * Punch source: always "ESSL" for sync-agent punches.
-     */
-    private void processSinglePunch(EsslSyncRequest.EsslPunch punch) {
-
-        // 1. Resolve device serial → branch ID
-        Optional<AttendanceDevice> deviceOpt = deviceRepository.findByEsslSerial(punch.getDeviceSerial());
-        Integer branchId;
-        if (deviceOpt.isPresent()) {
-            AttendanceDevice device = deviceOpt.get();
-            if (!Boolean.TRUE.equals(device.getIsActive())) {
-                throw new IllegalStateException("Device is deactivated: " + punch.getDeviceSerial());
-            }
-            branchId = device.getBranch() != null ? device.getBranch().getBranchId() : null;
-        } else {
-            // Device not yet registered — accept punch without branch mapping
-            log.warn("SYNC: Unknown device serial '{}' — punch accepted without branch mapping",
-                    punch.getDeviceSerial());
-            branchId = null;
-        }
-
-        // 2. Resolve employee code → EmpMaster
-        Optional<EmpMaster> employeeOpt = empMasterRepository.findById(punch.getEmployeeCode());
-        if (employeeOpt.isEmpty()) {
-            // Employee not yet imported into payroll — log and skip, do NOT throw.
-            // Throwing causes the agent to retry this batch endlessly, since the punch
-            // will never succeed until the employee is added.
-            log.warn("SYNC: Employee '{}' not found in payroll system — punch skipped (device={}, time={}). " +
-                            "Import the employee into payroll to start recording their punches.",
-                    punch.getEmployeeCode(), punch.getDeviceSerial(), punch.getPunchTime());
-            throw new DuplicatePunchException(); // reuse skip-silently path
-        }
-        EmpMaster employee = employeeOpt.get();
-
-        // 3. Duplicate check — composite key: emp + device + punchTime (§2.4 of procedure doc)
-        //    The device_id stored in the DB is "eSSL-<serial>" (set below in PunchRequest).
-        String esslDeviceId = "eSSL-" + punch.getDeviceSerial();
-        if (rawPunchRepository.existsByEmployee_EmpNoAndDeviceIdAndPunchTime(
-                employee.getEmpNo(), esslDeviceId, punch.getPunchTime())) {
-            throw new DuplicatePunchException();
-        }
-
-        // 4. Validate punch direction
-        String direction = punch.getPunchType();
-        if (!"IN".equalsIgnoreCase(direction) && !"OUT".equalsIgnoreCase(direction)) {
-            throw new IllegalArgumentException("Invalid punch type: " + direction + ". Must be IN or OUT.");
-        }
-
-        // 5. Delegate to attendance engine, tagging source as ESSL
-        PunchRequest punchRequest = PunchRequest.builder()
-                .empNo(employee.getEmpNo())
-                .branchId(branchId)
-                .punchTime(punch.getPunchTime())
-                .punchDirection(direction.toUpperCase())
-                .deviceId(esslDeviceId)
-                .punchLocation("eSSL-" + punch.getDeviceSerial())
-                .punchSource("ESSL")          // ← correctly tagged (was defaulting to MANUAL)
-                .build();
-
-        attendanceService.recordPunch(punchRequest);
     }
 
     /**

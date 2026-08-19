@@ -59,6 +59,10 @@ public class AttendanceService {
     private final EmpLeaveRequestRepository leaveRequestRepository;
     private final com.jeevantech.payroll.repository.employee.EmpJobDetailRepository jobDetailRepository;
 
+    // Lazy injection to avoid circular dependency (AttendanceDecideService → dailySummaryRepo)
+    @org.springframework.context.annotation.Lazy
+    private final AttendanceDecideService attendanceDecideService;
+
     // ==================== Shift Roster Management ====================
 
     @Transactional
@@ -132,7 +136,7 @@ public class AttendanceService {
         // Get or create daily summary
         EmpAttendDailySummary summary = dailySummaryRepository
                 .findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), punchDate)
-                .orElseGet(() -> createDailySummary(employee, branch, punchDate));
+                .orElseGet(() -> createDailySummary(employee, branch, punchDate, punchTime, request.getPunchDirection()));
 
         // Create punch record
         EmpAttendRawPunch punch = EmpAttendRawPunch.builder()
@@ -153,6 +157,13 @@ public class AttendanceService {
         // Save summary (CascadeType.ALL in EmpAttendDailySummary will automatically save the punch)
         summary = dailySummaryRepository.save(summary);
 
+        try {
+            attendanceDecideService.syncStagingForSummary(summary);
+        } catch (Exception ex) {
+            log.warn("Non-critical: failed to sync decide staging for emp={} date={}: {}",
+                    request.getEmpNo(), punchDate, ex.getMessage());
+        }
+
         // Map to response using the updated summary
         return mapToAttendanceSummaryResponse(summary);
     }
@@ -168,6 +179,13 @@ public class AttendanceService {
 
         updateDailySummary(summary);
         summary = dailySummaryRepository.save(summary);
+
+        try {
+            attendanceDecideService.syncStagingForSummary(summary);
+        } catch (Exception ex) {
+            log.warn("Non-critical: failed to sync decide staging for emp={} date={}: {}",
+                    summary.getEmployee().getEmpNo(), summary.getAttendDate(), ex.getMessage());
+        }
 
         return mapToAttendanceSummaryResponse(summary);
     }
@@ -372,7 +390,14 @@ public class AttendanceService {
                     .ifPresent(summaryEntity -> {
                         summaryEntity.setRequiresAction(true);
                         summaryEntity.setActionType(validation.getActionType());
-                        dailySummaryRepository.save(summaryEntity);
+                        summaryEntity = dailySummaryRepository.save(summaryEntity);
+                        
+                        try {
+                            attendanceDecideService.syncStagingForSummary(summaryEntity);
+                        } catch (Exception ex) {
+                            log.warn("Non-critical: failed to sync decide staging for emp={} date={}: {}",
+                                    request.getEmpNo(), logicalDate, ex.getMessage());
+                        }
                     });
         }
 
@@ -380,11 +405,45 @@ public class AttendanceService {
     }
 
 
-    private EmpAttendDailySummary createDailySummary(EmpMaster employee, MasterBranch branch, LocalDate date) {
-        // Get shift for the employee
-        MasterShift shift = shiftRosterRepository.findCurrentRosterByEmployee(employee.getEmpNo(), date)
-                .map(EmpShiftRoster::getShift)
-                .orElse(null);
+    private EmpAttendDailySummary createDailySummary(EmpMaster employee, MasterBranch branch, LocalDate date, LocalDateTime punchTime, String punchDirection) {
+        MasterShift shift = null;
+
+        // Dynamic Shift Matching for IN punches
+        if ("IN".equalsIgnoreCase(punchDirection) && punchTime != null) {
+            List<MasterShift> activeShifts = shiftRepository.findByIsActiveTrue();
+            MasterShift bestMatch = null;
+            long minDiff = Long.MAX_VALUE;
+
+            for (MasterShift s : activeShifts) {
+                int earlyIn = s.getEarlyInMins() != null ? s.getEarlyInMins() : 120;
+                int halfDuration = s.getWorkDurationMins() != null ? (s.getWorkDurationMins() / 2) : 240;
+                
+                LocalDateTime windowStart = date.atTime(s.getStartTime()).minusMinutes(earlyIn);
+                LocalDateTime windowEnd = date.atTime(s.getStartTime()).plusMinutes(halfDuration);
+                if (Boolean.TRUE.equals(s.getIsNextDay()) && windowEnd.toLocalTime().isBefore(s.getStartTime())) {
+                    windowEnd = windowEnd.plusDays(1);
+                }
+
+                if (!punchTime.isBefore(windowStart) && !punchTime.isAfter(windowEnd)) {
+                    // Match found! If multiple match, pick closest start time.
+                    long diff = Math.abs(Duration.between(date.atTime(s.getStartTime()), punchTime).toMinutes());
+                    if (diff < minDiff) {
+                        minDiff = diff;
+                        bestMatch = s;
+                    }
+                }
+            }
+            if (bestMatch != null) {
+                shift = bestMatch;
+            }
+        }
+
+        // Fallback to roster
+        if (shift == null) {
+            shift = shiftRosterRepository.findCurrentRosterByEmployee(employee.getEmpNo(), date)
+                    .map(EmpShiftRoster::getShift)
+                    .orElse(null);
+        }
 
         // Check for approved Permission or On Duty
         List<EmpPermission> approvedRequests = permissionRepository.findByEmployeeEmpNoAndReqDateAndStatus(
@@ -790,9 +849,18 @@ public class AttendanceService {
         MasterBranch branch = job.getBranch();
         EmpAttendDailySummary summary = dailySummaryRepository
                 .findByEmployeeEmpNoAndAttendDate(empNo, date)
-                .orElseGet(() -> createDailySummary(employee, branch, date));
+                .orElseGet(() -> createDailySummary(employee, branch, date, null, null));
         updateDailySummary(summary);
         summary = dailySummaryRepository.save(summary);
+
+        // Sync flagged records to the decide staging table
+        try {
+            attendanceDecideService.syncStagingForSummary(summary);
+        } catch (Exception ex) {
+            log.warn("Non-critical: failed to sync decide staging for emp={} date={}: {}",
+                    empNo, date, ex.getMessage());
+        }
+
         return mapToAttendanceSummaryResponse(summary);
     }
 

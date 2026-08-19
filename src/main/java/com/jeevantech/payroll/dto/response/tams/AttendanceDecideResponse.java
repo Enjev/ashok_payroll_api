@@ -1,0 +1,101 @@
+package com.jeevantech.payroll.dto.response.tams;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+@Schema(description = "Response object for an attendance decide staging record")
+public class AttendanceDecideResponse {
+
+    @Schema(description = "Staging record ID", example = "1")
+    private Long decideId;
+
+    @Schema(description = "Linked daily summary ID", example = "42")
+    private Long summaryId;
+
+    @Schema(description = "Employee number", example = "EMP001")
+    private String empNo;
+
+    @Schema(description = "Employee name", example = "John Doe")
+    private String empName;
+
+    @Schema(description = "Branch ID", example = "1")
+    private Integer branchId;
+
+    @Schema(description = "Branch name", example = "Chennai Head Office")
+    private String branchName;
+
+    @Schema(description = "Attendance anchor date", example = "2024-12-25")
+    private LocalDate attendDate;
+
+    @Schema(description = "Shift name", example = "General Shift")
+    private String shiftName;
+
+    // ── Original values ──
+
+    @Schema(description = "Original first punch-in time")
+    private LocalTime originalInTime;
+
+    @Schema(description = "Original last punch-out time")
+    private LocalTime originalOutTime;
+
+    @Schema(description = "Original overtime minutes calculated by system", example = "90")
+    private Integer originalOtMins;
+
+    @Schema(description = "Original total work hours", example = "9.5")
+    private BigDecimal originalWorkHours;
+
+    @Schema(description = "Original attendance status", example = "PRESENT")
+    private String originalStatus;
+
+    // ── Admin decided values ──
+
+    @Schema(description = "Admin-overwritten punch-in time")
+    private LocalTime decidedInTime;
+
+    @Schema(description = "Admin-overwritten punch-out time")
+    private LocalTime decidedOutTime;
+
+    @Schema(description = "Admin-overwritten overtime minutes", example = "60")
+    private Integer decidedOtMins;
+
+    @Schema(description = "Admin-overwritten work hours", example = "8.5")
+    private BigDecimal decidedWorkHours;
+
+    @Schema(description = "Admin-overwritten status", example = "PRESENT")
+    private String decidedStatus;
+
+    // ── Flag & decision ──
+
+    @Schema(description = "Why flagged: EARLY_IN, EARLY_OUT, LATE_IN, LATE_OUT, MISSED_IN, MISSED_OUT, OT_ABOVE_THRESHOLD, HOLIDAY_PUNCH, WEEKOFF_PUNCH, ANOMALY")
+    private String flagType;
+
+    @Schema(description = "Decision: PENDING, APPROVED, EDITED, REJECTED")
+    private String decision;
+
+    @Schema(description = "emp_no of HR admin who decided")
+    private String decidedBy;
+
+    @Schema(description = "Timestamp when decision was made")
+    private LocalDateTime decidedAt;
+
+    @Schema(description = "Admin remarks")
+    private String adminRemarks;
+
+    @Schema(description = "Record created timestamp")
+    private LocalDateTime createdDateTime;
+
+    @Schema(description = "Record last updated timestamp")
+    private LocalDateTime updatedDateTime;
+}
