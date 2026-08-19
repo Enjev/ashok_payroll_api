@@ -66,6 +66,13 @@ public class AuthUser extends BaseAuditEntity {
     @Builder.Default
     private Integer sessionVersion = 1;
 
+    @Column(name = "is_logged_in", nullable = false)
+    @Builder.Default
+    private Boolean isLoggedIn = false;
+
+    @Column(name = "last_active_at")
+    private LocalDateTime lastActiveAt;
+
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
         name = "auth_user_role",
