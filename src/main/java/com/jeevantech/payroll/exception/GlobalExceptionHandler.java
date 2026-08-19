@@ -119,6 +119,22 @@ public class GlobalExceptionHandler {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error);
         }
 
+        @ExceptionHandler(ActiveSessionExistsException.class)
+        public ResponseEntity<ErrorResponse> handleActiveSessionExistsException(
+                        ActiveSessionExistsException ex,
+                        HttpServletRequest request) {
+                log.warn("Active session conflict: {}", ex.getMessage());
+
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(ex.getMessage())
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+        }
+
         @ExceptionHandler(AuthenticationException.class)
         public ResponseEntity<ErrorResponse> handleAuthenticationException(
                         AuthenticationException ex,

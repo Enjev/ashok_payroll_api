@@ -31,6 +31,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
@@ -64,6 +65,9 @@ public class AuthService {
         @Value("${app.security.password-reset.expiry-minutes:15}")
         private int passwordResetExpiryMinutes;
 
+        @Value("${app.security.session.idle-timeout-minutes:30}")
+        private int sessionIdleTimeoutMinutes;
+
         @Transactional
         public LoginResponse login(LoginRequest request) {
                 log.info("Login attempt for username: {}", request.getUsername());
@@ -82,9 +86,22 @@ public class AuthService {
                                 .orElseThrow(() -> new ResourceNotFoundException("User", "id",
                                                 userPrincipal.getUserId()));
                 
+                // ── Strict Single Active Session Check ────────────────────────
+                if (Boolean.TRUE.equals(user.getIsLoggedIn()) && user.getLastActiveAt() != null) {
+                        long minutesIdle = Duration.between(user.getLastActiveAt(), LocalDateTime.now()).toMinutes();
+                        if (minutesIdle < sessionIdleTimeoutMinutes) {
+                                log.warn("Blocked login for {}: active session exists (idle for {} mins)", request.getUsername(), minutesIdle);
+                                throw new ActiveSessionExistsException(
+                                        "This account is currently active on another device. Please log out of the existing session before trying to log in."
+                                );
+                        }
+                }
+                
                 int newSessionVersion = (user.getSessionVersion() != null ? user.getSessionVersion() : 0) + 1;
                 user.setSessionVersion(newSessionVersion);
                 user.setLastLoginAt(LocalDateTime.now());
+                user.setLastActiveAt(LocalDateTime.now());
+                user.setIsLoggedIn(true);
                 userRepository.save(user);
 
                 // Evict the stale cache entry so the next filter validation
@@ -129,6 +146,17 @@ public class AuthService {
                                 .refreshExpiresIn(tokenProvider.getRefreshTokenExpirationMs() / 1000)
                                 .user(userInfo)
                                 .build();
+        }
+
+        @Transactional
+        public void logout(Integer userId) {
+                AuthUser user = userRepository.findById(userId)
+                                .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+                
+                user.setIsLoggedIn(false);
+                userRepository.save(user);
+                
+                log.info("User {} explicitly logged out. Session freed.", user.getUsername());
         }
 
         @Transactional
