@@ -15,8 +15,14 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.Set;
 import java.util.stream.Collectors;
+import com.jeevantech.payroll.repository.master.MasterMachineRepository;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -25,20 +31,21 @@ public class EmpMachineAssignmentService {
     private final EmpMachineAssignmentRepository repository;
     private final MasterWorkCapacityRepository workCapacityRepository;
     private final MasterJobDetailRepository jobDetailRepository;
+    private final MasterMachineRepository machineRepository;
 
 
     public List<MachineAssignmentResponse> getUnassignedEmployees(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
         List<Object[]> results = repository.findPunchedInEmployeesForDate(date);
         List<EmpMachineAssignment> assigned = repository.findActiveAssignmentsForDate(date);
         
-        java.util.Set<String> assignedEmpNos = assigned.stream()
+        Set<String> assignedEmpNos = assigned.stream()
                 .map(EmpMachineAssignment::getEmpNo)
                 .collect(Collectors.toSet());
 
-        List<MachineAssignmentResponse> responses = new ArrayList<>();
+        Map<String, MachineAssignmentResponse> map = new LinkedHashMap<>();
         
         for (Object[] row : results) {
-            String empNo = (String) row[0];
+            String empNo = row[0] != null ? ((String) row[0]).trim() : "";
             if (!assignedEmpNos.contains(empNo)) {
                 Integer rowBranchId = row.length > 11 && row[11] != null ? ((Number) row[11]).intValue() : null;
                 String rowBranchName = row.length > 12 && row[12] != null ? (String) row[12] : null;
@@ -53,29 +60,46 @@ public class EmpMachineAssignmentService {
                 if (designationId != null && !designationId.equals(rowDesignationId)) continue;
                 if (shiftId != null && !shiftId.equals(rowShiftId)) continue;
 
-                responses.add(MachineAssignmentResponse.builder()
-                        .empNo((String) row[0])
-                        .empName((String) row[1])
-                        .department((String) row[2])
-                        .division((String) row[3])
-                        .grade((String) row[4])
-                        .displayWorkCapacity((String) row[5])
-                        .displayJobDesc((String) row[6])
-                        .shiftName((String) row[7])
-                        .shiftId(row[8] != null ? ((Number) row[8]).intValue() : null)
-                        .punchInTime(row[9] != null ? row[9].toString() : null)
-                        .displayEfficiency(row.length > 10 && row[10] != null ? row[10].toString() : null)
-                        .branchId(rowBranchId)
-                        .branchName(rowBranchName)
-                        .designationId(rowDesignationId)
-                        .designationName(rowDesignationName)
-                        .departmentId(rowDepartmentId)
-                        .workCapacityIds(row.length > 16 && row[16] != null ? Collections.singletonList(((Number) row[16]).intValue()) : new ArrayList<>())
-                        .jobDetailIds(row.length > 17 && row[17] != null ? Collections.singletonList(((Number) row[17]).intValue()) : new ArrayList<>())
-                        .build());
+                MachineAssignmentResponse response = map.get(empNo);
+                if (response == null) {
+                    response = MachineAssignmentResponse.builder()
+                            .empNo(empNo)
+                            .empName((String) row[1])
+                            .department((String) row[2])
+                            .division((String) row[3])
+                            .grade((String) row[4])
+                            .displayWorkCapacity((String) row[5])
+                            .displayJobDesc((String) row[6])
+                            .shiftName((String) row[7])
+                            .shiftId(row[8] != null ? ((Number) row[8]).intValue() : null)
+                            .punchInTime(row[9] != null ? row[9].toString() : null)
+                            .displayEfficiency(row.length > 10 && row[10] != null ? row[10].toString() : null)
+                            .branchId(rowBranchId)
+                            .branchName(rowBranchName)
+                            .designationId(rowDesignationId)
+                            .designationName(rowDesignationName)
+                            .departmentId(rowDepartmentId)
+                            .workCapacityIds(new ArrayList<>())
+                            .jobDetailIds(new ArrayList<>())
+                            .build();
+                    map.put(empNo, response);
+                }
+
+                if (row.length > 16 && row[16] != null) {
+                    Integer wcId = ((Number) row[16]).intValue();
+                    if (!response.getWorkCapacityIds().contains(wcId)) {
+                        response.getWorkCapacityIds().add(wcId);
+                    }
+                }
+                if (row.length > 17 && row[17] != null) {
+                    Integer jdId = ((Number) row[17]).intValue();
+                    if (!response.getJobDetailIds().contains(jdId)) {
+                        response.getJobDetailIds().add(jdId);
+                    }
+                }
             }
         }
-        return responses;
+        return new ArrayList<>(map.values());
     }
 
     @Transactional(readOnly = true)
@@ -116,8 +140,9 @@ public class EmpMachineAssignmentService {
         if (assignments.isEmpty()) return Collections.emptyList();
 
         List<Object[]> punchedInDetails = repository.findPunchedInEmployeesForDate(date);
-        java.util.Map<String, Object[]> detailsMap = punchedInDetails.stream()
-                .collect(Collectors.toMap(row -> (String) row[0], row -> row, (existing, replacement) -> existing));
+        Map<String, Object[]> detailsMap = punchedInDetails.stream()
+                .filter(row -> row[0] != null)
+                .collect(Collectors.toMap(row -> ((String) row[0]).trim(), row -> row, (existing, replacement) -> existing));
 
         // Bulk load Work Capacities
         List<Integer> wcIds = assignments.stream()
@@ -125,7 +150,7 @@ public class EmpMachineAssignmentService {
                 .map(a -> a.getWorkCapacityIds().get(0))
                 .distinct()
                 .collect(Collectors.toList());
-        java.util.Map<Integer, String> wcMap = new java.util.HashMap<>();
+        Map<Integer, String> wcMap = new HashMap<>();
         if (!wcIds.isEmpty()) {
             workCapacityRepository.findAllById(wcIds).forEach(wc -> wcMap.put(wc.getCapacityId(), wc.getCapacityName()));
         }
@@ -136,14 +161,26 @@ public class EmpMachineAssignmentService {
                 .map(a -> a.getJobDetailIds().get(0))
                 .distinct()
                 .collect(Collectors.toList());
-        java.util.Map<Integer, String> jdMap = new java.util.HashMap<>();
+        Map<Integer, String> jdMap = new HashMap<>();
         if (!jdIds.isEmpty()) {
             jobDetailRepository.findAllById(jdIds).forEach(jd -> jdMap.put(jd.getJobDetailId(), jd.getJobDetailName()));
         }
 
+        // Bulk load Machines
+        List<Integer> machineIds = assignments.stream()
+                .map(EmpMachineAssignment::getMachineId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        Map<Integer, String> machineMap = new HashMap<>();
+        if (!machineIds.isEmpty()) {
+            machineRepository.findAllById(machineIds).forEach(m -> machineMap.put(m.getMachineId(), m.getMachineName()));
+        }
+
         return assignments.stream().map(assignment -> {
             MachineAssignmentResponse response;
-            Object[] details = detailsMap.get(assignment.getEmpNo());
+            String empNo = assignment.getEmpNo() != null ? assignment.getEmpNo().trim() : "";
+            Object[] details = detailsMap.get(empNo);
             
             if (details != null) {
                 // Fast path: populate completely from native query, bypassing lazy-loaded relationships
@@ -196,6 +233,10 @@ public class EmpMachineAssignmentService {
             if (assignment.getJobDetailIds() != null && !assignment.getJobDetailIds().isEmpty()) {
                 String name = jdMap.get(assignment.getJobDetailIds().get(0));
                 if (name != null) response.setDisplayJobDesc(name);
+            }
+            if (assignment.getMachineId() != null) {
+                String name = machineMap.get(assignment.getMachineId());
+                if (name != null) response.setMachineNo(name);
             }
             
             return response;

@@ -289,6 +289,9 @@ public class EmployeeController {
             @Parameter(description = "Only return employees with an active salary assignment")
             @RequestParam(required = false) Boolean assignedSalaryOnly,
 
+            @Parameter(description = "Only return employees without an active grade assignment")
+            @RequestParam(required = false) Boolean unassignedGradeOnly,
+
             @Parameter(description = "Page number (0-based)")
             @RequestParam(defaultValue = "0") int page,
 
@@ -307,7 +310,7 @@ public class EmployeeController {
 
         Pageable pageable = PageRequest.of(page, size, sort);
         Page<EmployeeSummaryResponse> employees =
-                employeeService.searchEmployees(searchTerm, departmentId, designationId, branchId, divisionId, categoryId, gender, status, countryId, stateId, districtId, accommodationId, shiftId, unassignedSalaryOnly, assignedSalaryOnly, pageable);
+                employeeService.searchEmployees(searchTerm, departmentId, designationId, branchId, divisionId, categoryId, gender, status, countryId, stateId, districtId, accommodationId, shiftId, unassignedSalaryOnly, assignedSalaryOnly, unassignedGradeOnly, pageable);
 
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(employees)));
     }
