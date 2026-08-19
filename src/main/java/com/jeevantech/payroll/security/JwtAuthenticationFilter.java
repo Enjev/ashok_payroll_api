@@ -40,6 +40,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtTokenProvider          tokenProvider;
     private final CustomUserDetailsService  userDetailsService;
     private final SessionVersionCacheService sessionVersionCache;
+    private final com.jeevantech.payroll.service.auth.UserActivityService userActivityService;
 
     @Override
     protected void doFilterInternal(HttpServletRequest  request,
@@ -82,6 +83,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                 SecurityContextHolder.getContext().setAuthentication(authentication);
                 log.debug("Set authentication for user: {}", username);
+
+                // ── Step 4: Track User Activity ────────────────────────────
+                // Asynchronously update the lastActiveAt timestamp to prevent
+                // premature session idle timeouts for the Single Active Session policy.
+                userActivityService.recordActivity(Math.toIntExact(userId));
             }
         } catch (Exception ex) {
             log.error("Could not set user authentication in security context", ex);
