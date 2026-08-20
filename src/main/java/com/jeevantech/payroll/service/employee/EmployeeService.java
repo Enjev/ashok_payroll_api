@@ -438,8 +438,6 @@ public class EmployeeService {
             employee.setRecommendationId(null);
         }
 
-        }
-
         handleEmployeeRoles(employee, basicInfo.getRoleIds());
 
         if (basicInfo.getIsUser() != null) {
