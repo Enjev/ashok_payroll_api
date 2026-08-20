@@ -206,7 +206,7 @@ public class AttendanceDecideService {
 
     @Transactional(readOnly = true)
     public List<AttendanceDecideResponse> getPendingRecords(
-            LocalDate startDate, LocalDate endDate,
+            LocalDate startDate, LocalDate endDate, String search,
             Integer branchId, Integer departmentId, Integer designationId, Integer categoryId) {
 
         List<EmpAttendDecideStaging> records = (branchId != null)
@@ -215,6 +215,7 @@ public class AttendanceDecideService {
 
         return records.stream()
                 .filter(r -> matchesFilters(r, departmentId, designationId, categoryId))
+                .filter(r -> matchesSearch(r, search))
                 .map(this::toResponse)
                 .collect(Collectors.toList());
     }
@@ -228,7 +229,7 @@ public class AttendanceDecideService {
 
     @Transactional(readOnly = true)
     public List<AttendanceDecideResponse> getHistoryRecords(
-            LocalDate startDate, LocalDate endDate,
+            LocalDate startDate, LocalDate endDate, String search,
             Integer branchId, Integer departmentId, Integer designationId, Integer categoryId) {
 
         List<EmpAttendDecideStaging> records = (branchId != null)
@@ -237,6 +238,7 @@ public class AttendanceDecideService {
 
         return records.stream()
                 .filter(r -> matchesFilters(r, departmentId, designationId, categoryId))
+                .filter(r -> matchesSearch(r, search))
                 .map(this::toResponse)
                 .collect(Collectors.toList());
     }
@@ -367,6 +369,53 @@ public class AttendanceDecideService {
         return results;
     }
 
+    @Transactional
+    public List<AttendanceDecideResponse> bulkEdit(List<Long> decideIds, AttendanceDecideRequest request) {
+        List<EmpAttendDecideStaging> records = stagingRepository.findByDecideIdIn(decideIds);
+        List<AttendanceDecideResponse> results = new ArrayList<>();
+        for (EmpAttendDecideStaging r : records) {
+            if ("PENDING".equals(r.getDecision())) {
+                results.add(edit(r.getDecideId(), request));
+            }
+        }
+        return results;
+    }
+
+    @Transactional
+    public AttendanceDecideResponse revert(Long decideId) {
+        EmpAttendDecideStaging record = getStagingOrThrow(decideId);
+        if ("PENDING".equals(record.getDecision())) {
+            throw new ValidationException("Record is already pending");
+        }
+
+        record.setDecision("PENDING");
+        record.setDecidedBy(null);
+        record.setDecidedAt(null);
+        record.setAdminRemarks(null);
+        record.setDecidedInTime(null);
+        record.setDecidedOutTime(null);
+        record.setDecidedOtMins(null);
+        record.setDecidedWorkHours(null);
+        record.setDecidedStatus(null);
+        record = stagingRepository.save(record);
+
+        // Revert summary to requiresAction
+        EmpAttendDailySummary summary = record.getDailySummary();
+        if (summary != null) {
+            Optional<EmpAttendDailySummary> opt = dailySummaryRepository.findById(summary.getSummaryId());
+            if (opt.isPresent()) {
+                EmpAttendDailySummary managed = opt.get();
+                managed.setIsResolved(false);
+                managed.setResolvedBy(null);
+                managed.setResolvedAt(null);
+                dailySummaryRepository.save(managed);
+            }
+        }
+        
+        log.info("Reverted decide record {} to pending", decideId);
+        return toResponse(record);
+    }
+
     // ══════════════════════════════════════════════════════════════
     // APPLY DECISION → DAILY SUMMARY
     // ══════════════════════════════════════════════════════════════
@@ -459,6 +508,14 @@ public class AttendanceDecideService {
         if (designationId != null && (job.getDesignation() == null || !designationId.equals(job.getDesignation().getLookupId()))) return false;
         if (categoryId    != null && (job.getCategory()    == null || !categoryId.equals(job.getCategory().getLookupId())))    return false;
         return true;
+    }
+
+    private boolean matchesSearch(EmpAttendDecideStaging r, String search) {
+        if (search == null || search.trim().isEmpty()) return true;
+        String q = search.trim().toLowerCase();
+        String empNo = r.getEmployee().getEmpNo() != null ? r.getEmployee().getEmpNo().toLowerCase() : "";
+        String empName = r.getEmpName() != null ? r.getEmpName().toLowerCase() : (r.getEmployee().getEmpName() != null ? r.getEmployee().getEmpName().toLowerCase() : "");
+        return empNo.contains(q) || empName.contains(q);
     }
 
     private AttendanceDecideResponse toResponse(EmpAttendDecideStaging r) {

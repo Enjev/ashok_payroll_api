@@ -409,7 +409,7 @@ public class EmployeeController {
     }
 
     @GetMapping("/subordinates")
-    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'PERMISSION:APPROVE', 'ON_DUTY:APPROVE', 'SALARY_ASSIGNMENT:APPROVE', 'SALARY_INCREMENT:APPROVE')")
+    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'ON_DUTY:APPROVE', 'SALARY_ASSIGNMENT:APPROVE', 'SALARY_INCREMENT:APPROVE')")
     @Operation(
         summary = "Get my subordinates",
         description = "Get all employees who directly report to the current logged-in manager/approver. " +

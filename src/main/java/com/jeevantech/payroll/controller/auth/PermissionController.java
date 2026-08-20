@@ -55,7 +55,7 @@ public class PermissionController {
     }
 
     @PutMapping("/{permId}/reject")
-    @PreAuthorize("hasAuthority('PERMISSION:APPROVE')")
+    @PreAuthorize("hasAuthority('ON_DUTY:APPROVE')")
     @Operation(summary = "Reject permission", description = "Reject a permission/OD request")
     public ResponseEntity<ApiResponse<PermissionResponse>> rejectPermission(
             @Parameter(description = "Permission ID") @PathVariable("permId") Long permId,
@@ -95,7 +95,7 @@ public class PermissionController {
     }
 
     @GetMapping("/pending-approvals/{approverEmpNo}")
-    @PreAuthorize("hasAuthority('PERMISSION:APPROVE')")
+    @PreAuthorize("hasAuthority('ON_DUTY:APPROVE')")
     @Operation(summary = "Get pending approvals", description = "Get pending permission approvals for an approver")
     public ResponseEntity<ApiResponse<List<PermissionResponse>>> getPendingApprovals(
             @Parameter(description = "Approver Employee Number") @PathVariable("approverEmpNo") String approverEmpNo) {
@@ -104,7 +104,7 @@ public class PermissionController {
     }
 
     @GetMapping("/approvals/{approverEmpNo}")
-    @PreAuthorize("hasAuthority('PERMISSION:APPROVE')")
+    @PreAuthorize("hasAuthority('ON_DUTY:APPROVE')")
     @Operation(summary = "Get all approvals", description = "Get all permission approvals (history) for an approver")
     public ResponseEntity<ApiResponse<List<PermissionResponse>>> getAllApprovals(
             @Parameter(description = "Approver Employee Number") @PathVariable("approverEmpNo") String approverEmpNo) {
