@@ -430,8 +430,14 @@ public class EmployeeService {
             employee.setReligionLookup(getLookupByCategory(basicInfo.getReligionId(), "RELIGION", "religion"));
         }
 
+        // Handle Recommendation
         if (basicInfo.getRecommendationId() != null) {
             employee.setRecommendationId(basicInfo.getRecommendationId());
+        } else if (basicInfo.getRecommendationId() == null && basicInfo.getRecommendation() == null) {
+            // Allow clearing the recommendation
+            employee.setRecommendationId(null);
+        }
+
         }
 
         handleEmployeeRoles(employee, basicInfo.getRoleIds());

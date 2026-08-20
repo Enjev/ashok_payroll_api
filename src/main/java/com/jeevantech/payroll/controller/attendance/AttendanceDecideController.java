@@ -38,13 +38,14 @@ public class AttendanceDecideController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @Parameter(description = "End date") @RequestParam
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @Parameter(description = "Search term for empName or empNo") @RequestParam(required = false) String search,
             @Parameter(description = "Branch ID filter") @RequestParam(required = false) Integer branchId,
             @Parameter(description = "Department ID filter") @RequestParam(required = false) Integer departmentId,
             @Parameter(description = "Designation ID filter") @RequestParam(required = false) Integer designationId,
             @Parameter(description = "Category ID filter") @RequestParam(required = false) Integer categoryId) {
 
         List<AttendanceDecideResponse> records = decideService.getPendingRecords(
-                startDate, endDate, branchId, departmentId, designationId, categoryId);
+                startDate, endDate, search, branchId, departmentId, designationId, categoryId);
         return ResponseEntity.ok(ApiResponse.success(
                 "Fetched " + records.size() + " pending record(s)", records));
     }
@@ -60,13 +61,14 @@ public class AttendanceDecideController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @Parameter(description = "End date") @RequestParam
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @Parameter(description = "Search term for empName or empNo") @RequestParam(required = false) String search,
             @Parameter(description = "Branch ID filter") @RequestParam(required = false) Integer branchId,
             @Parameter(description = "Department ID filter") @RequestParam(required = false) Integer departmentId,
             @Parameter(description = "Designation ID filter") @RequestParam(required = false) Integer designationId,
             @Parameter(description = "Category ID filter") @RequestParam(required = false) Integer categoryId) {
 
         List<AttendanceDecideResponse> records = decideService.getHistoryRecords(
-                startDate, endDate, branchId, departmentId, designationId, categoryId);
+                startDate, endDate, search, branchId, departmentId, designationId, categoryId);
         return ResponseEntity.ok(ApiResponse.success(
                 "Fetched " + records.size() + " historical record(s)", records));
     }
@@ -142,5 +144,32 @@ public class AttendanceDecideController {
                 request.getDecideIds(), request.getAdminRemarks());
         return ResponseEntity.ok(ApiResponse.success(
                 "Bulk rejected " + results.size() + " record(s)", results));
+    }
+
+    // ── PUT: Revert single record ──
+
+    @PutMapping("/{decideId}/revert")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
+    @Operation(summary = "Revert a decide record to pending",
+               description = "Revert an already decided record back to PENDING status")
+    public ResponseEntity<ApiResponse<AttendanceDecideResponse>> revert(
+            @Parameter(description = "Decide record ID") @PathVariable Long decideId) {
+
+        AttendanceDecideResponse result = decideService.revert(decideId);
+        return ResponseEntity.ok(ApiResponse.success("Record reverted to pending successfully", result));
+    }
+
+    // ── PUT: Bulk edit ──
+
+    @PutMapping("/bulk-edit")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
+    @Operation(summary = "Bulk edit decide records",
+               description = "Apply identical edits (e.g. status) to multiple flagged records at once")
+    public ResponseEntity<ApiResponse<List<AttendanceDecideResponse>>> bulkEdit(
+            @RequestBody AttendanceDecideRequest request) {
+
+        List<AttendanceDecideResponse> results = decideService.bulkEdit(request.getDecideIds(), request);
+        return ResponseEntity.ok(ApiResponse.success(
+                "Bulk edited " + results.size() + " record(s)", results));
     }
 }
