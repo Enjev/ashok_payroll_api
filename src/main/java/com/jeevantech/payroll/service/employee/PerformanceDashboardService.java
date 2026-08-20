@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -21,6 +22,7 @@ public class PerformanceDashboardService {
 
     private final EmpMachineAssignmentRepository assignmentRepository;
     private final EmpWorkGradeAssignmentRepository gradeAssignmentRepository;
+    private final com.jeevantech.payroll.repository.master.MasterMachineRepository machineRepository;
 
     @Transactional(readOnly = true)
     public List<MachineAssignmentResponse> getDashboardDataByRange(
@@ -47,16 +49,36 @@ public class PerformanceDashboardService {
                         (existing, replacement) -> existing // In case of duplicates, keep the first one
                 ));
 
-        // 5. Map entities to response DTOs and set the explicit grade
+        // 5. Bulk load Machines
+        List<Integer> machineIds = assignments.stream()
+                .filter(a -> a.getMachineIds() != null)
+                .flatMap(a -> a.getMachineIds().stream())
+                .distinct()
+                .collect(Collectors.toList());
+        Map<Integer, String> machineMap = new HashMap<>();
+        if (!machineIds.isEmpty()) {
+            machineRepository.findAllById(machineIds).forEach(m -> machineMap.put(m.getMachineId(), m.getMachineName()));
+        }
+
+        // 6. Map entities to response DTOs and set the explicit grade
         List<MachineAssignmentResponse> responses = assignments.stream()
                 .map(assignment -> {
                     MachineAssignmentResponse response = mapToResponse(assignment);
                     response.setGrade(empGradeMap.getOrDefault(assignment.getEmpNo(), "-"));
+                    
+                    if (assignment.getMachineIds() != null && !assignment.getMachineIds().isEmpty()) {
+                        String machineNames = assignment.getMachineIds().stream()
+                                .map(machineMap::get)
+                                .filter(java.util.Objects::nonNull)
+                                .collect(Collectors.joining(", "));
+                        response.setMachineNo(machineNames);
+                    }
+                    
                     return response;
                 })
                 .collect(Collectors.toList());
 
-        // 6. Apply additional filtering
+        // 7. Apply additional filtering
         return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
     }
 
@@ -105,8 +127,8 @@ public class PerformanceDashboardService {
                 .empName(assignment.getEmployee() != null ? assignment.getEmployee().getFirstName() + " " + assignment.getEmployee().getLastName() : "-")
                 .division(division)
                 .department(department)
-                .machineId(assignment.getMachineId())
-                .machineNo(assignment.getMachine() != null ? assignment.getMachine().getMachineName() : "-")
+                .machineIds(assignment.getMachineIds())
+                .machineNo("-")
                 .shiftId(assignment.getShiftId())
                 .shiftName(assignment.getShift() != null ? assignment.getShift().getShiftName() : "-")
                 .efficiencyText(assignment.getEfficiencyText())
