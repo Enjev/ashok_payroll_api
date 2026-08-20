@@ -41,14 +41,11 @@ public class DeviceRegistrationRequest {
     @Schema(description = "Unique login username for the device", example = "kiosk-front-01")
     private String deviceUsername;
 
-    @NotBlank(message = "Password is required")
-    @Size(min = 6, max = 100, message = "Password must be 6-100 characters")
-    @Schema(description = "Initial password for device login")
+    @Size(max = 100, message = "Password must be up to 100 characters")
+    @Schema(description = "Initial password for device login (required for mobile/tablet kiosks, optional for eSSL machines)")
     private String password;
 
-    @NotBlank(message = "PIN is required")
-    @Pattern(regexp = "^\\d{6}$", message = "PIN must be exactly 6 digits")
-    @Schema(description = "6-digit PIN for kiosk exit", example = "123456")
+    @Schema(description = "6-digit PIN for kiosk exit (required for mobile/tablet kiosks, optional for eSSL machines)", example = "123456")
     private String pin;
 
     @NotNull(message = "Branch ID is required")
