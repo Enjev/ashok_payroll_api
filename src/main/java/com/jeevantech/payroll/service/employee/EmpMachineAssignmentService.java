@@ -168,8 +168,8 @@ public class EmpMachineAssignmentService {
 
         // Bulk load Machines
         List<Integer> machineIds = assignments.stream()
-                .map(EmpMachineAssignment::getMachineId)
-                .filter(Objects::nonNull)
+                .filter(a -> a.getMachineIds() != null)
+                .flatMap(a -> a.getMachineIds().stream())
                 .distinct()
                 .collect(Collectors.toList());
         Map<Integer, String> machineMap = new HashMap<>();
@@ -187,7 +187,7 @@ public class EmpMachineAssignmentService {
                 response = MachineAssignmentResponse.builder()
                         .id(assignment.getId().toString())
                         .empNo(assignment.getEmpNo())
-                        .machineId(assignment.getMachineId())
+                        .machineIds(assignment.getMachineIds())
                         .shiftId(assignment.getShiftId())
                         .workCapacityIds(assignment.getWorkCapacityIds())
                         .jobDetailIds(assignment.getJobDetailIds())
@@ -234,9 +234,12 @@ public class EmpMachineAssignmentService {
                 String name = jdMap.get(assignment.getJobDetailIds().get(0));
                 if (name != null) response.setDisplayJobDesc(name);
             }
-            if (assignment.getMachineId() != null) {
-                String name = machineMap.get(assignment.getMachineId());
-                if (name != null) response.setMachineNo(name);
+            if (assignment.getMachineIds() != null && !assignment.getMachineIds().isEmpty()) {
+                String machineNames = assignment.getMachineIds().stream()
+                        .map(machineMap::get)
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.joining(", "));
+                response.setMachineNo(machineNames);
             }
             
             return response;
@@ -245,13 +248,30 @@ public class EmpMachineAssignmentService {
 
     @Transactional
     public void assignMachine(MachineAssignmentRequest request) {
+        LocalDate assignmentDate = request.getDate() != null ? request.getDate() : LocalDate.now();
+
+        if (request.getMachineIds() != null && !request.getMachineIds().isEmpty()) {
+            List<EmpMachineAssignment> existingAssignments = repository.findActiveAssignmentsForDate(assignmentDate);
+            List<Integer> assignedMachineIds = existingAssignments.stream()
+                    .filter(a -> a.getShiftId() != null && a.getShiftId().equals(request.getShiftId()))
+                    .filter(a -> a.getMachineIds() != null)
+                    .flatMap(a -> a.getMachineIds().stream())
+                    .collect(Collectors.toList());
+            
+            for (Integer requestedMachineId : request.getMachineIds()) {
+                if (assignedMachineIds.contains(requestedMachineId)) {
+                    throw new IllegalArgumentException("Machine ID " + requestedMachineId + " is already assigned in this shift.");
+                }
+            }
+        }
+
         EmpMachineAssignment assignment = EmpMachineAssignment.builder()
                 .empNo(request.getEmpNo())
-                .machineId(request.getMachineId())
+                .machineIds(request.getMachineIds())
                 .shiftId(request.getShiftId())
                 .workCapacityIds(request.getWorkCapacityIds())
                 .jobDetailIds(request.getJobDetailIds())
-                .effectiveFrom(LocalDate.now())
+                .effectiveFrom(assignmentDate)
                 .status("ACTIVE")
                 .build();
         repository.save(assignment);
@@ -319,8 +339,8 @@ public class EmpMachineAssignmentService {
                 .empName(assignment.getEmployee() != null ? assignment.getEmployee().getFirstName() + " " + assignment.getEmployee().getLastName() : "-")
                 .division(division)
                 .department(department)
-                .machineId(assignment.getMachineId())
-                .machineNo(assignment.getMachine() != null ? assignment.getMachine().getMachineName() : "-")
+                .machineIds(assignment.getMachineIds())
+                .machineNo("-") // Bulk loader will set this
                 .shiftId(assignment.getShiftId())
                 .shiftName(assignment.getShift() != null ? assignment.getShift().getShiftName() : "-")
                 .efficiencyText(assignment.getEfficiencyText())
@@ -334,5 +354,23 @@ public class EmpMachineAssignmentService {
                 .workCapacityIds(assignment.getWorkCapacityIds())
                 .jobDetailIds(assignment.getJobDetailIds())
                 .build();
+    }
+
+    public List<com.jeevantech.payroll.entity.master.MasterMachine> getAvailableMachines(LocalDate date, Integer shiftId) {
+        List<com.jeevantech.payroll.entity.master.MasterMachine> allMachines = machineRepository.findByIsActive(1);
+        if (date == null || shiftId == null) {
+            return allMachines;
+        }
+
+        List<EmpMachineAssignment> assignments = repository.findActiveAssignmentsForDate(date);
+        Set<Integer> assignedMachineIds = assignments.stream()
+                .filter(a -> a.getShiftId() != null && a.getShiftId().equals(shiftId))
+                .filter(a -> a.getMachineIds() != null)
+                .flatMap(a -> a.getMachineIds().stream())
+                .collect(Collectors.toSet());
+
+        return allMachines.stream()
+                .filter(m -> !assignedMachineIds.contains(m.getMachineId()))
+                .collect(Collectors.toList());
     }
 }

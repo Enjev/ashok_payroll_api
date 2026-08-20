@@ -29,8 +29,10 @@ public class EmpMachineAssignment extends BaseAuditEntity {
     @Column(name = "emp_no", nullable = false, length = 50)
     private String empNo;
 
-    @Column(name = "machine_id", nullable = false)
-    private Integer machineId;
+    @ElementCollection
+    @CollectionTable(name = "emp_machine_assignment_machines", joinColumns = @JoinColumn(name = "assignment_id"))
+    @Column(name = "machine_id")
+    private List<Integer> machineIds;
 
     @Column(name = "shift_id")
     private Integer shiftId;
@@ -61,9 +63,7 @@ public class EmpMachineAssignment extends BaseAuditEntity {
     @Column(name = "status", length = 20)
     private String status;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "machine_id", referencedColumnName = "machine_id", insertable = false, updatable = false)
-    private MasterMachine machine;
+
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "shift_id", referencedColumnName = "id", insertable = false, updatable = false)
