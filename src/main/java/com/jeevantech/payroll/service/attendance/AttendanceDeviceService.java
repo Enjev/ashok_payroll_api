@@ -51,6 +51,9 @@ public class AttendanceDeviceService {
 
         AttendanceDevice device = AttendanceDevice.builder()
                 .deviceName(request.getDeviceName())
+                .deviceNo(request.getDeviceNo())
+                .deviceType(request.getDeviceType() != null ? request.getDeviceType().toUpperCase() : "IN_AND_OUT")
+                .esslSerial(request.getEsslSerial())
                 .locationId(request.getLocationId())
                 .deviceUsername(request.getDeviceUsername())
                 .passwordHash(passwordEncoder.encode(request.getPassword()))
@@ -81,6 +84,15 @@ public class AttendanceDeviceService {
 
         if (request.getDeviceName() != null) {
             device.setDeviceName(request.getDeviceName());
+        }
+        if (request.getDeviceNo() != null) {
+            device.setDeviceNo(request.getDeviceNo());
+        }
+        if (request.getDeviceType() != null) {
+            device.setDeviceType(request.getDeviceType().toUpperCase());
+        }
+        if (request.getEsslSerial() != null) {
+            device.setEsslSerial(request.getEsslSerial());
         }
         if (request.getLocationId() != null) {
             device.setLocationId(request.getLocationId());
@@ -240,7 +252,10 @@ public class AttendanceDeviceService {
     private DeviceResponse mapToResponse(AttendanceDevice device) {
         return DeviceResponse.builder()
                 .deviceId(device.getDeviceId())
+                .deviceNo(device.getDeviceNo())
                 .deviceName(device.getDeviceName())
+                .deviceType(device.getDeviceType())
+                .esslSerial(device.getEsslSerial())
                 .locationId(device.getLocationId())
                 .deviceUsername(device.getDeviceUsername())
                 .androidDeviceId(device.getAndroidDeviceId())

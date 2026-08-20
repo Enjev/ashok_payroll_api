@@ -7,6 +7,7 @@ import com.jeevantech.payroll.dto.response.tams.EsslSyncStatusResponse;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.tams.AttendanceDevice;
 import com.jeevantech.payroll.entity.tams.EsslSyncRunLog;
+import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendRawPunchRepository;
@@ -86,9 +87,31 @@ public class AttendanceSyncService {
         LocalDateTime minTime = punches.stream().map(EsslSyncRequest.EsslPunch::getPunchTime).min(Comparator.naturalOrder()).orElse(LocalDateTime.MIN);
         LocalDateTime maxTime = punches.stream().map(EsslSyncRequest.EsslPunch::getPunchTime).max(Comparator.naturalOrder()).orElse(LocalDateTime.MAX);
 
-        // 2. Bulk Fetch from Database
-        Map<String, AttendanceDevice> deviceMap = deviceRepository.findByEsslSerialIn(deviceSerials).stream()
+        // 2. Bulk Fetch from Database (by serial string AND numeric deviceNo if sent)
+        List<AttendanceDevice> devicesBySerial = deviceRepository.findByEsslSerialIn(deviceSerials);
+        Map<String, AttendanceDevice> deviceMap = devicesBySerial.stream()
+                .filter(d -> d.getEsslSerial() != null)
                 .collect(Collectors.toMap(AttendanceDevice::getEsslSerial, Function.identity(), (a, b) -> a));
+
+        // Also index by deviceNo as string (e.g. "6", "8", "9") if device serial is numeric
+        for (AttendanceDevice d : devicesBySerial) {
+            if (d.getDeviceNo() != null) {
+                deviceMap.putIfAbsent(String.valueOf(d.getDeviceNo()), d);
+            }
+        }
+        // If some deviceSerials are pure integers, fetch by deviceNo directly as fallback
+        List<Integer> numericDeviceIds = deviceSerials.stream()
+                .filter(s -> s != null && s.matches("^\\d+$"))
+                .map(Integer::parseInt)
+                .toList();
+        if (!numericDeviceIds.isEmpty()) {
+            List<AttendanceDevice> devicesByNo = deviceRepository.findByDeviceNoIn(numericDeviceIds);
+            for (AttendanceDevice d : devicesByNo) {
+                if (d.getDeviceNo() != null) {
+                    deviceMap.putIfAbsent(String.valueOf(d.getDeviceNo()), d);
+                }
+            }
+        }
         
         Map<String, EmpMaster> empMap = empMasterRepository.findAllById(empCodes).stream()
                 .collect(Collectors.toMap(EmpMaster::getEmpNo, Function.identity(), (a, b) -> a));
@@ -111,7 +134,10 @@ public class AttendanceSyncService {
                     }
                     branchId = device.getBranch() != null ? device.getBranch().getBranchId() : null;
                 } else {
-                    log.warn("SYNC: Unknown device serial '{}' — punch accepted without branch mapping", punch.getDeviceSerial());
+                    log.warn("SYNC: Unregistered device serial '{}' — punch ignored and dropped", punch.getDeviceSerial());
+                    duplicatesSkipped++;
+                    successfulPunchIds.add(punchUid);
+                    continue;
                 }
 
                 // Resolve Employee
@@ -132,10 +158,20 @@ public class AttendanceSyncService {
                     continue;
                 }
 
-                // Validate
+                // Validate & resolve punch direction based on machine configuration (deviceType)
                 String direction = punch.getPunchType();
+                if (device != null && device.getDeviceType() != null) {
+                    String devType = device.getDeviceType().toUpperCase();
+                    if ("IN".equals(devType)) {
+                        direction = "IN";
+                    } else if ("OUT".equals(devType)) {
+                        direction = "OUT";
+                    }
+                }
+
                 if (!"IN".equalsIgnoreCase(direction) && !"OUT".equalsIgnoreCase(direction)) {
-                    throw new IllegalArgumentException("Invalid punch type: " + direction + ". Must be IN or OUT.");
+                    log.error("SYNC: Invalid punch direction '{}' — punch rejected", direction);
+                    throw new ValidationException("Invalid punch direction: " + direction);
                 }
 
                 // Delegate

@@ -17,7 +17,10 @@ import java.time.ZonedDateTime;
 public class DeviceResponse {
 
     private Long deviceId;
+    private Integer deviceNo;
     private String deviceName;
+    private String deviceType;
+    private String esslSerial;
     private String locationId;
     private String deviceUsername;
     private String androidDeviceId;
