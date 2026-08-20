@@ -16,6 +16,9 @@ public class AttendanceDecideRequest {
 
     private Long decideId;
 
+    /** For bulk operations */
+    private List<Long> decideIds;
+
     /** Admin-overwritten punch-in time (nullable = keep original) */
     private LocalTime decidedInTime;
 
