@@ -7,10 +7,11 @@ import java.util.List;
 @Data
 public class MachineAssignmentRequest {
     private String empNo;
-    private Integer machineId;
+    private List<Integer> machineIds;
     private Integer shiftId;
     private List<Integer> workCapacityIds;
     private List<Integer> jobDetailIds;
+    private LocalDate date;
     
     // Performance update fields
     private String efficiencyText;

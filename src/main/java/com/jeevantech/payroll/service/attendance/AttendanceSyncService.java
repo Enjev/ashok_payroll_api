@@ -7,6 +7,9 @@ import com.jeevantech.payroll.dto.response.tams.EsslSyncStatusResponse;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.tams.AttendanceDevice;
 import com.jeevantech.payroll.entity.tams.EsslSyncRunLog;
+import com.jeevantech.payroll.exception.ValidationException;
+import com.jeevantech.payroll.entity.master.MasterBranch;
+import com.jeevantech.payroll.repository.master.MasterBranchRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendRawPunchRepository;
@@ -49,6 +52,7 @@ public class AttendanceSyncService {
     private final EmpMasterRepository empMasterRepository;
     private final EmpAttendRawPunchRepository rawPunchRepository;
     private final EsslSyncRunLogRepository syncRunLogRepository;
+    private final MasterBranchRepository branchRepository;
     private final AttendanceService attendanceService;
 
     // -------------------------------------------------------------------------
@@ -86,9 +90,31 @@ public class AttendanceSyncService {
         LocalDateTime minTime = punches.stream().map(EsslSyncRequest.EsslPunch::getPunchTime).min(Comparator.naturalOrder()).orElse(LocalDateTime.MIN);
         LocalDateTime maxTime = punches.stream().map(EsslSyncRequest.EsslPunch::getPunchTime).max(Comparator.naturalOrder()).orElse(LocalDateTime.MAX);
 
-        // 2. Bulk Fetch from Database
-        Map<String, AttendanceDevice> deviceMap = deviceRepository.findByEsslSerialIn(deviceSerials).stream()
+        // 2. Bulk Fetch from Database (by serial string AND numeric deviceNo if sent)
+        List<AttendanceDevice> devicesBySerial = deviceRepository.findByEsslSerialIn(deviceSerials);
+        Map<String, AttendanceDevice> deviceMap = devicesBySerial.stream()
+                .filter(d -> d.getEsslSerial() != null)
                 .collect(Collectors.toMap(AttendanceDevice::getEsslSerial, Function.identity(), (a, b) -> a));
+
+        // Also index by deviceNo as string (e.g. "6", "8", "9") if device serial is numeric
+        for (AttendanceDevice d : devicesBySerial) {
+            if (d.getDeviceNo() != null) {
+                deviceMap.putIfAbsent(String.valueOf(d.getDeviceNo()), d);
+            }
+        }
+        // If some deviceSerials are pure integers, fetch by deviceNo directly as fallback
+        List<Integer> numericDeviceIds = deviceSerials.stream()
+                .filter(s -> s != null && s.matches("^\\d+$"))
+                .map(Integer::parseInt)
+                .toList();
+        if (!numericDeviceIds.isEmpty()) {
+            List<AttendanceDevice> devicesByNo = deviceRepository.findByDeviceNoIn(numericDeviceIds);
+            for (AttendanceDevice d : devicesByNo) {
+                if (d.getDeviceNo() != null) {
+                    deviceMap.putIfAbsent(String.valueOf(d.getDeviceNo()), d);
+                }
+            }
+        }
         
         Map<String, EmpMaster> empMap = empMasterRepository.findAllById(empCodes).stream()
                 .collect(Collectors.toMap(EmpMaster::getEmpNo, Function.identity(), (a, b) -> a));
@@ -102,18 +128,6 @@ public class AttendanceSyncService {
         for (EsslSyncRequest.EsslPunch punch : punches) {
             String punchUid = punch.getEmployeeCode() + "|" + punch.getDeviceSerial() + "|" + punch.getPunchTime().toString();
             try {
-                // Resolve Device
-                AttendanceDevice device = deviceMap.get(punch.getDeviceSerial());
-                Integer branchId = null;
-                if (device != null) {
-                    if (!Boolean.TRUE.equals(device.getIsActive())) {
-                        throw new IllegalStateException("Device is deactivated: " + punch.getDeviceSerial());
-                    }
-                    branchId = device.getBranch() != null ? device.getBranch().getBranchId() : null;
-                } else {
-                    log.warn("SYNC: Unknown device serial '{}' — punch accepted without branch mapping", punch.getDeviceSerial());
-                }
-
                 // Resolve Employee
                 EmpMaster employee = empMap.get(punch.getEmployeeCode());
                 if (employee == null) {
@@ -132,10 +146,65 @@ public class AttendanceSyncService {
                     continue;
                 }
 
-                // Validate
+                // Resolve Device
+                AttendanceDevice device = deviceMap.get(punch.getDeviceSerial());
+                
+                // If device is NOT registered, save the raw punch to emp_attend_raw_punch but do NOT calculate daily attendance
+                if (device == null) {
+                    log.warn("SYNC: Unregistered device serial '{}' — punch saved to raw data only (excluded from daily attendance calculation)", punch.getDeviceSerial());
+                    MasterBranch fallbackBranch = (employee.getJobDetail() != null && employee.getJobDetail().getBranch() != null)
+                            ? employee.getJobDetail().getBranch()
+                            : branchRepository.findAll().stream().findFirst().orElse(null);
+
+                    if (fallbackBranch != null) {
+                        String rawDirection = ("OUT".equalsIgnoreCase(punch.getPunchType())) ? "OUT" : "IN";
+                        EmpAttendRawPunch unregPunch = EmpAttendRawPunch.builder()
+                                .employee(employee)
+                                .branch(fallbackBranch)
+                                .punchTime(punch.getPunchTime())
+                                .punchDirection(rawDirection)
+                                .deviceId(esslDeviceId)
+                                .punchLocation("eSSL-UNREGISTERED-" + punch.getDeviceSerial())
+                                .punchSource("ESSL_UNREGISTERED")
+                                .dailySummary(null) // NOT linked to daily summary! Excluded from calculations.
+                                .build();
+                        rawPunchRepository.save(unregPunch);
+                        existingPunchKeys.add(checkKey);
+                    }
+
+                    accepted++;
+                    successfulPunchIds.add(punchUid);
+                    if (latestPunchTime == null || punch.getPunchTime().isAfter(latestPunchTime)) {
+                        latestPunchTime = punch.getPunchTime();
+                    }
+                    continue;
+                }
+
+                if (!Boolean.TRUE.equals(device.getIsActive())) {
+                    throw new IllegalStateException("Device is deactivated: " + punch.getDeviceSerial());
+                }
+
+                Integer branchId = device.getBranch() != null ? device.getBranch().getBranchId() : null;
+                if (branchId == null && employee.getJobDetail() != null && employee.getJobDetail().getBranch() != null) {
+                    branchId = employee.getJobDetail().getBranch().getBranchId();
+                }
+
+
+
+                // Validate & resolve punch direction based on machine configuration (deviceType)
                 String direction = punch.getPunchType();
+                if (device != null && device.getDeviceType() != null) {
+                    String devType = device.getDeviceType().toUpperCase();
+                    if ("IN".equals(devType)) {
+                        direction = "IN";
+                    } else if ("OUT".equals(devType)) {
+                        direction = "OUT";
+                    }
+                }
+
                 if (!"IN".equalsIgnoreCase(direction) && !"OUT".equalsIgnoreCase(direction)) {
-                    throw new IllegalArgumentException("Invalid punch type: " + direction + ". Must be IN or OUT.");
+                    log.error("SYNC: Invalid punch direction '{}' — punch rejected", direction);
+                    throw new ValidationException("Invalid punch direction: " + direction);
                 }
 
                 // Delegate

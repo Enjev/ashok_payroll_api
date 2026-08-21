@@ -126,7 +126,7 @@ public class AttendanceAutomationController {
     @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
     @Operation(summary = "Finalize a monthly attendance summary")
     public ResponseEntity<ApiResponse<Map<String, Object>>> finalizeMonthly(@PathVariable Long id) {
-        EmpAttendMonthlySummary m = monthlyAttendanceConsolidationService.finalizeMonthlySummary(id);
+        EmpAttendMonthlySummary m = monthlyAttendanceConsolidationService.finalizeForEmployee(id, "SYSTEM_AUTOMATION");
         return ResponseEntity.ok(ApiResponse.success(toMonthlyMap(m)));
     }
 

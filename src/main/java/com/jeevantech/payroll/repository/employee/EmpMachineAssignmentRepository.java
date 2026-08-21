@@ -2,6 +2,7 @@ package com.jeevantech.payroll.repository.employee;
 
 import com.jeevantech.payroll.entity.employee.EmpMachineAssignment;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -12,15 +13,19 @@ import java.util.List;
 @Repository
 public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachineAssignment, Long> {
 
+    @EntityGraph(attributePaths = {"machineIds"})
     @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.effectiveFrom <= :date AND (ema.effectiveTo IS NULL OR ema.effectiveTo >= :date)")
     List<EmpMachineAssignment> findActiveAssignmentsForDate(@Param("date") LocalDate date);
 
+    @EntityGraph(attributePaths = {"machineIds"})
     @Query("SELECT ema FROM EmpMachineAssignment ema WHERE (ema.performance IS NULL OR ema.performance = '')")
     List<EmpMachineAssignment> findAllPendingPerformanceAssignments();
 
+    @EntityGraph(attributePaths = {"machineIds"})
     @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.performance IS NOT NULL AND ema.performance != '' AND ema.updatedDateTime >= :cutoffTime")
     List<EmpMachineAssignment> findCompletedAssignmentsSince(@Param("cutoffTime") java.time.LocalDateTime cutoffTime);
 
+    @EntityGraph(attributePaths = {"machineIds"})
     @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.performance IS NOT NULL AND ema.performance != '' AND ema.effectiveFrom >= :startDate AND ema.effectiveFrom <= :endDate")
     List<EmpMachineAssignment> findCompletedAssignmentsBetween(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
 

@@ -93,9 +93,14 @@ public class GlobalExceptionHandler {
                         HttpServletRequest request) {
                 log.error("Invalid credentials: {}", ex.getMessage());
 
+                String message = ex.getMessage();
+                if (message == null || message.equals("Bad credentials")) {
+                        message = "Invalid username or password";
+                }
+
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
-                                .message("Invalid username or password")
+                                .message(message)
                                 .timestamp(LocalDateTime.now())
                                 .path(request.getRequestURI())
                                 .build();

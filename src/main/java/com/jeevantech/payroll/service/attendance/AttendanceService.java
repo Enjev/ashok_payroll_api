@@ -536,23 +536,23 @@ public class AttendanceService {
 
         punches.sort((p1, p2) -> p1.getPunchTime().compareTo(p2.getPunchTime()));
 
-        LocalDateTime lastInTime  = null;
-        LocalDateTime firstOutTime = null;
+        LocalDateTime firstInTime = null;
+        LocalDateTime lastOutTime = null;
 
         for (EmpAttendRawPunch punch : punches) {
             if ("IN".equals(punch.getPunchDirection())) {
-                lastInTime = punch.getPunchTime(); // Continuously overwrite to get the LAST 'IN'
-            } else if ("OUT".equals(punch.getPunchDirection())) {
-                if (firstOutTime == null) {
-                    firstOutTime = punch.getPunchTime(); // Only set once to get the FIRST 'OUT'
+                if (firstInTime == null) {
+                    firstInTime = punch.getPunchTime(); // Only set once to get the FIRST 'IN'
                 }
+            } else if ("OUT".equals(punch.getPunchDirection())) {
+                lastOutTime = punch.getPunchTime(); // Continuously overwrite to get the LAST 'OUT'
             }
         }
 
         // Write LocalTime values to entity fields (DB column type is LocalTime — schema unchanged).
         // All threshold comparisons below use the full LocalDateTime to be midnight-safe.
-        summary.setFirstInTime(lastInTime  != null ? lastInTime.toLocalTime()  : null);
-        summary.setLastOutTime(firstOutTime != null ? firstOutTime.toLocalTime() : null);
+        summary.setFirstInTime(firstInTime != null ? firstInTime.toLocalTime() : null);
+        summary.setLastOutTime(lastOutTime != null ? lastOutTime.toLocalTime() : null);
 
         int totalPermMins = summary.getPermissionMins() != null ? summary.getPermissionMins() : 0;
         int totalOdMins   = summary.getOnDutyMins()     != null ? summary.getOnDutyMins()     : 0;
@@ -566,8 +566,8 @@ public class AttendanceService {
             preserveHolidayOrWeekOff = summary.getStatus();
         }
 
-        if (lastInTime != null && firstOutTime != null) {
-            Duration duration = Duration.between(lastInTime, firstOutTime);
+        if (firstInTime != null && lastOutTime != null) {
+            Duration duration = Duration.between(firstInTime, lastOutTime);
             long leaveCreditMins = 0;
             if (leaveOpt.isPresent() && !fullDayLeave) {
                 leaveCreditMins = resolveExpectedWorkMins(summary.getShift()) / 2;
@@ -616,7 +616,7 @@ public class AttendanceService {
                         }
                     }
                 }
-                if (lastInTime.isAfter(lateThresholdDt)) {
+                if (firstInTime.isAfter(lateThresholdDt)) {
                     summary.setIsLateEntry(true);
                 }
 
@@ -645,7 +645,7 @@ public class AttendanceService {
                         }
                     }
                 }
-                if (firstOutTime.isBefore(earlyExitThresholdDt)) {
+                if (lastOutTime.isBefore(earlyExitThresholdDt)) {
                     summary.setIsEarlyExit(true);
                 }
             }

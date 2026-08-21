@@ -1,0 +1,203 @@
+package com.jeevantech.payroll.controller.attendance;
+
+import com.jeevantech.payroll.dto.response.ApiResponse;
+import com.jeevantech.payroll.dto.response.tams.AttendanceMonthlySummaryResponse;
+import com.jeevantech.payroll.entity.tams.EmpAttendMonthlySummary;
+import com.jeevantech.payroll.service.attendance.MonthlyAttendanceConsolidationService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.stream.Collectors;
+
+/**
+ * REST API for the Monthly Attendance Consolidation lifecycle.
+ *
+ * <h3>Workflow</h3>
+ * <pre>
+ *   POST /consolidate/{year}/{month}        ← aggregate daily records → DRAFT
+ *   POST /consolidate/{empNo}/{year}/{month} ← single-employee variant
+ *   GET  /{year}/{month}                    ← review all summaries
+ *   GET  /{empNo}/{year}/{month}            ← review one employee
+ *   POST /finalize/{year}/{month}           ← bulk lock (DRAFT → FINALIZED)
+ *   POST /finalize/{id}                     ← single lock
+ *   POST /unfinalize/{id}                   ← revert (FINALIZED → DRAFT)
+ * </pre>
+ *
+ * All endpoints require the {@code ATTENDANCE:ADMIN} authority.
+ */
+@RestController
+@RequestMapping("/api/v1/attendance/monthly-summary")
+@RequiredArgsConstructor
+@SecurityRequirement(name = "Bearer Authentication")
+@Tag(name = "Monthly Attendance Summary",
+     description = "Consolidate, review, and finalize monthly attendance before payroll runs")
+public class AttendanceMonthlySummaryController {
+
+    private final MonthlyAttendanceConsolidationService consolidationService;
+
+    // ══════════════════════════════════════════════════════════════════════
+    //  CONSOLIDATION
+    // ══════════════════════════════════════════════════════════════════════
+
+    /**
+     * Aggregate daily attendance for ALL active employees into monthly summary rows.
+     * Safe to call multiple times — always overwrites existing DRAFT rows.
+     * Already-FINALIZED rows are skipped (must unfinalize first).
+     *
+     * @return number of employees successfully consolidated.
+     */
+    @PostMapping("/consolidate/{year}/{month}")
+    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @Operation(summary = "Bulk consolidate monthly attendance",
+               description = "Aggregate daily records for all active employees into EmpAttendMonthlySummary rows (DRAFT). "
+                           + "Safe to re-run; FINALIZED rows are skipped.")
+    public ResponseEntity<ApiResponse<Integer>> consolidateAll(
+            @Parameter(description = "Year (e.g. 2026)")  @PathVariable int year,
+            @Parameter(description = "Month (1–12)")      @PathVariable int month) {
+
+        int consolidated = consolidationService.consolidateAllActiveForMonth(year, month);
+        return ResponseEntity.ok(ApiResponse.success(
+                "Consolidated " + consolidated + " employee(s) for " + year + "-" + month, consolidated));
+    }
+
+    /**
+     * Aggregate daily attendance for a single employee.
+     */
+    @PostMapping("/consolidate/{empNo}/{year}/{month}")
+    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @Operation(summary = "Consolidate monthly attendance for one employee",
+               description = "Re-aggregate daily records for a specific employee. "
+                           + "Throws 400 if the record is already FINALIZED.")
+    public ResponseEntity<ApiResponse<AttendanceMonthlySummaryResponse>> consolidateOne(
+            @Parameter(description = "Employee number") @PathVariable String empNo,
+            @Parameter(description = "Year")            @PathVariable int year,
+            @Parameter(description = "Month (1–12)")    @PathVariable int month) {
+
+        EmpAttendMonthlySummary summary = consolidationService.consolidateForEmployee(empNo, year, month);
+        return ResponseEntity.ok(ApiResponse.success(
+                "Consolidated attendance for " + empNo, consolidationService.toResponse(summary)));
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    //  READ
+    // ══════════════════════════════════════════════════════════════════════
+
+    /**
+     * Return all monthly summaries for a given year/month.
+     * Uses a JOIN FETCH query — no N+1 on employee or branch associations.
+     */
+    @GetMapping("/{year}/{month}")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
+    @Operation(summary = "Get all monthly summaries for a month",
+               description = "Returns every employee's monthly attendance summary (all statuses). "
+                           + "Uses JOIN FETCH to prevent N+1 queries.")
+    public ResponseEntity<ApiResponse<List<AttendanceMonthlySummaryResponse>>> getAllForMonth(
+            @Parameter(description = "Year")         @PathVariable int year,
+            @Parameter(description = "Month (1–12)") @PathVariable int month) {
+
+        List<AttendanceMonthlySummaryResponse> responses = consolidationService.getAllForMonth(year, month)
+                .stream()
+                .map(consolidationService::toResponse)
+                .collect(Collectors.toList());
+        return ResponseEntity.ok(ApiResponse.success(
+                "Fetched " + responses.size() + " monthly summary record(s)", responses));
+    }
+
+    /**
+     * Return the monthly summary for a single employee.
+     */
+    @GetMapping("/{empNo}/{year}/{month}")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL', 'ATTENDANCE:VIEW_OWN')")
+    @Operation(summary = "Get monthly summary for one employee")
+    public ResponseEntity<ApiResponse<AttendanceMonthlySummaryResponse>> getOne(
+            @Parameter(description = "Employee number") @PathVariable String empNo,
+            @Parameter(description = "Year")            @PathVariable int year,
+            @Parameter(description = "Month (1–12)")    @PathVariable int month) {
+
+        EmpAttendMonthlySummary summary = consolidationService.getMonthlySummary(empNo, year, month);
+        return ResponseEntity.ok(ApiResponse.success(consolidationService.toResponse(summary)));
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    //  FINALIZATION
+    // ══════════════════════════════════════════════════════════════════════
+
+    /**
+     * Bulk-finalize all DRAFT monthly summaries for a month.
+     *
+     * <p>Employees with unresolved {@code requiresAction} daily records are <b>skipped</b>
+     * and returned in the {@code data} payload so HR knows exactly who is blocking.
+     * A 200 response with a non-empty {@code data} list means partial success.
+     */
+    @PostMapping("/finalize/{year}/{month}")
+    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @Operation(summary = "Bulk finalize monthly attendance",
+               description = "Lock all DRAFT monthly summaries for the given month. "
+                           + "Employees with unresolved anomalies are skipped and listed in the response. "
+                           + "A non-empty 'data' list indicates partial finalization.")
+    public ResponseEntity<ApiResponse<List<String>>> finalizeAll(
+            @Parameter(description = "Year")         @PathVariable int year,
+            @Parameter(description = "Month (1–12)") @PathVariable int month,
+            Authentication auth) {
+
+        String requestedBy = auth != null ? auth.getName() : "SYSTEM";
+        List<String> blocked = consolidationService.finalizeAllForMonth(year, month, requestedBy);
+
+        String msg = blocked.isEmpty()
+                ? "All monthly summaries finalized for " + year + "-" + month
+                : blocked.size() + " employee(s) could not be finalized due to unresolved anomalies";
+        return ResponseEntity.ok(ApiResponse.success(msg, blocked));
+    }
+
+    /**
+     * Finalize a single employee's monthly summary by its DB id.
+     * Blocks if there are unresolved anomalies.
+     */
+    @PostMapping("/finalize/{monthlySummaryId}")
+    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @Operation(summary = "Finalize a single monthly summary",
+               description = "Lock one employee's monthly attendance. Throws 400 if there are unresolved anomalies.")
+    public ResponseEntity<ApiResponse<AttendanceMonthlySummaryResponse>> finalizeOne(
+            @Parameter(description = "Monthly summary DB id") @PathVariable Long monthlySummaryId,
+            Authentication auth) {
+
+        String requestedBy = auth != null ? auth.getName() : "SYSTEM";
+        EmpAttendMonthlySummary finalized = consolidationService.finalizeForEmployee(monthlySummaryId, requestedBy);
+        return ResponseEntity.ok(ApiResponse.success(
+                "Monthly summary finalized for emp=" + finalized.getEmployee().getEmpNo(),
+                consolidationService.toResponse(finalized)));
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    //  UNFINALIZE
+    // ══════════════════════════════════════════════════════════════════════
+
+    /**
+     * Revert a FINALIZED monthly summary back to DRAFT.
+     * Allows HR to re-consolidate if a punch was corrected after finalization,
+     * as long as no payroll run has been committed for that period.
+     */
+    @PostMapping("/unfinalize/{monthlySummaryId}")
+    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @Operation(summary = "Revert a finalized monthly summary to DRAFT",
+               description = "Reverts a FINALIZED monthly summary so it can be re-consolidated. "
+                           + "Caller must verify no committed payroll run exists for this period.")
+    public ResponseEntity<ApiResponse<AttendanceMonthlySummaryResponse>> unfinalizeOne(
+            @Parameter(description = "Monthly summary DB id") @PathVariable Long monthlySummaryId,
+            Authentication auth) {
+
+        String requestedBy = auth != null ? auth.getName() : "SYSTEM";
+        EmpAttendMonthlySummary reverted = consolidationService.unfinalizeForEmployee(monthlySummaryId, requestedBy);
+        return ResponseEntity.ok(ApiResponse.success(
+                "Monthly summary reverted to DRAFT for emp=" + reverted.getEmployee().getEmpNo(),
+                consolidationService.toResponse(reverted)));
+    }
+}

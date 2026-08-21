@@ -29,4 +29,8 @@ public interface AttendanceDeviceRepository extends JpaRepository<AttendanceDevi
     Optional<AttendanceDevice> findByEsslSerial(String esslSerial);
 
     List<AttendanceDevice> findByEsslSerialIn(List<String> esslSerials);
+
+    Optional<AttendanceDevice> findByDeviceNo(Integer deviceNo);
+
+    List<AttendanceDevice> findByDeviceNoIn(List<Integer> deviceNos);
 }

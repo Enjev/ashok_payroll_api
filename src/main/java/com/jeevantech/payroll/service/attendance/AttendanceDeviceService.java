@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.ZonedDateTime;
+import java.util.UUID;
 
 @Slf4j
 @Service
@@ -40,21 +41,43 @@ public class AttendanceDeviceService {
 
     @Transactional
     public DeviceResponse registerDevice(DeviceRegistrationRequest request) {
-        if (deviceRepository.existsByDeviceUsername(request.getDeviceUsername())) {
+        String username = request.getDeviceUsername();
+        if (username == null || username.isBlank()) {
+            if (request.getEsslSerial() != null && !request.getEsslSerial().isBlank()) {
+                username = "essl_" + request.getEsslSerial().trim().toLowerCase();
+            } else if (request.getDeviceNo() != null) {
+                username = "essl_dev_" + request.getDeviceNo();
+            } else {
+                username = "dev_" + UUID.randomUUID().toString().substring(0, 8);
+            }
+        }
+
+        if (deviceRepository.existsByDeviceUsername(username)) {
             throw new DuplicateResourceException(
-                    "Device with username '" + request.getDeviceUsername() + "' already exists");
+                    "Device with username '" + username + "' already exists");
         }
 
         MasterBranch branch = branchRepository.findById(request.getBranchId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Branch not found with ID: " + request.getBranchId()));
 
+        String rawPassword = (request.getPassword() != null && !request.getPassword().isBlank())
+                ? request.getPassword()
+                : "essl_auto_" + UUID.randomUUID().toString().substring(0, 8);
+
+        String rawPin = (request.getPin() != null && !request.getPin().isBlank())
+                ? request.getPin()
+                : "000000";
+
         AttendanceDevice device = AttendanceDevice.builder()
                 .deviceName(request.getDeviceName())
+                .deviceNo(request.getDeviceNo())
+                .deviceType(request.getDeviceType() != null ? request.getDeviceType().toUpperCase() : "IN_AND_OUT")
+                .esslSerial(request.getEsslSerial())
                 .locationId(request.getLocationId())
-                .deviceUsername(request.getDeviceUsername())
-                .passwordHash(passwordEncoder.encode(request.getPassword()))
-                .pinHash(passwordEncoder.encode(request.getPin()))
+                .deviceUsername(username)
+                .passwordHash(passwordEncoder.encode(rawPassword))
+                .pinHash(passwordEncoder.encode(rawPin))
                 .branch(branch)
                 .isActive(true)
                 .build();
@@ -81,6 +104,15 @@ public class AttendanceDeviceService {
 
         if (request.getDeviceName() != null) {
             device.setDeviceName(request.getDeviceName());
+        }
+        if (request.getDeviceNo() != null) {
+            device.setDeviceNo(request.getDeviceNo());
+        }
+        if (request.getDeviceType() != null) {
+            device.setDeviceType(request.getDeviceType().toUpperCase());
+        }
+        if (request.getEsslSerial() != null) {
+            device.setEsslSerial(request.getEsslSerial());
         }
         if (request.getLocationId() != null) {
             device.setLocationId(request.getLocationId());
@@ -240,7 +272,10 @@ public class AttendanceDeviceService {
     private DeviceResponse mapToResponse(AttendanceDevice device) {
         return DeviceResponse.builder()
                 .deviceId(device.getDeviceId())
+                .deviceNo(device.getDeviceNo())
                 .deviceName(device.getDeviceName())
+                .deviceType(device.getDeviceType())
+                .esslSerial(device.getEsslSerial())
                 .locationId(device.getLocationId())
                 .deviceUsername(device.getDeviceUsername())
                 .androidDeviceId(device.getAndroidDeviceId())

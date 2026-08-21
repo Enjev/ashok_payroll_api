@@ -9,7 +9,7 @@ import java.util.Optional;
 @Repository
 public interface EmpContactDetailRepository extends JpaRepository<EmpContactDetail, Integer> {
 
-    Optional<EmpContactDetail> findByEmployee_EmpNo(String empNo);
+    Optional<EmpContactDetail> findFirstByEmployee_EmpNoOrderByIsPrimaryDesc(String empNo);
 
     Optional<EmpContactDetail> findByEmailId(String emailId);
     

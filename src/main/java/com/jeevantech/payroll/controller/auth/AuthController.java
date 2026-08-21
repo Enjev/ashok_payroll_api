@@ -37,6 +37,18 @@ public class AuthController {
         rateLimitService.checkLoginRateLimit(getClientIP(httpRequest));
 
         LoginResponse response = authService.login(request);
+        String message = Boolean.TRUE.equals(response.getRequires2Fa()) 
+                ? "OTP sent to your email. Please verify." 
+                : "Login successful";
+        return ResponseEntity.ok(ApiResponse.success(message, response));
+    }
+
+    @PostMapping("/verify-2fa")
+    @Operation(summary = "Verify 2FA OTP", description = "Verify OTP to complete login")
+    public ResponseEntity<ApiResponse<LoginResponse>> verify2Fa(
+            @Valid @RequestBody com.jeevantech.payroll.dto.request.auth.VerifyOtpRequest request) {
+        
+        LoginResponse response = authService.verifyOtp(request);
         return ResponseEntity.ok(ApiResponse.success("Login successful", response));
     }
 
