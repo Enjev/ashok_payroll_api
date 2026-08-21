@@ -658,7 +658,7 @@ public class AttendanceService {
                 summary.setOvertimeMins((int) otMins);
             } else {
                 summary.setStatus("ABSENT");
-                summary.setOvertimeMins((int) effectiveMins); // Convert all worked minutes into OT since they are marked absent
+                summary.setOvertimeMins(0); // Employee worked less than half-shift, do not award overtime
             }
         } else if (summary.getFirstInTime() != null) {
             summary.setStatus("ANOMALY");
