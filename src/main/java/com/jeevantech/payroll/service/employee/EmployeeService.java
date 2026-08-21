@@ -1457,6 +1457,8 @@ public class EmployeeService {
                     .travel(Boolean.TRUE.equals(bd.getIsTravel()) ? "Yes" : "No")
                     .food(Boolean.TRUE.equals(bd.getIsFood()) ? "Yes" : "No")
                     .residence(Boolean.TRUE.equals(bd.getIsResidence()) ? "Yes" : "No")
+                    .epfForm2Doc(fileStorageService.toPresignedUrl(bd.getEpfForm2Doc()))
+                    .esicPehchanDoc(fileStorageService.toPresignedUrl(bd.getEsicPehchanDoc()))
                     .build();
         }
 
