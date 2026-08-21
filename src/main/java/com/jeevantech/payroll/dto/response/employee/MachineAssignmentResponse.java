@@ -27,7 +27,7 @@ public class MachineAssignmentResponse {
     private Integer shiftId;
     private String punchInTime;
     private String assignedDepartment;
-    private Integer machineId;
+    private List<Integer> machineIds;
     private String machineNo;
     
     // Performance values
