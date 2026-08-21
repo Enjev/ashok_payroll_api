@@ -100,4 +100,15 @@ public class EmpMachineAssignmentController {
         service.deleteAssignment(id);
         return ResponseEntity.ok().build();
     }
+
+    @GetMapping("/available-machines")
+    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    public ResponseEntity<List<com.jeevantech.payroll.entity.master.MasterMachine>> getAvailableMachines(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) Integer shiftId) {
+        if (date == null) {
+            date = LocalDate.now();
+        }
+        return ResponseEntity.ok(service.getAvailableMachines(date, shiftId));
+    }
 }

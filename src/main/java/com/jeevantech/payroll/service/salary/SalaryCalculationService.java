@@ -13,6 +13,7 @@ import com.jeevantech.payroll.entity.salary.PayrollRunEntry;
 import com.jeevantech.payroll.entity.salary.PayrollRunEntryLine;
 import com.jeevantech.payroll.entity.salary.SalaryAssignmentVariable;
 import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
+import com.jeevantech.payroll.entity.tams.EmpAttendMonthlySummary;
 import com.jeevantech.payroll.entity.master.MasterAttendanceReward;
 import com.jeevantech.payroll.entity.master.MasterRateMultiplier;
 import com.jeevantech.payroll.repository.employee.EmpExitDetailRepository;
@@ -24,8 +25,10 @@ import com.jeevantech.payroll.repository.master.MasterAttendanceRewardRepository
 import com.jeevantech.payroll.repository.master.MasterRateMultiplierRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 import com.jeevantech.payroll.repository.tams.EmpOvertimeRepository;
+import com.jeevantech.payroll.service.attendance.MonthlyAttendanceConsolidationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,14 +59,23 @@ public class SalaryCalculationService {
     private final MasterRateMultiplierRepository masterRateMultiplierRepository;
     private final MasterAttendanceRewardRepository masterAttendanceRewardRepository;
 
+    // Lazy to avoid a potential circular dependency via the ApplicationContext chain.
+    @Lazy
+    private final MonthlyAttendanceConsolidationService consolidationService;
+
     public static class SalaryCalculationContext {
-        public Map<String, List<EmpExitDetail>> exitDetailsByEmp = new HashMap<>();
-        public Map<String, List<EmpAttendDailySummary>> dailySummariesByEmp = new HashMap<>();
-        public Map<String, Integer> otMinutesByEmp = new HashMap<>();
-        public Map<String, EmpSalaryAssignment> activeAssignmentByEmp = new HashMap<>();
-        public Map<String, List<EmpAllowanceDeduction>> customDeductionsByEmp = new HashMap<>();
-        public Map<String, BigDecimal> activeRateMultipliers = new HashMap<>();
-        public List<MasterAttendanceReward> activeAttendanceRewards = new ArrayList<>();
+        public Map<String, List<EmpExitDetail>>         exitDetailsByEmp       = new HashMap<>();
+        /** Populated only in preview/fallback mode — empty for production payroll runs. */
+        public Map<String, List<EmpAttendDailySummary>> dailySummariesByEmp    = new HashMap<>();
+        /** Populated for production runs from the finalized EmpAttendMonthlySummary. */
+        public Map<String, EmpAttendMonthlySummary>     monthlyAttendanceByEmp = new HashMap<>();
+        public Map<String, Integer>                     otMinutesByEmp         = new HashMap<>();
+        public Map<String, EmpSalaryAssignment>         activeAssignmentByEmp  = new HashMap<>();
+        public Map<String, List<EmpAllowanceDeduction>> customDeductionsByEmp  = new HashMap<>();
+        public Map<String, BigDecimal>                  activeRateMultipliers  = new HashMap<>();
+        public List<MasterAttendanceReward>             activeAttendanceRewards = new ArrayList<>();
+        /** If true, attendance was sourced from daily records (preview/mid-month). */
+        public boolean isPreviewMode = false;
     }
 
     public SalaryCalculationContext buildContext(List<String> empNos, String payMonth, YearMonth yearMonth) {
@@ -79,9 +91,18 @@ public class SalaryCalculationService {
         List<EmpExitDetail> exits = exitDetailRepository.findByEmployeeEmpNoInAndStatus(empNos, "APPROVED");
         ctx.exitDetailsByEmp = exits.stream().collect(Collectors.groupingBy(e -> e.getEmployee().getEmpNo()));
 
-        // 2. Daily Summaries
-        List<EmpAttendDailySummary> daily = attendDailySummaryRepository.findByEmployeeInAndMonth(empNos, year, month);
-        ctx.dailySummariesByEmp = daily.stream().collect(Collectors.groupingBy(e -> e.getEmployee().getEmpNo()));
+        // 2. Monthly Attendance (FINALIZED) — single round-trip with JOIN FETCH.
+        //    Falls back to daily records if any employee is not yet finalized (preview path).
+        try {
+            ctx.monthlyAttendanceByEmp = consolidationService
+                    .getMonthlyAttendanceSummaryForPayroll(empNos, year, month);
+        } catch (com.jeevantech.payroll.exception.ValidationException ex) {
+            // Partial finalization — fall back to raw daily records for the missing employees.
+            log.warn("buildContext: falling back to daily records for some employees — {}", ex.getMessage());
+            ctx.isPreviewMode = true;
+            List<EmpAttendDailySummary> daily = attendDailySummaryRepository.findByEmployeeInAndMonth(empNos, year, month);
+            ctx.dailySummariesByEmp = daily.stream().collect(Collectors.groupingBy(e -> e.getEmployee().getEmpNo()));
+        }
 
         // 3. Overtime
         List<Object[]> otData = overtimeRepository.sumApprovedOvertimeMinutesByEmpNos(empNos, startDate, endDate);
@@ -188,53 +209,55 @@ public class SalaryCalculationService {
             maxCalendarDays = (int) java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate) + 1;
         }
 
-        // Attendance Data
-        List<EmpAttendDailySummary> dailySummaries = (ctx != null)
-            ? ctx.dailySummariesByEmp.getOrDefault(empNo, new ArrayList<>())
-            : attendDailySummaryRepository.findByEmployeeAndMonth(empNo, year, month);
-        
-        int weekOffs = 0;
-        int holidays = 0;
-        BigDecimal explicitLopDays = BigDecimal.ZERO;
+        // ── Attendance Data ──────────────────────────────────────────────────────
+        // Production path: read from the pre-built finalized monthly summary (O(1) map lookup).
+        // Preview/fallback path: re-aggregate from daily records when monthly is not yet finalized.
+
+        int workingDaysInMonth;
+        BigDecimal lopDays;
+        BigDecimal paidDays;
         List<SalaryPreviewResponse.LopDetail> lopDetails = new ArrayList<>();
-        
-        for (EmpAttendDailySummary summary : dailySummaries) {
-            if (summary.getAttendDate() != null && summary.getAttendDate().isBefore(startDate)) {
-                continue;
-            }
-            if ("WEEK_OFF".equalsIgnoreCase(summary.getStatus())) {
-                weekOffs++;
-                continue;
-            }
-            if ("HOLIDAY".equalsIgnoreCase(summary.getStatus())) {
-                holidays++;
-                continue;
-            }
-            if ("HALF_DAY".equalsIgnoreCase(summary.getStatus())) {
-                explicitLopDays = explicitLopDays.add(new BigDecimal("0.5"));
-                if (summary.getAttendDate() != null) {
-                    lopDetails.add(SalaryPreviewResponse.LopDetail.builder()
-                            .date(summary.getAttendDate().toString())
-                            .reason("Half Day")
-                            .build());
+
+        boolean useMonthly = ctx != null && ctx.monthlyAttendanceByEmp.containsKey(empNo);
+
+        if (useMonthly) {
+            // ── Fast path: single map lookup, no iteration ──
+            EmpAttendMonthlySummary monthly = ctx.monthlyAttendanceByEmp.get(empNo);
+            workingDaysInMonth = monthly.getTotalWorkingDays() != null ? monthly.getTotalWorkingDays() : 0;
+            lopDays            = monthly.getLopDays()          != null ? monthly.getLopDays()          : BigDecimal.ZERO;
+            paidDays           = new BigDecimal(workingDaysInMonth).subtract(lopDays);
+            if (paidDays.compareTo(BigDecimal.ZERO) < 0) paidDays = BigDecimal.ZERO;
+
+        } else {
+            // ── Fallback / preview: aggregate from daily records ──
+            List<EmpAttendDailySummary> dailySummaries = (ctx != null)
+                    ? ctx.dailySummariesByEmp.getOrDefault(empNo, new ArrayList<>())
+                    : attendDailySummaryRepository.findByEmployeeAndMonth(empNo, year, month);
+
+            int weekOffs = 0;
+            int holidays = 0;
+            BigDecimal explicitLopDays = BigDecimal.ZERO;
+
+            for (EmpAttendDailySummary summary : dailySummaries) {
+                if (summary.getAttendDate() != null && summary.getAttendDate().isBefore(startDate)) continue;
+                if ("WEEK_OFF".equalsIgnoreCase(summary.getStatus()))  { weekOffs++; continue; }
+                if ("HOLIDAY".equalsIgnoreCase(summary.getStatus()))   { holidays++; continue; }
+                if ("HALF_DAY".equalsIgnoreCase(summary.getStatus())) {
+                    explicitLopDays = explicitLopDays.add(new BigDecimal("0.5"));
+                    if (summary.getAttendDate() != null)
+                        lopDetails.add(SalaryPreviewResponse.LopDetail.builder().date(summary.getAttendDate().toString()).reason("Half Day").build());
+                } else if ("ABSENT".equalsIgnoreCase(summary.getStatus())) {
+                    explicitLopDays = explicitLopDays.add(BigDecimal.ONE);
+                    if (summary.getAttendDate() != null)
+                        lopDetails.add(SalaryPreviewResponse.LopDetail.builder().date(summary.getAttendDate().toString()).reason("Absent").build());
                 }
-            } else if ("ABSENT".equalsIgnoreCase(summary.getStatus())) {
-                explicitLopDays = explicitLopDays.add(BigDecimal.ONE);
-                if (summary.getAttendDate() != null) {
-                    lopDetails.add(SalaryPreviewResponse.LopDetail.builder()
-                            .date(summary.getAttendDate().toString())
-                            .reason("Absent")
-                            .build());
-                }
             }
+
+            workingDaysInMonth = Math.max(maxCalendarDays - weekOffs - holidays, 0);
+            lopDays  = explicitLopDays;
+            paidDays = new BigDecimal(workingDaysInMonth).subtract(lopDays);
+            if (paidDays.compareTo(BigDecimal.ZERO) < 0) paidDays = BigDecimal.ZERO;
         }
-
-        int workingDaysInMonth = maxCalendarDays - weekOffs - holidays;
-        if (workingDaysInMonth < 0) workingDaysInMonth = 0;
-
-        BigDecimal paidDays = new BigDecimal(workingDaysInMonth).subtract(explicitLopDays);
-        if (paidDays.compareTo(BigDecimal.ZERO) < 0) paidDays = BigDecimal.ZERO;
-        BigDecimal lopDays = explicitLopDays;
 
         // Overtime Data
         Integer otMinutes = (ctx != null)
@@ -375,8 +398,9 @@ public class SalaryCalculationService {
         MasterAttendanceReward appliedReward = null;
         if (ctx != null && ctx.activeAttendanceRewards != null) {
             for (MasterAttendanceReward reward : ctx.activeAttendanceRewards) {
-                if (explicitLopDays.compareTo(reward.getMinLeaves()) >= 0 && 
-                    explicitLopDays.compareTo(reward.getMaxLeaves()) <= 0) {
+                // Use lopDays (the canonical variable, in scope for both monthly and daily paths)
+                if (lopDays.compareTo(reward.getMinLeaves()) >= 0 &&
+                    lopDays.compareTo(reward.getMaxLeaves()) <= 0) {
                     if (appliedReward == null || reward.getRewardAmount().compareTo(appliedReward.getRewardAmount()) > 0) {
                         appliedReward = reward;
                     }
