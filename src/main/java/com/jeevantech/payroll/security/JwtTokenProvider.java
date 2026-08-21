@@ -43,6 +43,29 @@ public class JwtTokenProvider {
                                    userPrincipal.getSessionVersion());
     }
 
+    public String generatePreAuthToken(String username, Long userId) {
+        Date now = new Date();
+        Date expiryDate = new Date(now.getTime() + 5 * 60 * 1000); // 5 minutes validity
+
+        return Jwts.builder()
+                .subject(username)
+                .claim("userId", userId)
+                .claim("type", "pre_auth")
+                .issuedAt(now)
+                .expiration(expiryDate)
+                .signWith(key)
+                .compact();
+    }
+
+    public boolean isPreAuthToken(String token) {
+        try {
+            Claims claims = getClaimsFromToken(token);
+            return "pre_auth".equals(claims.get("type", String.class));
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
     public String generateAccessToken(String username, Long userId, String empNo, Authentication authentication, Integer sessionVersion) {
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + jwtExpirationMs);

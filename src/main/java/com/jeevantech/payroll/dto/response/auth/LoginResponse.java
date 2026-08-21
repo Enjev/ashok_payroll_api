@@ -18,6 +18,9 @@ public class LoginResponse {
     private Long expiresIn; // Access token expiration in seconds
     private Long refreshExpiresIn; // Refresh token expiration in seconds
     private UserInfo user;
+    
+    private Boolean requires2Fa;
+    private String tempAuthToken;
 
     @Data
     @Builder
