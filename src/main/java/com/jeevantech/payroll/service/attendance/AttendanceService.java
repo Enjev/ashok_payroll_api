@@ -661,9 +661,14 @@ public class AttendanceService {
                 summary.setOvertimeMins(0); // Employee worked less than half-shift, do not award overtime
             }
         } else if (summary.getFirstInTime() != null) {
-            summary.setStatus("ANOMALY");
-            summary.setRequiresAction(true);
-            summary.setActionType("MISSING_OUT_PUNCH");
+            if (isShiftOngoing(summary)) {
+                // Shift is still ongoing, do not flag as an anomaly yet.
+                summary.setStatus("PRESENT");
+            } else {
+                summary.setStatus("ANOMALY");
+                summary.setRequiresAction(true);
+                summary.setActionType("MISSING_OUT_PUNCH");
+            }
         } else if (summary.getLastOutTime() != null) {
             summary.setStatus("ANOMALY");
             summary.setRequiresAction(true);
@@ -742,6 +747,26 @@ public class AttendanceService {
         } else {
             summary.setStatus("ABSENT");
         }
+    }
+
+    private boolean isShiftOngoing(EmpAttendDailySummary summary) {
+        MasterShift shift = summary.getShift();
+        if (shift == null) {
+            return false; // Cannot determine if shift is ongoing without a shift assignment
+        }
+
+        LocalDate attendDate = summary.getAttendDate();
+        int lateOutMins = shift.getLateOutMins() != null ? shift.getLateOutMins() : 360;
+
+        LocalDateTime shiftEndDt = attendDate.atTime(shift.getEndTime());
+        if (Boolean.TRUE.equals(shift.getIsNextDay())) {
+            shiftEndDt = shiftEndDt.plusDays(1);
+        } else if (shiftEndDt.toLocalTime().isBefore(shift.getStartTime())) {
+            shiftEndDt = shiftEndDt.plusDays(1); // legacy guard
+        }
+
+        LocalDateTime maxValidOutTime = shiftEndDt.plusMinutes(lateOutMins);
+        return !LocalDateTime.now().isAfter(maxValidOutTime);
     }
 
     /**
