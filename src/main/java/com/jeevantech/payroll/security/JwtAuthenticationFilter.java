@@ -54,6 +54,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 // ── Step 1: Extract userId from the token ──────────────────
                 Long userId = tokenProvider.getUserIdFromToken(jwt);
 
+                // ── Step 1.5: Reject PRE_AUTH tokens for normal API access ──
+                if (tokenProvider.isPreAuthToken(jwt)) {
+                    log.warn("Attempt to use PRE_AUTH token on standard API endpoint for userId={}", userId);
+                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                    response.setCharacterEncoding("UTF-8");
+                    Map<String, String> body = Map.of(
+                        "error", "PRE_AUTH_REJECTED",
+                        "message", "This token is only valid for 2FA verification."
+                    );
+                    new ObjectMapper().writeValue(response.getWriter(), body);
+                    return; // Short-circuit
+                }
+
                 // ── Step 2: Session Version Guard ──────────────────────────
                 // Device tokens (kiosk) are exempt — they use a separate auth path
                 // and do not participate in the single-session policy.

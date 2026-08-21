@@ -8,6 +8,8 @@ import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.tams.AttendanceDevice;
 import com.jeevantech.payroll.entity.tams.EsslSyncRunLog;
 import com.jeevantech.payroll.exception.ValidationException;
+import com.jeevantech.payroll.entity.master.MasterBranch;
+import com.jeevantech.payroll.repository.master.MasterBranchRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendRawPunchRepository;
@@ -50,6 +52,7 @@ public class AttendanceSyncService {
     private final EmpMasterRepository empMasterRepository;
     private final EmpAttendRawPunchRepository rawPunchRepository;
     private final EsslSyncRunLogRepository syncRunLogRepository;
+    private final MasterBranchRepository branchRepository;
     private final AttendanceService attendanceService;
 
     // -------------------------------------------------------------------------
@@ -125,21 +128,6 @@ public class AttendanceSyncService {
         for (EsslSyncRequest.EsslPunch punch : punches) {
             String punchUid = punch.getEmployeeCode() + "|" + punch.getDeviceSerial() + "|" + punch.getPunchTime().toString();
             try {
-                // Resolve Device
-                AttendanceDevice device = deviceMap.get(punch.getDeviceSerial());
-                Integer branchId = null;
-                if (device != null) {
-                    if (!Boolean.TRUE.equals(device.getIsActive())) {
-                        throw new IllegalStateException("Device is deactivated: " + punch.getDeviceSerial());
-                    }
-                    branchId = device.getBranch() != null ? device.getBranch().getBranchId() : null;
-                } else {
-                    log.warn("SYNC: Unregistered device serial '{}' — punch ignored and dropped", punch.getDeviceSerial());
-                    duplicatesSkipped++;
-                    successfulPunchIds.add(punchUid);
-                    continue;
-                }
-
                 // Resolve Employee
                 EmpMaster employee = empMap.get(punch.getEmployeeCode());
                 if (employee == null) {
@@ -157,6 +145,51 @@ public class AttendanceSyncService {
                     successfulPunchIds.add(punchUid);
                     continue;
                 }
+
+                // Resolve Device
+                AttendanceDevice device = deviceMap.get(punch.getDeviceSerial());
+                
+                // If device is NOT registered, save the raw punch to emp_attend_raw_punch but do NOT calculate daily attendance
+                if (device == null) {
+                    log.warn("SYNC: Unregistered device serial '{}' — punch saved to raw data only (excluded from daily attendance calculation)", punch.getDeviceSerial());
+                    MasterBranch fallbackBranch = (employee.getJobDetail() != null && employee.getJobDetail().getBranch() != null)
+                            ? employee.getJobDetail().getBranch()
+                            : branchRepository.findAll().stream().findFirst().orElse(null);
+
+                    if (fallbackBranch != null) {
+                        String rawDirection = ("OUT".equalsIgnoreCase(punch.getPunchType())) ? "OUT" : "IN";
+                        EmpAttendRawPunch unregPunch = EmpAttendRawPunch.builder()
+                                .employee(employee)
+                                .branch(fallbackBranch)
+                                .punchTime(punch.getPunchTime())
+                                .punchDirection(rawDirection)
+                                .deviceId(esslDeviceId)
+                                .punchLocation("eSSL-UNREGISTERED-" + punch.getDeviceSerial())
+                                .punchSource("ESSL_UNREGISTERED")
+                                .dailySummary(null) // NOT linked to daily summary! Excluded from calculations.
+                                .build();
+                        rawPunchRepository.save(unregPunch);
+                        existingPunchKeys.add(checkKey);
+                    }
+
+                    accepted++;
+                    successfulPunchIds.add(punchUid);
+                    if (latestPunchTime == null || punch.getPunchTime().isAfter(latestPunchTime)) {
+                        latestPunchTime = punch.getPunchTime();
+                    }
+                    continue;
+                }
+
+                if (!Boolean.TRUE.equals(device.getIsActive())) {
+                    throw new IllegalStateException("Device is deactivated: " + punch.getDeviceSerial());
+                }
+
+                Integer branchId = device.getBranch() != null ? device.getBranch().getBranchId() : null;
+                if (branchId == null && employee.getJobDetail() != null && employee.getJobDetail().getBranch() != null) {
+                    branchId = employee.getJobDetail().getBranch().getBranchId();
+                }
+
+
 
                 // Validate & resolve punch direction based on machine configuration (deviceType)
                 String direction = punch.getPunchType();
