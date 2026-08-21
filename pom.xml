@@ -89,10 +89,16 @@
             <scope>runtime</scope>
         </dependency>
 
-        <!-- Flyway Migration -->
+        <!-- Flyway Migration.
+             Spring Boot 4 moved Flyway's auto-configuration out of the JPA starter into
+             its own module. Depending on flyway-core alone puts Flyway on the classpath
+             with nothing to trigger it, so migrations silently never run — which is why
+             no flyway_schema_history table existed on any environment. The starter below
+             pulls flyway-core plus that auto-configuration; keep it rather than the bare
+             flyway-core dependency. -->
         <dependency>
-            <groupId>org.flywaydb</groupId>
-            <artifactId>flyway-core</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-flyway</artifactId>
         </dependency>
 
         <dependency>
