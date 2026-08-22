@@ -89,6 +89,12 @@
             <scope>runtime</scope>
         </dependency>
 
+        <!-- Thymeleaf for personal-file report templates -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-thymeleaf</artifactId>
+        </dependency>
+
         <!-- Flyway Migration.
              Spring Boot 4 moved Flyway's auto-configuration out of the JPA starter into
              its own module. Depending on flyway-core alone puts Flyway on the classpath

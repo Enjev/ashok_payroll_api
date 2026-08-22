@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+<meta charset="utf-8" />
+<title>Personal File Form Pack</title>
+<style>
+  /* Complex-script shaping (Tamil/Devanagari) is handled by Chromium's own text
+     engine (HarfBuzz) via Gotenberg — this is why the report is rendered server-side
+     instead of drawn client-side with jsPDF, which has no shaping engine. */
+  @font-face { font-family:"NotoTamil"; src:url("NotoSansTamil-Regular.ttf") format("truetype"); font-weight:400; }
+  @font-face { font-family:"NotoTamil"; src:url("NotoSansTamil-Bold.ttf")   format("truetype"); font-weight:700; }
+  @font-face { font-family:"NotoDevanagari"; src:url("NotoSansDevanagari-Regular.ttf") format("truetype"); font-weight:400; }
+  @font-face { font-family:"NotoDevanagari"; src:url("NotoSansDevanagari-Bold.ttf")   format("truetype"); font-weight:700; }
+
+  @page { size: A4; margin: 0; }
+
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; }
+  body {
+    font-family:"Times New Roman", Times, serif; color:#000; background:#fff;
+    -webkit-print-color-adjust:exact; print-color-adjust:exact;
+  }
+  .page {
+    width:210mm; height:297mm; padding:14mm 17mm;
+    page-break-after:always; position:relative; overflow:hidden;
+  }
+  .page:last-child { page-break-after:auto; }
+
+  .ta { font-family:"NotoTamil","Times New Roman",serif; }
+  .hi { font-family:"NotoDevanagari","Times New Roman",serif; }
+
+  .company { text-align:center; font-size:15pt; font-weight:700; letter-spacing:.06em; margin:0 0 2mm; }
+  .company-sub { text-align:center; font-size:10.5pt; margin:0 0 1mm; }
+  .center{text-align:center} .b{font-weight:700}
+  .small{font-size:8.5pt}
+
+  .meta { margin:6mm 0 5mm; font-size:11pt; }
+  .meta-row { display:flex; margin-bottom:2.6mm; }
+  .meta-label { width:62mm; text-align:right; font-weight:700; padding-right:3mm; letter-spacing:.04em; }
+  .meta-val { font-weight:700; }
+
+  table { border-collapse:collapse; width:100%; }
+  .grid th, .grid td { border:.7pt solid #000; padding:1.6mm 2mm; font-size:9.5pt; vertical-align:middle; }
+  .grid th { text-align:center; font-weight:700; }
+
+  .app-row { display:flex; margin-bottom:3.4mm; font-size:10.5pt; align-items:flex-start; }
+  .app-no { width:8mm; flex:0 0 8mm; }
+  .app-label { width:74mm; flex:0 0 74mm; padding-right:2mm; }
+  .app-label .tr, .app-label .en { display:block; }
+  .app-colon { width:4mm; flex:0 0 4mm; }
+  .app-val { flex:1; font-weight:700; min-width:0; word-break:break-word; }
+
+  .photo-box {
+    position:absolute; top:14mm; right:17mm; width:30mm; height:38mm;
+    border:.7pt solid #444; display:flex; align-items:center; justify-content:center;
+    font-size:7.5pt; color:#666; text-align:center; background:#f2f2f2; overflow:hidden;
+  }
+  .photo-box img { width:100%; height:100%; object-fit:cover; }
+
+  .fill {
+    display:inline-block; border-bottom:.7pt solid #000;
+    min-width:38mm; height:4.6mm; vertical-align:bottom;
+  }
+  .fill.w60{min-width:60mm}
+
+  .sign-row { display:flex; justify-content:space-between; margin-top:12mm; font-size:10pt; }
+  .sign-box { width:70mm; }
+  .sign-line { border-top:.7pt solid #000; margin-top:14mm; padding-top:1.2mm; }
+
+  .legend {
+    position:absolute; bottom:7mm; left:17mm; right:17mm;
+    font-size:6.8pt; color:#777; border-top:.5pt solid #ccc; padding-top:1.2mm;
+    font-family:Arial, Helvetica, sans-serif;
+  }
+</style>
+</head>
+<body>
+
+<!-- ══════════ 1 · CHECKLIST ══════════ -->
+<div class="page">
+  <div class="company">ASHOK TEXTILE MILLS (P) LTD</div>
+  <div class="meta">
+    <div class="meta-row"><div class="meta-label">NAME :</div><div class="meta-val" th:text="${data.empName}"></div></div>
+    <div class="meta-row"><div class="meta-label">EMPLOYEE NO :</div><div class="meta-val" th:text="${data.empNo}"></div></div>
+    <div class="meta-row"><div class="meta-label">DESIGNATION :</div><div class="meta-val" th:text="${data.designation}"></div></div>
+    <div class="meta-row"><div class="meta-label">D.O.J :</div><div class="meta-val" th:text="${data.dateOfJoining != null ? #temporals.format(data.dateOfJoining, 'dd/MM/yyyy') : ''}"></div></div>
+    <div class="meta-row"><div class="meta-label">D.O.B :</div><div class="meta-val" th:text="${data.dob != null ? #temporals.format(data.dob, 'dd/MM/yyyy') : ''}"></div></div>
+  </div>
+  <table class="grid">
+    <thead><tr>
+      <th style="width:12mm">S.No.</th><th>CHECK LIST OF PERSONAL FILE - CONTENTS</th>
+      <th style="width:26mm">AVAILABLE</th><th style="width:26mm">NOT<br>AVAILABLE</th>
+    </tr></thead>
+    <tbody>
+      <tr><td class="center">1</td><td class="b">APPLICATION FORM</td><td></td><td></td></tr>
+    </tbody>
+  </table>
+  <div class="legend">Tick columns left blank — checklist state is not stored in the system; HR marks these on the printed pack. This is a partial pack (Checklist + Application Form only) pending the remaining documents.</div>
+</div>
+
+<!-- ══════════ 2 · APPLICATION FORM ══════════ -->
+<div class="page">
+  <div class="company" th:text="${data.companyName}"></div>
+  <div class="company-sub b" th:class="${trClass} + ' company-sub b'" th:text="${labels.get('applicationForm')}"></div>
+  <div class="center b" style="font-size:12pt; margin-bottom:1mm;">APPLICATION FORM</div>
+  <div class="photo-box">
+    <img th:if="${data.photoUrl != null}" th:src="${data.photoUrl}" alt="" />
+    <span th:if="${data.photoUrl == null}">Employee<br>Photo</span>
+  </div>
+  <div class="small" th:class="${trClass} + ' small'" style="margin-bottom:.5mm;" th:text="${labels.get('blockLetters')}"></div>
+  <div class="small" style="margin-bottom:3mm;">(Particulars should be filled in Block Letters)</div>
+
+  <div class="app-row"><div class="app-no">(1)</div>
+    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('name')}"></span> &nbsp;(Name)</div>
+    <div class="app-colon">:</div><div class="app-val" th:text="${data.empName}"></div></div>
+
+  <div class="app-row"><div class="app-no">(2)</div>
+    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('fatherHusbandName')}"></span><span class="en">Father's / Husband's Name</span></div>
+    <div class="app-colon">:</div><div class="app-val" th:text="${data.fatherOrHusbandName}"></div></div>
+
+  <div class="app-row"><div class="app-no">(3)</div>
+    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('ageDob')}"></span><span class="en">(Age &amp; Date of Birth)</span></div>
+    <div class="app-colon">:</div><div class="app-val" th:text="${data.dob != null ? #temporals.format(data.dob, 'dd/MM/yyyy') : ''}"></div></div>
+
+  <div class="app-row"><div class="app-no">(4)</div>
+    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('sex')}"></span> &nbsp;(Sex)</div>
+    <div class="app-colon">:</div><div class="app-val" th:text="${data.gender}"></div></div>
+
+  <div class="app-row"><div class="app-no">(5)</div>
+    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('religion')}"></span> (Religion)</div>
+    <div class="app-colon">:</div><div class="app-val" th:text="${data.religion}"></div></div>
+
+  <div class="app-row"><div class="app-no">(6)</div>
+    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('eduQualification')}"></span>
+      <span class="small">(Educational Qualification Xerox to be attached)</span></div>
+    <div class="app-colon">:</div><div class="app-val" th:text="${data.educationQualification}"></div></div>
+
+  <div class="app-row"><div class="app-no">(7)</div>
+    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('jobOptedFor')}"></span> &nbsp;(Job opted for)</div>
+    <div class="app-colon">:</div><div class="app-val" th:text="${data.jobAppliedFor}"></div></div>
+
+  <div class="app-row"><div class="app-no">(8)</div>
+    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('presentAddress')}"></span> &nbsp;(Present Address)</div>
+    <div class="app-colon">:</div>
+    <div class="app-val" style="font-size:9pt;" th:text="${data.presentAddress}"></div></div>
+
+  <div class="app-row"><div class="app-no"></div>
+    <div class="app-label">Mobile Number- <span th:class="${trClass}" th:text="${labels.get('mobileNumber')}"></span></div>
+    <div class="app-colon">:</div><div class="app-val" th:text="${data.mobileNumber}"></div></div>
+
+  <div class="app-row"><div class="app-no">(9)</div>
+    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('permanentAddress')}"></span> &nbsp;(Permanent Address)</div>
+    <div class="app-colon">:</div>
+    <div class="app-val" style="font-size:9pt;" th:text="${data.permanentAddress}"></div></div>
+
+  <div class="app-row"><div class="app-no">(10)</div>
+    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('idMarks')}"></span><span class="en">Identification Marks</span></div>
+    <div class="app-colon"></div>
+    <div class="app-val" style="font-weight:400;">
+      (1) <span class="fill w60"></span><br><br>(2) <span class="fill w60"></span></div></div>
+
+  <div class="app-row"><div class="app-no">(11)</div>
+    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('bloodGroup')}"></span> &nbsp;(Blood Group)</div>
+    <div class="app-colon">:</div><div class="app-val" th:text="${data.bloodGroup}"></div></div>
+
+  <div class="app-row" style="margin-top:2mm;"><div class="app-no">(12)</div>
+    <div style="flex:1; font-size:10pt;">
+      <div th:class="${trClass}" style="margin-bottom:1mm;" th:text="${labels.get('certifyStatement')}"></div>
+      <div>I certify that the particulars furnished by me in this as above application are true to the best of my knowledge and belief.</div>
+    </div></div>
+
+  <div class="sign-row">
+    <div class="sign-box"><div class="sign-line"></div>
+      <div th:class="${trClass}" th:text="${labels.get('signatureOfApplicant')}"></div>
+      <div>Signature of the Applicant</div></div>
+    <div class="sign-box" style="text-align:right;"><div class="sign-line"></div>
+      <div th:class="${trClass}" th:text="${labels.get('leftThumbImpression')}"></div>
+      <div>[ L.T.I. ]</div></div>
+  </div>
+  <div style="display:flex; justify-content:space-between; margin-top:6mm; font-size:10pt;">
+    <div>Date : <span class="b" th:text="${data.dateOfJoining != null ? #temporals.format(data.dateOfJoining, 'dd/MM/yyyy') : ''}"></span></div>
+  </div>
+</div>
+
+</body>
+</html>

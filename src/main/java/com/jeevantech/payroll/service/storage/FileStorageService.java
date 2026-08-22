@@ -76,6 +76,29 @@ public class FileStorageService {
         }
     }
 
+    /**
+     * Same contract as {@link #uploadFile(MultipartFile, String)} for content that
+     * originates server-side (e.g. a generated report) rather than a user upload,
+     * so callers aren't forced to wrap bytes in a fake MultipartFile.
+     */
+    public String uploadBytes(byte[] content, String contentType, String folder, String filename) {
+        String objectName = folder + "/" + UUID.randomUUID() + "-" + filename;
+        try {
+            minioClient.putObject(PutObjectArgs.builder()
+                    .bucket(bucketName)
+                    .object(objectName)
+                    .stream(new java.io.ByteArrayInputStream(content), content.length, -1)
+                    .contentType(contentType)
+                    .build());
+
+            log.info("File uploaded: {}", objectName);
+            return objectName;
+        } catch (Exception e) {
+            log.error("Failed to upload generated file {}: {}", filename, e.getMessage());
+            throw new FileUploadException("Failed to upload file: " + e.getMessage());
+        }
+    }
+
     public void deleteFile(String storedValue) {
         try {
             String objectName = resolveObjectKey(storedValue);
