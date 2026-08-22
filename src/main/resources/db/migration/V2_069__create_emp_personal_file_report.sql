@@ -3,7 +3,7 @@
 -- Deliberately latest-only, not an append-only history: "Export Report" serves
 -- whatever is cached here until the user explicitly regenerates, at which point
 -- this row is overwritten. See PersonalFileReportService.
-CREATE TABLE emp_personal_file_report (
+CREATE TABLE IF NOT EXISTS emp_personal_file_report (
     id              BIGSERIAL PRIMARY KEY,
     emp_no          VARCHAR(20) NOT NULL REFERENCES emp_master(emp_no),
     lang            VARCHAR(5)  NOT NULL,

@@ -1,4 +1,4 @@
-CREATE TABLE master_food_deduction (
+CREATE TABLE IF NOT EXISTS master_food_deduction (
     id SERIAL PRIMARY KEY,
     rule_name VARCHAR(255) NOT NULL,
     salary_category VARCHAR(100) NOT NULL,
@@ -13,5 +13,5 @@ CREATE TABLE master_food_deduction (
     updated_by VARCHAR(100)
 );
 
-CREATE INDEX idx_food_deduction_status ON master_food_deduction(status);
-CREATE INDEX idx_food_deduction_category ON master_food_deduction(salary_category);
+CREATE INDEX IF NOT EXISTS idx_food_deduction_status ON master_food_deduction(status);
+CREATE INDEX IF NOT EXISTS idx_food_deduction_category ON master_food_deduction(salary_category);

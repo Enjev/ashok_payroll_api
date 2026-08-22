@@ -1,7 +1,7 @@
 -- V2_029__create_payroll_run_tables.sql
 -- Create Payroll Run architecture for robust payroll lifecycle management
 
-CREATE TABLE payroll_run (
+CREATE TABLE IF NOT EXISTS payroll_run (
     id BIGSERIAL PRIMARY KEY,
     pay_month VARCHAR(7) NOT NULL,
     run_type VARCHAR(20) NOT NULL DEFAULT 'FULL_RUN',
@@ -32,10 +32,10 @@ CREATE TABLE payroll_run (
     CONSTRAINT fk_pr_reverted_by FOREIGN KEY (reverted_by) REFERENCES emp_master(emp_no)
 );
 
-CREATE INDEX idx_payroll_run_month ON payroll_run(pay_month);
-CREATE INDEX idx_payroll_run_status ON payroll_run(status);
+CREATE INDEX IF NOT EXISTS idx_payroll_run_month ON payroll_run(pay_month);
+CREATE INDEX IF NOT EXISTS idx_payroll_run_status ON payroll_run(status);
 
-CREATE TABLE payroll_run_entry (
+CREATE TABLE IF NOT EXISTS payroll_run_entry (
     id BIGSERIAL PRIMARY KEY,
     run_id BIGINT NOT NULL,
     emp_no VARCHAR(50) NOT NULL,
@@ -65,10 +65,10 @@ CREATE TABLE payroll_run_entry (
     CONSTRAINT uq_pre_run_emp UNIQUE (run_id, emp_no)
 );
 
-CREATE INDEX idx_pre_run_id ON payroll_run_entry(run_id);
-CREATE INDEX idx_pre_emp_no ON payroll_run_entry(emp_no);
+CREATE INDEX IF NOT EXISTS idx_pre_run_id ON payroll_run_entry(run_id);
+CREATE INDEX IF NOT EXISTS idx_pre_emp_no ON payroll_run_entry(emp_no);
 
-CREATE TABLE payroll_run_entry_line (
+CREATE TABLE IF NOT EXISTS payroll_run_entry_line (
     id BIGSERIAL PRIMARY KEY,
     entry_id BIGINT NOT NULL,
     variable_id INTEGER,
@@ -85,4 +85,4 @@ CREATE TABLE payroll_run_entry_line (
     CONSTRAINT fk_prel_entry FOREIGN KEY (entry_id) REFERENCES payroll_run_entry(id) ON DELETE CASCADE
 );
 
-CREATE INDEX idx_prel_entry_id ON payroll_run_entry_line(entry_id);
+CREATE INDEX IF NOT EXISTS idx_prel_entry_id ON payroll_run_entry_line(entry_id);
