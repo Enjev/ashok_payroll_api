@@ -52,6 +52,10 @@ public class FileUploadController {
             case "employee" -> "employee-photos";
             case "idProof" -> "id-proofs";
             case "resignation" -> "resignations";
+            // Statutory benefit filings issued by the government portals (PDF), kept on
+            // file so the personal-file report can splice them in rather than regenerate them.
+            case "epfForm2" -> "benefit-docs/epf-form2";
+            case "esicPehchan" -> "benefit-docs/esic-pehchan";
             default -> "documents";
         };
 

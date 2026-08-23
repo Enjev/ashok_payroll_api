@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 @Repository
@@ -19,6 +20,7 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
 
     List<EmpAttendDailySummary> findByEmployeeEmpNoOrderByAttendDateDesc(String empNo);
 
+    @EntityGraph(attributePaths = {"employee", "branch", "shift", "punches"})
     @Query("SELECT s FROM EmpAttendDailySummary s WHERE s.employee.empNo = :empNo AND " +
            "s.attendDate BETWEEN :startDate AND :endDate ORDER BY s.attendDate ASC")
     List<EmpAttendDailySummary> findByEmployeeAndDateRange(
@@ -41,6 +43,7 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
            "s.attendDate = :date ORDER BY s.employee.empNo ASC")
     List<EmpAttendDailySummary> findByBranchAndDate(@Param("branchId") Integer branchId, @Param("date") LocalDate date);
 
+    @EntityGraph(attributePaths = {"employee", "branch", "shift", "punches"})
     @Query("SELECT s FROM EmpAttendDailySummary s WHERE s.employee.empNo = :empNo AND " +
            "YEAR(s.attendDate) = :year AND MONTH(s.attendDate) = :month ORDER BY s.attendDate ASC")
     List<EmpAttendDailySummary> findByEmployeeAndMonth(

@@ -1,0 +1,175 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- ══════════ PAYMENT OF GRATUITY — FORM 'F' · p1 · NOMINATION ══════════ -->
+  <div class="page" th:with="nom=${data.nominee}">
+    <div class="center b" style="font-size:15pt; margin-top:2mm;">Payment of Gratuity (Central) Rules</div>
+    <div class="center b" style="font-size:15pt;">FORM 'F'</div>
+    <div class="center small" style="margin:2mm 0 5mm;">See sub-rule (1) of Rule 6</div>
+    <div class="center b" style="font-size:11.5pt; margin-bottom:7mm;">Nomination</div>
+
+    <div style="font-size:10pt;">
+      <div>To,</div>
+      <div style="margin-bottom:2mm;">(Give here name or description of the establishment with full address)</div>
+      <div class="b" style="border-bottom:.7pt solid #000; padding-bottom:1mm;" th:text="${data.company.name}"></div>
+      <div class="b" style="border-bottom:.7pt solid #000; padding:1.5mm 0 1mm;" th:text="${data.company.address}"></div>
+    </div>
+
+    <div style="font-size:10pt; margin-top:6mm;">
+      I, Shri/Shrimati/Kumari
+      <span class="b" style="border-bottom:.7pt solid #000; display:inline-block; min-width:96mm; padding-left:4mm;" th:text="${data.employee.name}"></span>
+      <div class="center small" style="margin-top:.5mm;">(Name in full here)</div>
+    </div>
+
+    <p class="body sm">whose particulars are given in the statement below, hereby nominate the person(s)
+      mentioned below to receive the gratuity payable after my death as also the gratuity standing to my
+      credit in the event of my death before that amount has become payable, or having become payable has
+      not been paid and direct that the said amount of gratuity shall be paid in proportion indicated
+      against the name(s) of the nominee(s).</p>
+
+    <ol style="font-size:9.5pt; line-height:1.5; padding-left:8mm; margin:3mm 0;" start="2">
+      <li style="margin-bottom:2mm;">I hereby certify that the person(s) mentioned is/are a member(s) of my family within the meaning of clause (h) of Section 2 of the Payment of Gratuity Act, 1972.</li>
+      <li style="margin-bottom:2mm;">I hereby declare that I have no family within the meaning of clause (h) of Section 2 of the said Act.</li>
+      <li style="margin-bottom:2mm;">(a) My father/mother/parents is/are not dependent on me.<br/>
+          (b) My husband's father/mother/parents are not dependent on my husband.</li>
+      <li style="margin-bottom:2mm;">I have excluded my husband from my family by a notice dated the
+          <span class="fill w50"></span> to the controlling authority in terms of the proviso to clause (h) of Section 2 of the said Act.</li>
+      <li>Nomination made herein invalidates my previous nomination.</li>
+    </ol>
+
+    <div class="center b" style="font-size:10.5pt; margin:6mm 0 2mm;">Nominee(s)</div>
+    <table class="grid" style="table-layout:fixed;">
+      <thead>
+        <tr>
+          <th style="width:9mm;"></th>
+          <th style="font-size:9pt;">Name in full with full<br/>address of nominee(s)</th>
+          <th style="width:26mm; font-size:9pt;">Relationship with<br/>the employee</th>
+          <th style="width:19mm; font-size:9pt;">Age of<br/>nominee</th>
+          <th style="width:28mm; font-size:9pt;">Proportion by which<br/>the gratuity will be<br/>shared</th>
+        </tr>
+        <tr>
+          <th></th><th style="font-weight:400;">(1)</th><th style="font-weight:400;">(2)</th>
+          <th style="font-weight:400;">(3)</th><th style="font-weight:400;">(4)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr style="height:14mm;"><td class="center b">1.</td>
+          <td class="center b" style="font-size:8pt; word-break:break-word;"><th:block th:if="${nom != null}"><span th:text="${nom.name}"></span><br/><span th:text="${nom.address}"></span></th:block></td>
+          <td class="center b" th:text="${nom != null ? nom.relation : ''}"></td>
+          <td class="center b" th:text="${nom != null and nom.age != null ? nom.age : ''}"></td>
+          <td class="center b" th:text="${nom != null and nom.sharePct != null ? #numbers.formatDecimal(nom.sharePct, 1, 0) + '%' : ''}"></td></tr>
+        <tr style="height:11mm;"><td class="center b">2.</td><td></td><td></td><td></td><td></td></tr>
+        <tr style="height:11mm;"><td class="center b">3.</td><td></td><td></td><td></td><td></td></tr>
+        <tr style="height:11mm;"><td class="center b" style="font-size:8.5pt;">So<br/>on.</td><td></td><td></td><td></td><td></td></tr>
+      </tbody>
+    </table>
+
+    <div class="pageno"></div>
+  </div>
+
+  <!-- ══════════ FORM 'F' · p2 · STATEMENT / WITNESSES / EMPLOYER ══════════ -->
+  <div class="page">
+    <div class="hrule" style="margin-top:0;"></div>
+    <div class="sec-h">Statement</div>
+    <table style="font-size:10pt;">
+      <tr><td style="width:76mm; padding:1.6mm 0;">1. &nbsp;Name of employee in full</td><td style="width:4mm;">:</td><td class="b" th:text="${data.employee.name}"></td></tr>
+      <tr><td style="padding:1.6mm 0;">2. &nbsp;Sex</td><td>:</td><td class="b" th:text="${data.employee.gender}"></td></tr>
+      <tr><td style="padding:1.6mm 0;">3. &nbsp;Religion</td><td>:</td><td class="b" th:text="${data.employee.religion}"></td></tr>
+      <tr><td style="padding:1.6mm 0;">4. &nbsp;Whether unmarried/married/widow/widower</td><td>:</td><td class="b" th:text="${data.employee.maritalStatus}"></td></tr>
+      <tr><td style="padding:1.6mm 0;">5. &nbsp;Department/Branch/Section where employed</td><td>:</td><td class="b" th:text="${data.job.department}"></td></tr>
+      <tr><td style="padding:1.6mm 0;">6. &nbsp;Post held with Ticket No. or Serial No., if any</td><td>:</td><td class="b" th:text="${data.employee.empNo}"></td></tr>
+      <tr><td style="padding:1.6mm 0;">7. &nbsp;Date of appointment</td><td>:</td><td class="b" th:text="${data.job.dateOfJoining != null ? #temporals.format(data.job.dateOfJoining, 'dd/MM/yyyy') : ''}"></td></tr>
+      <tr><td style="padding:1.6mm 0; vertical-align:top;">8. &nbsp;Permanent address:</td><td></td><td></td></tr>
+    </table>
+
+    <div style="margin:1mm 0 0 8mm; font-size:10pt;">
+      <div style="display:flex; gap:6mm; margin-bottom:3.5mm;">
+        <div style="flex:1;">Village <span class="fill grow"></span></div>
+        <div style="flex:1;">Thana <span class="fill grow"></span></div>
+        <div style="flex:1;">Sub-division <span class="fill grow"></span></div>
+      </div>
+      <div style="display:flex; gap:6mm;">
+        <div style="flex:1;">Post Office <span class="fill grow"></span></div>
+        <div style="flex:1;">District <span class="b" style="border-bottom:.7pt solid #000; display:inline-block; min-width:26mm;" th:text="${data.address.district}"></span></div>
+        <div style="flex:1;">State <span class="b" style="border-bottom:.7pt solid #000; display:inline-block; min-width:26mm;" th:text="${data.address.state}"></span></div>
+      </div>
+      <div style="margin-top:3mm; font-size:9pt;">Full address on record:
+        <span class="b" th:text="${data.address.permanent}"></span></div>
+    </div>
+
+    <div class="hrule"></div>
+    <div style="display:flex; justify-content:space-between; font-size:10pt;">
+      <div>
+        <div style="margin-bottom:5mm;">Place: <span class="b" style="border-bottom:.7pt solid #000; display:inline-block; min-width:34mm;" th:text="${data.company.place}"></span></div>
+        <div>Date: <span class="b" style="border-bottom:.7pt solid #000; display:inline-block; min-width:34mm;" th:text="${data.job.dateOfJoining != null ? #temporals.format(data.job.dateOfJoining, 'dd/MM/yyyy') : ''}"></span></div>
+      </div>
+      <div style="width:74mm;">
+        <div class="sign-line" style="margin-top:10mm;"></div>
+        <div>Signature/Thumb-impression of the<br/>Employee</div>
+      </div>
+    </div>
+
+    <div class="hrule"></div>
+    <div class="sec-h">Declaration by Witnesses</div>
+    <div style="font-size:10pt; margin-bottom:3mm;">Nomination signed/thumb-impressed before me</div>
+    <div style="display:flex; gap:10mm; font-size:10pt;">
+      <div style="flex:1.35;">
+        <div style="margin-bottom:2.5mm;">Name in full and full address of witnesses.</div>
+        <div style="margin-bottom:1.5mm;">1. <span class="fill grow"></span></div>
+        <div style="margin-bottom:3mm; padding-left:5mm;"><span class="fill grow"></span></div>
+        <div style="margin-bottom:1.5mm;">2. <span class="fill grow"></span></div>
+        <div style="padding-left:5mm;"><span class="fill grow"></span></div>
+      </div>
+      <div style="flex:1;">
+        <div style="margin-bottom:2.5mm;">Signature of Witnesses.</div>
+        <div style="margin-bottom:7mm;">1. <span class="fill grow"></span></div>
+        <div>2. <span class="fill grow"></span></div>
+      </div>
+    </div>
+    <div style="font-size:10pt; margin-top:5mm;">
+      <div style="margin-bottom:3mm;">Place: <span class="fill w30"></span></div>
+      <div>Date: <span class="fill w30"></span></div>
+    </div>
+
+    <div class="hrule"></div>
+    <div class="sec-h">Certificate by the Employer</div>
+    <p class="body sm" style="margin-top:0;">Certified that the particulars of the above nomination have been
+      verified and recorded in this establishment.</p>
+    <div style="display:flex; justify-content:space-between; font-size:10pt; margin-top:2mm;">
+      <div style="width:88mm;">
+        <div style="margin-bottom:6mm;">Employer's Reference No., if any <span class="fill w30"></span></div>
+        <div>Date: <span class="fill w30"></span></div>
+      </div>
+      <div style="width:76mm;">
+        <div class="sign-line" style="margin-top:2mm;"></div>
+        <div style="margin-bottom:6mm;">Signature of the employer/Officer authorised<br/>Designation</div>
+        <div class="b" style="font-size:9pt;" th:text="${data.company.name}"></div>
+        <div style="font-size:8.5pt;" th:text="${data.company.address}"></div>
+        <div class="xs" style="color:#555; margin-top:.8mm;">Name and address of the establishment or rubber stamp thereof.</div>
+      </div>
+    </div>
+
+    <div class="pageno"></div>
+  </div>
+
+  <!-- ══════════ FORM 'F' · p3 · ACKNOWLEDGEMENT ══════════ -->
+  <div class="page">
+    <div class="hrule" style="margin-top:4mm;"></div>
+    <div class="sec-h">Acknowledgement by the Employee</div>
+    <p class="body" style="margin-top:4mm;">Received the duplicate copy of nomination in Form 'F' filed by me
+      and duly certified by the employer.</p>
+
+    <div style="display:flex; justify-content:space-between; font-size:10pt; margin-top:14mm;">
+      <div>Date: <span class="fill w50"></span></div>
+      <div style="width:70mm;">
+        <div class="sign-line" style="margin-top:8mm;"></div>
+        <div>Signature of the Employee</div>
+      </div>
+    </div>
+
+    <div class="hrule" style="margin-top:14mm;"></div>
+    <div class="small"><span class="b">Note.—</span>Strike out the words/paragraphs not applicable.</div>
+
+    <div class="pageno"></div>
+  </div>
+
+</th:block>

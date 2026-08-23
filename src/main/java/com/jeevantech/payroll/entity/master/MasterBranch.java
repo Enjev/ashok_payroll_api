@@ -53,5 +53,13 @@ public class MasterBranch extends BaseAuditEntity {
     @Column(name = "is_active", nullable = false)
     @Builder.Default
     private Boolean isActive = true;
+
+    /** Printed on the personal-file report (Appointment Letter, Form F, EPF Form 2). Blank = hand-signed. */
+    @Column(name = "signatory_name", length = 255)
+    private String signatoryName;
+
+    /** e.g. "HR Manager". Printed alongside {@link #signatoryName} on the same forms. */
+    @Column(name = "signatory_designation", length = 100)
+    private String signatoryDesignation;
 }
 

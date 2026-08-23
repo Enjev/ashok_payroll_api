@@ -35,14 +35,23 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
-    baseline-on-migrate: false
+    # The existing environments were built before Flyway was actually wired up, so they
+    # have a fully populated schema and no history table. baseline-on-migrate lets Flyway
+    # adopt that schema instead of refusing to start; baseline-version stamps it as
+    # already at 2.067 (the last migration that predates Flyway working) so the 67
+    # historical scripts are never replayed against live data — only 2.068 onward run.
+    baseline-on-migrate: true
+    baseline-version: 2.067
     out-of-order: false
     validate-on-migrate: false
     repair-on-migrate: true
 
   jpa:
     hibernate:
-      ddl-auto: update
+      # Flyway owns the schema. Hibernate must never issue DDL: 'update' silently altered
+      # live tables to match the entities, which is what masked migrations never running.
+      # 'validate' instead fails fast at boot if the entities and schema disagree.
+      ddl-auto: validate
     show-sql: true
     properties:
       hibernate:
@@ -72,6 +81,12 @@ app:
     region: ${APP_STORAGE_REGION:us-east-1}
     public-url-prefix: ${APP_STORAGE_PUBLIC_URL_PREFIX:http://s3-dimh04yx1tgaoa25d6lt8y8v.66.116.235.77.sslip.io/payrollbeta}
     presigned-url-expiry-seconds: ${APP_STORAGE_PRESIGNED_URL_EXPIRY_SECONDS:900}
+  # Gotenberg sidecar (HTML -> PDF) for the personal-file report. Chromium under the
+  # hood, same rendering pipeline validated locally for Tamil/Devanagari shaping —
+  # not a separate engine with its own font behaviour to re-prove.
+  gotenberg:
+    url: ${GOTENBERG_URL:http://localhost:3000}
+    timeout-seconds: ${GOTENBERG_TIMEOUT_SECONDS:25}
 
 # eSSL Sync Agent — pre-shared secret used by the Windows sync agent
 sync:

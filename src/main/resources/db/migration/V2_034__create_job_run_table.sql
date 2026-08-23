@@ -24,8 +24,8 @@ CREATE TABLE IF NOT EXISTS sys_job_run (
 
 -- Partial unique index to enforce that only ONE job of a specific type and period can be RUNNING at a time.
 -- This is our distributed lock.
-CREATE UNIQUE INDEX idx_sys_job_run_active_lock 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sys_job_run_active_lock 
 ON sys_job_run (job_type, period) 
 WHERE status = 'RUNNING';
 
-CREATE INDEX idx_sys_job_run_type_period ON sys_job_run (job_type, period);
+CREATE INDEX IF NOT EXISTS idx_sys_job_run_type_period ON sys_job_run (job_type, period);

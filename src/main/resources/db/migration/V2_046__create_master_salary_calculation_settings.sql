@@ -1,4 +1,4 @@
-CREATE TABLE master_salary_calculation_settings (
+CREATE TABLE IF NOT EXISTS master_salary_calculation_settings (
     id SERIAL PRIMARY KEY,
     salary_category_id INTEGER NOT NULL UNIQUE,
     salary_type VARCHAR(50) NOT NULL,

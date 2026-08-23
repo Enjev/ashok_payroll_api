@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS emp_machine_assignment_machines (
 INSERT INTO emp_machine_assignment_machines (assignment_id, machine_id)
 SELECT id, machine_id
 FROM emp_machine_assignment
-WHERE machine_id IS NOT NULL;
+WHERE machine_id IS NOT NULL
+ON CONFLICT (assignment_id, machine_id) DO NOTHING;
 
 -- 3. Drop the old machine_id column and its foreign key
 ALTER TABLE emp_machine_assignment DROP CONSTRAINT IF EXISTS fk_emp_machine_assignment_machine;

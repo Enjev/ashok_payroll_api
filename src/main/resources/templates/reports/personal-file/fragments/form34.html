@@ -1,0 +1,43 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- ══════════ NOMINATION FORM NO. 34 (rule 93-C) — wage arrears / leave wages ══════════ -->
+  <div class="page" th:with="nom=${data.nominee}">
+    <div class="company" th:text="${data.company.name}"></div>
+    <div class="center" style="font-size:11pt; margin-bottom:8mm;">NAMAKKAL - 637 013.</div>
+
+    <div th:class="${trClass} + ' center'" style="font-size:10.5pt;"><span th:text="${labels.get('nomination-form-no-34.01')}"></span> <span class="b">34</span></div>
+    <div th:class="${trClass} + ' center'" style="font-size:10pt; margin-bottom:10mm;" th:text="${labels.get('nomination-form-no-34.02')}"></div>
+
+    <p th:class="${trClass} + ' body indent'" style="line-height:2.1;">
+      <span th:text="${labels.get('nomination-form-no-34.03')}"></span>
+      <span class="b" style="font-family:'Times New Roman',serif;" th:if="${nom != null and nom.name != null}" th:text="${nom.name}"></span><span class="fill w50" th:unless="${nom != null and nom.name != null}"></span>
+      <span th:text="${labels.get('nomination-form-no-34.04')}"></span>
+      <span class="b" style="font-family:'Times New Roman',serif;" th:if="${nom != null and nom.relation != null}" th:text="${nom.relation}"></span><span class="fill w30" th:unless="${nom != null and nom.relation != null}"></span><span th:text="${labels.get('nomination-form-no-34.05')}"></span>
+    </p>
+
+    <p class="body b" style="font-size:10pt; margin:0 0 3mm;" th:if="${nom != null and nom.address != null}" th:text="${nom.address}"></p>
+    <p class="body" style="font-size:10pt; margin:0 0 3mm;" th:unless="${nom != null and nom.address != null}"><span class="fill grow"></span></p>
+
+    <p th:class="${trClass} + ' body'" style="margin-top:0;" th:text="${labels.get('nomination-form-no-34.06')}"></p>
+
+    <div style="margin-top:12mm; font-size:10.5pt;">
+      <span th:class="${trClass}" th:text="${labels.get('application.19')}"></span> &nbsp; : &nbsp; <span class="b" th:if="${data.job.dateOfJoining != null}" th:text="${#temporals.format(data.job.dateOfJoining, 'dd/MM/yyyy')}"></span><span class="fill w30" th:if="${data.job.dateOfJoining == null}"></span>
+    </div>
+
+    <div style="margin-top:8mm; font-size:10.5pt;">
+      <div th:class="${trClass}" style="margin-bottom:4mm;" th:text="${labels.get('nomination-form-no-34.07')}"></div>
+      <div style="margin-left:6mm;">
+        <div style="margin-bottom:6mm;">1. <span class="fill w80"></span></div>
+        <div>2. <span class="fill w80"></span></div>
+      </div>
+    </div>
+
+    <div class="right" style="margin-top:20mm;">
+      <div class="sign-line" style="width:62mm; margin-left:auto;"></div>
+      <div th:class="${trClass}" th:text="${labels.get('nomination-form-no-34.08')}"></div>
+    </div>
+
+    <div class="pageno"></div>
+  </div>
+
+</th:block>

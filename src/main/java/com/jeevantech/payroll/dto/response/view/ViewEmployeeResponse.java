@@ -177,6 +177,11 @@ public class ViewEmployeeResponse {
         private String travel;
         private String food;
         private String residence;
+
+        /** Presigned URL of the uploaded EPF Form 2 (Revised) PDF, or null. Relevant when pf = "Yes". */
+        private String epfForm2Doc;
+        /** Presigned URL of the uploaded ESIC e-Pehchan card PDF, or null. Relevant when esi = "Yes". */
+        private String esicPehchanDoc;
     }
 
     @Data

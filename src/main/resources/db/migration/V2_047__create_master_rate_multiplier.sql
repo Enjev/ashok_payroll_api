@@ -1,4 +1,4 @@
-CREATE TABLE master_rate_multiplier (
+CREATE TABLE IF NOT EXISTS master_rate_multiplier (
     id SERIAL PRIMARY KEY,
     salary_category VARCHAR(50) NOT NULL,
     multiplier VARCHAR(20) NOT NULL,
@@ -9,5 +9,5 @@ CREATE TABLE master_rate_multiplier (
     updated_by VARCHAR(100)
 );
 
-CREATE INDEX idx_rate_multiplier_cat ON master_rate_multiplier(salary_category);
-CREATE INDEX idx_rate_multiplier_status ON master_rate_multiplier(status);
+CREATE INDEX IF NOT EXISTS idx_rate_multiplier_cat ON master_rate_multiplier(salary_category);
+CREATE INDEX IF NOT EXISTS idx_rate_multiplier_status ON master_rate_multiplier(status);
