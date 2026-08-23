@@ -31,6 +31,19 @@ public class PersonalFileReportController {
     }
 
     /**
+     * Whether a report is already cached for this employee and language, and when it was
+     * generated — without generating one. Lets the detail page show "last generated ..."
+     * on load; hitting the GET above for that would render a report on every first view.
+     */
+    @GetMapping("/status")
+    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL') or (hasAuthority('EMPLOYEE:VIEW_OWN') and #empNo == authentication.principal.empNo)")
+    public ApiResponse<PersonalFileReportResponse> status(
+            @PathVariable String empNo,
+            @RequestParam String lang) {
+        return ApiResponse.success(personalFileReportService.peek(empNo, lang));
+    }
+
+    /**
      * Forces a fresh PDF, overwriting the cached one — gated at the same level as
      * other employee-record mutations since it isn't a read-only action.
      */

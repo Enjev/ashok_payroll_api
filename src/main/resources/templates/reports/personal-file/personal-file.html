@@ -1,16 +1,16 @@
-<!doctype html>
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
 <head>
-<meta charset="utf-8" />
+<meta charset="utf-8"/>
 <title>Personal File Form Pack</title>
 <style>
-  /* Complex-script shaping (Tamil/Devanagari) is handled by Chromium's own text
-     engine (HarfBuzz) via Gotenberg — this is why the report is rendered server-side
-     instead of drawn client-side with jsPDF, which has no shaping engine. */
+
+  /* Tamil shaping is handled by the browser's own text engine (HarfBuzz) — the reason
+     this pack is rendered through Chromium rather than drawn with jsPDF. */
   @font-face { font-family:"NotoTamil"; src:url("NotoSansTamil-Regular.ttf") format("truetype"); font-weight:400; }
+  @font-face { font-family:"NotoDeva"; src:url("NotoSansDevanagari-Regular.ttf") format("truetype"); font-weight:400; }
   @font-face { font-family:"NotoTamil"; src:url("NotoSansTamil-Bold.ttf")   format("truetype"); font-weight:700; }
-  @font-face { font-family:"NotoDevanagari"; src:url("NotoSansDevanagari-Regular.ttf") format("truetype"); font-weight:400; }
-  @font-face { font-family:"NotoDevanagari"; src:url("NotoSansDevanagari-Bold.ttf")   format("truetype"); font-weight:700; }
+  @font-face { font-family:"NotoDeva"; src:url("NotoSansDevanagari-Bold.ttf") format("truetype"); font-weight:700; }
 
   @page { size: A4; margin: 0; }
 
@@ -25,14 +25,20 @@
     page-break-after:always; position:relative; overflow:hidden;
   }
   .page:last-child { page-break-after:auto; }
+  .page.tight { padding:11mm 15mm; }
 
   .ta { font-family:"NotoTamil","Times New Roman",serif; }
-  .hi { font-family:"NotoDevanagari","Times New Roman",serif; }
+  .hi { font-family:"NotoDeva","Times New Roman",serif; }
+  .sans { font-family:Arial, Helvetica, sans-serif; }
 
-  .company { text-align:center; font-size:15pt; font-weight:700; letter-spacing:.06em; margin:0 0 2mm; }
+  /* The statutory forms print the establishment name in caps, as the scanned
+     originals do; master_company stores it in title case. */
+  .company { text-align:center; font-size:15pt; font-weight:700; letter-spacing:.06em;
+             margin:0 0 2mm; text-transform:uppercase; }
   .company-sub { text-align:center; font-size:10.5pt; margin:0 0 1mm; }
-  .center{text-align:center} .b{font-weight:700}
-  .small{font-size:8.5pt}
+  .doc-title-ta { text-align:center; font-weight:700; font-size:11pt; margin:0 0 4mm; }
+  .center{text-align:center} .right{text-align:right} .b{font-weight:700} .u{text-decoration:underline}
+  .small{font-size:8.5pt} .xs{font-size:7.5pt}
 
   .meta { margin:6mm 0 5mm; font-size:11pt; }
   .meta-row { display:flex; margin-bottom:2.6mm; }
@@ -42,145 +48,114 @@
   table { border-collapse:collapse; width:100%; }
   .grid th, .grid td { border:.7pt solid #000; padding:1.6mm 2mm; font-size:9.5pt; vertical-align:middle; }
   .grid th { text-align:center; font-weight:700; }
+  .grid.dense th, .grid.dense td { padding:1.1mm 1.6mm; font-size:8.5pt; }
+  .tick { text-align:center; font-size:12pt; font-weight:700; }
+  .rowh { height:8mm; }
 
   .app-row { display:flex; margin-bottom:3.4mm; font-size:10.5pt; align-items:flex-start; }
   .app-no { width:8mm; flex:0 0 8mm; }
   .app-label { width:74mm; flex:0 0 74mm; padding-right:2mm; }
-  .app-label .tr, .app-label .en { display:block; }
   .app-colon { width:4mm; flex:0 0 4mm; }
   .app-val { flex:1; font-weight:700; min-width:0; word-break:break-word; }
+  .app-label .en, .app-label .ta, .app-label .hi { display:block; }
 
   .photo-box {
     position:absolute; top:14mm; right:17mm; width:30mm; height:38mm;
     border:.7pt solid #444; display:flex; align-items:center; justify-content:center;
-    font-size:7.5pt; color:#666; text-align:center; background:#f2f2f2; overflow:hidden;
+    font-size:7.5pt; color:#666; text-align:center; background:#f2f2f2;
   }
-  .photo-box img { width:100%; height:100%; object-fit:cover; }
 
-  .fill {
-    display:inline-block; border-bottom:.7pt solid #000;
-    min-width:38mm; height:4.6mm; vertical-align:bottom;
-  }
-  .fill.w60{min-width:60mm}
+  ol.clauses { margin:4mm 0 0; padding-left:9mm; font-size:10.5pt; }
+  ol.clauses > li { margin-bottom:3.2mm; text-align:justify; line-height:1.55; }
+  ul.bullets { margin:3mm 0; padding-left:7mm; font-size:10.5pt; }
+  ul.bullets > li { margin-bottom:2.8mm; text-align:justify; line-height:1.55; }
+  ol.sub { margin:2mm 0 0; padding-left:8mm; font-size:10pt; }
+  ol.sub > li { margin-bottom:1.4mm; }
+  #rules-list > li { margin-bottom:2.1mm; }
+  #rules-list ol.sub > li { margin-bottom:.9mm; }
+
+  p.body { font-size:10.5pt; line-height:1.6; text-align:justify; margin:3mm 0; }
+  p.body.sm { font-size:9.5pt; line-height:1.5; }
+  .indent { text-indent:10mm; }
 
   .sign-row { display:flex; justify-content:space-between; margin-top:12mm; font-size:10pt; }
   .sign-box { width:70mm; }
   .sign-line { border-top:.7pt solid #000; margin-top:14mm; padding-top:1.2mm; }
 
+  .addr-to { font-size:10.5pt; margin-bottom:4mm; }
+  .shift-table td { font-size:10.5pt; padding:1mm 0; }
+
+  /* ── manual-fill blank: a ruled space the clerk writes on ── */
+  .fill {
+    display:inline-block; border-bottom:.7pt solid #000;
+    min-width:38mm; height:4.6mm; vertical-align:bottom;
+  }
+  .fill.w20{min-width:20mm} .fill.w30{min-width:30mm} .fill.w50{min-width:50mm}
+  .fill.w60{min-width:60mm} .fill.w80{min-width:80mm} .fill.grow{min-width:0;width:100%}
+  .ruleline { border-bottom:.7pt solid #000; height:5.5mm; margin-bottom:2.5mm; }
+
+  /* section separators used by the statutory forms */
+  .hrule { border-top:1.2pt solid #000; margin:4mm 0 3mm; }
+  .sec-h { text-align:center; font-weight:700; font-size:11pt; margin:0 0 3mm; }
+
+  /* p.body sets text-align:justify, which outranks a bare .center on the same
+     element — so alignment helpers need to win on specificity, not order. */
+  p.body.center, .body.center { text-align:center; }
+  p.body.right, .body.right { text-align:right; }
+
+  .val { font-weight:700; }
+  .gap { font-weight:700; }
   .legend {
     position:absolute; bottom:7mm; left:17mm; right:17mm;
     font-size:6.8pt; color:#777; border-top:.5pt solid #ccc; padding-top:1.2mm;
     font-family:Arial, Helvetica, sans-serif;
   }
+  .pageno { position:absolute; bottom:7mm; right:17mm; font-size:8pt; color:#666; }
+
+  /* Automatic page numbering — the pack length varies with the number of
+     scanned attachments on file, so the total can't be hardcoded the way the
+     static prototype did it. */
+  body { counter-reset: pageno; }
+  .page { counter-increment: pageno; }
+  .pageno::after { content: counter(pageno); }
 </style>
 </head>
 <body>
 
-<!-- ══════════ 1 · CHECKLIST ══════════ -->
-<div class="page">
-  <div class="company">ASHOK TEXTILE MILLS (P) LTD</div>
-  <div class="meta">
-    <div class="meta-row"><div class="meta-label">NAME :</div><div class="meta-val" th:text="${data.empName}"></div></div>
-    <div class="meta-row"><div class="meta-label">EMPLOYEE NO :</div><div class="meta-val" th:text="${data.empNo}"></div></div>
-    <div class="meta-row"><div class="meta-label">DESIGNATION :</div><div class="meta-val" th:text="${data.designation}"></div></div>
-    <div class="meta-row"><div class="meta-label">D.O.J :</div><div class="meta-val" th:text="${data.dateOfJoining != null ? #temporals.format(data.dateOfJoining, 'dd/MM/yyyy') : ''}"></div></div>
-    <div class="meta-row"><div class="meta-label">D.O.B :</div><div class="meta-val" th:text="${data.dob != null ? #temporals.format(data.dob, 'dd/MM/yyyy') : ''}"></div></div>
-  </div>
-  <table class="grid">
-    <thead><tr>
-      <th style="width:12mm">S.No.</th><th>CHECK LIST OF PERSONAL FILE - CONTENTS</th>
-      <th style="width:26mm">AVAILABLE</th><th style="width:26mm">NOT<br>AVAILABLE</th>
-    </tr></thead>
-    <tbody>
-      <tr><td class="center">1</td><td class="b">APPLICATION FORM</td><td></td><td></td></tr>
-    </tbody>
-  </table>
-  <div class="legend">Tick columns left blank — checklist state is not stored in the system; HR marks these on the printed pack. This is a partial pack (Checklist + Application Form only) pending the remaining documents.</div>
-</div>
-
-<!-- ══════════ 2 · APPLICATION FORM ══════════ -->
-<div class="page">
-  <div class="company" th:text="${data.companyName}"></div>
-  <div class="company-sub b" th:class="${trClass} + ' company-sub b'" th:text="${labels.get('applicationForm')}"></div>
-  <div class="center b" style="font-size:12pt; margin-bottom:1mm;">APPLICATION FORM</div>
-  <div class="photo-box">
-    <img th:if="${data.photoUrl != null}" th:src="${data.photoUrl}" alt="" />
-    <span th:if="${data.photoUrl == null}">Employee<br>Photo</span>
-  </div>
-  <div class="small" th:class="${trClass} + ' small'" style="margin-bottom:.5mm;" th:text="${labels.get('blockLetters')}"></div>
-  <div class="small" style="margin-bottom:3mm;">(Particulars should be filled in Block Letters)</div>
-
-  <div class="app-row"><div class="app-no">(1)</div>
-    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('name')}"></span> &nbsp;(Name)</div>
-    <div class="app-colon">:</div><div class="app-val" th:text="${data.empName}"></div></div>
-
-  <div class="app-row"><div class="app-no">(2)</div>
-    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('fatherHusbandName')}"></span><span class="en">Father's / Husband's Name</span></div>
-    <div class="app-colon">:</div><div class="app-val" th:text="${data.fatherOrHusbandName}"></div></div>
-
-  <div class="app-row"><div class="app-no">(3)</div>
-    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('ageDob')}"></span><span class="en">(Age &amp; Date of Birth)</span></div>
-    <div class="app-colon">:</div><div class="app-val" th:text="${data.dob != null ? #temporals.format(data.dob, 'dd/MM/yyyy') : ''}"></div></div>
-
-  <div class="app-row"><div class="app-no">(4)</div>
-    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('sex')}"></span> &nbsp;(Sex)</div>
-    <div class="app-colon">:</div><div class="app-val" th:text="${data.gender}"></div></div>
-
-  <div class="app-row"><div class="app-no">(5)</div>
-    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('religion')}"></span> (Religion)</div>
-    <div class="app-colon">:</div><div class="app-val" th:text="${data.religion}"></div></div>
-
-  <div class="app-row"><div class="app-no">(6)</div>
-    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('eduQualification')}"></span>
-      <span class="small">(Educational Qualification Xerox to be attached)</span></div>
-    <div class="app-colon">:</div><div class="app-val" th:text="${data.educationQualification}"></div></div>
-
-  <div class="app-row"><div class="app-no">(7)</div>
-    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('jobOptedFor')}"></span> &nbsp;(Job opted for)</div>
-    <div class="app-colon">:</div><div class="app-val" th:text="${data.jobAppliedFor}"></div></div>
-
-  <div class="app-row"><div class="app-no">(8)</div>
-    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('presentAddress')}"></span> &nbsp;(Present Address)</div>
-    <div class="app-colon">:</div>
-    <div class="app-val" style="font-size:9pt;" th:text="${data.presentAddress}"></div></div>
-
-  <div class="app-row"><div class="app-no"></div>
-    <div class="app-label">Mobile Number- <span th:class="${trClass}" th:text="${labels.get('mobileNumber')}"></span></div>
-    <div class="app-colon">:</div><div class="app-val" th:text="${data.mobileNumber}"></div></div>
-
-  <div class="app-row"><div class="app-no">(9)</div>
-    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('permanentAddress')}"></span> &nbsp;(Permanent Address)</div>
-    <div class="app-colon">:</div>
-    <div class="app-val" style="font-size:9pt;" th:text="${data.permanentAddress}"></div></div>
-
-  <div class="app-row"><div class="app-no">(10)</div>
-    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('idMarks')}"></span><span class="en">Identification Marks</span></div>
-    <div class="app-colon"></div>
-    <div class="app-val" style="font-weight:400;">
-      (1) <span class="fill w60"></span><br><br>(2) <span class="fill w60"></span></div></div>
-
-  <div class="app-row"><div class="app-no">(11)</div>
-    <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('bloodGroup')}"></span> &nbsp;(Blood Group)</div>
-    <div class="app-colon">:</div><div class="app-val" th:text="${data.bloodGroup}"></div></div>
-
-  <div class="app-row" style="margin-top:2mm;"><div class="app-no">(12)</div>
-    <div style="flex:1; font-size:10pt;">
-      <div th:class="${trClass}" style="margin-bottom:1mm;" th:text="${labels.get('certifyStatement')}"></div>
-      <div>I certify that the particulars furnished by me in this as above application are true to the best of my knowledge and belief.</div>
-    </div></div>
-
-  <div class="sign-row">
-    <div class="sign-box"><div class="sign-line"></div>
-      <div th:class="${trClass}" th:text="${labels.get('signatureOfApplicant')}"></div>
-      <div>Signature of the Applicant</div></div>
-    <div class="sign-box" style="text-align:right;"><div class="sign-line"></div>
-      <div th:class="${trClass}" th:text="${labels.get('leftThumbImpression')}"></div>
-      <div>[ L.T.I. ]</div></div>
-  </div>
-  <div style="display:flex; justify-content:space-between; margin-top:6mm; font-size:10pt;">
-    <div>Date : <span class="b" th:text="${data.dateOfJoining != null ? #temporals.format(data.dateOfJoining, 'dd/MM/yyyy') : ''}"></span></div>
-  </div>
-</div>
+  <!-- 01 · Cover checklist -->
+  <th:block th:replace="~{reports/personal-file/fragments/checklist :: page}"></th:block>
+  <!-- 02 · Application form + photo -->
+  <th:block th:replace="~{reports/personal-file/fragments/application-form :: page}"></th:block>
+  <!-- 03 · For office use only -->
+  <th:block th:replace="~{reports/personal-file/fragments/office-use :: page}"></th:block>
+  <!-- 04 · Appointment order (2pp) -->
+  <th:block th:replace="~{reports/personal-file/fragments/appointment-letter :: page}"></th:block>
+  <!-- 05 · Wages history ledger -->
+  <th:block th:replace="~{reports/personal-file/fragments/wages-history :: page}"></th:block>
+  <!-- 06 · Terms & conditions / works rules -->
+  <th:block th:replace="~{reports/personal-file/fragments/works-rules :: page}"></th:block>
+  <!-- 07 · Employee's declaration -->
+  <th:block th:replace="~{reports/personal-file/fragments/declaration :: page}"></th:block>
+  <!-- 08 · Non-disclosure form -->
+  <th:block th:replace="~{reports/personal-file/fragments/nda :: page}"></th:block>
+  <!-- 09 · Induction training details -->
+  <th:block th:replace="~{reports/personal-file/fragments/induction-training :: page}"></th:block>
+  <!-- 10 · Induction training programme / CT-PAT -->
+  <th:block th:replace="~{reports/personal-file/fragments/ctpat :: page}"></th:block>
+  <!-- 11 · Supply chain security training -->
+  <th:block th:replace="~{reports/personal-file/fragments/supply-chain :: page}"></th:block>
+  <!-- 12 · Nomination form no. 34 -->
+  <th:block th:replace="~{reports/personal-file/fragments/form34 :: page}"></th:block>
+  <!-- 13 · Gratuity Form 'F' (3pp) -->
+  <th:block th:replace="~{reports/personal-file/fragments/form-f :: page}"></th:block>
+  <!-- 14 · EPF Form 2 revised (2pp) -->
+  <th:block th:replace="~{reports/personal-file/fragments/epf-form2 :: page}"></th:block>
+  <!-- 15 · Background & address verification -->
+  <th:block th:replace="~{reports/personal-file/fragments/bg-verification :: page}"></th:block>
+  <!-- 16 · Identity card -->
+  <th:block th:replace="~{reports/personal-file/fragments/id-card :: page}"></th:block>
+  <!-- 17 · Scanned supporting documents / placeholders -->
+  <th:block th:replace="~{reports/personal-file/fragments/attachments :: page}"></th:block>
 
 </body>
 </html>

@@ -1,0 +1,94 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- 02 · Application form (bilingual, items 1-12) with the employee photo. -->
+  <div class="page">
+    <div class="company" th:text="${data.company?.name}"></div>
+    <div th:class="${trClass} + ' company-sub b'" th:text="${labels.get('application.01')}"></div>
+    <div class="center b" style="font-size:12pt; margin-bottom:1mm;">APPLICATION FORM</div>
+
+    <div class="photo-box">
+      <img th:if="${data.employee.photoDataUri != null}" th:src="${data.employee.photoDataUri}" alt="" style="max-width:100%; max-height:100%; object-fit:contain;"/>
+      <span th:if="${data.employee.photoDataUri == null}">Employee<br/>Photo</span>
+    </div>
+
+    <div th:class="${trClass} + ' small'" style="margin-bottom:.5mm;" th:text="${labels.get('application.02')}"></div>
+    <div class="small" style="margin-bottom:3mm;">(Particulars should be filled in Block Letters)</div>
+
+    <div class="app-row"><div class="app-no">(1)</div>
+      <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('application.03')}"></span> &nbsp;(Name)</div>
+      <div class="app-colon">:</div><div class="app-val" th:text="${data.employee?.name}"></div></div>
+
+    <div class="app-row"><div class="app-no">(2)</div>
+      <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('application.04')}"></span><span class="en">Father's / Husband's Name</span></div>
+      <div class="app-colon">:</div><div class="app-val" th:text="${data.employee?.fatherOrHusbandName}"></div></div>
+
+    <div class="app-row"><div class="app-no">(3)</div>
+      <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('application.05')}"></span><span class="en">(Age &amp; Date of Birth)</span></div>
+      <div class="app-colon">:</div>
+      <div class="app-val" th:text="${data.employee?.dob != null ? #temporals.format(data.employee.dob, 'dd/MM/yyyy') : ''}"></div></div>
+
+    <div class="app-row"><div class="app-no">(4)</div>
+      <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('application.06')}"></span> &nbsp;(Sex)</div>
+      <div class="app-colon">:</div><div class="app-val" th:text="${data.employee?.gender}"></div></div>
+
+    <div class="app-row"><div class="app-no">(5)</div>
+      <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('application.07')}"></span> (Religion)</div>
+      <div class="app-colon">:</div><div class="app-val" th:text="${data.employee?.religion}"></div></div>
+
+    <div class="app-row"><div class="app-no">(6)</div>
+      <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('application.08')}"></span>
+        <span th:class="${trClass} + ' small'" th:text="${labels.get('application.09')}"></span>
+        <span class="small">(Educational Qualification Xerox to be attached)</span></div>
+      <div class="app-colon">:</div><div class="app-val" th:text="${data.education?.qualification}"></div></div>
+
+    <div class="app-row"><div class="app-no">(7)</div>
+      <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('application.10')}"></span> &nbsp;(Job opted for)</div>
+      <div class="app-colon">:</div><div class="app-val" th:text="${data.job?.designation}"></div></div>
+
+    <div class="app-row"><div class="app-no">(8)</div>
+      <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('application.11')}"></span> &nbsp;(Present Address)</div>
+      <div class="app-colon">:</div>
+      <div class="app-val" style="font-size:9pt;" th:text="${data.address?.present}"></div></div>
+
+    <div class="app-row"><div class="app-no"></div>
+      <div class="app-label">Mobile Number- <span th:class="${trClass}" th:text="${labels.get('application.12')}"></span></div>
+      <div class="app-colon">:</div><div class="app-val" th:text="${data.contact?.mobile}"></div></div>
+
+    <div class="app-row"><div class="app-no">(9)</div>
+      <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('application.13')}"></span> &nbsp;(Permanent Address)</div>
+      <div class="app-colon">:</div>
+      <div class="app-val" style="font-size:9pt;" th:text="${data.address?.permanent}"></div></div>
+
+    <div class="app-row"><div class="app-no">(10)</div>
+      <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('application.14')}"></span><span class="en">Identification Marks</span></div>
+      <div class="app-colon"></div>
+      <div class="app-val" style="font-weight:400;">
+        (1) <span th:if="${data.fitness?.idMark1 != null}" class="val" th:text="${data.fitness.idMark1}"></span><span th:unless="${data.fitness?.idMark1 != null}" class="fill w60"></span><br/><br/>
+        (2) <span th:if="${data.fitness?.idMark2 != null}" class="val" th:text="${data.fitness.idMark2}"></span><span th:unless="${data.fitness?.idMark2 != null}" class="fill w60"></span></div></div>
+
+    <div class="app-row"><div class="app-no">(11)</div>
+      <div class="app-label"><span th:class="${trClass}" th:text="${labels.get('application.15')}"></span> &nbsp;(Blood Group)</div>
+      <div class="app-colon">:</div><div class="app-val" th:text="${data.fitness?.bloodGroup}"></div></div>
+
+    <div class="app-row" style="margin-top:2mm;"><div class="app-no">(12)</div>
+      <div style="flex:1; font-size:10pt;">
+        <div th:class="${trClass}" style="margin-bottom:1mm;" th:text="${labels.get('application.16')}"></div>
+        <div>I certify that the particulars furnished by me in this as above application are true to the best of my knowledge and belief.</div>
+      </div></div>
+
+    <div class="sign-row">
+      <div class="sign-box"><div class="sign-line"></div>
+        <div th:class="${trClass}" th:text="${labels.get('application.17')}"></div><div>Signature of the Applicant</div></div>
+      <div class="sign-box right"><div class="sign-line"></div>
+        <div th:class="${trClass}" th:text="${labels.get('application.18')}"></div><div>[ L.T.I. ]</div></div>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; margin-top:6mm; font-size:10pt;">
+      <div><span th:class="${trClass}" th:text="${labels.get('application.19')}"></span> : <span class="b" th:text="${data.job?.dateOfJoining != null ? #temporals.format(data.job.dateOfJoining, 'dd/MM/yyyy') : ''}"></span></div>
+      <div>Date : <span class="b" th:text="${data.job?.dateOfJoining != null ? #temporals.format(data.job.dateOfJoining, 'dd/MM/yyyy') : ''}"></span></div>
+    </div>
+
+    <div class="pageno"></div>
+  </div>
+
+</th:block>

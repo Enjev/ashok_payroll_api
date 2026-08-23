@@ -1,60 +1,143 @@
 package com.jeevantech.payroll.service.report;
 
+import jakarta.annotation.PostConstruct;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.stereotype.Component;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
- * English -> {Tamil, Hindi} label dictionary for the personal-file report templates.
- * Same shape and same authored translations as the frontend's employeeProfileLabels.ts
- * dictionary used for the (separate, jsPDF-based) profile export — kept as a second copy
- * rather than shared, since one lives in a TS bundle and the other in a Thymeleaf-rendered
- * Java service with no code path between them.
+ * Tamil / Hindi label bundles for the personal-file form pack, loaded from
+ * {@code classpath:reports/personal-file/labels-{lang}.properties}.
  *
- * Only covers documents ported so far. Extend alongside each new document template;
- * PersonalFileReportService.labelsFor(lang) fails loudly (not silently) on a missing key
- * so a template referencing an unregistered label is caught at generation time, not
- * shipped as a blank cell.
+ * <p>These live in resource bundles rather than a Java map because most of the pack's
+ * translated content is whole boilerplate clauses — appointment-letter terms, works
+ * rules, declaration undertakings — not short field labels. Keeping them as resources
+ * means a wording correction is a text edit, not a recompile, and keeps a ~120-entry
+ * dictionary out of the source.
+ *
+ * <p>Fails loudly in two places, deliberately: at startup if the two bundles don't
+ * carry exactly the same key set (so a label added in one language can't ship
+ * half-translated), and at lookup if a template asks for a key that doesn't exist
+ * (so a typo surfaces as an error at generation time rather than a blank cell on a
+ * legal form).
  */
-public final class PersonalFileLabels {
+@Slf4j
+@Component
+public class PersonalFileLabels {
 
-    private PersonalFileLabels() {
-    }
+    private static final String BUNDLE_PATH = "reports/personal-file/labels-%s.properties";
+    private static final Set<String> SUPPORTED_LANGS = Set.of("ta", "hi");
 
-    public record Translation(String ta, String hi) {
-    }
+    private final Map<String, Map<String, String>> byLang = new HashMap<>();
 
-    private static final Map<String, Translation> LABELS = Map.ofEntries(
-            // Section titles
-            Map.entry("Application Form", new Translation("விண்ணப்ப படிவம்", "आवेदन पत्र")),
-
-            // Application Form fields
-            Map.entry("Name", new Translation("பெயர்", "नाम")),
-            Map.entry("Father's / Husband's Name", new Translation("தகப்பனார் /கணவர் பெயர்", "पिता / पति का नाम")),
-            Map.entry("Age & Date of Birth", new Translation("வயது மற்றும் பிறந்த தேதி", "आयु एवं जन्म तिथि")),
-            Map.entry("Sex", new Translation("இனம்", "लिंग")),
-            Map.entry("Religion", new Translation("மதம்", "धर्म")),
-            Map.entry("Educational Qualification", new Translation("கல்வித் தகுதி", "शैक्षणिक योग्यता")),
-            Map.entry("Job opted for", new Translation("விரும்பும் வேலை", "वांछित पद")),
-            Map.entry("Present Address", new Translation("தற்காலிக முகவரி", "वर्तमान पता")),
-            Map.entry("Mobile Number", new Translation("கைபேசி எண்", "मोबाइल नंबर")),
-            Map.entry("Permanent Address", new Translation("நிரந்தர முகவரி", "स्थायी पता")),
-            Map.entry("Identification Marks", new Translation("அங்க மச்ச அடையாளங்கள்", "पहचान चिह्न")),
-            Map.entry("Blood Group", new Translation("இரத்தப்பிரிவு", "रक्त समूह")),
-            Map.entry("Block Letters Notice", new Translation(
-                    "(பெரிய எழுத்துக்களால் எழுதப்படுதல் வேண்டும்)",
-                    "(विवरण बड़े अक्षरों में भरा जाना चाहिए)")),
-            Map.entry("Certify Statement", new Translation(
-                    "மேலே நான் கொடுக்கப்பட்டுள்ள விபரங்கள் அனைத்தும் உண்மையானவை என்று உறுதி அளிக்கிறேன்.",
-                    "मैं प्रमाणित करता/करती हूं कि इस आवेदन में मेरे द्वारा दी गई सभी जानकारी मेरी सर्वोत्तम जानकारी और विश्वास के अनुसार सत्य है।")),
-            Map.entry("Signature of the Applicant", new Translation("விண்ணப்பதாரரின் கையொப்பம்", "आवेदक के हस्ताक्षर")),
-            Map.entry("Left Thumb Impression", new Translation("இடது பெருவிரல் ரேகை", "बायें अंगूठे का निशान"))
-    );
-
-    public static String get(String englishKey, String lang) {
-        Translation t = LABELS.get(englishKey);
-        if (t == null) {
-            throw new IllegalStateException(
-                    "No " + lang + " translation registered for label \"" + englishKey + "\" — add it to PersonalFileLabels");
+    @PostConstruct
+    void load() {
+        for (String lang : SUPPORTED_LANGS) {
+            byLang.put(lang, Collections.unmodifiableMap(readBundle(lang)));
         }
-        return "hi".equals(lang) ? t.hi() : t.ta();
+        verifyBundlesAgree();
+        log.info("Loaded personal-file label bundles: {} keys per language {}",
+                byLang.get("ta").size(), SUPPORTED_LANGS);
+    }
+
+    private Map<String, String> readBundle(String lang) {
+        String path = String.format(BUNDLE_PATH, lang);
+        ClassPathResource resource = new ClassPathResource(path);
+        Properties props = new Properties();
+        try (InputStream in = resource.getInputStream()) {
+            // Explicit UTF-8: these bundles are almost entirely Tamil and Devanagari,
+            // and the platform default would mangle them.
+            props.load(new InputStreamReader(in, StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new IllegalStateException("Missing or unreadable report label bundle: " + path, e);
+        }
+
+        Map<String, String> labels = new HashMap<>();
+        props.forEach((k, v) -> labels.put(String.valueOf(k), String.valueOf(v)));
+        if (labels.isEmpty()) {
+            throw new IllegalStateException("Report label bundle is empty: " + path);
+        }
+        return labels;
+    }
+
+    /**
+     * A label present in one language but not the other would print blank on one
+     * variant of a statutory form and be missed in review, so treat divergence as a
+     * startup failure rather than something to discover in a generated PDF.
+     */
+    private void verifyBundlesAgree() {
+        Set<String> ta = byLang.get("ta").keySet();
+        Set<String> hi = byLang.get("hi").keySet();
+        if (ta.equals(hi)) {
+            return;
+        }
+        Set<String> onlyTa = new TreeSet<>(ta);
+        onlyTa.removeAll(hi);
+        Set<String> onlyHi = new TreeSet<>(hi);
+        onlyHi.removeAll(ta);
+        throw new IllegalStateException(
+                "Personal-file label bundles disagree — every key must exist in both. "
+                        + "Only in labels-ta: " + onlyTa + ". Only in labels-hi: " + onlyHi);
+    }
+
+    /**
+     * The full label map for a language, handed to the template as {@code labels}.
+     * Returns a map that throws on an unknown key instead of yielding null, so a
+     * mistyped key in the template surfaces as a failed generation.
+     */
+    public Map<String, String> forLang(String lang) {
+        Map<String, String> labels = byLang.get(lang);
+        if (labels == null) {
+            throw new IllegalArgumentException(
+                    "No label bundle for language: " + lang + " (expected one of " + SUPPORTED_LANGS + ")");
+        }
+        return new StrictLabelMap(labels, lang);
+    }
+
+    public String get(String key, String lang) {
+        return forLang(lang).get(key);
+    }
+
+    /** Keys registered in the bundles, for diagnostics. */
+    public Set<String> keys() {
+        return new LinkedHashSet<>(byLang.get("ta").keySet());
+    }
+
+    /**
+     * Read-only view that refuses unknown keys. Thymeleaf resolves {@code labels.get('x')}
+     * through {@link Map#get(Object)}, so overriding it here is what turns a silent blank
+     * into a loud failure.
+     */
+    private static final class StrictLabelMap extends HashMap<String, String> {
+
+        private final String lang;
+
+        private StrictLabelMap(Map<String, String> source, String lang) {
+            super(source);
+            this.lang = lang;
+        }
+
+        @Override
+        public String get(Object key) {
+            String value = super.get(key);
+            if (value == null) {
+                throw new IllegalStateException("No " + lang + " translation registered for report label \""
+                        + key + "\" — add it to reports/personal-file/labels-" + lang + ".properties "
+                        + "(and the sibling bundle for the other language)");
+            }
+            return value;
+        }
     }
 }

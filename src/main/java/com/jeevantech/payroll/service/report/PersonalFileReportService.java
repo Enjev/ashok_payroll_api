@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 
@@ -17,9 +18,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -28,9 +28,9 @@ import java.util.Optional;
  * regenerate overwrites the previous PDF for that (employee, lang) pair rather than
  * keeping a version history, matching {@link EmpPersonalFileReport}'s unique constraint.
  *
- * Only the Checklist + Application Form pages are wired up so far (the first vertical
- * slice through the new pipeline). The remaining ~18 documents from the reference pack
- * get added to the same template as their own data assembly lands.
+ * The pack is assembled as one Thymeleaf document per language (see the fragments under
+ * templates/reports/personal-file/fragments), then any supporting document that arrived
+ * as a PDF is merged onto the end — images are inlined into the HTML instead.
  */
 @Slf4j
 @Service
@@ -39,6 +39,10 @@ public class PersonalFileReportService {
 
     private static final List<String> SUPPORTED_LANGS = List.of("ta", "hi");
     private static final String TEMPLATE_NAME = "reports/personal-file/personal-file";
+
+    /** A full pack with an inlined photo and merged scans; generous, but bounded so a
+     *  pathological row can't be pulled entirely into heap during a bulk run. */
+    private static final long MAX_REPORT_BYTES = 64L * 1024 * 1024;
     private static final String[] FONT_ASSET_FILES = {
             "NotoSansTamil-Regular.ttf", "NotoSansTamil-Bold.ttf",
             "NotoSansDevanagari-Regular.ttf", "NotoSansDevanagari-Bold.ttf"
@@ -51,6 +55,7 @@ public class PersonalFileReportService {
     private final EmpPersonalFileReportRepository reportRepository;
     private final EmpMasterRepository empMasterRepository;
     private final ResourceLoader resourceLoader;
+    private final PersonalFileLabels personalFileLabels;
 
     /**
      * Serves the cached PDF if one exists for this (employee, lang); generates it
@@ -72,50 +77,106 @@ public class PersonalFileReportService {
     }
 
     public PersonalFileReportResponse regenerate(String empNo, String lang, String generatedBy) {
+        return regenerateReturningPdf(empNo, lang, generatedBy).response();
+    }
+
+    /**
+     * Same as {@link #regenerate} but also hands back the PDF bytes it just produced.
+     *
+     * <p>For the bulk export, which needs the bytes to build its archive: without this it
+     * would have to read each report straight back out of object storage after uploading
+     * it, paying a needless round-trip per employee on a job that runs hundreds of times.
+     */
+    public GeneratedReport regenerateReturningPdf(String empNo, String lang, String generatedBy) {
         validateLang(lang);
         PersonalFileReportData data = personalFileDataService.assemble(empNo);
         String html = renderHtml(data, lang);
-        byte[] pdf = reportRenderer.renderToPdf(html, loadFontAssets());
+        byte[] pdf = appendPdfAttachments(reportRenderer.renderToPdf(html, loadFontAssets()), data);
         String storageKey = fileStorageService.uploadBytes(pdf, "application/pdf", "personal-file-reports",
                 empNo + "-" + lang + ".pdf");
         LocalDateTime generatedAt = saveCacheRow(empNo, lang, storageKey, generatedBy);
 
         log.info("Generated personal-file report for {} ({}): {}", empNo, lang, storageKey);
-        return PersonalFileReportResponse.builder()
-                .downloadUrl(fileStorageService.toPresignedUrl(storageKey))
-                .generatedAt(generatedAt)
-                .regenerated(true)
-                .build();
+        return new GeneratedReport(
+                PersonalFileReportResponse.builder()
+                        .downloadUrl(fileStorageService.toPresignedUrl(storageKey))
+                        .generatedAt(generatedAt)
+                        .regenerated(true)
+                        .build(),
+                pdf);
+    }
+
+    /** A freshly generated report plus the bytes, so a caller that needs both isn't
+     *  forced to re-fetch what was just written. */
+    public record GeneratedReport(PersonalFileReportResponse response, byte[] pdf) {
+    }
+
+    /**
+     * Reports whether a PDF is already cached for this pair, and when it was made —
+     * without generating one.
+     *
+     * <p>Exists so the UI can show "last generated ..." when an employee page opens.
+     * {@link #getOrGenerate} would render on a miss, which would mean every page view of
+     * an employee who has no report yet silently kicks off a render.
+     *
+     * @return the cache state; {@code generatedAt} is null when nothing is cached
+     */
+    @Transactional(readOnly = true)
+    public PersonalFileReportResponse peek(String empNo, String lang) {
+        validateLang(lang);
+        return reportRepository.findByEmployee_EmpNoAndLang(empNo, lang)
+                .map(row -> PersonalFileReportResponse.builder()
+                        .generatedAt(row.getGeneratedAt())
+                        .regenerated(false)
+                        .build())
+                .orElseGet(() -> PersonalFileReportResponse.builder().regenerated(false).build());
+    }
+
+    /**
+     * Reads back the stored PDF for an already-generated report. Used by the bulk export to
+     * put each report into the zip: it needs the bytes, and re-rendering to get them would
+     * double the work and defeat the cache.
+     *
+     * @return the PDF bytes, or null if no report is cached for this pair or it can't be read
+     */
+    public byte[] downloadGenerated(String empNo, String lang) {
+        validateLang(lang);
+        return reportRepository.findByEmployee_EmpNoAndLang(empNo, lang)
+                .map(row -> fileStorageService.downloadBytes(row.getStorageKey(), MAX_REPORT_BYTES))
+                .orElse(null);
     }
 
     private String renderHtml(PersonalFileReportData data, String lang) {
         Context context = new Context();
         context.setVariable("data", data);
-        context.setVariable("labels", labelsFor(lang));
+        context.setVariable("labels", personalFileLabels.forLang(lang));
         context.setVariable("trClass", "hi".equals(lang) ? "hi" : "ta");
         return templateEngine.process(TEMPLATE_NAME, context);
     }
 
-    private Map<String, String> labelsFor(String lang) {
-        Map<String, String> labels = new HashMap<>();
-        labels.put("applicationForm", PersonalFileLabels.get("Application Form", lang));
-        labels.put("name", PersonalFileLabels.get("Name", lang));
-        labels.put("fatherHusbandName", PersonalFileLabels.get("Father's / Husband's Name", lang));
-        labels.put("ageDob", PersonalFileLabels.get("Age & Date of Birth", lang));
-        labels.put("sex", PersonalFileLabels.get("Sex", lang));
-        labels.put("religion", PersonalFileLabels.get("Religion", lang));
-        labels.put("eduQualification", PersonalFileLabels.get("Educational Qualification", lang));
-        labels.put("jobOptedFor", PersonalFileLabels.get("Job opted for", lang));
-        labels.put("presentAddress", PersonalFileLabels.get("Present Address", lang));
-        labels.put("mobileNumber", PersonalFileLabels.get("Mobile Number", lang));
-        labels.put("permanentAddress", PersonalFileLabels.get("Permanent Address", lang));
-        labels.put("idMarks", PersonalFileLabels.get("Identification Marks", lang));
-        labels.put("bloodGroup", PersonalFileLabels.get("Blood Group", lang));
-        labels.put("blockLetters", PersonalFileLabels.get("Block Letters Notice", lang));
-        labels.put("certifyStatement", PersonalFileLabels.get("Certify Statement", lang));
-        labels.put("signatureOfApplicant", PersonalFileLabels.get("Signature of the Applicant", lang));
-        labels.put("leftThumbImpression", PersonalFileLabels.get("Left Thumb Impression", lang));
-        return labels;
+    /**
+     * Appends any supporting document that arrived as a PDF. Images are already inlined
+     * into the HTML by the data assembly; PDFs can't be, so they're concatenated onto the
+     * rendered pack in the same order the checklist lists them.
+     */
+    private byte[] appendPdfAttachments(byte[] pack, PersonalFileReportData data) {
+        PersonalFileReportData.Attachments attachments = data.attachments();
+        if (attachments == null || !attachments.hasPdf()) {
+            return pack;
+        }
+
+        List<byte[]> parts = new ArrayList<>();
+        parts.add(pack);
+        // Arrays.asList, not List.of — every one of these is nullable and List.of
+        // rejects nulls outright.
+        for (PersonalFileReportData.Attachment attachment : Arrays.asList(
+                attachments.ageProofFront(), attachments.ageProofBack(),
+                attachments.epfForm2(), attachments.esicPehchan())) {
+            if (attachment != null && attachment.isPdf() && attachment.bytes() != null) {
+                parts.add(attachment.bytes());
+            }
+        }
+        return reportRenderer.merge(parts);
     }
 
     private List<ReportRenderer.TemplateAsset> loadFontAssets() {

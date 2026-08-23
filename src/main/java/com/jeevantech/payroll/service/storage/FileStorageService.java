@@ -2,11 +2,14 @@ package com.jeevantech.payroll.service.storage;
 
 import com.jeevantech.payroll.exception.FileUploadException;
 import io.minio.BucketExistsArgs;
+import io.minio.GetObjectArgs;
 import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
+import io.minio.StatObjectArgs;
+import io.minio.StatObjectResponse;
 import io.minio.http.Method;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.InputStream;
 import java.util.UUID;
 
 @Slf4j
@@ -96,6 +100,67 @@ public class FileStorageService {
         } catch (Exception e) {
             log.error("Failed to upload generated file {}: {}", filename, e.getMessage());
             throw new FileUploadException("Failed to upload file: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Reads an object's raw bytes. Needed by the report pipeline: Gotenberg
+     * renders in its own container with no access to our storage, so images
+     * that must appear in a PDF have to be fetched here and inlined as data
+     * URIs (or shipped as multipart assets) rather than linked by URL.
+     *
+     * <p>Fails soft — returns null when the value is blank, unresolvable, the
+     * object is missing, or it exceeds {@code maxBytes}. A missing photo or
+     * attachment must degrade to a placeholder in the PDF, never break the
+     * whole report. {@code maxBytes} guards against inlining something huge
+     * into the HTML payload we hand Gotenberg.
+     */
+    public byte[] downloadBytes(String storedValue, long maxBytes) {
+        String objectKey = resolveObjectKey(storedValue);
+        if (objectKey == null) {
+            return null;
+        }
+
+        try {
+            StatObjectResponse stat = minioClient.statObject(StatObjectArgs.builder()
+                    .bucket(bucketName)
+                    .object(objectKey)
+                    .build());
+            if (stat.size() > maxBytes) {
+                log.warn("Skipping download of {}: {} bytes exceeds cap of {}", objectKey, stat.size(), maxBytes);
+                return null;
+            }
+
+            try (InputStream stream = minioClient.getObject(GetObjectArgs.builder()
+                    .bucket(bucketName)
+                    .object(objectKey)
+                    .build())) {
+                return stream.readAllBytes();
+            }
+        } catch (Exception e) {
+            log.warn("Failed to download {}: {}", objectKey, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Content type recorded on the object at upload time, used to pick the
+     * right {@code data:} URI prefix or to decide whether an attachment is an
+     * image (inlineable) or a PDF (must be merged). Null if unresolvable.
+     */
+    public String probeContentType(String storedValue) {
+        String objectKey = resolveObjectKey(storedValue);
+        if (objectKey == null) {
+            return null;
+        }
+        try {
+            return minioClient.statObject(StatObjectArgs.builder()
+                    .bucket(bucketName)
+                    .object(objectKey)
+                    .build()).contentType();
+        } catch (Exception e) {
+            log.warn("Failed to stat {}: {}", objectKey, e.getMessage());
+            return null;
         }
     }
 

@@ -79,6 +79,43 @@ public class GotenbergReportRenderer implements ReportRenderer {
         return pdf;
     }
 
+    /**
+     * Uses Gotenberg's PDF engine rather than pulling in a PDF library: the service is
+     * already deployed and reachable, and the alternative (PDFBox) would add a dependency
+     * to do something the sidecar does in milliseconds.
+     * (https://gotenberg.dev/docs/routes#merge-pdfs-route)
+     */
+    @Override
+    public byte[] merge(List<byte[]> pdfs) {
+        if (pdfs == null || pdfs.isEmpty()) {
+            throw new ReportRenderException("Nothing to merge");
+        }
+        if (pdfs.size() == 1) {
+            return pdfs.get(0);
+        }
+
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        // Gotenberg merges in the alphabetical order of the part filenames, not the
+        // order they're added, so the names have to carry the sequence explicitly.
+        for (int i = 0; i < pdfs.size(); i++) {
+            body.add("files", namedResource(String.format("%03d.pdf", i), pdfs.get(i)));
+        }
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        HttpEntity<MultiValueMap<String, Object>> request = new HttpEntity<>(body, headers);
+
+        log.info("Merging {} PDF(s) via Gotenberg at {}", pdfs.size(), gotenbergUrl);
+        ResponseEntity<byte[]> response = restTemplate.postForEntity(
+                gotenbergUrl + "/forms/pdfengines/merge", request, byte[].class);
+
+        byte[] merged = response.getBody();
+        if (merged == null || merged.length == 0) {
+            throw new ReportRenderException("Gotenberg returned an empty response when merging PDFs");
+        }
+        return merged;
+    }
+
     private ByteArrayResource namedResource(String filename, byte[] content) {
         return new ByteArrayResource(content) {
             @Override

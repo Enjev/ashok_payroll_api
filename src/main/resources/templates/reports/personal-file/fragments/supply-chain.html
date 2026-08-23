@@ -1,0 +1,48 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- SUPPLY CHAIN SECURITY / CT-PAT TRAINING & AWARENESS - blank form, date, trainer and signatures are filled in by hand -->
+  <div class="page">
+    <div class="company" th:text="${data.company?.name}"></div>
+    <div class="center" style="font-size:10.5pt; letter-spacing:.08em; margin-top:2mm;">SUPPLY CHAIN SECURITY / CT-PAT</div>
+    <div class="center" style="font-size:10.5pt; letter-spacing:.08em; margin-bottom:6mm;">TRAINING &amp; AWARENESS</div>
+
+    <div style="display:flex; justify-content:space-between; font-size:10pt; margin-bottom:1.5mm;">
+      <div>Employee Name : <span class="b" th:text="${data.employee?.name}"></span></div>
+      <div>Employee No : <span class="b" th:text="${data.employee?.empNo}"></span></div>
+    </div>
+    <div style="font-size:10pt; margin-bottom:5mm;">Designation : <span class="b" th:text="${data.job?.designation}"></span>
+      <span style="margin-left:14mm;">Dept : <span class="b" th:text="${data.job?.department}"></span></span></div>
+
+    <table class="grid">
+      <thead><tr>
+        <th style="width:12mm;">S.<br/>No.</th>
+        <th>Topics / Contents of Training &amp; Awareness</th>
+        <th style="width:26mm;">Date of<br/>Training</th>
+        <th style="width:34mm;">Trainer Name<br/>&amp; Sign</th>
+        <th style="width:30mm;">Employee's<br/>Sign</th>
+      </tr></thead>
+      <tbody>
+        <tr style="height:26mm;"><td class="center">1</td>
+          <td>Threat Awareness
+            <ul style="margin:1mm 0 0; padding-left:5mm;"><li>Existing Security practices</li></ul></td>
+          <td></td><td></td><td></td></tr>
+        <tr style="height:36mm;"><td class="center">2</td>
+          <td>Current terrorist threat :
+            <ul style="margin:1mm 0 0; padding-left:5mm;">
+              <li>Based on the recent amendment in Procedural manual and</li>
+              <li>Recent terrorist threat /flash news</li></ul></td>
+          <td></td><td></td><td></td></tr>
+        <tr style="height:22mm;"><td class="center">3</td><td>Smuggling trends</td><td></td><td></td><td></td></tr>
+        <tr style="height:40mm;"><td class="center">4</td>
+          <td><ul style="margin:0; padding-left:5mm;">
+              <li>Recognize and report internal and external conspiracies.</li>
+              <li>The importance of achieving product integrity.</li>
+              <li>Proper access control policy and how to report unauthorized access.</li></ul></td>
+          <td></td><td></td><td></td></tr>
+      </tbody>
+    </table>
+
+    <div class="pageno"></div>
+  </div>
+
+</th:block>

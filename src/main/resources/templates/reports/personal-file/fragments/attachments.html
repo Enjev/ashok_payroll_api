@@ -1,0 +1,59 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- 17 · Scanned supporting documents.
+       Images are inlined here; PDFs are deliberately skipped — the backend merges those
+       onto the rendered pack afterwards, so a page here would print them twice. A missing
+       document still gets a page, so the pack always shows what is not on file. -->
+
+  <!-- Age proof / identity document — front -->
+  <th:block th:with="att=${data.attachments?.ageProofFront}">
+    <div class="page" th:if="${att != null and att.isImage()}">
+      <div class="sec-h" th:text="${att.label}"></div>
+      <div class="center"><img th:src="${att.dataUri}" alt="" style="max-width:100%; max-height:245mm; object-fit:contain;"/></div>
+      <div class="pageno"></div>
+    </div>
+    <div class="page" th:if="${att == null}">
+      <div class="sec-h">AGE PROOF / IDENTITY DOCUMENT</div>
+      <p class="body center" style="text-align:center;">No age proof document attached</p>
+      <div class="pageno"></div>
+    </div>
+  </th:block>
+
+  <!-- Age proof / identity document — reverse. Only meaningful when a scan exists. -->
+  <th:block th:with="att=${data.attachments?.ageProofBack}">
+    <div class="page" th:if="${att != null and att.isImage()}">
+      <div class="sec-h" th:text="${att.label}"></div>
+      <div class="center"><img th:src="${att.dataUri}" alt="" style="max-width:100%; max-height:245mm; object-fit:contain;"/></div>
+      <div class="pageno"></div>
+    </div>
+  </th:block>
+
+  <!-- EPF Form 2 (Revised) — uploaded copy -->
+  <th:block th:with="att=${data.attachments?.epfForm2}">
+    <div class="page" th:if="${att != null and att.isImage()}">
+      <div class="sec-h" th:text="${att.label}"></div>
+      <div class="center"><img th:src="${att.dataUri}" alt="" style="max-width:100%; max-height:245mm; object-fit:contain;"/></div>
+      <div class="pageno"></div>
+    </div>
+    <div class="page" th:if="${att == null}">
+      <div class="sec-h">EPF FORM 2 (REVISED) — UPLOADED COPY</div>
+      <p class="body center" style="text-align:center;">No EPF Form 2 copy attached</p>
+      <div class="pageno"></div>
+    </div>
+  </th:block>
+
+  <!-- ESIC e-Pehchan card -->
+  <th:block th:with="att=${data.attachments?.esicPehchan}">
+    <div class="page" th:if="${att != null and att.isImage()}">
+      <div class="sec-h" th:text="${att.label}"></div>
+      <div class="center"><img th:src="${att.dataUri}" alt="" style="max-width:100%; max-height:245mm; object-fit:contain;"/></div>
+      <div class="pageno"></div>
+    </div>
+    <div class="page" th:if="${att == null}">
+      <div class="sec-h">ESIC e-PEHCHAN CARD</div>
+      <p class="body center" style="text-align:center;">No ESIC e-Pehchan card attached</p>
+      <div class="pageno"></div>
+    </div>
+  </th:block>
+
+</th:block>
