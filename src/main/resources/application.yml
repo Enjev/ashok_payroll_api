@@ -87,6 +87,13 @@ app:
   gotenberg:
     url: ${GOTENBERG_URL:http://localhost:3000}
     timeout-seconds: ${GOTENBERG_TIMEOUT_SECONDS:25}
+  security:
+    two-factor:
+      # Environment kill switch for the login OTP step, on top of each account's
+      # is_2fa_enabled flag. Turned off in staging while OTP email delivery is
+      # unresolved; it must stay on in production. Defaults to true so an unset or
+      # mistyped value can never silently weaken authentication.
+      enabled: ${APP_SECURITY_TWO_FACTOR_ENABLED:true}
 
 # eSSL Sync Agent — pre-shared secret used by the Windows sync agent
 sync:
