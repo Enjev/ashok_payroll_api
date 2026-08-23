@@ -53,6 +53,9 @@ public record PersonalFileReportData(
     public record Employee(
             String empNo,
             String name,
+            /** Used to name the generated file (FirstName_EmpNo_Language.pdf), not printed
+             *  on any page. Nullable — falls back to the first token of {@code name}. */
+            String firstName,
             String fatherOrHusbandName,
             LocalDate dob,
             String gender,
@@ -186,7 +189,12 @@ public record PersonalFileReportData(
         public boolean hasPdf() {
             // Stream.of, not List.of — every element is nullable and List.of rejects nulls.
             return Stream.of(ageProofFront, ageProofBack, epfForm2, esicPehchan)
-                    .anyMatch(a -> a != null && a.isPdf());
+                    .anyMatch(a -> a != null && a.isMergeable());
+        }
+
+        /** Every attachment slot in the order the checklist lists them, nulls included. */
+        public Stream<Attachment> inOrder() {
+            return Stream.of(ageProofFront, ageProofBack, epfForm2, esicPehchan);
         }
     }
 
@@ -199,10 +207,22 @@ public record PersonalFileReportData(
             String label,
             String contentType,
             byte[] bytes,
-            String dataUri
+            String dataUri,
+            /** Pages in the document, for PDFs; 0 when it could not be determined.
+             *  Used to refuse merging something implausibly long. */
+            int pageCount,
+            /** True when the document was read but deliberately not merged (too long).
+             *  The pack prints a "not included" page instead of silently growing. */
+            boolean oversized
     ) {
         public boolean isPdf() {
             return contentType != null && contentType.contains("pdf");
+        }
+
+        /** A PDF that is short enough to append. An oversized one is deliberately left
+         *  out and reported on its own page instead. */
+        public boolean isMergeable() {
+            return isPdf() && !oversized && bytes != null && bytes.length > 0;
         }
 
         public boolean isImage() {

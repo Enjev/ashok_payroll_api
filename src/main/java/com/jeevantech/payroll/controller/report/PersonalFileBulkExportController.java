@@ -7,7 +7,13 @@ import com.jeevantech.payroll.security.UserPrincipal;
 import com.jeevantech.payroll.service.report.PersonalFileBulkExportService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -48,6 +54,27 @@ public class PersonalFileBulkExportController {
         return ApiResponse.success("Bulk export queued", bulkExportService.start(
                 request.getEmpNos(), request.getLang(), request.isForceRegenerate(),
                 currentUser.getEmpNo()));
+    }
+
+    /**
+     * Streams the finished archive.
+     *
+     * <p>The status response also carries a presigned storage URL, but a browser can't use
+     * it: storage is served over plain http and the app over https, and an insecure
+     * download from a secure page is blocked outright — the click did nothing. Serving the
+     * bytes here keeps the download same-origin and on https, and sets a real filename
+     * instead of leaving the browser to invent one from a signed URL.
+     */
+    @GetMapping("/{jobId}/download")
+    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL')")
+    public ResponseEntity<Resource> download(@PathVariable Long jobId) {
+        PersonalFileBulkExportService.BulkArtifact artifact = bulkExportService.loadArtifact(jobId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("application/zip"))
+                .contentLength(artifact.bytes().length)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(artifact.filename()).build().toString())
+                .body(new ByteArrayResource(artifact.bytes()));
     }
 
     /**

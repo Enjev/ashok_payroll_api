@@ -161,6 +161,7 @@ public class PersonalFileDataService {
         return new PersonalFileReportData.Employee(
                 employee.getEmpNo(),
                 employee.getEmpName(),
+                firstNameFor(employee),
                 fatherOrHusbandName(employee),
                 employee.getDob(),
                 employee.getGender(),
@@ -182,9 +183,19 @@ public class PersonalFileDataService {
         if (family == null || family.isEmpty()) {
             return null;
         }
+        // The printed field is "Father's / Husband's Name", so which one wins depends on
+        // marital status: the hand-filled originals use the husband's name for a married
+        // employee and the father's otherwise. Preferring Father unconditionally printed
+        // the wrong person whenever both records existed.
+        boolean married = employee.getMaritalStatus() != null
+                && employee.getMaritalStatus().trim().equalsIgnoreCase("Married");
+        if (married) {
+            return relationNamed(family, "Spouse")
+                    .or(() -> relationNamed(family, "Father"))
+                    .orElse(null);
+        }
         return relationNamed(family, "Father")
                 .or(() -> relationNamed(family, "Spouse"))
-                .or(() -> relationNamed(family, "Husband"))
                 .orElse(null);
     }
 
@@ -232,8 +243,16 @@ public class PersonalFileDataService {
         if (wageRows == null || wageRows.isEmpty()) {
             return null;
         }
-        // wageRows is oldest-first, so the operative wage is the last row.
-        return wageRows.get(wageRows.size() - 1).total();
+        // The row in force today, not simply the newest one: a future-dated revision is
+        // already recorded before it takes effect, and printing it on an appointment
+        // letter would state a wage the employee is not yet being paid. wageRows is
+        // oldest-first, so the last row at or before today is the operative one.
+        LocalDate today = LocalDate.now();
+        return wageRows.stream()
+                .filter(r -> r.effectiveDate() == null || !r.effectiveDate().isAfter(today))
+                .reduce((earlier, later) -> later)
+                .map(PersonalFileReportData.WageRow::total)
+                .orElse(null);
     }
 
     // ─────────────────────────── benefit / fitness / education ───────────────────────────
@@ -383,7 +402,7 @@ public class PersonalFileDataService {
      */
     private List<PersonalFileReportData.WageRow> wageRows(String empNo) {
         List<EmpSalaryAssignment> assignments =
-                salaryAssignmentRepository.findByEmployee_EmpNoOrderByEffectiveDateDesc(empNo);
+                salaryAssignmentRepository.findWageHistoryForReport(empNo);
         if (assignments == null || assignments.isEmpty()) {
             return List.of();
         }
@@ -498,7 +517,15 @@ public class PersonalFileDataService {
         String dataUri = contentType.startsWith("image/")
                 ? "data:" + contentType + ";base64," + Base64.getEncoder().encodeToString(bytes)
                 : null;
-        return new PersonalFileReportData.Attachment(label, contentType, bytes, dataUri);
+
+        int pageCount = contentType.contains("pdf") ? countPdfPages(bytes) : 0;
+        boolean oversized = pageCount > MAX_ATTACHMENT_PAGES;
+        if (oversized) {
+            log.warn("Attachment '{}' is {} pages (limit {}) — not merging it into the pack; "
+                            + "the uploaded file is probably wrong", label, pageCount, MAX_ATTACHMENT_PAGES);
+        }
+        return new PersonalFileReportData.Attachment(
+                label, contentType, bytes, dataUri, pageCount, oversized);
     }
 
     // ─────────────────────────── checklist ───────────────────────────
@@ -532,6 +559,59 @@ public class PersonalFileDataService {
 
     private PersonalFileReportData.ChecklistRow row(int serial, String label, boolean available) {
         return new PersonalFileReportData.ChecklistRow(serial, label, available);
+    }
+
+    /**
+     * A statutory scan is one or two pages. Anything longer is almost certainly the wrong
+     * file, and merging it silently multiplies the length of the pack — which is exactly
+     * what happened when a copy of the 20-page design prototype was uploaded as an
+     * employee's EPF form. Past this, the document is reported rather than appended.
+     */
+    private static final int MAX_ATTACHMENT_PAGES = 10;
+
+    /**
+     * Page count of a PDF, by counting page objects in the raw bytes.
+     *
+     * <p>Deliberately a heuristic and not a PDF parse: this only needs to catch
+     * "implausibly long", and pulling in a PDF library to count pages would be a poor
+     * trade. Returns 0 when the count can't be established — page objects inside
+     * compressed object streams (PDF 1.5+) aren't visible as plain text — and callers
+     * treat 0 as "unknown, allow it" so a valid document is never rejected by a
+     * limitation of this check.
+     */
+    private int countPdfPages(byte[] pdf) {
+        if (pdf == null || pdf.length == 0) {
+            return 0;
+        }
+        // ISO-8859-1 maps every byte to a char 1:1, so binary content survives the
+        // round-trip without the replacement characters UTF-8 would introduce.
+        String raw = new String(pdf, java.nio.charset.StandardCharsets.ISO_8859_1);
+        java.util.regex.Matcher m = PAGE_OBJECT.matcher(raw);
+        int count = 0;
+        while (m.find()) {
+            count++;
+        }
+        return count;
+    }
+
+    /** {@code /Type /Page} but not {@code /Type /Pages} (the tree node, not a leaf). */
+    private static final java.util.regex.Pattern PAGE_OBJECT =
+            java.util.regex.Pattern.compile("/Type\\s*/Page(?![s/A-Za-z])");
+
+    /**
+     * First name for the generated file name. Prefers the dedicated column, falling back
+     * to the first token of the full name — {@code first_name} is nullable and is empty on
+     * a fair number of rows.
+     */
+    private String firstNameFor(EmpMaster employee) {
+        if (employee.getFirstName() != null && !employee.getFirstName().isBlank()) {
+            return employee.getFirstName().trim();
+        }
+        String full = employee.getEmpName();
+        if (full == null || full.isBlank()) {
+            return null;
+        }
+        return full.trim().split("\\s+")[0];
     }
 
     // ─────────────────────────── shared helpers ───────────────────────────

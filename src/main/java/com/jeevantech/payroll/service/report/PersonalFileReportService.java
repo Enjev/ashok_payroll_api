@@ -92,8 +92,10 @@ public class PersonalFileReportService {
         PersonalFileReportData data = personalFileDataService.assemble(empNo);
         String html = renderHtml(data, lang);
         byte[] pdf = appendPdfAttachments(reportRenderer.renderToPdf(html, loadFontAssets()), data);
-        String storageKey = fileStorageService.uploadBytes(pdf, "application/pdf", "personal-file-reports",
-                empNo + "-" + lang + ".pdf");
+        String filename = PersonalFileFilenames.reportPdf(
+                data.employee().firstName(), empNo, lang);
+        String storageKey = fileStorageService.uploadBytes(pdf, "application/pdf",
+                "personal-file-reports", filename);
         LocalDateTime generatedAt = saveCacheRow(empNo, lang, storageKey, generatedBy);
 
         log.info("Generated personal-file report for {} ({}): {}", empNo, lang, storageKey);
@@ -102,13 +104,45 @@ public class PersonalFileReportService {
                         .downloadUrl(fileStorageService.toPresignedUrl(storageKey))
                         .generatedAt(generatedAt)
                         .regenerated(true)
+                        .warnings(warningsFor(data))
                         .build(),
-                pdf);
+                pdf,
+                filename);
     }
 
-    /** A freshly generated report plus the bytes, so a caller that needs both isn't
-     *  forced to re-fetch what was just written. */
-    public record GeneratedReport(PersonalFileReportResponse response, byte[] pdf) {
+    /** A freshly generated report plus the bytes and its file name, so a caller that needs
+     *  them isn't forced to re-fetch or re-derive what was just written. */
+    public record GeneratedReport(PersonalFileReportResponse response, byte[] pdf, String filename) {
+    }
+
+    /**
+     * Things HR should know about this pack that aren't visible from the PDF alone —
+     * chiefly, data that is missing and will therefore print blank on a statutory form.
+     * Returned with the report so the UI can say so at generation time rather than
+     * leaving someone to notice a blank nominee table after printing.
+     */
+    private List<String> warningsFor(PersonalFileReportData data) {
+        List<String> warnings = new ArrayList<>();
+        if (data.nominee() == null) {
+            warnings.add("No family member is flagged as heir, so Form 34, Form F and "
+                    + "EPF Form 2 will print with blank nominee rows.");
+        }
+        if (data.wageRows() == null || data.wageRows().isEmpty()) {
+            warnings.add("No approved salary assignment on record, so the Wages History "
+                    + "sheet prints empty and the appointment letter shows no wage.");
+        }
+        if (data.employee() != null && data.employee().photoDataUri() == null) {
+            warnings.add("No employee photo on record — the application form and ID card "
+                    + "print an empty photo box.");
+        }
+        if (data.attachments() != null) {
+            data.attachments().inOrder()
+                    .filter(a -> a != null && a.oversized())
+                    .forEach(a -> warnings.add("\"" + a.label() + "\" is " + a.pageCount()
+                            + " pages and was not merged into the pack — check that the "
+                            + "uploaded file is the right document."));
+        }
+        return warnings;
     }
 
     /**
@@ -146,6 +180,23 @@ public class PersonalFileReportService {
                 .orElse(null);
     }
 
+    /**
+     * File name for an employee's pack without generating or reading it — for the bulk
+     * export's cache-hit path, which has the bytes from storage but not the assembled data
+     * the name is derived from.
+     */
+    @Transactional(readOnly = true)
+    public String filenameFor(String empNo, String lang) {
+        validateLang(lang);
+        String firstName = empMasterRepository.findById(empNo)
+                .map(e -> e.getFirstName() != null && !e.getFirstName().isBlank()
+                        ? e.getFirstName()
+                        : (e.getEmpName() == null || e.getEmpName().isBlank()
+                                ? null : e.getEmpName().trim().split("\\s+")[0]))
+                .orElse(null);
+        return PersonalFileFilenames.reportPdf(firstName, empNo, lang);
+    }
+
     private String renderHtml(PersonalFileReportData data, String lang) {
         Context context = new Context();
         context.setVariable("data", data);
@@ -158,6 +209,10 @@ public class PersonalFileReportService {
      * Appends any supporting document that arrived as a PDF. Images are already inlined
      * into the HTML by the data assembly; PDFs can't be, so they're concatenated onto the
      * rendered pack in the same order the checklist lists them.
+     *
+     * <p>Each one is preceded by a divider page naming it. Without that, a merged scan is
+     * indistinguishable from the generated pack — a reader of a 40-page file has no way to
+     * tell where our forms stop and someone's upload begins.
      */
     private byte[] appendPdfAttachments(byte[] pack, PersonalFileReportData data) {
         PersonalFileReportData.Attachments attachments = data.attachments();
@@ -172,11 +227,49 @@ public class PersonalFileReportService {
         for (PersonalFileReportData.Attachment attachment : Arrays.asList(
                 attachments.ageProofFront(), attachments.ageProofBack(),
                 attachments.epfForm2(), attachments.esicPehchan())) {
-            if (attachment != null && attachment.isPdf() && attachment.bytes() != null) {
+            if (attachment != null && attachment.isMergeable()) {
+                parts.add(renderAttachmentDivider(attachment));
                 parts.add(attachment.bytes());
             }
         }
         return reportRenderer.merge(parts);
+    }
+
+    /**
+     * A one-page divider introducing a merged scan. Rendered separately rather than as
+     * part of the main document because merged PDFs land at the end: a divider inside the
+     * main render would sit before *all* of them instead of before its own.
+     */
+    private byte[] renderAttachmentDivider(PersonalFileReportData.Attachment attachment) {
+        String pages = attachment.pageCount() > 0
+                ? attachment.pageCount() + (attachment.pageCount() == 1 ? " page" : " pages")
+                : "scanned document";
+        String html = """
+                <!DOCTYPE html><html><head><meta charset="utf-8"/><style>
+                @page { size: A4; margin: 0; }
+                html, body { margin:0; padding:0; }
+                body { font-family:"Times New Roman", Times, serif; }
+                .page { width:210mm; height:297mm; padding:14mm 17mm; text-align:center; }
+                .label { font-size:13pt; font-weight:700; margin-top:80mm;
+                         text-transform:uppercase; letter-spacing:.04em; }
+                .meta { font-size:10pt; color:#444; margin-top:6mm; }
+                .rule { border-top:.7pt solid #000; width:80mm; margin:10mm auto 0; }
+                </style></head><body><div class="page">
+                <div class="label">ATTACHED DOCUMENT</div>
+                <div class="label" style="margin-top:4mm;">%s</div>
+                <div class="meta">%s follow this sheet.</div>
+                <div class="rule"></div>
+                </div></body></html>
+                """.formatted(escapeHtml(attachment.label()), pages);
+        return reportRenderer.renderToPdf(html, List.of());
+    }
+
+    /** The label comes from a lookup value, so it can't be trusted into raw HTML. */
+    private String escapeHtml(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private List<ReportRenderer.TemplateAsset> loadFontAssets() {
