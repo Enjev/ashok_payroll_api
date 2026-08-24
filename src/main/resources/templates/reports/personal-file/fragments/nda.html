@@ -1,0 +1,53 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- NON DISCLOSURE FORM -->
+  <div class="page">
+    <div class="company" th:text="${data.company?.name}"></div>
+    <div class="center b" style="font-size:12pt; margin-bottom:3mm;">NON DISCLOSURE FORM</div>
+    <div th:class="${trClass} + ' center u'" style="font-size:11pt; margin-bottom:8mm;" th:text="${labels.get('non-disclosure-form.01')}"></div>
+
+    <table style="font-size:11pt; margin-bottom:8mm;">
+      <tr>
+        <td th:class="${trClass}" style="width:52mm; padding:2.2mm 0;" th:text="${labels.get('application.03')}"></td>
+        <td style="width:5mm;">:</td>
+        <td class="b" th:text="${data.employee?.name}"></td>
+      </tr>
+      <tr>
+        <td th:class="${trClass}" style="padding:2.2mm 0;" th:text="${labels.get('non-disclosure-form.02')}"></td>
+        <td>:</td>
+        <td class="b" th:text="${data.job?.department}"></td>
+      </tr>
+      <tr>
+        <td style="padding:2.2mm 0;">ID No.</td>
+        <td>:</td>
+        <td class="b" th:text="${data.employee?.empNo}"></td>
+      </tr>
+    </table>
+
+    <p th:class="${trClass} + ' body'" style="line-height:1.9;">
+      <span th:text="${labels.get('non-disclosure-form.03')}"></span>
+      <span class="b" style="font-family:'Times New Roman',serif;" th:text="${data.company?.name}"></span>
+      <span th:text="${labels.get('non-disclosure-form.04')}"></span>
+      <span class="b" style="font-family:'Times New Roman',serif;" th:text="${data.job?.department}"></span>
+      <span th:text="${labels.get('non-disclosure-form.05')}"></span>
+    </p>
+
+    <div style="margin-top:16mm;">
+      <div class="sign-line" style="width:60mm;"></div>
+      <div th:class="${trClass}" th:text="${labels.get('non-disclosure-form.06')}"></div>
+    </div>
+
+    <div style="margin-top:5mm; font-size:10.5pt;">
+      <span th:class="${trClass}" th:text="${labels.get('application.19')}"></span> :
+      <span class="b" th:text="${data.job?.dateOfJoining != null ? #temporals.format(data.job.dateOfJoining, 'dd/MM/yyyy') : ''}"></span>
+    </div>
+
+    <div class="right" style="margin-top:16mm; font-size:10pt;">
+      <div>Received By</div>
+      <div class="b" style="margin-top:10mm;">For <span th:text="${data.company?.name}"></span></div>
+    </div>
+
+    <div class="pageno"></div>
+  </div>
+
+</th:block>

@@ -1,0 +1,21 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- 03 · For office use only — appointment particulars filled in by HR. -->
+  <div class="page">
+    <div style="border:.8pt solid #000; padding:10mm 12mm; margin-top:40mm;">
+      <div class="center u b sans" style="font-size:13pt; margin-bottom:8mm;">For office use only</div>
+      <table class="sans" style="font-size:10.5pt;">
+        <tr><td style="width:52mm; padding:2.6mm 0;">Date of Appointment</td><td style="width:5mm;">:</td>
+          <td class="b" th:text="${data.job?.dateOfJoining != null ? #temporals.format(data.job.dateOfJoining, 'dd/MM/yyyy') : ''}"></td></tr>
+        <tr><td style="padding:2.6mm 0;">Division</td><td>:</td><td class="b" th:text="${data.job?.division}"></td></tr>
+        <tr><td style="padding:2.6mm 0;">Department</td><td>:</td><td class="b" th:text="${data.job?.department}"></td></tr>
+        <tr><td style="padding:2.6mm 0;">Designation</td><td>:</td><td class="b" th:text="${data.job?.designation}"></td></tr>
+        <tr><td style="padding:2.6mm 0;">Wages</td><td>:</td><td class="b" th:text="${data.job?.wages != null ? #numbers.formatDecimal(data.job.wages, 1, 0) : ''}"></td></tr>
+        <tr><td style="padding:2.6mm 0;">ESI No.</td><td>:</td><td class="b" th:text="${data.benefit?.esiNo}"></td></tr>
+        <tr><td style="padding:2.6mm 0;">UAN No.</td><td>:</td><td class="b" th:text="${data.benefit?.uanNo}"></td></tr>
+      </table>
+    </div>
+    <div class="pageno"></div>
+  </div>
+
+</th:block>

@@ -1,0 +1,63 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- EMPLOYEE'S DECLARATION -->
+  <div class="page">
+    <div class="company" th:text="${data.company?.name}"></div>
+    <div th:class="${trClass} + ' center b'" style="font-size:12pt; margin-bottom:5mm;" th:text="${labels.get('declaration.01')}"></div>
+    <div th:class="${trClass} + ' center u'" style="font-size:11pt; margin-bottom:5mm;" th:text="${labels.get('declaration.02')}"></div>
+
+    <div class="right" style="font-size:10.5pt;">
+      <span th:class="${trClass}" th:text="${labels.get('application.19')}"></span>
+      <span class="b" th:text="${data.job?.dateOfJoining != null ? #temporals.format(data.job.dateOfJoining, 'dd/MM/yyyy') : ''}"></span>
+    </div>
+
+    <div class="addr-to" style="margin-top:3mm;">
+      <div th:class="${trClass}" th:text="${labels.get('appointment.02')}"></div>
+      <div th:class="${trClass}" style="margin-top:2mm; line-height:1.5;">
+        <span th:text="${labels.get('appointment.30')}"></span><br/>
+        <span th:text="${labels.get('declaration.01')}"></span><br/>
+        <span th:text="${labels.get('declaration.03')}"></span>
+      </div>
+    </div>
+
+    <p class="body">
+      <span class="b" th:text="${data.employee?.name}"></span>
+      <span th:class="${trClass}" th:text="${labels.get('declaration.04')}"></span>
+      <span class="b" th:text="${data.job?.division}"></span>
+      <span th:class="${trClass}" th:text="${labels.get('declaration.05')}"></span>
+    </p>
+
+    <ul th:class="${trClass} + ' bullets'" style="list-style-type:'★  ';">
+      <li th:text="${labels.get('declaration.06')}"></li>
+      <li th:text="${labels.get('declaration.07')}"></li>
+      <li th:text="${labels.get('declaration.08')}"></li>
+      <li th:text="${labels.get('declaration.09')}"></li>
+      <li th:text="${labels.get('declaration.10')}"></li>
+      <li th:text="${labels.get('declaration.11')}"></li>
+      <li th:text="${labels.get('declaration.12')}"></li>
+    </ul>
+
+    <p th:class="${trClass} + ' body indent'" th:text="${labels.get('declaration.13')}"></p>
+
+    <div class="right" style="margin-top:14mm;">
+      <div class="sign-line" style="width:60mm; margin-left:auto;"></div>
+      <div th:class="${trClass}" th:text="${labels.get('declaration.14')}"></div>
+    </div>
+
+    <table style="margin-top:10mm; font-size:11pt; width:auto;">
+      <tr>
+        <td th:class="${trClass}" style="width:32mm; padding:1.6mm 0;" th:text="${labels.get('application.03')}"></td>
+        <td style="width:5mm;">:</td>
+        <td class="b" th:text="${data.employee?.name}"></td>
+      </tr>
+      <tr>
+        <td class="b" style="padding:1.6mm 0;">Employee No</td>
+        <td>:</td>
+        <td class="b" th:text="${data.employee?.empNo}"></td>
+      </tr>
+    </table>
+
+    <div class="pageno"></div>
+  </div>
+
+</th:block>

@@ -18,6 +18,7 @@ import com.jeevantech.payroll.repository.employee.EmpContactDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.security.JwtTokenProvider;
 import com.jeevantech.payroll.security.UserPrincipal;
+import com.jeevantech.payroll.service.storage.FileStorageService;
 import com.jeevantech.payroll.util.PasswordValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -54,6 +55,7 @@ public class AuthService {
         private final com.jeevantech.payroll.security.CustomUserDetailsService userDetailsService;
         private final EmailService emailService;
         private final com.jeevantech.payroll.security.SessionVersionCacheService sessionVersionCache;
+        private final FileStorageService fileStorageService;
 
         @Value("${app.jwt.expiration-ms}")
         private long jwtExpirationMs;
@@ -66,6 +68,50 @@ public class AuthService {
 
         @Value("${app.security.session.idle-timeout-minutes:30}")
         private int sessionIdleTimeoutMinutes;
+
+        /**
+         * Environment-level kill switch for the login OTP step, on top of the per-user
+         * {@code is_2fa_enabled} flag. Defaults to enabled so an unset value can never
+         * silently weaken authentication — it has to be turned off deliberately, per
+         * environment, which is what staging does while OTP email delivery is unresolved.
+         */
+        @Value("${app.security.two-factor.enabled:true}")
+        private boolean twoFactorEnabled;
+
+        /**
+         * States the effective two-factor setting at startup. A security control that can be
+         * switched off by an environment variable should never be something you have to read
+         * the deployment config to discover — if it is off, the log says so on every boot.
+         */
+        @jakarta.annotation.PostConstruct
+        void logTwoFactorSetting() {
+                if (twoFactorEnabled) {
+                        log.info("Login OTP step is ENABLED (accounts with is_2fa_enabled will be challenged)");
+                } else {
+                        log.warn("Login OTP step is DISABLED for this environment "
+                                        + "(app.security.two-factor.enabled=false) — passwords alone grant access, "
+                                        + "even for accounts whose is_2fa_enabled flag is set");
+                }
+        }
+
+        /**
+         * Whether a login name can be used as a delivery address for the OTP. Deliberately a
+         * shape check and nothing more — this only decides where to send a code the account
+         * holder already proved they own by supplying the correct password, so the cost of
+         * being slightly permissive is a bounced email, not a disclosure.
+         */
+        private boolean looksLikeEmailAddress(String username) {
+                if (username == null) {
+                        return false;
+                }
+                String trimmed = username.trim();
+                int at = trimmed.indexOf('@');
+                return at > 0
+                                && at == trimmed.lastIndexOf('@')
+                                && trimmed.indexOf('.', at) > at + 1
+                                && !trimmed.endsWith(".")
+                                && !trimmed.contains(" ");
+        }
 
         @Transactional
         public LoginResponse login(LoginRequest request) {
@@ -91,7 +137,43 @@ public class AuthService {
                         }
                 }
 
-                if (Boolean.TRUE.equals(user.getIs2faEnabled())) {
+                if (!twoFactorEnabled && Boolean.TRUE.equals(user.getIs2faEnabled())) {
+                        log.warn("Skipping the login OTP step for {}: two-factor is disabled for this "
+                                        + "environment (app.security.two-factor.enabled=false)", user.getUsername());
+                }
+
+                if (twoFactorEnabled && Boolean.TRUE.equals(user.getIs2faEnabled())) {
+                        // Where the code will be sent. Resolved before the OTP is generated so a
+                        // missing address fails cleanly instead of leaving a live OTP behind.
+                        //
+                        // This used to throw ResourceNotFoundException, which the error handler maps
+                        // to a 404 — so an account with 2FA on but no contact email got a bare 404
+                        // from /auth/login *after* its password had been accepted, with nothing to
+                        // indicate the real problem. It locked an admin out of their own system.
+                        String otpEmail = contactDetailRepository
+                                        .findFirstByEmployee_EmpNoOrderByIsPrimaryDesc(user.getEmployee().getEmpNo())
+                                        .map(EmpContactDetail::getEmailId)
+                                        .filter(email -> email != null && !email.isBlank())
+                                        .orElse(null);
+                        // Fall back to the login name when it is itself an email address. Every
+                        // staff account here signs in with one, so refusing to use it and insisting
+                        // on a separate emp_contact_detail row meant accounts with a perfectly good
+                        // address on file could not receive a code at all — which is what locked
+                        // ADMIN001 out.
+                        if (otpEmail == null && looksLikeEmailAddress(user.getUsername())) {
+                                otpEmail = user.getUsername().trim();
+                                log.info("No contact email on record for {}; sending the login OTP to "
+                                                + "the account's own username instead.",
+                                                user.getEmployee().getEmpNo());
+                        }
+                        if (otpEmail == null) {
+                                throw new InvalidCredentialsException(
+                                                "Two-factor authentication is enabled for this account, but there is no "
+                                                + "email address on the employee record to send the code to. Add a "
+                                                + "contact email for " + user.getEmployee().getEmpNo()
+                                                + ", or ask an administrator to disable two-factor for this account.");
+                        }
+
                         // Generate 6-digit OTP
                         String otp = String.format("%06d", new java.util.Random().nextInt(999999));
                         
@@ -106,10 +188,7 @@ public class AuthService {
                                 .build();
                         authOtpTokenRepository.save(otpToken);
 
-                        // Send Email
-                        EmpContactDetail contact = contactDetailRepository.findFirstByEmployee_EmpNoOrderByIsPrimaryDesc(user.getEmployee().getEmpNo())
-                                .orElseThrow(() -> new ResourceNotFoundException("Contact details not found for employee"));
-                        emailService.sendLoginOtpEmail(contact.getEmailId(), user.getUsername(), otp, 5);
+                        emailService.sendLoginOtpEmail(otpEmail, user.getUsername(), otp, 5);
 
                         String tempAuthToken = tokenProvider.generatePreAuthToken(user.getUsername(), user.getUserId().longValue());
 
@@ -217,7 +296,9 @@ public class AuthService {
                                 .userId(userPrincipal.getUserId())
                                 .username(userPrincipal.getUsername())
                                 .empNo(userPrincipal.getEmpNo())
-                                .employeePhotoId(user.getEmployee() != null ? user.getEmployee().getPhoto() : null)
+                                .employeePhotoId(user.getEmployee() != null
+                                                ? fileStorageService.toPresignedUrl(user.getEmployee().getPhoto())
+                                                : null)
                                 .roles(roles)
                                 .build();
 
@@ -564,7 +645,9 @@ public class AuthService {
                                 .empNo(user.getEmployee().getEmpNo())
                                 .username(user.getUsername())
                                 .isActive(user.getIsActive())
-                                .employeePhotoId(user.getEmployee() != null ? user.getEmployee().getPhoto() : null)
+                                .employeePhotoId(user.getEmployee() != null
+                                                ? fileStorageService.toPresignedUrl(user.getEmployee().getPhoto())
+                                                : null)
                                 .lastLoginAt(user.getLastLoginAt())
                                 .forcePwChange(user.getForcePwChange())
                                 .roles(roles)

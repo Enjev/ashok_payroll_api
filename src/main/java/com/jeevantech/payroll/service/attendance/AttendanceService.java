@@ -30,6 +30,7 @@ import com.jeevantech.payroll.entity.tams.EmpPermission;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -115,7 +116,9 @@ public class AttendanceService {
 
     // ==================== Punch Recording ====================
 
-    @Transactional
+    // REQUIRES_NEW so a single punch's failure (e.g. from AttendanceSyncService's batch loop)
+    // commits/rolls back on its own instead of marking a caller's shared transaction rollback-only.
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public AttendanceSummaryResponse recordPunch(PunchRequest request) {
         log.info("Recording punch for employee: {} - {}", request.getEmpNo(), request.getPunchDirection());
 
@@ -127,8 +130,19 @@ public class AttendanceService {
             throw new ValidationException("Cannot record punch: employee [" + request.getEmpNo() + "] is not active (status: " + employee.getStatus() + ")");
         }
 
-        MasterBranch branch = branchRepository.findById(request.getBranchId())
-                .orElseThrow(() -> new ResourceNotFoundException("Branch", "branchId", request.getBranchId()));
+        // Device-originated punches (e.g. eSSL sync) may not know the branch — fall back to the
+        // employee's job-detail branch in that case, same resolution validatePunchConflicts() uses.
+        MasterBranch branch;
+        if (request.getBranchId() != null) {
+            branch = branchRepository.findById(request.getBranchId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Branch", "branchId", request.getBranchId()));
+        } else {
+            EmpJobDetail job = employee.getJobDetail();
+            branch = job != null ? job.getBranch() : null;
+            if (branch == null) {
+                throw new ResourceNotFoundException("Branch", "empNo", request.getEmpNo());
+            }
+        }
 
         LocalDateTime punchTime = request.getPunchTime() != null ? request.getPunchTime() : LocalDateTime.now();
         LocalDate punchDate = resolvePunchDate(request.getEmpNo(), punchTime, request.getPunchDirection());
@@ -658,12 +672,17 @@ public class AttendanceService {
                 summary.setOvertimeMins((int) otMins);
             } else {
                 summary.setStatus("ABSENT");
-                summary.setOvertimeMins((int) effectiveMins); // Convert all worked minutes into OT since they are marked absent
+                summary.setOvertimeMins(0); // Employee worked less than half-shift, do not award overtime
             }
         } else if (summary.getFirstInTime() != null) {
-            summary.setStatus("ANOMALY");
-            summary.setRequiresAction(true);
-            summary.setActionType("MISSING_OUT_PUNCH");
+            if (isShiftOngoing(summary)) {
+                // Shift is still ongoing, do not flag as an anomaly yet.
+                summary.setStatus("PRESENT");
+            } else {
+                summary.setStatus("ANOMALY");
+                summary.setRequiresAction(true);
+                summary.setActionType("MISSING_OUT_PUNCH");
+            }
         } else if (summary.getLastOutTime() != null) {
             summary.setStatus("ANOMALY");
             summary.setRequiresAction(true);
@@ -742,6 +761,26 @@ public class AttendanceService {
         } else {
             summary.setStatus("ABSENT");
         }
+    }
+
+    private boolean isShiftOngoing(EmpAttendDailySummary summary) {
+        MasterShift shift = summary.getShift();
+        if (shift == null) {
+            return false; // Cannot determine if shift is ongoing without a shift assignment
+        }
+
+        LocalDate attendDate = summary.getAttendDate();
+        int lateOutMins = shift.getLateOutMins() != null ? shift.getLateOutMins() : 360;
+
+        LocalDateTime shiftEndDt = attendDate.atTime(shift.getEndTime());
+        if (Boolean.TRUE.equals(shift.getIsNextDay())) {
+            shiftEndDt = shiftEndDt.plusDays(1);
+        } else if (shiftEndDt.toLocalTime().isBefore(shift.getStartTime())) {
+            shiftEndDt = shiftEndDt.plusDays(1); // legacy guard
+        }
+
+        LocalDateTime maxValidOutTime = shiftEndDt.plusMinutes(lateOutMins);
+        return !LocalDateTime.now().isAfter(maxValidOutTime);
     }
 
     /**

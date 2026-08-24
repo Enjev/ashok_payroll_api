@@ -6,6 +6,7 @@ spring:
     multipart:
       max-file-size: 5MB
       max-request-size: 10MB
+
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://168.231.103.17:5433/ashok_payroll_prod}
     username: ${SPRING_DATASOURCE_USERNAME:prod_admin}
@@ -25,8 +26,12 @@ spring:
       mail:
         smtp:
           auth: true
-          starttls:
-            enable: true
+          # The encryption mode is NOT set here. It depends on the port and the two are not
+          # interchangeable: 587 wants STARTTLS (plain connect, then upgrade), 465 wants
+          # implicit SSL (TLS from the first byte). Staging runs on 465 while this file only
+          # ever enabled STARTTLS, so the handshake could never complete and no OTP mail has
+          # ever been delivered. MailConfiguration derives it from the port at startup, which
+          # cannot drift the way two independent settings can.
           connectiontimeout: 5000
           timeout: 5000
           writetimeout: 5000
@@ -34,15 +39,23 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+    # The existing environments were built before Flyway was actually wired up, so they
+    # have a fully populated schema and no history table. baseline-on-migrate lets Flyway
+    # adopt that schema instead of refusing to start; baseline-version stamps it as
+    # already at 2.067 (the last migration that predates Flyway working) so the 67
+    # historical scripts are never replayed against live data — only 2.068 onward run.
     baseline-on-migrate: true
-    baseline-version: 0
+    baseline-version: 2.067
     out-of-order: false
-    validate-on-migrate: false   # Don't fail if checksums differ for already-applied scripts
-    repair-on-migrate: true      # Auto-repair failed migration history entries
+    validate-on-migrate: false
+    repair-on-migrate: true
 
   jpa:
     hibernate:
-      ddl-auto: none # Schema already exists on remote dev DB — do not modify it
+      # Flyway owns the schema. Hibernate must never issue DDL: 'update' silently altered
+      # live tables to match the entities, which is what masked migrations never running.
+      # 'validate' instead fails fast at boot if the entities and schema disagree.
+      ddl-auto: validate
     show-sql: true
     properties:
       hibernate:
@@ -60,6 +73,13 @@ spring:
 
 # JWT Secret and Storage
 app:
+  mail:
+    # Defaults to the SMTP account itself. The previous default was a gmail.com address
+    # while staging authenticates against Zoho, and a provider will not relay mail for a
+    # sender it does not own — so every send would have been rejected on the From address
+    # even once the port and password were right. Override only with an address the SMTP
+    # account is actually allowed to send as.
+    from: ${APP_MAIL_FROM:${SPRING_MAIL_USERNAME:}}
   jwt:
     secret: ${APP_JWT_SECRET:}
     expiration-ms: 86400000
@@ -71,6 +91,20 @@ app:
     bucket: ${APP_STORAGE_BUCKET:payrollbeta}
     region: ${APP_STORAGE_REGION:us-east-1}
     public-url-prefix: ${APP_STORAGE_PUBLIC_URL_PREFIX:http://s3-dimh04yx1tgaoa25d6lt8y8v.66.116.235.77.sslip.io/payrollbeta}
+    presigned-url-expiry-seconds: ${APP_STORAGE_PRESIGNED_URL_EXPIRY_SECONDS:900}
+  # Gotenberg sidecar (HTML -> PDF) for the personal-file report. Chromium under the
+  # hood, same rendering pipeline validated locally for Tamil/Devanagari shaping —
+  # not a separate engine with its own font behaviour to re-prove.
+  gotenberg:
+    url: ${GOTENBERG_URL:http://localhost:3000}
+    timeout-seconds: ${GOTENBERG_TIMEOUT_SECONDS:25}
+  security:
+    two-factor:
+      # Environment kill switch for the login OTP step, on top of each account's
+      # is_2fa_enabled flag. Turned off in staging while OTP email delivery is
+      # unresolved; it must stay on in production. Defaults to true so an unset or
+      # mistyped value can never silently weaken authentication.
+      enabled: ${APP_SECURITY_TWO_FACTOR_ENABLED:true}
 
 # eSSL Sync Agent — pre-shared secret used by the Windows sync agent
 sync:

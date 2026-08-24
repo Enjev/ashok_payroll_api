@@ -55,6 +55,27 @@ public class AsyncConfig implements AsyncConfigurer {
     }
 
     /**
+     * Bulk report generation (e.g. the personal-file form pack over many employees).
+     *
+     * Deliberately narrow: every report goes through the single shared Gotenberg sidecar,
+     * which also serves interactive one-off report requests. A wide pool here would let a
+     * background export saturate that sidecar and make the UI feel broken for everyone
+     * else. One worker per language is enough — the job itself iterates employees
+     * sequentially, and sys_job_run's (job_type, period) lock already stops two runs of
+     * the same language overlapping.
+     */
+    @Bean(name = "reportTaskExecutor")
+    public Executor reportTaskExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(20);
+        executor.setThreadNamePrefix("Report-Bulk-");
+        executor.initialize();
+        return executor;
+    }
+
+    /**
      * H1 fix: Catches any uncaught exception from an @Async void method and logs
      * it with full context (class, method, args). Without this, Spring prints only
      * a one-line warning with no stack trace.

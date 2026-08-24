@@ -1,0 +1,52 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- ══════════ BACKGROUND & ADDRESS VERIFICATION REPORT ══════════ -->
+  <div class="page">
+    <div class="center" style="margin-bottom:1mm;">
+      <div class="b" style="font-size:16pt; letter-spacing:.12em;" th:text="${data.company.name}"></div>
+    </div>
+    <div class="center b u" style="font-size:11.5pt; font-style:italic; margin-bottom:6mm;">Background &amp; Address Verification Report</div>
+
+    <p class="body">We hereby, confirm that our representative visited at the address of the employee,
+      Mr/Ms.<span class="b" th:text="${data.employee.name}"></span> Employees No. <span class="b" th:text="${data.employee.empNo}"></span>. position
+      <span class="b" th:text="${data.job.designation}"></span> and verifies the following details:</p>
+
+    <table style="font-size:10.5pt; margin-top:4mm;">
+      <tr>
+        <td style="width:14mm; vertical-align:top; padding:2.4mm 0;">Sl. No.</td>
+        <td style="width:50mm; vertical-align:top; padding:2.4mm 0;">Particulars</td>
+        <td style="padding:2.4mm 0;" class="center">DETAILS / RESULT OF VERIFICATION</td>
+      </tr>
+      <tr><td class="center" style="vertical-align:top; padding:2.4mm 0;">1.</td><td style="vertical-align:top; padding:2.4mm 0;">Employee Name</td><td class="b" style="padding:2.4mm 0;" th:text="${data.employee.name}"></td></tr>
+      <tr><td class="center" style="vertical-align:top; padding:2.4mm 0;">2.</td><td style="vertical-align:top; padding:2.4mm 0;">Father's / Husband Name</td><td class="b" style="padding:2.4mm 0;" th:text="${data.employee.fatherOrHusbandName}"></td></tr>
+      <tr><td class="center" style="vertical-align:top; padding:2.4mm 0;">3.</td><td style="vertical-align:top; padding:2.4mm 0;">Address Verified</td>
+          <td class="b" style="padding:2.4mm 0; font-size:9.5pt;" th:text="${data.address.permanent}"></td></tr>
+      <tr><td class="center" style="vertical-align:top; padding:2.4mm 0;">4.</td><td style="vertical-align:top; padding:2.4mm 0;">Previous Employment details</td><td style="padding:2.4mm 0;"><span class="fill grow"></span></td></tr>
+      <tr><td class="center" style="vertical-align:top; padding:2.4mm 0;">5.</td>
+          <td style="vertical-align:top; padding:2.4mm 0;">Contact No.s :- Residence<div style="margin-left:14mm;">Mobile</div><div style="margin-left:14mm;">Others</div></td>
+          <td style="padding:2.4mm 0;"><div>&nbsp;</div><div class="b" th:text="${data.contact.mobile}"></div></td></tr>
+      <tr><td class="center" style="vertical-align:top; padding:2.4mm 0;">6.</td><td style="vertical-align:top; padding:2.4mm 0;">Date of Verification</td><td style="padding:2.4mm 0;"><span class="fill w60"></span></td></tr>
+    </table>
+
+    <p class="body" style="margin-top:6mm;">Further, this is to verify that the above mentioned details are
+      verified by me and I have found that the details furnished by the employee is correct. Further, the
+      background verification, in regard to his/her character, criminal records etc, was verified from his/her
+      family/relatives, references and neighborhood, and the same are found satisfactory.</p>
+
+    <div style="display:flex; justify-content:space-between; margin-top:16mm; font-size:10.5pt;">
+      <div style="width:82mm;">
+        <div class="sign-line" style="margin-top:8mm;"></div>
+        <div>(Signature of Investigation Officer)</div>
+        <div style="margin-top:6mm;">Name : <span class="fill w50"></span></div>
+        <div style="margin-top:4mm;">Designation : <span class="fill w50"></span></div>
+      </div>
+      <div style="width:76mm;">
+        I have verified the back ground of Mr./Ms./Mrs. <span class="b" th:text="${data.employee.name}"></span> from his/her relatives,
+        I found the character is good
+      </div>
+    </div>
+
+    <div class="pageno"></div>
+  </div>
+
+</th:block>

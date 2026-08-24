@@ -29,10 +29,10 @@ public class PayrollJobsScheduler {
 
     /**
      * Nightly Daily Attendance Processing:
-     * Runs at 02:00 AM server time; processes previous calendar day for all active employees.
+     * Runs at 07:05 AM server time; processes previous calendar day for all active employees.
      * Automatically sets ABSENT for employees who did not punch, calculates OT, and flags anomalies.
      */
-    @Scheduled(cron = "${payroll.scheduling.daily-attendance-cron:0 0 2 * * *}")
+    @Scheduled(cron = "${payroll.scheduling.daily-attendance-cron:0 5 7 * * *}")
     public void nightlyDailyAttendance() {
         LocalDate yesterday = LocalDate.now().minusDays(1);
         log.info("CRON: Scheduled daily attendance processing started for {}", yesterday);

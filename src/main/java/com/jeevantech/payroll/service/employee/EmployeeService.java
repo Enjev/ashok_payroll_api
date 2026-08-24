@@ -16,6 +16,7 @@ import com.jeevantech.payroll.repository.employee.*;
 import com.jeevantech.payroll.repository.master.*;
 import com.jeevantech.payroll.repository.auth.AuthUserRepository;
 import com.jeevantech.payroll.service.employee.*;
+import com.jeevantech.payroll.service.storage.FileStorageService;
 import com.jeevantech.payroll.dto.request.auth.CreateUserRequest;
 import com.jeevantech.payroll.dto.response.auth.UserResponse;
 import com.jeevantech.payroll.repository.auth.AuthRoleRepository;
@@ -70,6 +71,7 @@ public class EmployeeService {
     private final UserManagementService userManagementService;
     private final AuthUserRepository authUserRepository;
     private final AuthRoleRepository roleRepository;
+    private final FileStorageService fileStorageService;
 
     // Validation
     private final EmployeeValidationService employeeValidationService;
@@ -1095,7 +1097,7 @@ public class EmployeeService {
                 .status(employee.getStatus())
                 .firstName(fName)
                 .lastName(lName)
-                .photo(employee.getPhoto())
+                .photo(fileStorageService.toPresignedUrl(employee.getPhoto()))
                 .gender(employee.getGender())
                 .dob(employee.getDob())
                 .maritalStatus(employee.getMaritalStatus())
@@ -1195,7 +1197,7 @@ public class EmployeeService {
                 .status(employee.getStatus())
                 .gender(employee.getGender())
                 .dob(employee.getDob())
-                .photo(employee.getPhoto());
+                .photo(fileStorageService.toPresignedUrl(employee.getPhoto()));
 
         if (employee.getJobDetail() != null) {
             builder.dateOfJoining(employee.getJobDetail().getDateOfJoining());
@@ -1253,8 +1255,8 @@ public class EmployeeService {
         ViewEmployeeResponse.EmployeeBasicView basic = ViewEmployeeResponse.EmployeeBasicView.builder()
                 .employeeNo(employee.getEmpNo())
                 .status(employee.getStatus())
-                .employeePhotoId(employee.getPhoto())
-                .familyPhoto(employee.getFamilyPhoto())
+                .employeePhotoId(fileStorageService.toPresignedUrl(employee.getPhoto()))
+                .familyPhoto(fileStorageService.toPresignedUrl(employee.getFamilyPhoto()))
                 .firstName(employee.getFirstName())
                 .middleName(employee.getMiddleName())
                 .lastName(employee.getLastName())
@@ -1455,6 +1457,8 @@ public class EmployeeService {
                     .travel(Boolean.TRUE.equals(bd.getIsTravel()) ? "Yes" : "No")
                     .food(Boolean.TRUE.equals(bd.getIsFood()) ? "Yes" : "No")
                     .residence(Boolean.TRUE.equals(bd.getIsResidence()) ? "Yes" : "No")
+                    .epfForm2Doc(fileStorageService.toPresignedUrl(bd.getEpfForm2Doc()))
+                    .esicPehchanDoc(fileStorageService.toPresignedUrl(bd.getEsicPehchanDoc()))
                     .build();
         }
 

@@ -1,0 +1,61 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- EMPLOYEE'S INDUCTION TRAINING DETAILS - blank form, the last four columns are filled in by hand -->
+  <div class="page tight">
+    <div class="company u" th:text="${data.company?.name}"></div>
+    <div class="center b u" style="font-size:11pt; margin-top:2mm;">EMPLOYEE'S INDUCTION TRAINING DETAILS</div>
+    <div th:class="${trClass} + ' center'" style="font-size:10.5pt; margin-bottom:5mm;" th:text="${labels.get('induction.01')}"></div>
+
+    <div style="display:flex; justify-content:space-between; font-size:10.5pt; margin-bottom:2mm;">
+      <div><span class="b">Employee Name :</span> <span class="b" th:text="${data.employee?.name}"></span></div>
+      <div><span class="b">Employee Code :</span> <span class="b" th:text="${data.employee?.empNo}"></span></div>
+    </div>
+    <div style="font-size:10.5pt; margin-bottom:4mm;"><span class="b">Designation :</span> <span class="b" th:text="${data.job?.designation}"></span></div>
+
+    <table class="grid">
+      <thead><tr>
+        <th style="width:10mm;">S.<br/>No<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('induction.02')}"></span></th>
+        <th>Details of Training /<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('induction.03')}"></span></th>
+        <th style="width:22mm;">In-house /<br/>External</th>
+        <th style="width:24mm;">Actual<br/>Training Date<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('induction.04')}"></span></th>
+        <th style="width:22mm;">Trainer's<br/>sign</th><th style="width:22mm;">Trainee's<br/>sign</th>
+      </tr></thead>
+      <tbody>
+        <tr><td class="center">1</td>
+          <td><span class="b">Training terms &amp; condition of appointment Personal policy , various policies</span>
+            <div th:class="${trClass} + ' small'" th:text="${labels.get('induction.05')}"></div></td>
+          <td></td><td></td><td></td><td></td></tr>
+        <tr><td class="center">2</td>
+          <td><span class="b">Safety Awareness :</span>
+            <div th:class="${trClass} + ' small'" th:text="${labels.get('induction.06')}"></div></td>
+          <td></td><td></td><td></td><td></td></tr>
+        <tr><td class="center">3</td>
+          <td><span class="b">Personal Protective Equipments Usage Awarness:</span>
+            <div th:class="${trClass} + ' small'" th:text="${labels.get('induction.07')}"></div></td>
+          <td></td><td></td><td></td><td></td></tr>
+        <tr><td class="center">4</td>
+          <td><span class="b">First Aid Training</span>
+            <div th:class="${trClass} + ' small'" th:text="${labels.get('induction.08')}"></div></td>
+          <td></td><td></td><td></td><td></td></tr>
+        <tr><td class="center">5</td>
+          <td><span class="b">Awarnees on Buyer's Code of Conduct Training</span>
+            <div th:class="${trClass} + ' small'" th:text="${labels.get('induction.09')}"></div></td>
+          <td></td><td></td><td></td><td></td></tr>
+        <tr><td class="center">6</td>
+          <td><span class="b">General Health, Training &amp; House Keeping</span>
+            <div th:class="${trClass} + ' small'" th:text="${labels.get('induction.10')}"></div></td>
+          <td></td><td></td><td></td><td></td></tr>
+        <tr><td class="center">7</td>
+          <td><span class="b">Fire Extinguisher Operation Training</span>
+            <div th:class="${trClass} + ' small'" th:text="${labels.get('induction.11')}"></div></td>
+          <td></td><td></td><td></td><td></td></tr>
+        <tr><td class="center">8</td>
+          <td><span class="b">SA 8000 Induction Training</span></td>
+          <td></td><td></td><td></td><td></td></tr>
+      </tbody>
+    </table>
+
+    <div class="pageno"></div>
+  </div>
+
+</th:block>

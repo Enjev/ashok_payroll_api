@@ -1,0 +1,68 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- INDUCTION TRAINING PROGRAM / CT-PAT - blank form, training date and per-item Yes/No are filled in by hand -->
+  <div class="page tight">
+    <div class="company u" th:text="${data.company?.name}"></div>
+    <div class="center b u" style="font-size:11pt; margin:2mm 0 4mm;">INDUCTION TRAINING PROGRAM / CT-PAT</div>
+
+    <div style="display:flex; justify-content:space-between; font-size:10pt; margin-bottom:1.5mm;">
+      <div>Name of the Employee &nbsp;: <span class="b" th:text="${data.employee?.name}"></span></div>
+      <div>Employees No : <span class="b" th:text="${data.employee?.empNo}"></span></div>
+    </div>
+    <div style="display:flex; justify-content:space-between; font-size:10pt; margin-bottom:4mm;">
+      <div>Designation &nbsp;: <span class="b" th:text="${data.job?.designation}"></span></div>
+      <div style="min-width:62mm;">Dept &nbsp;: <span class="b" th:text="${data.job?.department}"></span></div>
+    </div>
+
+    <div class="b" style="font-size:9pt; font-style:italic; margin-bottom:1mm;">Terms &amp; Conditions:</div>
+    <ul style="margin:0 0 4mm; padding-left:6mm; font-size:8pt; line-height:1.45;">
+      <li>Employee must provide copies of national ID proof and Address Proof at the time of interview or reporting for duty.</li>
+      <li>Employee shall provide at least 2 references name, address and contact numbers. The factory management will verify the information provided in the application, references, previous employment details, qualification and address prior to employment.</li>
+      <li>Periodic background verification will be conducted once in every year.</li>
+      <li>You must wear company provided Photo ID badge while in the factory premises.</li>
+    </ul>
+
+    <div style="font-size:9pt; font-style:italic; margin-bottom:1.5mm;">
+      Training &amp; awareness on the following security measures/ practices, has been imparted to the employee on
+      <span class="fill w30"></span> (Date)
+    </div>
+
+    <table class="grid dense">
+      <thead><tr>
+        <th style="width:11mm;">S. No.</th><th>Security Measures</th>
+        <th style="width:26mm;">Training imparted<br/>Yes / No</th>
+      </tr></thead>
+      <tbody>
+        <tr><td class="center">1</td>
+          <td><b>Entry &amp; Exit.</b>
+            <ul style="margin:.8mm 0 0; padding-left:4mm; font-size:7.5pt; line-height:1.4;">
+              <li>Employees are not allowed to take their relatives/friend to the facility.</li>
+              <li>Your entry into the factory premises is subject to verification of company provided ID badges at security point</li>
+              <li>In case, you want to leave the factory for personal or official work, you must produce "out pass" duly signed by the factory Management to the Security Personnel.</li>
+              <li>Frisking and checking of your bags/belongings, will be conducted by the security guard of same gender.</li>
+              <li>You shall give prior intimation of your intension to resign, to the factory management, and deposit your ID badges, access card, and other company belongings to the HRD of the facility.</li>
+              <li>You will not be allowed to enter into the factory on non-working hours. In case of work on non-working day, You must obtain the written permission letter singed by the Managing partner or partner and produce the same to the Security.</li>
+            </ul></td>
+          <td></td></tr>
+        <tr><td class="center">2</td><td>Employees must keep watch on any un-identified object or materials or un-authorized computer access or any stranger walks around the work place without accompanied or not having any 'Visitor's Badge or PASS' should report to the Managing partner or H.R. Executive or Security Supervisor immediately.</td><td></td></tr>
+        <tr><td class="center">3</td><td>Employees are responsible to inform / report in case of any security issues like broken lock, broken window, broken door, damage to the factory structure if found.</td><td></td></tr>
+        <tr><td class="center">4</td><td>If any stranger enquiries about the information of the factory by phone or e-mail etc. do not disclose any information like Production Style, Design, Technology, Procedure, Planning etc.</td><td></td></tr>
+        <tr><td class="center">5</td><td>Awareness on Company's Policy &amp; Procedures on "Access Control".</td><td></td></tr>
+        <tr><td class="center">6</td><td>Training &amp; Awareness on "Physical Access Control"</td><td></td></tr>
+        <tr><td class="center">7</td><td>Procedural Security</td><td></td></tr>
+        <tr><td class="center">8</td><td>Threat Awareness</td><td></td></tr>
+        <tr><td class="center">9</td><td>Smuggling trends</td><td></td></tr>
+        <tr><td class="center">10</td><td>Reporting any unauthorized access or suspicious situation where the security has been compromised.</td><td></td></tr>
+        <tr><td class="center">11</td><td>General norms under CT-PAT</td><td></td></tr>
+      </tbody>
+    </table>
+
+    <div class="sign-row" style="margin-top:8mm;">
+      <div class="sign-box"><div class="sign-line" style="margin-top:8mm;"></div><div>Trainer<br/>Sign</div></div>
+      <div class="sign-box right"><div class="sign-line" style="margin-top:8mm;"></div><div>Employee<br/>Sign</div></div>
+    </div>
+
+    <div class="pageno"></div>
+  </div>
+
+</th:block>

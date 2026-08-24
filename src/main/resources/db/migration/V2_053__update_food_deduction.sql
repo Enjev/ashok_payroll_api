@@ -5,5 +5,5 @@ ALTER TABLE master_food_deduction ADD COLUMN IF NOT EXISTS salary_category_id IN
 ALTER TABLE master_food_deduction ADD COLUMN IF NOT EXISTS variable_type INTEGER DEFAULT 2;
 ALTER TABLE master_food_deduction ADD COLUMN IF NOT EXISTS variable_id INTEGER;
 
-CREATE INDEX idx_food_deduction_salary_cat ON master_food_deduction(salary_category_id);
-CREATE INDEX idx_food_deduction_variable ON master_food_deduction(variable_id);
+CREATE INDEX IF NOT EXISTS idx_food_deduction_salary_cat ON master_food_deduction(salary_category_id);
+CREATE INDEX IF NOT EXISTS idx_food_deduction_variable ON master_food_deduction(variable_id);

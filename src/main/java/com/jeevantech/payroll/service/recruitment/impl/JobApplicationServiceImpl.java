@@ -13,6 +13,7 @@ import com.jeevantech.payroll.repository.recruitment.JobApplicationRepository;
 import com.jeevantech.payroll.repository.recruitment.JobPostingRepository;
 import com.jeevantech.payroll.repository.recruitment.InterviewConfigurationRepository;
 import com.jeevantech.payroll.service.recruitment.JobApplicationService;
+import com.jeevantech.payroll.service.storage.FileStorageService;
 import com.jeevantech.payroll.service.system.NotificationService;
 import com.jeevantech.payroll.entity.recruitment.InterviewConfiguration;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +35,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     private final NotificationService notificationService;
     private final com.jeevantech.payroll.service.employee.EmpOnboardingService empOnboardingService;
     private final com.jeevantech.payroll.service.system.EmailService emailService;
+    private final FileStorageService fileStorageService;
 
     @Override
     @Transactional
@@ -314,7 +316,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         dto.setApplicantName(entity.getApplicantName());
         dto.setApplicantEmail(entity.getApplicantEmail());
         dto.setApplicantPhone(entity.getApplicantPhone());
-        dto.setPhotoUrl(entity.getPhotoUrl());
+        dto.setPhotoUrl(fileStorageService.toPresignedUrl(entity.getPhotoUrl()));
         dto.setGender(entity.getGender());
         dto.setDateOfBirth(entity.getDateOfBirth());
         dto.setMaritalStatus(entity.getMaritalStatus());
@@ -326,7 +328,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         dto.setLastDrawnSalary(entity.getLastDrawnSalary());
         dto.setExpectedSalary(entity.getExpectedSalary());
         dto.setDateOfApply(entity.getDateOfApply());
-        dto.setResumeUrl(entity.getResumeUrl());
+        dto.setResumeUrl(fileStorageService.toPresignedUrl(entity.getResumeUrl()));
         dto.setStatus(entity.getStatus());
         dto.setCreatedDateTime(entity.getCreatedDateTime());
         

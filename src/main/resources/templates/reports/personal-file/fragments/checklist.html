@@ -1,0 +1,38 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- 01 · Cover checklist — contents of the personal file, ticked from what is on file. -->
+  <div class="page">
+    <div class="company u" th:text="${data.company?.name}"></div>
+
+    <div class="meta">
+      <div class="meta-row"><div class="meta-label">NAME :</div>
+        <div class="meta-val" th:text="${data.employee?.name}"></div></div>
+      <div class="meta-row"><div class="meta-label">EMPLOYEE NO :</div>
+        <div class="meta-val" th:text="${data.employee?.empNo}"></div></div>
+      <div class="meta-row"><div class="meta-label">DESIGNATION :</div>
+        <div class="meta-val" th:text="${data.job?.designation}"></div></div>
+      <div class="meta-row"><div class="meta-label">D.O.J :</div>
+        <div class="meta-val" th:text="${data.job?.dateOfJoining != null ? #temporals.format(data.job.dateOfJoining, 'dd/MM/yyyy') : ''}"></div></div>
+      <div class="meta-row"><div class="meta-label">D.O.B :</div>
+        <div class="meta-val" th:text="${data.employee?.dob != null ? #temporals.format(data.employee.dob, 'dd/MM/yyyy') : ''}"></div></div>
+    </div>
+
+    <table class="grid">
+      <thead><tr>
+        <th style="width:12mm">S.No.</th><th>CHECK LIST OF PERSONAL FILE - CONTENTS</th>
+        <th style="width:26mm">AVAILABLE</th><th style="width:26mm">NOT<br/>AVAILABLE</th>
+      </tr></thead>
+      <tbody>
+        <tr th:each="row : ${data.checklist}">
+          <td class="center" th:text="${row.serial}"></td>
+          <td class="b" th:text="${row.label}"></td>
+          <td class="tick" th:text="${row.available} ? '✓' : ''"></td>
+          <td class="tick" th:text="${row.available} ? '' : '✓'"></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="pageno"></div>
+  </div>
+
+</th:block>
