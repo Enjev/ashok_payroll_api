@@ -181,6 +181,30 @@ public class PersonalFileReportService {
     }
 
     /**
+     * The pack's bytes and file name, generating it first if nothing is cached.
+     *
+     * <p>For serving the download over the API's own origin. The response from
+     * {@link #getOrGenerate} carries a presigned storage URL, but a browser cannot use it
+     * here: storage answers on plain http while the app is on https, so the click either
+     * dies as a blocked insecure download or lands on a certificate error. Streaming the
+     * bytes through the API keeps the download same-origin, lets the Bearer token ride
+     * along, and puts a real file name on the saved file.
+     *
+     * <p>Falls back to a regenerate when the cache row exists but its object cannot be
+     * read — a report whose stored object was pruned or replaced would otherwise be
+     * permanently undownloadable, with nothing in the UI to explain why.
+     */
+    public GeneratedReport downloadOrGenerate(String empNo, String lang, String generatedBy) {
+        validateLang(lang);
+        byte[] cached = downloadGenerated(empNo, lang);
+        if (cached != null && cached.length > 0) {
+            return new GeneratedReport(peek(empNo, lang), cached, filenameFor(empNo, lang));
+        }
+        log.info("No readable cached report for {} ({}); generating for download", empNo, lang);
+        return regenerateReturningPdf(empNo, lang, generatedBy);
+    }
+
+    /**
      * File name for an employee's pack without generating or reading it — for the bulk
      * export's cache-hit path, which has the bytes from storage but not the assembled data
      * the name is derived from.

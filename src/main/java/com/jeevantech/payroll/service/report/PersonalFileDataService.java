@@ -174,35 +174,43 @@ public class PersonalFileDataService {
     }
 
     /**
-     * "Father's / Husband's Name" is one printed field on the reference form; family
-     * records don't distinguish which relation fills it, so Father wins when both a
-     * Father and a Spouse record exist.
+     * Relation lookup values that mean "the employee's spouse". The RELATION lookup is
+     * free-form master data and does not actually contain "Spouse" — the live rows are
+     * "FATHER" and "Husband" — so matching on "Spouse" alone found nothing and item (2)
+     * of the application form printed blank for every married employee who had their
+     * husband on record. Matched case-insensitively, which also covers the lookup's
+     * inconsistent casing.
+     */
+    private static final List<String> SPOUSE_RELATIONS = List.of("Spouse", "Husband", "Wife");
+    private static final List<String> FATHER_RELATIONS = List.of("Father");
+
+    /**
+     * "Father's / Husband's Name" is one printed field on the reference form, and which
+     * relation fills it depends on marital status: the hand-filled originals use the
+     * husband's name for a married employee and the father's otherwise.
      */
     private String fatherOrHusbandName(EmpMaster employee) {
         List<EmpFamilyDetail> family = employee.getFamilyDetails();
         if (family == null || family.isEmpty()) {
             return null;
         }
-        // The printed field is "Father's / Husband's Name", so which one wins depends on
-        // marital status: the hand-filled originals use the husband's name for a married
-        // employee and the father's otherwise. Preferring Father unconditionally printed
-        // the wrong person whenever both records existed.
         boolean married = employee.getMaritalStatus() != null
                 && employee.getMaritalStatus().trim().equalsIgnoreCase("Married");
         if (married) {
-            return relationNamed(family, "Spouse")
-                    .or(() -> relationNamed(family, "Father"))
+            return relationNamed(family, SPOUSE_RELATIONS)
+                    .or(() -> relationNamed(family, FATHER_RELATIONS))
                     .orElse(null);
         }
-        return relationNamed(family, "Father")
-                .or(() -> relationNamed(family, "Spouse"))
+        return relationNamed(family, FATHER_RELATIONS)
+                .or(() -> relationNamed(family, SPOUSE_RELATIONS))
                 .orElse(null);
     }
 
-    private Optional<String> relationNamed(List<EmpFamilyDetail> family, String relation) {
+    private Optional<String> relationNamed(List<EmpFamilyDetail> family, List<String> relations) {
         return family.stream()
                 .filter(f -> f.getRelationType() != null
-                        && relation.equalsIgnoreCase(f.getRelationType().getLookupValue()))
+                        && relations.stream()
+                                .anyMatch(r -> r.equalsIgnoreCase(f.getRelationType().getLookupValue())))
                 .map(EmpFamilyDetail::getRelationName)
                 .filter(n -> n != null && !n.isBlank())
                 .findFirst();
@@ -231,28 +239,34 @@ public class PersonalFileDataService {
     /**
      * The wage printed on the appointment letter and the office-use page.
      *
-     * <p>{@code emp_job_detail.basic_salary} is the obvious source but is frequently null —
-     * the figure actually in use lives on the employee's latest salary assignment. Falling
-     * back to it keeps the letter from printing "ஊதியம் ரூ." with no amount for employees
-     * whose job record predates their salary assignment.
+     * <p>Read from the salary assignment history in preference to
+     * {@code emp_job_detail.basic_salary}, which despite its name does not hold the wage:
+     * approving an assignment copies only the Basic <em>component</em> into it (and the
+     * gross into {@code ctc}). Trusting it printed "Wages: 182" on the office-use page of
+     * an employee the wage ledger overleaf showed on 520 — the same pack stating two
+     * different wages. It is still the fallback for an employee with no assignment at
+     * all, so the letter does not print "ஊதியம் ரூ." with no amount after it.
      */
     private BigDecimal currentWage(EmpJobDetail job, List<PersonalFileReportData.WageRow> wageRows) {
-        if (job.getBasicSalary() != null && job.getBasicSalary().signum() > 0) {
-            return job.getBasicSalary();
-        }
-        if (wageRows == null || wageRows.isEmpty()) {
-            return null;
-        }
         // The row in force today, not simply the newest one: a future-dated revision is
         // already recorded before it takes effect, and printing it on an appointment
         // letter would state a wage the employee is not yet being paid. wageRows is
         // oldest-first, so the last row at or before today is the operative one.
-        LocalDate today = LocalDate.now();
-        return wageRows.stream()
-                .filter(r -> r.effectiveDate() == null || !r.effectiveDate().isAfter(today))
-                .reduce((earlier, later) -> later)
-                .map(PersonalFileReportData.WageRow::total)
-                .orElse(null);
+        if (wageRows != null && !wageRows.isEmpty()) {
+            LocalDate today = LocalDate.now();
+            BigDecimal inForce = wageRows.stream()
+                    .filter(r -> r.effectiveDate() == null || !r.effectiveDate().isAfter(today))
+                    .reduce((earlier, later) -> later)
+                    .map(PersonalFileReportData.WageRow::total)
+                    .orElse(null);
+            if (inForce != null && inForce.signum() > 0) {
+                return inForce;
+            }
+        }
+        if (job.getBasicSalary() != null && job.getBasicSalary().signum() > 0) {
+            return job.getBasicSalary();
+        }
+        return null;
     }
 
     // ─────────────────────────── benefit / fitness / education ───────────────────────────
@@ -412,22 +426,39 @@ public class PersonalFileDataService {
 
         List<PersonalFileReportData.WageRow> rows = new ArrayList<>();
         for (EmpSalaryAssignment a : assignments) {
-            BigDecimal basic = orZero(a.getBasicSalary());
+            // basic_salary on the assignment is the GROSS the category's percentages are
+            // split from, not the Basic component: for a Worker on 450/day it holds 450,
+            // and the variables hold Basic 157.50, DA 135, HRA 112.50, WA 22.50, SI 22.50
+            // — which add back up to 450. Taking basic_salary as the Basic column and then
+            // adding the variables on top counted every rupee twice and printed a Total of
+            // 900 on a signed statutory sheet. The columns come from the variables alone.
+            BigDecimal basic = BigDecimal.ZERO;
             BigDecimal da = BigDecimal.ZERO;
             BigDecimal other = BigDecimal.ZERO;
+            boolean sawEarning = false;
 
             if (a.getVariables() != null) {
                 for (SalaryAssignmentVariable v : a.getVariables()) {
                     if (isDeduction(v)) {
                         continue;
                     }
+                    sawEarning = true;
                     BigDecimal amount = orZero(v.getCalculatedAmount());
-                    if (isDearnessAllowance(v.getVariableName())) {
+                    if (isBasicComponent(v.getVariableName())) {
+                        basic = basic.add(amount);
+                    } else if (isDearnessAllowance(v.getVariableName())) {
                         da = da.add(amount);
                     } else {
                         other = other.add(amount);
                     }
                 }
+            }
+
+            // No component breakdown recorded (a category configured with no variables, or
+            // a row written before variables were captured): the gross is all that is known,
+            // and printing it as Basic beats printing an empty ledger line.
+            if (!sawEarning) {
+                basic = orZero(a.getBasicSalary());
             }
 
             rows.add(new PersonalFileReportData.WageRow(
@@ -443,6 +474,21 @@ public class PersonalFileDataService {
         return v.getVariable() != null
                 && v.getVariable().getType() != null
                 && v.getVariable().getType() == VARIABLE_TYPE_DEDUCTION;
+    }
+
+    /**
+     * Whether a salary variable is the Basic component. Matched by name because the
+     * category's variables carry no role flag — a variable is just a name and a
+     * percentage — and the statutory wage sheet has a dedicated Basic column that must
+     * not be lumped in with allowances.
+     */
+    private boolean isBasicComponent(String variableName) {
+        if (variableName == null) {
+            return false;
+        }
+        String normalised = variableName.trim().toLowerCase();
+        return normalised.equals("basic") || normalised.startsWith("basic ")
+                || normalised.equals("basic salary") || normalised.equals("basic pay");
     }
 
     private boolean isDearnessAllowance(String variableName) {

@@ -46,7 +46,15 @@
   .meta-val { font-weight:700; }
 
   table { border-collapse:collapse; width:100%; }
-  .grid th, .grid td { border:.7pt solid #000; padding:1.6mm 2mm; font-size:9.5pt; vertical-align:middle; }
+  /* overflow-wrap is load-bearing, not cosmetic: the statutory grids are table-layout:fixed,
+     so a long unbroken value (an address stored as "4/B,,Thuraiyur Main Road,,Erumapatti,,..."
+     with no spaces after the commas) is one giant "word" that Chromium will not break. It
+     overflows the cell and paints straight over the next column's text.
+     break-word rather than anywhere: anywhere also breaks words that would have fitted on
+     their own line, which chopped the "Other Allowance" column heading into "Allowa/nce".
+     break-word only steps in when a word genuinely cannot fit. */
+  .grid th, .grid td { border:.7pt solid #000; padding:1.6mm 2mm; font-size:9.5pt; vertical-align:middle;
+                       overflow-wrap:break-word; }
   .grid th { text-align:center; font-weight:700; }
   .grid.dense th, .grid.dense td { padding:1.1mm 1.6mm; font-size:8.5pt; }
   .tick { text-align:center; font-size:12pt; font-weight:700; }
@@ -148,8 +156,16 @@
   <th:block th:replace="~{reports/personal-file/fragments/form34 :: page}"></th:block>
   <!-- 13 · Gratuity Form 'F' (3pp) -->
   <th:block th:replace="~{reports/personal-file/fragments/form-f :: page}"></th:block>
-  <!-- 14 · EPF Form 2 revised (2pp) -->
+  <!-- 14 · EPF Form 2 revised (2pp) — NOT RENDERED.
+       The signed Form 2 is now uploaded as a scanned attachment (benefit-docs/epf-form2)
+       and merged onto the end of the pack, so rendering it here printed the same form
+       twice: once typeset from the database, once as the scan. The fragment is kept
+       rather than deleted while it is still undecided whether the typeset version is
+       wanted for employees who have no scan on file. Re-enabling it means restoring
+       this include, nothing else — the fragment and its data are untouched. -->
+  <!--/*
   <th:block th:replace="~{reports/personal-file/fragments/epf-form2 :: page}"></th:block>
+  */-->
   <!-- 15 · Background & address verification -->
   <th:block th:replace="~{reports/personal-file/fragments/bg-verification :: page}"></th:block>
   <!-- 16 · Identity card -->
