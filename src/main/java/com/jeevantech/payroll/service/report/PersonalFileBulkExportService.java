@@ -41,6 +41,10 @@ public class PersonalFileBulkExportService {
      */
     private static final String PERIOD_PREFIX = "lang-";
 
+    /** A run over the whole workforce is large; bounded so a pathological archive can't
+     *  be pulled wholesale into heap by a download request. */
+    private static final long MAX_ARCHIVE_BYTES = 512L * 1024 * 1024;
+
     private final PersonalFileBulkExportRunner runner;
     private final JobRunService jobRunService;
     private final JobRunRepository jobRunRepository;
@@ -94,6 +98,40 @@ public class PersonalFileBulkExportService {
                 .downloadUrl(run.getResultStorageKey() != null
                         ? fileStorageService.toPresignedUrl(run.getResultStorageKey()) : null)
                 .build();
+    }
+
+    /**
+     * The finished archive's bytes and file name, for the download endpoint.
+     *
+     * <p>Streamed through the API rather than handed out as a presigned storage URL:
+     * storage is served over plain http while the app is https, and browsers block an
+     * insecure download from a secure page — so the presigned link silently did nothing.
+     * Going through the API also means the link can't expire out from under the user.
+     */
+    @Transactional(readOnly = true)
+    public BulkArtifact loadArtifact(Long jobId) {
+        JobRun run = jobRunRepository.findById(jobId)
+                .orElseThrow(() -> new ResourceNotFoundException("No bulk export job with id " + jobId));
+        if (!JOB_TYPE.equals(run.getJobType())) {
+            throw new ResourceNotFoundException("Job " + jobId + " is not a personal-file bulk export");
+        }
+        if (run.getResultStorageKey() == null) {
+            throw new ResourceNotFoundException(
+                    "Bulk export job " + jobId + " has no archive (status " + run.getStatus() + ")");
+        }
+
+        byte[] bytes = fileStorageService.downloadBytes(run.getResultStorageKey(), MAX_ARCHIVE_BYTES);
+        if (bytes == null) {
+            throw new ResourceNotFoundException(
+                    "The archive for bulk export job " + jobId + " could no longer be read from storage");
+        }
+        String lang = run.getPeriod() != null && run.getPeriod().startsWith(PERIOD_PREFIX)
+                ? run.getPeriod().substring(PERIOD_PREFIX.length())
+                : "ta";
+        return new BulkArtifact(PersonalFileFilenames.bulkZip(lang), bytes);
+    }
+
+    public record BulkArtifact(String filename, byte[] bytes) {
     }
 
     private int orZero(Integer value) {

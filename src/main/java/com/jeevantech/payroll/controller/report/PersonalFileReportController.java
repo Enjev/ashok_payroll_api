@@ -5,6 +5,12 @@ import com.jeevantech.payroll.dto.response.report.PersonalFileReportResponse;
 import com.jeevantech.payroll.security.UserPrincipal;
 import com.jeevantech.payroll.service.report.PersonalFileReportService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -28,6 +34,34 @@ public class PersonalFileReportController {
             @RequestParam String lang,
             @AuthenticationPrincipal UserPrincipal currentUser) {
         return ApiResponse.success(personalFileReportService.getOrGenerate(empNo, lang, currentUser.getEmpNo()));
+    }
+
+    /**
+     * Streams the pack itself, generating it first if nothing is cached.
+     *
+     * <p>The GET above returns a presigned storage URL, and the UI used to hand that
+     * straight to {@code window.open} — which opened the PDF in a new tab instead of
+     * saving it, and on https only got as far as a certificate error, since storage is
+     * served over plain http from a host with no valid certificate. Serving the bytes
+     * from here keeps it same-origin, makes it an actual download via
+     * Content-Disposition, and names the file properly.
+     *
+     * <p>Same access rule as the GET: this is the same information, only as bytes.
+     */
+    @GetMapping("/download")
+    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL') or (hasAuthority('EMPLOYEE:VIEW_OWN') and #empNo == authentication.principal.empNo)")
+    public ResponseEntity<Resource> download(
+            @PathVariable String empNo,
+            @RequestParam String lang,
+            @AuthenticationPrincipal UserPrincipal currentUser) {
+        PersonalFileReportService.GeneratedReport report =
+                personalFileReportService.downloadOrGenerate(empNo, lang, currentUser.getEmpNo());
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .contentLength(report.pdf().length)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(report.filename()).build().toString())
+                .body(new ByteArrayResource(report.pdf()));
     }
 
     /**

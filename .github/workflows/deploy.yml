@@ -161,6 +161,11 @@ jobs:
               # that only exists as a GitHub secret is silently ignored. Without it the
               # app falls back to localhost:3000 and every PDF fails.
               "GOTENBERG_URL":                  "${{ secrets.GOTENBERG_URL }}",
+              # Login OTP step. Per-environment on purpose: off in staging while OTP
+              # email delivery is unresolved, on in production. A repo/environment
+              # *variable* rather than a secret — it is not sensitive, and being able
+              # to read it back matters more here than hiding it.
+              "APP_SECURITY_TWO_FACTOR_ENABLED": "${{ vars.APP_SECURITY_TWO_FACTOR_ENABLED }}",
           }
           payload = {"data": [{"key": k, "value": v, "is_preview": False} for k, v in envs.items()]}
           print(json.dumps(payload))

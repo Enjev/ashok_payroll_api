@@ -161,6 +161,7 @@ public class PersonalFileDataService {
         return new PersonalFileReportData.Employee(
                 employee.getEmpNo(),
                 employee.getEmpName(),
+                firstNameFor(employee),
                 fatherOrHusbandName(employee),
                 employee.getDob(),
                 employee.getGender(),
@@ -173,25 +174,43 @@ public class PersonalFileDataService {
     }
 
     /**
-     * "Father's / Husband's Name" is one printed field on the reference form; family
-     * records don't distinguish which relation fills it, so Father wins when both a
-     * Father and a Spouse record exist.
+     * Relation lookup values that mean "the employee's spouse". The RELATION lookup is
+     * free-form master data and does not actually contain "Spouse" — the live rows are
+     * "FATHER" and "Husband" — so matching on "Spouse" alone found nothing and item (2)
+     * of the application form printed blank for every married employee who had their
+     * husband on record. Matched case-insensitively, which also covers the lookup's
+     * inconsistent casing.
+     */
+    private static final List<String> SPOUSE_RELATIONS = List.of("Spouse", "Husband", "Wife");
+    private static final List<String> FATHER_RELATIONS = List.of("Father");
+
+    /**
+     * "Father's / Husband's Name" is one printed field on the reference form, and which
+     * relation fills it depends on marital status: the hand-filled originals use the
+     * husband's name for a married employee and the father's otherwise.
      */
     private String fatherOrHusbandName(EmpMaster employee) {
         List<EmpFamilyDetail> family = employee.getFamilyDetails();
         if (family == null || family.isEmpty()) {
             return null;
         }
-        return relationNamed(family, "Father")
-                .or(() -> relationNamed(family, "Spouse"))
-                .or(() -> relationNamed(family, "Husband"))
+        boolean married = employee.getMaritalStatus() != null
+                && employee.getMaritalStatus().trim().equalsIgnoreCase("Married");
+        if (married) {
+            return relationNamed(family, SPOUSE_RELATIONS)
+                    .or(() -> relationNamed(family, FATHER_RELATIONS))
+                    .orElse(null);
+        }
+        return relationNamed(family, FATHER_RELATIONS)
+                .or(() -> relationNamed(family, SPOUSE_RELATIONS))
                 .orElse(null);
     }
 
-    private Optional<String> relationNamed(List<EmpFamilyDetail> family, String relation) {
+    private Optional<String> relationNamed(List<EmpFamilyDetail> family, List<String> relations) {
         return family.stream()
                 .filter(f -> f.getRelationType() != null
-                        && relation.equalsIgnoreCase(f.getRelationType().getLookupValue()))
+                        && relations.stream()
+                                .anyMatch(r -> r.equalsIgnoreCase(f.getRelationType().getLookupValue())))
                 .map(EmpFamilyDetail::getRelationName)
                 .filter(n -> n != null && !n.isBlank())
                 .findFirst();
@@ -220,20 +239,34 @@ public class PersonalFileDataService {
     /**
      * The wage printed on the appointment letter and the office-use page.
      *
-     * <p>{@code emp_job_detail.basic_salary} is the obvious source but is frequently null —
-     * the figure actually in use lives on the employee's latest salary assignment. Falling
-     * back to it keeps the letter from printing "ஊதியம் ரூ." with no amount for employees
-     * whose job record predates their salary assignment.
+     * <p>Read from the salary assignment history in preference to
+     * {@code emp_job_detail.basic_salary}, which despite its name does not hold the wage:
+     * approving an assignment copies only the Basic <em>component</em> into it (and the
+     * gross into {@code ctc}). Trusting it printed "Wages: 182" on the office-use page of
+     * an employee the wage ledger overleaf showed on 520 — the same pack stating two
+     * different wages. It is still the fallback for an employee with no assignment at
+     * all, so the letter does not print "ஊதியம் ரூ." with no amount after it.
      */
     private BigDecimal currentWage(EmpJobDetail job, List<PersonalFileReportData.WageRow> wageRows) {
+        // The row in force today, not simply the newest one: a future-dated revision is
+        // already recorded before it takes effect, and printing it on an appointment
+        // letter would state a wage the employee is not yet being paid. wageRows is
+        // oldest-first, so the last row at or before today is the operative one.
+        if (wageRows != null && !wageRows.isEmpty()) {
+            LocalDate today = LocalDate.now();
+            BigDecimal inForce = wageRows.stream()
+                    .filter(r -> r.effectiveDate() == null || !r.effectiveDate().isAfter(today))
+                    .reduce((earlier, later) -> later)
+                    .map(PersonalFileReportData.WageRow::total)
+                    .orElse(null);
+            if (inForce != null && inForce.signum() > 0) {
+                return inForce;
+            }
+        }
         if (job.getBasicSalary() != null && job.getBasicSalary().signum() > 0) {
             return job.getBasicSalary();
         }
-        if (wageRows == null || wageRows.isEmpty()) {
-            return null;
-        }
-        // wageRows is oldest-first, so the operative wage is the last row.
-        return wageRows.get(wageRows.size() - 1).total();
+        return null;
     }
 
     // ─────────────────────────── benefit / fitness / education ───────────────────────────
@@ -383,7 +416,7 @@ public class PersonalFileDataService {
      */
     private List<PersonalFileReportData.WageRow> wageRows(String empNo) {
         List<EmpSalaryAssignment> assignments =
-                salaryAssignmentRepository.findByEmployee_EmpNoOrderByEffectiveDateDesc(empNo);
+                salaryAssignmentRepository.findWageHistoryForReport(empNo);
         if (assignments == null || assignments.isEmpty()) {
             return List.of();
         }
@@ -393,22 +426,39 @@ public class PersonalFileDataService {
 
         List<PersonalFileReportData.WageRow> rows = new ArrayList<>();
         for (EmpSalaryAssignment a : assignments) {
-            BigDecimal basic = orZero(a.getBasicSalary());
+            // basic_salary on the assignment is the GROSS the category's percentages are
+            // split from, not the Basic component: for a Worker on 450/day it holds 450,
+            // and the variables hold Basic 157.50, DA 135, HRA 112.50, WA 22.50, SI 22.50
+            // — which add back up to 450. Taking basic_salary as the Basic column and then
+            // adding the variables on top counted every rupee twice and printed a Total of
+            // 900 on a signed statutory sheet. The columns come from the variables alone.
+            BigDecimal basic = BigDecimal.ZERO;
             BigDecimal da = BigDecimal.ZERO;
             BigDecimal other = BigDecimal.ZERO;
+            boolean sawEarning = false;
 
             if (a.getVariables() != null) {
                 for (SalaryAssignmentVariable v : a.getVariables()) {
                     if (isDeduction(v)) {
                         continue;
                     }
+                    sawEarning = true;
                     BigDecimal amount = orZero(v.getCalculatedAmount());
-                    if (isDearnessAllowance(v.getVariableName())) {
+                    if (isBasicComponent(v.getVariableName())) {
+                        basic = basic.add(amount);
+                    } else if (isDearnessAllowance(v.getVariableName())) {
                         da = da.add(amount);
                     } else {
                         other = other.add(amount);
                     }
                 }
+            }
+
+            // No component breakdown recorded (a category configured with no variables, or
+            // a row written before variables were captured): the gross is all that is known,
+            // and printing it as Basic beats printing an empty ledger line.
+            if (!sawEarning) {
+                basic = orZero(a.getBasicSalary());
             }
 
             rows.add(new PersonalFileReportData.WageRow(
@@ -424,6 +474,21 @@ public class PersonalFileDataService {
         return v.getVariable() != null
                 && v.getVariable().getType() != null
                 && v.getVariable().getType() == VARIABLE_TYPE_DEDUCTION;
+    }
+
+    /**
+     * Whether a salary variable is the Basic component. Matched by name because the
+     * category's variables carry no role flag — a variable is just a name and a
+     * percentage — and the statutory wage sheet has a dedicated Basic column that must
+     * not be lumped in with allowances.
+     */
+    private boolean isBasicComponent(String variableName) {
+        if (variableName == null) {
+            return false;
+        }
+        String normalised = variableName.trim().toLowerCase();
+        return normalised.equals("basic") || normalised.startsWith("basic ")
+                || normalised.equals("basic salary") || normalised.equals("basic pay");
     }
 
     private boolean isDearnessAllowance(String variableName) {
@@ -498,7 +563,15 @@ public class PersonalFileDataService {
         String dataUri = contentType.startsWith("image/")
                 ? "data:" + contentType + ";base64," + Base64.getEncoder().encodeToString(bytes)
                 : null;
-        return new PersonalFileReportData.Attachment(label, contentType, bytes, dataUri);
+
+        int pageCount = contentType.contains("pdf") ? countPdfPages(bytes) : 0;
+        boolean oversized = pageCount > MAX_ATTACHMENT_PAGES;
+        if (oversized) {
+            log.warn("Attachment '{}' is {} pages (limit {}) — not merging it into the pack; "
+                            + "the uploaded file is probably wrong", label, pageCount, MAX_ATTACHMENT_PAGES);
+        }
+        return new PersonalFileReportData.Attachment(
+                label, contentType, bytes, dataUri, pageCount, oversized);
     }
 
     // ─────────────────────────── checklist ───────────────────────────
@@ -532,6 +605,59 @@ public class PersonalFileDataService {
 
     private PersonalFileReportData.ChecklistRow row(int serial, String label, boolean available) {
         return new PersonalFileReportData.ChecklistRow(serial, label, available);
+    }
+
+    /**
+     * A statutory scan is one or two pages. Anything longer is almost certainly the wrong
+     * file, and merging it silently multiplies the length of the pack — which is exactly
+     * what happened when a copy of the 20-page design prototype was uploaded as an
+     * employee's EPF form. Past this, the document is reported rather than appended.
+     */
+    private static final int MAX_ATTACHMENT_PAGES = 10;
+
+    /**
+     * Page count of a PDF, by counting page objects in the raw bytes.
+     *
+     * <p>Deliberately a heuristic and not a PDF parse: this only needs to catch
+     * "implausibly long", and pulling in a PDF library to count pages would be a poor
+     * trade. Returns 0 when the count can't be established — page objects inside
+     * compressed object streams (PDF 1.5+) aren't visible as plain text — and callers
+     * treat 0 as "unknown, allow it" so a valid document is never rejected by a
+     * limitation of this check.
+     */
+    private int countPdfPages(byte[] pdf) {
+        if (pdf == null || pdf.length == 0) {
+            return 0;
+        }
+        // ISO-8859-1 maps every byte to a char 1:1, so binary content survives the
+        // round-trip without the replacement characters UTF-8 would introduce.
+        String raw = new String(pdf, java.nio.charset.StandardCharsets.ISO_8859_1);
+        java.util.regex.Matcher m = PAGE_OBJECT.matcher(raw);
+        int count = 0;
+        while (m.find()) {
+            count++;
+        }
+        return count;
+    }
+
+    /** {@code /Type /Page} but not {@code /Type /Pages} (the tree node, not a leaf). */
+    private static final java.util.regex.Pattern PAGE_OBJECT =
+            java.util.regex.Pattern.compile("/Type\\s*/Page(?![s/A-Za-z])");
+
+    /**
+     * First name for the generated file name. Prefers the dedicated column, falling back
+     * to the first token of the full name — {@code first_name} is nullable and is empty on
+     * a fair number of rows.
+     */
+    private String firstNameFor(EmpMaster employee) {
+        if (employee.getFirstName() != null && !employee.getFirstName().isBlank()) {
+            return employee.getFirstName().trim();
+        }
+        String full = employee.getEmpName();
+        if (full == null || full.isBlank()) {
+            return null;
+        }
+        return full.trim().split("\\s+")[0];
     }
 
     // ─────────────────────────── shared helpers ───────────────────────────

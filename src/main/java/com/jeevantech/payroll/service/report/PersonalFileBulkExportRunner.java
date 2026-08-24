@@ -63,11 +63,15 @@ public class PersonalFileBulkExportRunner {
                     // storage when we're serving an already-cached report (which skipped
                     // rendering entirely, so there are no bytes in hand).
                     byte[] pdf;
+                    String entryName;
                     if (forceRegenerate) {
-                        pdf = personalFileReportService.regenerateReturningPdf(empNo, lang, triggeredBy).pdf();
+                        var generated = personalFileReportService.regenerateReturningPdf(empNo, lang, triggeredBy);
+                        pdf = generated.pdf();
+                        entryName = generated.filename();
                     } else {
                         personalFileReportService.getOrGenerate(empNo, lang, triggeredBy);
                         pdf = personalFileReportService.downloadGenerated(empNo, lang);
+                        entryName = personalFileReportService.filenameFor(empNo, lang);
                     }
 
                     if (pdf == null) {
@@ -76,7 +80,7 @@ public class PersonalFileBulkExportRunner {
                         continue;
                     }
 
-                    zip.putNextEntry(new ZipEntry(empNo + "-" + lang + ".pdf"));
+                    zip.putNextEntry(new ZipEntry(entryName));
                     zip.write(pdf);
                     zip.closeEntry();
                     ok++;
@@ -100,7 +104,7 @@ public class PersonalFileBulkExportRunner {
                 // status poll mints a fresh one from this key.
                 String storageKey = fileStorageService.uploadBytes(zipBytes.toByteArray(),
                         "application/zip", "personal-file-reports/bulk",
-                        "personal-file-" + lang + ".zip");
+                        PersonalFileFilenames.bulkZip(lang));
                 recordResult(runId, storageKey);
             } catch (Exception e) {
                 log.error("Bulk export #{}: reports generated but archive upload failed: {}",

@@ -32,20 +32,27 @@
         <th style="width:22mm;">Date<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('application.19')}"></span></th>
         <th>Basic<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('wages.04')}"></span></th>
         <th>DA<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('wages.05')}"></span></th>
-        <th>Other Allowance<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('wages.06')}"></span></th>
+        <!-- Widest heading in the row, so it gets an explicit width taken off the two
+             signature columns; at the default share of the table "Allowance" does not fit
+             on one line and has to be broken mid-word. -->
+        <th style="width:26mm;">Other Allowance<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('wages.06')}"></span></th>
         <th>Total<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('wages.07')}"></span></th>
         <th style="width:16mm;">PF<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('wages.08')}"></span></th>
         <th style="width:18mm;">ESI<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('wages.09')}"></span></th>
-        <th style="width:24mm;">Employee sign</th><th style="width:24mm;">Manager sign</th>
+        <th style="width:21mm;">Employee sign</th><th style="width:21mm;">Manager sign</th>
       </tr></thead>
       <tbody>
-        <!-- salary revisions held in the system, oldest first (already sorted) -->
+        <!-- salary revisions held in the system, oldest first (already sorted).
+             Two decimals, not whole rupees: the components are percentages of a daily
+             wage and land on paise (35% of 450 is 157.50). Rounded to rupees the row
+             printed 158 + 135 + 158 against a total of 450 — three columns that visibly
+             fail to add up, on a sheet an employee signs. -->
         <tr th:each="row : ${data.wageRows}">
           <td class="center" th:text="${row.effectiveDate != null ? #temporals.format(row.effectiveDate, 'dd/MM/yyyy') : ''}"></td>
-          <td class="center" th:text="${row.basic != null ? #numbers.formatDecimal(row.basic, 1, 0) : ''}"></td>
-          <td class="center" th:text="${row.da != null ? #numbers.formatDecimal(row.da, 1, 0) : ''}"></td>
-          <td class="center" th:text="${row.otherAllowance != null ? #numbers.formatDecimal(row.otherAllowance, 1, 0) : ''}"></td>
-          <td class="center b" th:text="${row.total != null ? #numbers.formatDecimal(row.total, 1, 0) : ''}"></td>
+          <td class="center" th:text="${row.basic != null ? #numbers.formatDecimal(row.basic, 1, 2) : ''}"></td>
+          <td class="center" th:text="${row.da != null ? #numbers.formatDecimal(row.da, 1, 2) : ''}"></td>
+          <td class="center" th:text="${row.otherAllowance != null ? #numbers.formatDecimal(row.otherAllowance, 1, 2) : ''}"></td>
+          <td class="center b" th:text="${row.total != null ? #numbers.formatDecimal(row.total, 1, 2) : ''}"></td>
           <td class="center" th:text="${row.pfPct != null ? row.pfPct.stripTrailingZeros().toPlainString() + '%' : ''}"></td>
           <td class="center" th:text="${row.esiPct != null ? row.esiPct.stripTrailingZeros().toPlainString() + '%' : ''}"></td>
           <td></td><td></td>

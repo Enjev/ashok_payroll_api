@@ -26,7 +26,9 @@ public class EmailService {
     @Value("${app.name:JeevanTech Payroll System}")
     private String appName;
 
-    @Value("${app.mail.from:hrjeevantechtest@gmail.com}")
+    // Resolved in application.yml, which falls back to the SMTP username. The old default
+    // here was a hardcoded gmail.com address, which no non-Gmail provider will relay for.
+    @Value("${app.mail.from:${spring.mail.username:}}")
     private String fromEmail;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -57,6 +59,13 @@ public class EmailService {
         CompletableFuture.runAsync(() -> {
             if (mailSender == null) {
                 log.warn("JavaMailSender is NOT configured! Unable to send email.");
+                return;
+            }
+            if (fromEmail == null || fromEmail.isBlank()) {
+                // Otherwise this surfaces as an opaque AddressException from JavaMail rather
+                // than pointing at the two settings that are actually missing.
+                log.error("No sender address configured — set SPRING_MAIL_USERNAME (or "
+                        + "APP_MAIL_FROM). Cannot send '{}' to {}.", subject, targetEmail);
                 return;
             }
             try {

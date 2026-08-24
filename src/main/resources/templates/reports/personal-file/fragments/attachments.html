@@ -1,15 +1,26 @@
 <th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
 
   <!-- 17 · Scanned supporting documents.
-       Images are inlined here; PDFs are deliberately skipped — the backend merges those
-       onto the rendered pack afterwards, so a page here would print them twice. A missing
-       document still gets a page, so the pack always shows what is not on file. -->
+       Images are inlined here; PDFs short enough to append are deliberately skipped — the
+       backend merges those onto the rendered pack afterwards behind a divider page, so a
+       page here would print them twice. Two cases still get a page of their own: a missing
+       document, and one too long to be plausible (which is reported rather than merged, so
+       a wrong upload can't silently multiply the length of the pack). -->
 
   <!-- Age proof / identity document — front -->
   <th:block th:with="att=${data.attachments?.ageProofFront}">
     <div class="page" th:if="${att != null and att.isImage()}">
       <div class="sec-h" th:text="${att.label}"></div>
       <div class="center"><img th:src="${att.dataUri}" alt="" style="max-width:100%; max-height:245mm; object-fit:contain;"/></div>
+      <div class="pageno"></div>
+    </div>
+    <div class="page" th:if="${att != null and att.oversized()}">
+      <div class="sec-h" th:text="${att.label}"></div>
+      <p class="body center" style="text-align:center;">
+        Not included: the uploaded file is
+        <span th:text="${att.pageCount()}">0</span> pages, too long for an identity document.
+        Check that the right file was uploaded.
+      </p>
       <div class="pageno"></div>
     </div>
     <div class="page" th:if="${att == null}">
@@ -26,6 +37,15 @@
       <div class="center"><img th:src="${att.dataUri}" alt="" style="max-width:100%; max-height:245mm; object-fit:contain;"/></div>
       <div class="pageno"></div>
     </div>
+    <div class="page" th:if="${att != null and att.oversized()}">
+      <div class="sec-h" th:text="${att.label}"></div>
+      <p class="body center" style="text-align:center;">
+        Not included: the uploaded file is
+        <span th:text="${att.pageCount()}">0</span> pages, too long for an identity document.
+        Check that the right file was uploaded.
+      </p>
+      <div class="pageno"></div>
+    </div>
   </th:block>
 
   <!-- EPF Form 2 (Revised) — uploaded copy -->
@@ -33,6 +53,15 @@
     <div class="page" th:if="${att != null and att.isImage()}">
       <div class="sec-h" th:text="${att.label}"></div>
       <div class="center"><img th:src="${att.dataUri}" alt="" style="max-width:100%; max-height:245mm; object-fit:contain;"/></div>
+      <div class="pageno"></div>
+    </div>
+    <div class="page" th:if="${att != null and att.oversized()}">
+      <div class="sec-h" th:text="${att.label}"></div>
+      <p class="body center" style="text-align:center;">
+        Not included: the uploaded file is
+        <span th:text="${att.pageCount()}">0</span> pages. An EPF Form 2 is a two-page form,
+        so this is very likely the wrong document. Check the upload.
+      </p>
       <div class="pageno"></div>
     </div>
     <div class="page" th:if="${att == null}">
@@ -47,6 +76,15 @@
     <div class="page" th:if="${att != null and att.isImage()}">
       <div class="sec-h" th:text="${att.label}"></div>
       <div class="center"><img th:src="${att.dataUri}" alt="" style="max-width:100%; max-height:245mm; object-fit:contain;"/></div>
+      <div class="pageno"></div>
+    </div>
+    <div class="page" th:if="${att != null and att.oversized()}">
+      <div class="sec-h" th:text="${att.label}"></div>
+      <p class="body center" style="text-align:center;">
+        Not included: the uploaded file is
+        <span th:text="${att.pageCount()}">0</span> pages. An e-Pehchan card is one or two
+        pages, so this is very likely the wrong document. Check the upload.
+      </p>
       <div class="pageno"></div>
     </div>
     <div class="page" th:if="${att == null}">
