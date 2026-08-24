@@ -398,6 +398,18 @@ public class EmployeeController {
         return ResponseEntity.ok(ApiResponse.success(message, null));
     }
 
+    @PostMapping("/{empNo}/unlock-otp")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(
+        summary = "Unlock employee OTP lockout",
+        description = "Clear 12-hour OTP lockout and reset failed OTP attempts for an employee user account."
+    )
+    public ResponseEntity<ApiResponse<Void>> unlockEmployeeOtp(
+            @Parameter(description = "Employee number", example = "EMP001") @PathVariable String empNo) {
+        employeeService.unlockEmployeeOtp(empNo);
+        return ResponseEntity.ok(ApiResponse.success("Employee OTP lockout cleared successfully", null));
+    }
+
     @DeleteMapping("/{empNo}")
     @PreAuthorize("hasAuthority('EMPLOYEE:DELETE')")
     @Operation(summary = "Delete employee", description = "Soft delete employee by employee number.")

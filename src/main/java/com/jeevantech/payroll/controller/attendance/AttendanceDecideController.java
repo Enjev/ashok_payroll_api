@@ -76,7 +76,7 @@ public class AttendanceDecideController {
     // ── PUT: Approve single record ──
 
     @PutMapping("/{decideId}/approve")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
     @Operation(summary = "Approve a decide record",
                description = "Approve the flagged record as-is; original values are pushed to the attendance register")
     public ResponseEntity<ApiResponse<AttendanceDecideResponse>> approve(
@@ -87,19 +87,19 @@ public class AttendanceDecideController {
         return ResponseEntity.ok(ApiResponse.success("Record approved successfully", result));
     }
 
-    // ── PUT: Edit & approve single record ──
+    // ── PUT: Edit single record ──
 
     @PutMapping("/{decideId}/edit")
     @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
-    @Operation(summary = "Edit and approve a decide record",
-               description = "Admin overrides punch times, overtime, or status; edited values replace the originals in the register")
+    @Operation(summary = "Edit a decide record",
+               description = "Override punch times, overtime, or status. The record moves to EDITED state and awaits admin approval.")
     public ResponseEntity<ApiResponse<AttendanceDecideResponse>> edit(
             @Parameter(description = "Decide record ID") @PathVariable Long decideId,
             @RequestBody AttendanceDecideRequest request) {
 
         request.setDecideId(decideId);
         AttendanceDecideResponse result = decideService.edit(decideId, request);
-        return ResponseEntity.ok(ApiResponse.success("Record edited and approved successfully", result));
+        return ResponseEntity.ok(ApiResponse.success("Record edited successfully — awaiting approval", result));
     }
 
     // ── PUT: Reject single record ──
@@ -119,7 +119,7 @@ public class AttendanceDecideController {
     // ── PUT: Bulk approve ──
 
     @PutMapping("/bulk-approve")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
     @Operation(summary = "Bulk approve decide records",
                description = "Approve multiple flagged records at once; original values pushed to register for each")
     public ResponseEntity<ApiResponse<List<AttendanceDecideResponse>>> bulkApprove(

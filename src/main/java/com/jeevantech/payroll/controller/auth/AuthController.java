@@ -52,6 +52,16 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.success("Login successful", response));
     }
 
+    @PostMapping("/resend-2fa")
+    @Operation(summary = "Resend 2FA OTP", description = "Resend a new OTP to the user's email")
+    public ResponseEntity<ApiResponse<LoginResponse>> resend2Fa(
+            @Valid @RequestBody com.jeevantech.payroll.dto.request.auth.ResendOtpRequest request,
+            HttpServletRequest httpRequest) {
+        rateLimitService.checkLoginRateLimit(getClientIP(httpRequest));
+        LoginResponse response = authService.resendOtp(request);
+        return ResponseEntity.ok(ApiResponse.success("A new OTP has been sent to your email.", response));
+    }
+
     @PostMapping("/signup")
     @PreAuthorize("hasAuthority('MANAGE_USERS')")
     @SecurityRequirement(name = "Bearer Authentication")
