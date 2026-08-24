@@ -7,43 +7,45 @@
        document, and one too long to be plausible (which is reported rather than merged, so
        a wrong upload can't silently multiply the length of the pack). -->
 
-  <!-- Age proof / identity document — front -->
-  <th:block th:with="att=${data.attachments?.ageProofFront}">
-    <div class="page" th:if="${att != null and att.isImage()}">
-      <div class="sec-h" th:text="${att.label}"></div>
-      <div class="center"><img th:src="${att.dataUri}" alt="" style="max-width:100%; max-height:245mm; object-fit:contain;"/></div>
+  <!-- Age proof / identity document — front and reverse on one page, stacked one above
+       the other. A scan of a card is naturally a single document with two faces, not a
+       two-page one; printing front and back on separate pages was padding the pack out,
+       not preserving anything. Reduces to a single "not attached" page only when neither
+       side is on file. -->
+  <th:block th:with="front=${data.attachments?.ageProofFront}, back=${data.attachments?.ageProofBack}">
+    <div class="page" th:if="${front != null or back != null}">
+      <div class="sec-h" th:text="${front != null ? front.label : back.label}">AGE PROOF / IDENTITY DOCUMENT</div>
+      <div style="display:flex; flex-direction:column; gap:5mm; height:248mm;">
+        <div style="flex:1 1 50%; min-height:0; display:flex; flex-direction:column;">
+          <div class="center" style="font-size:8.5pt; color:#666; margin-bottom:1.5mm;">FRONT</div>
+          <div th:if="${front != null and front.isImage()}" class="center" style="flex:1; min-height:0; display:flex; align-items:center; justify-content:center;">
+            <img th:src="${front.dataUri}" alt="" style="max-width:100%; max-height:100%; object-fit:contain;"/>
+          </div>
+          <p th:if="${front != null and front.oversized()}" class="body center" style="text-align:center;">
+            Not included: the uploaded file is
+            <span th:text="${front.pageCount()}">0</span> pages, too long for an identity document.
+            Check that the right file was uploaded.
+          </p>
+          <p th:if="${front == null}" class="body center" style="text-align:center; color:#666;">No front side attached</p>
+        </div>
+        <div style="flex:1 1 50%; min-height:0; display:flex; flex-direction:column;">
+          <div class="center" style="font-size:8.5pt; color:#666; margin-bottom:1.5mm;">REVERSE</div>
+          <div th:if="${back != null and back.isImage()}" class="center" style="flex:1; min-height:0; display:flex; align-items:center; justify-content:center;">
+            <img th:src="${back.dataUri}" alt="" style="max-width:100%; max-height:100%; object-fit:contain;"/>
+          </div>
+          <p th:if="${back != null and back.oversized()}" class="body center" style="text-align:center;">
+            Not included: the uploaded file is
+            <span th:text="${back.pageCount()}">0</span> pages, too long for an identity document.
+            Check that the right file was uploaded.
+          </p>
+          <p th:if="${back == null}" class="body center" style="text-align:center; color:#666;">No reverse side attached</p>
+        </div>
+      </div>
       <div class="pageno"></div>
     </div>
-    <div class="page" th:if="${att != null and att.oversized()}">
-      <div class="sec-h" th:text="${att.label}"></div>
-      <p class="body center" style="text-align:center;">
-        Not included: the uploaded file is
-        <span th:text="${att.pageCount()}">0</span> pages, too long for an identity document.
-        Check that the right file was uploaded.
-      </p>
-      <div class="pageno"></div>
-    </div>
-    <div class="page" th:if="${att == null}">
+    <div class="page" th:if="${front == null and back == null}">
       <div class="sec-h">AGE PROOF / IDENTITY DOCUMENT</div>
       <p class="body center" style="text-align:center;">No age proof document attached</p>
-      <div class="pageno"></div>
-    </div>
-  </th:block>
-
-  <!-- Age proof / identity document — reverse. Only meaningful when a scan exists. -->
-  <th:block th:with="att=${data.attachments?.ageProofBack}">
-    <div class="page" th:if="${att != null and att.isImage()}">
-      <div class="sec-h" th:text="${att.label}"></div>
-      <div class="center"><img th:src="${att.dataUri}" alt="" style="max-width:100%; max-height:245mm; object-fit:contain;"/></div>
-      <div class="pageno"></div>
-    </div>
-    <div class="page" th:if="${att != null and att.oversized()}">
-      <div class="sec-h" th:text="${att.label}"></div>
-      <p class="body center" style="text-align:center;">
-        Not included: the uploaded file is
-        <span th:text="${att.pageCount()}">0</span> pages, too long for an identity document.
-        Check that the right file was uploaded.
-      </p>
       <div class="pageno"></div>
     </div>
   </th:block>

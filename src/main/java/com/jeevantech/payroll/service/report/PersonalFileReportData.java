@@ -85,6 +85,11 @@ public record PersonalFileReportData(
             String accommodation,
             /** Current basic wage, printed on the appointment letter and office-use page. */
             BigDecimal wages
+            // Deliberately no wagesInWords() accessor here: the words are in the pack's
+            // second language (Tamil or Hindi), which this record doesn't know — the same
+            // Job is assembled once and could in principle render into either language.
+            // PersonalFileReportService computes it at render time, when lang is in scope,
+            // and passes it in as its own template variable instead.
     ) {
     }
 
