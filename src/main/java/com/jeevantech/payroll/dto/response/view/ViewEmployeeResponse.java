@@ -18,12 +18,17 @@ public class ViewEmployeeResponse {
     private List<BankAccView> employeeBankAcc;
     private List<FamilyView> employeeFamilyData;
 
+    // Grade assignment details (populated for Worker category or employees with active grade)
+    private java.math.BigDecimal gradeSalary;
+    private String gradeAssigned;
+
     // --- Inner Classes ---
 
     @Data
     @Builder
     public static class EmployeeBasicView {
         private String employeeNo;
+        private String empName;
         private String status;
         private String employeePhotoId;
         private String familyPhoto;
