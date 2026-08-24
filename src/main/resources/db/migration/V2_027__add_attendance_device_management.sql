@@ -25,10 +25,10 @@ CREATE TABLE IF NOT EXISTS attendance_devices (
     updated_date_time   TIMESTAMP
 );
 
-CREATE INDEX idx_attendance_devices_username ON attendance_devices(device_username);
-CREATE INDEX idx_attendance_devices_branch ON attendance_devices(branch_id);
-CREATE INDEX idx_attendance_devices_active ON attendance_devices(is_active);
-CREATE INDEX idx_attendance_devices_android ON attendance_devices(android_device_id);
+CREATE INDEX IF NOT EXISTS idx_attendance_devices_username ON attendance_devices(device_username);
+CREATE INDEX IF NOT EXISTS idx_attendance_devices_branch ON attendance_devices(branch_id);
+CREATE INDEX IF NOT EXISTS idx_attendance_devices_active ON attendance_devices(is_active);
+CREATE INDEX IF NOT EXISTS idx_attendance_devices_android ON attendance_devices(android_device_id);
 
 COMMENT ON TABLE attendance_devices IS 'Registered attendance kiosk/biometric devices';
 COMMENT ON COLUMN attendance_devices.device_username IS 'Unique login username for the device';
@@ -46,9 +46,9 @@ CREATE TABLE IF NOT EXISTS attendance_device_logs (
     created_date_time   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX idx_device_logs_device ON attendance_device_logs(device_id);
-CREATE INDEX idx_device_logs_event_type ON attendance_device_logs(event_type);
-CREATE INDEX idx_device_logs_created ON attendance_device_logs(created_date_time DESC);
+CREATE INDEX IF NOT EXISTS idx_device_logs_device ON attendance_device_logs(device_id);
+CREATE INDEX IF NOT EXISTS idx_device_logs_event_type ON attendance_device_logs(event_type);
+CREATE INDEX IF NOT EXISTS idx_device_logs_created ON attendance_device_logs(created_date_time DESC);
 
 COMMENT ON TABLE attendance_device_logs IS 'Audit log for device events (LOGIN, PUNCH, SYNC, ERROR)';
 COMMENT ON COLUMN attendance_device_logs.event_type IS 'Event type: LOGIN, PUNCH, SYNC, ERROR, PIN_ATTEMPT';
@@ -70,8 +70,8 @@ COMMENT ON COLUMN emp_attend_raw_punch.face_match_confidence IS 'Face match conf
 COMMENT ON COLUMN emp_attend_raw_punch.face_device_id IS 'Device username of the face recognition kiosk';
 COMMENT ON COLUMN emp_attend_raw_punch.punch_source IS 'Source of punch: MANUAL (admin entry), FACE (facial recognition), DEVICE (biometric device)';
 
-CREATE INDEX idx_punch_source ON emp_attend_raw_punch(punch_source);
-CREATE INDEX idx_punch_face_device ON emp_attend_raw_punch(face_device_id);
+CREATE INDEX IF NOT EXISTS idx_punch_source ON emp_attend_raw_punch(punch_source);
+CREATE INDEX IF NOT EXISTS idx_punch_face_device ON emp_attend_raw_punch(face_device_id);
 
 -- =========================================================================
 -- 4. RBAC PERMISSIONS: ATTENDANCE_DEVICE entity with CRUD operations

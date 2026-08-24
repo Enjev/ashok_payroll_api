@@ -26,7 +26,9 @@ public class EmailService {
     @Value("${app.name:JeevanTech Payroll System}")
     private String appName;
 
-    @Value("${app.mail.from:hrjeevantechtest@gmail.com}")
+    // Resolved in application.yml, which falls back to the SMTP username. The old default
+    // here was a hardcoded gmail.com address, which no non-Gmail provider will relay for.
+    @Value("${app.mail.from:${spring.mail.username:}}")
     private String fromEmail;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -57,6 +59,13 @@ public class EmailService {
         CompletableFuture.runAsync(() -> {
             if (mailSender == null) {
                 log.warn("JavaMailSender is NOT configured! Unable to send email.");
+                return;
+            }
+            if (fromEmail == null || fromEmail.isBlank()) {
+                // Otherwise this surfaces as an opaque AddressException from JavaMail rather
+                // than pointing at the two settings that are actually missing.
+                log.error("No sender address configured — set SPRING_MAIL_USERNAME (or "
+                        + "APP_MAIL_FROM). Cannot send '{}' to {}.", subject, targetEmail);
                 return;
             }
             try {
@@ -243,27 +252,122 @@ public class EmailService {
     }
 
     /**
-     * Send password reset email with token link.
+     * Send password reset email with secure token link.
      */
     public void sendPasswordResetEmail(String toEmail, String username, String token) {
         String resetLink = String.format("%s/reset-password?token=%s", frontendUrl, token);
-        String subject = "Password Reset Request - " + appName;
+        String subject = String.format("%s - Password Reset Request", appName);
         String body = String.format(
-            "<html><body style='font-family: Arial, sans-serif; color: #333;'>" +
-            "<div style='max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 5px;'>" +
-            "<h2 style='color: #dc3545;'>Password Reset Request</h2>" +
-            "<p>Hello <strong>%s</strong>,</p>" +
-            "<p>We received a request to reset your password for your %s account.</p>" +
-            "<p><a href='%s' style='display: inline-block; padding: 10px 20px; background-color: #007bff; color: white; text-decoration: none; border-radius: 5px;'>Reset Password</a></p>" +
-            "<p>If the button doesn't work, copy and paste this link into your browser:<br/><a href='%s'>%s</a></p>" +
-            "<p style='color: #dc3545; font-size: 0.9em;'>This link will expire in 15 minutes.</p>" +
-            "<br/><p>Best regards,<br/><strong>%s Support Team</strong></p>" +
-            "</div></body></html>",
-            username, appName, resetLink, resetLink, resetLink, appName
+            "<!DOCTYPE html>" +
+            "<html>" +
+            "<head>" +
+            "<meta charset='utf-8'>" +
+            "<meta name='viewport' content='width=device-width, initial-scale=1.0'>" +
+            "</head>" +
+            "<body style='margin:0; padding:0; background-color:#f4f6f8; font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif; color:#1e293b;'>" +
+            "<table width='100%%' border='0' cellspacing='0' cellpadding='0' style='background-color:#f4f6f8; padding:30px 15px;'>" +
+            "<tr><td align='center'>" +
+            "<table width='100%%' border='0' cellspacing='0' cellpadding='0' style='max-width:520px; background-color:#ffffff; border-radius:12px; overflow:hidden; box-shadow:0 4px 16px rgba(0,0,0,0.06); border:1px solid #e2e8f0;'>" +
+            "<!-- Header -->" +
+            "<tr><td style='background:linear-gradient(135deg, #0891b2 0%%, #0e7490 100%%); padding:28px 32px; text-align:center;'>" +
+            "<h1 style='margin:0; color:#ffffff; font-size:22px; font-weight:700; letter-spacing:-0.5px;'>%s</h1>" +
+            "<p style='margin:6px 0 0 0; color:rgba(255,255,255,0.85); font-size:13px;'>Password Reset Request</p>" +
+            "</td></tr>" +
+            "<!-- Body -->" +
+            "<tr><td style='padding:32px 32px 24px 32px;'>" +
+            "<p style='margin:0 0 16px 0; font-size:15px; line-height:1.5; color:#334155;'>Hello <strong>%s</strong>,</p>" +
+            "<p style='margin:0 0 24px 0; font-size:14px; line-height:1.6; color:#475569;'>We received a request to reset your password. Click the button below to create a new password for your account:</p>" +
+            "<!-- Button -->" +
+            "<div style='text-align:center; margin:28px 0;'>" +
+            "<a href='%s' target='_blank' style='display:inline-block; background-color:#0891b2; color:#ffffff; font-size:14.5px; font-weight:600; text-decoration:none; padding:14px 32px; border-radius:8px; box-shadow:0 2px 6px rgba(8,145,178,0.3);'>Reset Password</a>" +
+            "</div>" +
+            "<p style='margin:0 0 10px 0; font-size:12.5px; color:#64748b;'>If the button doesn't work, copy and paste this URL into your browser:</p>" +
+            "<p style='margin:0 0 20px 0; font-size:11.5px; color:#0e7490; word-break:break-all; background-color:#f8fafc; padding:10px 14px; border-radius:6px; border:1px solid #e2e8f0;'><a href='%s' style='color:#0891b2; text-decoration:none;'>%s</a></p>" +
+            "<!-- Security Notice -->" +
+            "<div style='background-color:#fffbeb; border-left:4px solid #f59e0b; padding:12px 16px; border-radius:6px; margin:24px 0;'>" +
+            "<p style='margin:0; font-size:12.5px; line-height:1.5; color:#92400e;'>" +
+            "<strong>Note:</strong> This link is valid for <strong>15 minutes</strong>. If you did not request a password reset, you can safely ignore this email — your password will remain unchanged." +
+            "</p>" +
+            "</div>" +
+            "<p style='margin:24px 0 0 0; font-size:13px; color:#64748b; line-height:1.5;'>" +
+            "Best regards,<br/>" +
+            "<strong style='color:#334155;'>%s Support Team</strong>" +
+            "</p>" +
+            "</td></tr>" +
+            "<!-- Footer -->" +
+            "<tr><td style='background-color:#f8fafc; padding:16px 32px; text-align:center; border-top:1px solid #f1f5f9;'>" +
+            "<p style='margin:0; font-size:11.5px; color:#94a3b8;'>This is an automated security notification. Please do not reply directly to this email.</p>" +
+            "</td></tr>" +
+            "</table>" +
+            "</td></tr></table>" +
+            "</body></html>",
+            appName,
+            username != null ? username : "User",
+            resetLink,
+            resetLink,
+            resetLink,
+            appName
         );
         sendFormSubmitEmail(toEmail, subject, body, username);
     }
 
-
+    /**
+     * Send professional two-factor authentication (2FA) login OTP email.
+     */
+    public void sendLoginOtpEmail(String toEmail, String username, String otpCode, int expiryMinutes) {
+        String subject = String.format("%s - Login Verification Code", appName);
+        String body = String.format(
+            "<!DOCTYPE html>" +
+            "<html>" +
+            "<head>" +
+            "<meta charset='utf-8'>" +
+            "<meta name='viewport' content='width=device-width, initial-scale=1.0'>" +
+            "</head>" +
+            "<body style='margin:0; padding:0; background-color:#f4f6f8; font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif; color:#1e293b;'>" +
+            "<table width='100%%' border='0' cellspacing='0' cellpadding='0' style='background-color:#f4f6f8; padding:30px 15px;'>" +
+            "<tr><td align='center'>" +
+            "<table width='100%%' border='0' cellspacing='0' cellpadding='0' style='max-width:520px; background-color:#ffffff; border-radius:12px; overflow:hidden; box-shadow:0 4px 16px rgba(0,0,0,0.06); border:1px solid #e2e8f0;'>" +
+            "<!-- Header -->" +
+            "<tr><td style='background:linear-gradient(135deg, #0891b2 0%%, #0e7490 100%%); padding:28px 32px; text-align:center;'>" +
+            "<h1 style='margin:0; color:#ffffff; font-size:22px; font-weight:700; letter-spacing:-0.5px;'>%s</h1>" +
+            "<p style='margin:6px 0 0 0; color:rgba(255,255,255,0.85); font-size:13px;'>Two-Factor Authentication Security Code</p>" +
+            "</td></tr>" +
+            "<!-- Body -->" +
+            "<tr><td style='padding:32px 32px 24px 32px;'>" +
+            "<p style='margin:0 0 16px 0; font-size:15px; line-height:1.5; color:#334155;'>Hello <strong>%s</strong>,</p>" +
+            "<p style='margin:0 0 24px 0; font-size:14px; line-height:1.6; color:#475569;'>A request has been made to access your account. Please use the verification code below to complete your login:</p>" +
+            "<!-- OTP Box -->" +
+            "<div style='text-align:center; margin:28px 0;'>" +
+            "<div style='display:inline-block; background-color:#f0fdfa; border:2px dashed #0d9488; border-radius:10px; padding:16px 36px;'>" +
+            "<span style='font-size:32px; font-weight:800; letter-spacing:10px; color:#0f766e; font-family: Monaco, Menlo, Consolas, monospace; display:block; padding-left:10px;'>%s</span>" +
+            "</div>" +
+            "<p style='margin:10px 0 0 0; font-size:12.5px; color:#64748b;'>This code is valid for <strong>%d minutes</strong>.</p>" +
+            "</div>" +
+            "<!-- Security Notice -->" +
+            "<div style='background-color:#fffbeb; border-left:4px solid #f59e0b; padding:12px 16px; border-radius:6px; margin:24px 0;'>" +
+            "<p style='margin:0; font-size:12.5px; line-height:1.5; color:#92400e;'>" +
+            "<strong>Security Note:</strong> Do not share this code with anyone. If you did not initiate this sign-in attempt, please contact your system administrator immediately." +
+            "</p>" +
+            "</div>" +
+            "<p style='margin:24px 0 0 0; font-size:13px; color:#64748b; line-height:1.5;'>" +
+            "Best regards,<br/>" +
+            "<strong style='color:#334155;'>%s Security Team</strong>" +
+            "</p>" +
+            "</td></tr>" +
+            "<!-- Footer -->" +
+            "<tr><td style='background-color:#f8fafc; padding:16px 32px; text-align:center; border-top:1px solid #f1f5f9;'>" +
+            "<p style='margin:0; font-size:11.5px; color:#94a3b8;'>This is an automated security notification. Please do not reply directly to this email.</p>" +
+            "</td></tr>" +
+            "</table>" +
+            "</td></tr></table>" +
+            "</body></html>",
+            appName,
+            username != null ? username : "User",
+            otpCode,
+            expiryMinutes,
+            appName
+        );
+        sendFormSubmitEmail(toEmail, subject, body, username);
+    }
 }
 

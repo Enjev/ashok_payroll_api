@@ -19,6 +19,16 @@ public class DeviceUpdateRequest {
     @Schema(description = "Updated device name", example = "Front Gate Kiosk 01 (Updated)")
     private String deviceName;
 
+    @Schema(description = "eSSL numeric machine ID (e.g. 6, 8, 9, 10)", example = "6")
+    private Integer deviceNo;
+
+    @Schema(description = "Device type: IN, OUT, or IN_AND_OUT", example = "IN", allowableValues = {"IN", "OUT", "IN_AND_OUT"})
+    private String deviceType;
+
+    @Size(max = 100, message = "eSSL serial must not exceed 100 characters")
+    @Schema(description = "eSSL biometric device serial number", example = "PGG2242200842")
+    private String esslSerial;
+
     @Size(max = 50, message = "Location ID must not exceed 50 characters")
     @Schema(description = "Updated location identifier", example = "BRANCH-02")
     private String locationId;

@@ -66,6 +66,18 @@ public class EmpMachineAssignmentController {
         return ResponseEntity.ok(service.getCompletedAssignments(date, branchId, departmentId, designationId, shiftId));
     }
 
+    @GetMapping("/completed/range")
+    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    public ResponseEntity<List<MachineAssignmentResponse>> getCompletedAssignmentsByRange(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer shiftId) {
+        return ResponseEntity.ok(service.getCompletedAssignmentsByRange(startDate, endDate, branchId, departmentId, designationId, shiftId));
+    }
+
     @PostMapping
     @PreAuthorize("hasAuthority('ATTENDANCE:CREATE')")
     public ResponseEntity<Void> assignMachine(@RequestBody MachineAssignmentRequest request) {
@@ -87,5 +99,16 @@ public class EmpMachineAssignmentController {
     public ResponseEntity<Void> deleteAssignment(@PathVariable Long id) {
         service.deleteAssignment(id);
         return ResponseEntity.ok().build();
+    }
+
+    @GetMapping("/available-machines")
+    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    public ResponseEntity<List<com.jeevantech.payroll.entity.master.MasterMachine>> getAvailableMachines(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) Integer shiftId) {
+        if (date == null) {
+            date = LocalDate.now();
+        }
+        return ResponseEntity.ok(service.getAvailableMachines(date, shiftId));
     }
 }

@@ -16,6 +16,7 @@ import com.jeevantech.payroll.repository.employee.*;
 import com.jeevantech.payroll.repository.master.*;
 import com.jeevantech.payroll.repository.auth.AuthUserRepository;
 import com.jeevantech.payroll.service.employee.*;
+import com.jeevantech.payroll.service.storage.FileStorageService;
 import com.jeevantech.payroll.dto.request.auth.CreateUserRequest;
 import com.jeevantech.payroll.dto.response.auth.UserResponse;
 import com.jeevantech.payroll.repository.auth.AuthRoleRepository;
@@ -55,6 +56,7 @@ public class EmployeeService {
     private final EmpFamilyDetailRepository empFamilyDetailRepository;
     private final MasterCommonLookupRepository lookupRepository;
     private final MasterBankBranchRepository bankBranchRepository;
+    private final MasterRecommendationRepository recommendationRepository;
 
     // Specialized services
     private final EmployeeContactService contactService;
@@ -69,6 +71,7 @@ public class EmployeeService {
     private final UserManagementService userManagementService;
     private final AuthUserRepository authUserRepository;
     private final AuthRoleRepository roleRepository;
+    private final FileStorageService fileStorageService;
 
     // Validation
     private final EmployeeValidationService employeeValidationService;
@@ -201,7 +204,7 @@ public class EmployeeService {
     public Page<EmployeeSummaryResponse> searchEmployees(String searchTerm, Integer departmentId,
             Integer designationId, Integer branchId, Integer divisionId, Integer categoryId, String gender,
             String status, Integer countryId, Integer stateId, Integer districtId, Integer accommodationId,
-            Integer shiftId, Boolean unassignedSalaryOnly, Boolean assignedSalaryOnly, Pageable pageable) {
+            Integer shiftId, Boolean unassignedSalaryOnly, Boolean assignedSalaryOnly, Boolean unassignedGradeOnly, Pageable pageable) {
         // Trim and normalize search term
         String normalizedSearchTerm = (searchTerm != null && !searchTerm.trim().isEmpty())
                 ? searchTerm.trim()
@@ -212,7 +215,7 @@ public class EmployeeService {
 
         Page<EmpMaster> employees = empMasterRepository.searchEmployees(normalizedSearchTerm, departmentId,
                 designationId, branchId, divisionId, categoryId, gender, status,
-                countryId, stateId, districtId, accommodationId, shiftId, unassignedSalaryOnly, assignedSalaryOnly, pageable);
+                countryId, stateId, districtId, accommodationId, shiftId, unassignedSalaryOnly, assignedSalaryOnly, unassignedGradeOnly, pageable);
 
         if (employees.isEmpty()) {
             return employees.map(emp -> buildEmployeeSummary(emp, null));
@@ -425,6 +428,14 @@ public class EmployeeService {
 
         if (basicInfo.getReligionId() != null) {
             employee.setReligionLookup(getLookupByCategory(basicInfo.getReligionId(), "RELIGION", "religion"));
+        }
+
+        // Handle Recommendation
+        if (basicInfo.getRecommendationId() != null) {
+            employee.setRecommendationId(basicInfo.getRecommendationId());
+        } else if (basicInfo.getRecommendationId() == null && basicInfo.getRecommendation() == null) {
+            // Allow clearing the recommendation
+            employee.setRecommendationId(null);
         }
 
         handleEmployeeRoles(employee, basicInfo.getRoleIds());
@@ -1086,7 +1097,7 @@ public class EmployeeService {
                 .status(employee.getStatus())
                 .firstName(fName)
                 .lastName(lName)
-                .photo(employee.getPhoto())
+                .photo(fileStorageService.toPresignedUrl(employee.getPhoto()))
                 .gender(employee.getGender())
                 .dob(employee.getDob())
                 .maritalStatus(employee.getMaritalStatus())
@@ -1105,6 +1116,12 @@ public class EmployeeService {
         if (employee.getNationality() != null) {
             response.setNationality(employee.getNationality().getLookupValue());
             response.setNationalityId(employee.getNationality().getLookupId());
+        }
+
+        if (employee.getRecommendationId() != null) {
+            response.setRecommendationId(employee.getRecommendationId());
+            recommendationRepository.findById(employee.getRecommendationId())
+                .ifPresent(rec -> response.setRecommendation(rec.getName()));
         }
         if (employee.getMotherTongue() != null) {
             response.setMotherTongue(employee.getMotherTongue().getLookupValue());
@@ -1180,7 +1197,7 @@ public class EmployeeService {
                 .status(employee.getStatus())
                 .gender(employee.getGender())
                 .dob(employee.getDob())
-                .photo(employee.getPhoto());
+                .photo(fileStorageService.toPresignedUrl(employee.getPhoto()));
 
         if (employee.getJobDetail() != null) {
             builder.dateOfJoining(employee.getJobDetail().getDateOfJoining());
@@ -1238,8 +1255,8 @@ public class EmployeeService {
         ViewEmployeeResponse.EmployeeBasicView basic = ViewEmployeeResponse.EmployeeBasicView.builder()
                 .employeeNo(employee.getEmpNo())
                 .status(employee.getStatus())
-                .employeePhotoId(employee.getPhoto())
-                .familyPhoto(employee.getFamilyPhoto())
+                .employeePhotoId(fileStorageService.toPresignedUrl(employee.getPhoto()))
+                .familyPhoto(fileStorageService.toPresignedUrl(employee.getFamilyPhoto()))
                 .firstName(employee.getFirstName())
                 .middleName(employee.getMiddleName())
                 .lastName(employee.getLastName())
@@ -1251,7 +1268,12 @@ public class EmployeeService {
                 .genderId(null) // Not stored in entity as ID
                 .maritalStatusId(null) // Not stored in entity as ID
                 .nationalityId(employee.getNationality() != null ? employee.getNationality().getLookupId() : null)
+                .recommendationId(employee.getRecommendationId())
+                .recommendation(employee.getRecommendationId() != null ? 
+                    recommendationRepository.findById(employee.getRecommendationId()).map(com.jeevantech.payroll.entity.master.MasterRecommendation::getName).orElse(null) : null)
                 .motherTongueId(employee.getMotherTongue() != null ? employee.getMotherTongue().getLookupId() : null)
+                .religionId(employee.getReligionLookup() != null ? employee.getReligionLookup().getLookupId() : null)
+                .religion(employee.getReligionLookup() != null ? employee.getReligionLookup().getLookupValue() : null)
                 .isUser(employee.getUserId() != null)
                 .userId(employee.getUserId())
                 .roleIds(employeeRoleIds)
@@ -1263,7 +1285,7 @@ public class EmployeeService {
                     .ifPresent(l -> basic.setGenderId(l.getLookupId()));
         }
         if (employee.getMaritalStatus() != null) {
-            lookupRepository.findByCategoryCodeAndLookupValue("MARITAL", employee.getMaritalStatus())
+            lookupRepository.findByCategoryCodeAndLookupValue("MARITAL_STATUS", employee.getMaritalStatus())
                     .ifPresent(l -> basic.setMaritalStatusId(l.getLookupId()));
         }
 
@@ -1430,10 +1452,13 @@ public class EmployeeService {
                     .uanNo(bd.getUanNo())
                     .esi(Boolean.TRUE.equals(bd.getIsEsi()) ? "Yes" : "No")
                     .esiNo(bd.getEsiNo())
+                    .uhIdNo(bd.getUhIdNo())
                     .voluntaryPfPercent(bd.getVolPfPct() != null ? bd.getVolPfPct().doubleValue() : null)
                     .travel(Boolean.TRUE.equals(bd.getIsTravel()) ? "Yes" : "No")
                     .food(Boolean.TRUE.equals(bd.getIsFood()) ? "Yes" : "No")
                     .residence(Boolean.TRUE.equals(bd.getIsResidence()) ? "Yes" : "No")
+                    .epfForm2Doc(fileStorageService.toPresignedUrl(bd.getEpfForm2Doc()))
+                    .esicPehchanDoc(fileStorageService.toPresignedUrl(bd.getEsicPehchanDoc()))
                     .build();
         }
 

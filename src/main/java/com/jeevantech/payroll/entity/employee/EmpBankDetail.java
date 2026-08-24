@@ -59,5 +59,5 @@ public class EmpBankDetail extends BaseAuditEntity {
     private Boolean isPrimary = false;
 
     @Column(name = "passbook_image", columnDefinition = "TEXT")
-private String passbookImage; // GCS URL
+    private String passbookImage; // GCS URL
 }

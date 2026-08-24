@@ -1,0 +1,50 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- ══════════ IDENTITY CARD ══════════ -->
+  <div class="page">
+    <div class="center b" style="font-size:12pt; margin-bottom:8mm;">IDENTITY CARD</div>
+
+    <div style="width:105mm; margin:0 auto; border:1pt solid #000; border-radius:2mm; overflow:hidden;">
+      <div style="background:#3a3a3a; height:4mm;"></div>
+      <div style="padding:5mm 6mm;">
+        <div class="center b" style="font-size:10.5pt;" th:text="${data.company.name}"></div>
+        <div class="center" style="font-size:7pt;" th:if="${data.company.isoLine != null}" th:text="${data.company.isoLine}"></div>
+        <div class="center" style="font-size:7pt;" th:text="${data.company.address}"></div>
+        <div class="center" style="font-size:7pt;" th:if="${data.company.phone != null}">Tel: <span th:text="${data.company.phone}"></span></div>
+        <div class="center b u" style="font-size:9.5pt; margin:2.5mm 0 3mm;">IDENTITY CARD</div>
+
+        <div style="display:flex; gap:5mm;">
+          <div style="flex:0 0 22mm; height:27mm; border:.7pt solid #666; background:#f2f2f2; overflow:hidden;
+                      display:flex; align-items:center; justify-content:center; font-size:6.5pt; color:#666; text-align:center;">
+            <img th:if="${data.employee.photoDataUri != null}" th:src="${data.employee.photoDataUri}" alt="" style="max-width:100%; max-height:100%; object-fit:contain;"/>
+            <span th:if="${data.employee.photoDataUri == null}">Employee<br/>Photo</span>
+          </div>
+          <div style="flex:1; font-size:8pt; line-height:1.75;">
+            <div class="b" style="font-size:9.5pt; margin-bottom:1mm;" th:text="${data.employee.name}"></div>
+            <div>EMP.No &nbsp;: <span class="b" th:text="${data.employee.empNo}"></span></div>
+            <div>D.O.J &nbsp;&nbsp;&nbsp;&nbsp;: <span class="b" th:text="${data.job.dateOfJoining != null ? #temporals.format(data.job.dateOfJoining, 'dd-MM-yyyy') : ''}"></span></div>
+            <div>D.O.B &nbsp;&nbsp;&nbsp;: <span class="b" th:text="${data.employee.dob != null ? #temporals.format(data.employee.dob, 'dd-MM-yyyy') : ''}"></span></div>
+          </div>
+        </div>
+
+        <div style="font-size:8pt; line-height:1.8; margin-top:3mm;">
+          <div>DESIGNATION &nbsp;: <span class="b" th:text="${data.job.designation}"></span></div>
+          <div>BLOOD GROUP &nbsp;&nbsp;: <span class="b" th:text="${data.fitness.bloodGroup}"></span></div>
+          <div style="margin-top:1.5mm;">PERMANENT ADDRESS:</div>
+          <div class="b" style="font-size:7.5pt; line-height:1.5;" th:text="${data.address.permanent}"></div>
+          <div style="margin-top:1mm;">MOBILE NO : <span class="b" th:text="${data.contact.mobile}"></span></div>
+        </div>
+
+        <div class="right" style="margin-top:5mm; font-size:7.5pt;">
+          <div style="border-top:.7pt solid #000; width:34mm; margin-left:auto; padding-top:.8mm;">Managing Director</div>
+        </div>
+      </div>
+      <div style="background:#3a3a3a; color:#fff; font-size:7pt; padding:1mm 6mm;">
+        Valid till he / she <span style="border-bottom:.5pt solid #fff; display:inline-block; min-width:26mm;"></span>
+      </div>
+    </div>
+
+    <div class="pageno"></div>
+  </div>
+
+</th:block>

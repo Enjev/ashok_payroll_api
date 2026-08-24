@@ -36,7 +36,7 @@ public class EntityController {
     // ===== Entity Management =====
 
     @GetMapping("/entities")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all entities", description = "Retrieve all entities")
     public ResponseEntity<ApiResponse<List<EntityResponse>>> getAllEntities() {
         List<EntityResponse> entities = entityService.getAllEntities();
@@ -44,7 +44,7 @@ public class EntityController {
     }
 
     @GetMapping("/entities/{entityId}")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get entity by ID", description = "Retrieve a specific entity by ID")
     public ResponseEntity<ApiResponse<EntityResponse>> getEntityById(
             @Parameter(description = "Entity ID") @PathVariable Integer entityId) {
@@ -53,7 +53,7 @@ public class EntityController {
     }
 
     @PostMapping("/entities")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:CREATE')")
     @Operation(summary = "Create entity", description = "Create a new entity")
     public ResponseEntity<ApiResponse<EntityResponse>> createEntity(
             @Valid @RequestBody EntityRequest request) {
@@ -63,7 +63,7 @@ public class EntityController {
     }
 
     @PutMapping("/entities/{entityId}")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:UPDATE')")
     @Operation(summary = "Update entity", description = "Update an existing entity")
     public ResponseEntity<ApiResponse<EntityResponse>> updateEntity(
             @Parameter(description = "Entity ID") @PathVariable Integer entityId,
@@ -74,7 +74,7 @@ public class EntityController {
     }
 
     @DeleteMapping("/entities/{entityId}")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:DELETE')")
     @Operation(summary = "Delete entity", description = "Delete an entity")
     public ResponseEntity<ApiResponse<Void>> deleteEntity(
             @Parameter(description = "Entity ID") @PathVariable Integer entityId) {
@@ -83,7 +83,7 @@ public class EntityController {
     }
 
     @GetMapping("/entities/search")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Entities", description = "Search entities with pagination")
     public ResponseEntity<ApiResponse<Map<String, Object>>> searchEntities(
             @Parameter(description = "Search term for entity code or name") @RequestParam(required = false) String searchTerm,
@@ -113,7 +113,7 @@ public class EntityController {
     // ===== Operation Management =====
 
     @GetMapping("/operations")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all operations", description = "Retrieve all operations")
     public ResponseEntity<ApiResponse<List<OperationResponse>>> getAllOperations() {
         List<OperationResponse> operations = entityService.getAllOperations();
@@ -121,7 +121,7 @@ public class EntityController {
     }
 
     @GetMapping("/operations/{operationId}")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get operation by ID", description = "Retrieve a specific operation by ID")
     public ResponseEntity<ApiResponse<OperationResponse>> getOperationById(
             @Parameter(description = "Operation ID") @PathVariable Integer operationId) {
@@ -130,7 +130,7 @@ public class EntityController {
     }
 
     @PostMapping("/operations")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:CREATE')")
     @Operation(summary = "Create operation", description = "Create a new operation")
     public ResponseEntity<ApiResponse<OperationResponse>> createOperation(
             @Valid @RequestBody OperationRequest request) {
@@ -140,7 +140,7 @@ public class EntityController {
     }
 
     @PutMapping("/operations/{operationId}")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:UPDATE')")
     @Operation(summary = "Update operation", description = "Update an existing operation")
     public ResponseEntity<ApiResponse<OperationResponse>> updateOperation(
             @Parameter(description = "Operation ID") @PathVariable Integer operationId,
@@ -151,7 +151,7 @@ public class EntityController {
     }
 
     @DeleteMapping("/operations/{operationId}")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:DELETE')")
     @Operation(summary = "Delete operation", description = "Delete an operation")
     public ResponseEntity<ApiResponse<Void>> deleteOperation(
             @Parameter(description = "Operation ID") @PathVariable Integer operationId) {
@@ -160,7 +160,7 @@ public class EntityController {
     }
 
     @GetMapping("/operations/search")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Operations", description = "Search operations with pagination")
     public ResponseEntity<ApiResponse<Map<String, Object>>> searchOperations(
             @Parameter(description = "Search term for operation name") @RequestParam(required = false) String searchTerm,
@@ -190,7 +190,7 @@ public class EntityController {
     // ===== Entity-Operation Management =====
 
     @GetMapping("/entity-operations")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all entity-operations", description = "Retrieve all entity-operation mappings")
     public ResponseEntity<ApiResponse<List<EntityOperationResponse>>> getAllEntityOperations() {
         List<EntityOperationResponse> result = entityService.getAllEntityOperations();
@@ -198,7 +198,7 @@ public class EntityController {
     }
 
     @GetMapping("/entity-operations/{id}")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get entity-operation by ID", description = "Retrieve a specific entity-operation mapping by ID")
     public ResponseEntity<ApiResponse<EntityOperationResponse>> getEntityOperationById(
             @Parameter(description = "EntityOperation ID") @PathVariable Integer id) {
@@ -207,7 +207,7 @@ public class EntityController {
     }
 
     @PostMapping("/entity-operations")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:CREATE')")
     @Operation(summary = "Create entity-operation", description = "Create a new entity-operation mapping")
     public ResponseEntity<ApiResponse<EntityOperationResponse>> createEntityOperation(
             @Valid @RequestBody EntityOperationRequest request) {
@@ -217,7 +217,7 @@ public class EntityController {
     }
 
     @PutMapping("/entity-operations/{id}")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:UPDATE')")
     @Operation(summary = "Update entity-operation", description = "Update an existing entity-operation mapping")
     public ResponseEntity<ApiResponse<EntityOperationResponse>> updateEntityOperation(
             @Parameter(description = "EntityOperation ID") @PathVariable Integer id,
@@ -228,7 +228,7 @@ public class EntityController {
     }
 
     @DeleteMapping("/entity-operations/{id}")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:DELETE')")
     @Operation(summary = "Delete entity-operation", description = "Delete an entity-operation mapping")
     public ResponseEntity<ApiResponse<Void>> deleteEntityOperation(
             @Parameter(description = "EntityOperation ID") @PathVariable Integer id) {
@@ -237,7 +237,7 @@ public class EntityController {
     }
 
     @GetMapping("/entity-operations/search")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Entity Operations", description = "Search entity-operation mappings with pagination")
     public ResponseEntity<ApiResponse<Map<String, Object>>> searchEntityOperations(
             @Parameter(description = "Search term for entity or operation name") @RequestParam(required = false) String searchTerm,

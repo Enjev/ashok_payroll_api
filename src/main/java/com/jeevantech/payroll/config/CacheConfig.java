@@ -32,6 +32,7 @@ public class CacheConfig {
     public static final String CACHE_GEO_TREE = "geoTree";
     public static final String CACHE_EDU_TREE = "eduTree";
     public static final String CACHE_BANK_BRANCH = "bankBranch";
+    public static final String CACHE_SESSION_VERSIONS = "session-versions";
 
     @Bean
     public CacheManager cacheManager() {
@@ -46,7 +47,8 @@ public class CacheConfig {
                 CACHE_HOLIDAYS,
                 CACHE_GEO_TREE,
                 CACHE_EDU_TREE,
-                CACHE_BANK_BRANCH
+                CACHE_BANK_BRANCH,
+                CACHE_SESSION_VERSIONS
         );
         
         cacheManager.setCaffeine(Caffeine.newBuilder()

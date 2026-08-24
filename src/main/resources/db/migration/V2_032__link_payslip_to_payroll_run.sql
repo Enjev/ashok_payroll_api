@@ -8,9 +8,14 @@ ALTER TABLE emp_payslip
     ADD COLUMN IF NOT EXISTS payroll_run_id BIGINT;
 
 -- Add FK constraint to payroll_run
-ALTER TABLE emp_payslip
-    ADD CONSTRAINT fk_payslip_payroll_run
-        FOREIGN KEY (payroll_run_id) REFERENCES payroll_run(id) ON DELETE SET NULL;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_payslip_payroll_run') THEN
+        ALTER TABLE emp_payslip
+            ADD CONSTRAINT fk_payslip_payroll_run
+                FOREIGN KEY (payroll_run_id) REFERENCES payroll_run(id) ON DELETE SET NULL;
+    END IF;
+END $$;
 
 -- Index for fast lookup by run (used by revertRun)
 CREATE INDEX IF NOT EXISTS idx_payslip_payroll_run_id

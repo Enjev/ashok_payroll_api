@@ -18,6 +18,7 @@ import com.jeevantech.payroll.repository.employee.EmpContactDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.security.JwtTokenProvider;
 import com.jeevantech.payroll.security.UserPrincipal;
+import com.jeevantech.payroll.service.storage.FileStorageService;
 import com.jeevantech.payroll.util.PasswordValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +31,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
@@ -45,12 +47,15 @@ public class AuthService {
         private final EmpMasterRepository empMasterRepository;
         private final EmpContactDetailRepository contactDetailRepository;
         private final com.jeevantech.payroll.repository.auth.PasswordResetTokenRepository passwordResetTokenRepository;
+        private final com.jeevantech.payroll.repository.auth.AuthOtpTokenRepository authOtpTokenRepository;
         private final AuthenticationManager authenticationManager;
         private final PasswordEncoder passwordEncoder;
         private final JwtTokenProvider tokenProvider;
         private final PasswordValidator passwordValidator;
         private final com.jeevantech.payroll.security.CustomUserDetailsService userDetailsService;
         private final EmailService emailService;
+        private final com.jeevantech.payroll.security.SessionVersionCacheService sessionVersionCache;
+        private final FileStorageService fileStorageService;
 
         @Value("${app.jwt.expiration-ms}")
         private long jwtExpirationMs;
@@ -61,6 +66,53 @@ public class AuthService {
         @Value("${app.security.password-reset.expiry-minutes:15}")
         private int passwordResetExpiryMinutes;
 
+        @Value("${app.security.session.idle-timeout-minutes:30}")
+        private int sessionIdleTimeoutMinutes;
+
+        /**
+         * Environment-level kill switch for the login OTP step, on top of the per-user
+         * {@code is_2fa_enabled} flag. Defaults to enabled so an unset value can never
+         * silently weaken authentication — it has to be turned off deliberately, per
+         * environment, which is what staging does while OTP email delivery is unresolved.
+         */
+        @Value("${app.security.two-factor.enabled:true}")
+        private boolean twoFactorEnabled;
+
+        /**
+         * States the effective two-factor setting at startup. A security control that can be
+         * switched off by an environment variable should never be something you have to read
+         * the deployment config to discover — if it is off, the log says so on every boot.
+         */
+        @jakarta.annotation.PostConstruct
+        void logTwoFactorSetting() {
+                if (twoFactorEnabled) {
+                        log.info("Login OTP step is ENABLED (accounts with is_2fa_enabled will be challenged)");
+                } else {
+                        log.warn("Login OTP step is DISABLED for this environment "
+                                        + "(app.security.two-factor.enabled=false) — passwords alone grant access, "
+                                        + "even for accounts whose is_2fa_enabled flag is set");
+                }
+        }
+
+        /**
+         * Whether a login name can be used as a delivery address for the OTP. Deliberately a
+         * shape check and nothing more — this only decides where to send a code the account
+         * holder already proved they own by supplying the correct password, so the cost of
+         * being slightly permissive is a bounced email, not a disclosure.
+         */
+        private boolean looksLikeEmailAddress(String username) {
+                if (username == null) {
+                        return false;
+                }
+                String trimmed = username.trim();
+                int at = trimmed.indexOf('@');
+                return at > 0
+                                && at == trimmed.lastIndexOf('@')
+                                && trimmed.indexOf('.', at) > at + 1
+                                && !trimmed.endsWith(".")
+                                && !trimmed.contains(" ");
+        }
+
         @Transactional
         public LoginResponse login(LoginRequest request) {
                 log.info("Login attempt for username: {}", request.getUsername());
@@ -69,21 +121,169 @@ public class AuthService {
                                 new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword()));
 
                 SecurityContextHolder.getContext().setAuthentication(authentication);
-
                 UserPrincipal userPrincipal = (UserPrincipal) authentication.getPrincipal();
 
-                // Generate access and refresh tokens
-                String accessToken = tokenProvider.generateToken(authentication);
+                AuthUser user = userRepository.findById(userPrincipal.getUserId())
+                                .orElseThrow(() -> new ResourceNotFoundException("User", "id", userPrincipal.getUserId()));
+
+                // Check OTP Lockout
+                if (user.getOtpLockoutUntil() != null) {
+                        if (LocalDateTime.now().isBefore(user.getOtpLockoutUntil())) {
+                                throw new InvalidCredentialsException("Account is temporarily locked due to too many failed OTP attempts. Please try again later.");
+                        } else {
+                                // Lockout has expired. Reset the fail counter so they get 5 fresh attempts.
+                                user.setFailedOtpAttempts(0);
+                                user.setOtpLockoutUntil(null);
+                        }
+                }
+
+                if (!twoFactorEnabled && Boolean.TRUE.equals(user.getIs2faEnabled())) {
+                        log.warn("Skipping the login OTP step for {}: two-factor is disabled for this "
+                                        + "environment (app.security.two-factor.enabled=false)", user.getUsername());
+                }
+
+                if (twoFactorEnabled && Boolean.TRUE.equals(user.getIs2faEnabled())) {
+                        // Where the code will be sent. Resolved before the OTP is generated so a
+                        // missing address fails cleanly instead of leaving a live OTP behind.
+                        //
+                        // This used to throw ResourceNotFoundException, which the error handler maps
+                        // to a 404 — so an account with 2FA on but no contact email got a bare 404
+                        // from /auth/login *after* its password had been accepted, with nothing to
+                        // indicate the real problem. It locked an admin out of their own system.
+                        String otpEmail = contactDetailRepository
+                                        .findFirstByEmployee_EmpNoOrderByIsPrimaryDesc(user.getEmployee().getEmpNo())
+                                        .map(EmpContactDetail::getEmailId)
+                                        .filter(email -> email != null && !email.isBlank())
+                                        .orElse(null);
+                        // Fall back to the login name when it is itself an email address. Every
+                        // staff account here signs in with one, so refusing to use it and insisting
+                        // on a separate emp_contact_detail row meant accounts with a perfectly good
+                        // address on file could not receive a code at all — which is what locked
+                        // ADMIN001 out.
+                        if (otpEmail == null && looksLikeEmailAddress(user.getUsername())) {
+                                otpEmail = user.getUsername().trim();
+                                log.info("No contact email on record for {}; sending the login OTP to "
+                                                + "the account's own username instead.",
+                                                user.getEmployee().getEmpNo());
+                        }
+                        if (otpEmail == null) {
+                                throw new InvalidCredentialsException(
+                                                "Two-factor authentication is enabled for this account, but there is no "
+                                                + "email address on the employee record to send the code to. Add a "
+                                                + "contact email for " + user.getEmployee().getEmpNo()
+                                                + ", or ask an administrator to disable two-factor for this account.");
+                        }
+
+                        // Generate 6-digit OTP
+                        String otp = String.format("%06d", new java.util.Random().nextInt(999999));
+                        
+                        // Invalidate previous unused OTPs
+                        authOtpTokenRepository.invalidateAllUserTokens(user.getUserId(), LocalDateTime.now());
+
+                        com.jeevantech.payroll.entity.auth.AuthOtpToken otpToken = com.jeevantech.payroll.entity.auth.AuthOtpToken.builder()
+                                .user(user)
+                                .otpCode(otp)
+                                .expiresAt(LocalDateTime.now().plusMinutes(5)) // 5 minutes expiry
+                                .used(false)
+                                .build();
+                        authOtpTokenRepository.save(otpToken);
+
+                        emailService.sendLoginOtpEmail(otpEmail, user.getUsername(), otp, 5);
+
+                        String tempAuthToken = tokenProvider.generatePreAuthToken(user.getUsername(), user.getUserId().longValue());
+
+                        return LoginResponse.builder()
+                                .requires2Fa(true)
+                                .tempAuthToken(tempAuthToken)
+                                .build();
+                }
+
+                return finalizeLogin(userPrincipal, user, authentication);
+        }
+
+        @Transactional
+        public LoginResponse verifyOtp(com.jeevantech.payroll.dto.request.auth.VerifyOtpRequest request) {
+                if (!tokenProvider.validateToken(request.getTempAuthToken()) || !tokenProvider.isPreAuthToken(request.getTempAuthToken())) {
+                        throw new InvalidCredentialsException("Invalid or expired temporary authentication token");
+                }
+
+                Long userId = tokenProvider.getUserIdFromToken(request.getTempAuthToken());
+                AuthUser user = userRepository.findById(Math.toIntExact(userId))
+                                .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+
+                if (user.getOtpLockoutUntil() != null) {
+                        if (LocalDateTime.now().isBefore(user.getOtpLockoutUntil())) {
+                                throw new InvalidCredentialsException("Account is temporarily locked due to too many failed OTP attempts. Please try again later.");
+                        } else {
+                                // Lockout has expired. Reset the fail counter.
+                                user.setFailedOtpAttempts(0);
+                                user.setOtpLockoutUntil(null);
+                        }
+                }
+
+                com.jeevantech.payroll.entity.auth.AuthOtpToken otpToken = authOtpTokenRepository
+                                .findTopByUserUserIdAndUsedFalseOrderByCreatedAtDesc(user.getUserId())
+                                .orElseThrow(() -> new InvalidCredentialsException("No active OTP found. Please login again."));
+
+                if (otpToken.isExpired() || !otpToken.getOtpCode().equals(request.getOtpCode())) {
+                        user.setFailedOtpAttempts(user.getFailedOtpAttempts() + 1);
+                        if (user.getFailedOtpAttempts() >= 5) {
+                                user.setOtpLockoutUntil(LocalDateTime.now().plusHours(12));
+                                userRepository.save(user);
+                                throw new InvalidCredentialsException("Account locked for 12 hours due to 5 consecutive failed OTP attempts.");
+                        }
+                        userRepository.save(user);
+                        throw new InvalidCredentialsException("Invalid or expired OTP");
+                }
+
+                // OTP is valid
+                otpToken.setUsed(true);
+                otpToken.setUsedAt(LocalDateTime.now());
+                authOtpTokenRepository.save(otpToken);
+
+                user.setFailedOtpAttempts(0);
+                user.setOtpLockoutUntil(null);
+                // We don't save 'user' here to avoid a double-save, because finalizeLogin will save it.
+
+                UserPrincipal userPrincipal = (UserPrincipal) userDetailsService.loadUserByUsername(user.getUsername());
+                Authentication authentication = new UsernamePasswordAuthenticationToken(userPrincipal, null, userPrincipal.getAuthorities());
+                SecurityContextHolder.getContext().setAuthentication(authentication);
+
+                return finalizeLogin(userPrincipal, user, authentication);
+        }
+
+        private LoginResponse finalizeLogin(UserPrincipal userPrincipal, AuthUser user, Authentication authentication) {
+                // ── Strict Single Active Session Check ────────────────────────
+                if (Boolean.TRUE.equals(user.getIsLoggedIn()) && user.getLastActiveAt() != null) {
+                        long minutesIdle = Duration.between(user.getLastActiveAt(), LocalDateTime.now()).toMinutes();
+                        if (minutesIdle < sessionIdleTimeoutMinutes) {
+                                log.info("Active session overwritten for {}: previous session was idle for {} mins. Incrementing session version to invalidate old token.", user.getUsername(), minutesIdle);
+                        }
+                }
+                
+                int newSessionVersion = (user.getSessionVersion() != null ? user.getSessionVersion() : 0) + 1;
+                user.setSessionVersion(newSessionVersion);
+                user.setLastLoginAt(LocalDateTime.now());
+                user.setLastActiveAt(LocalDateTime.now());
+                user.setIsLoggedIn(true);
+                userRepository.save(user);
+
+                // Evict the stale cache entry so the next filter validation
+                // immediately reads the new version from DB.
+                sessionVersionCache.evictForUser(userPrincipal.getUserId());
+                // ──────────────────────────────────────────────────────────────
+
+                // Generate access and refresh tokens — both carry the new version
+                String accessToken = tokenProvider.generateAccessToken(
+                                userPrincipal.getUsername(),
+                                userPrincipal.getUserId().longValue(),
+                                userPrincipal.getEmpNo(),
+                                authentication,
+                                newSessionVersion);
                 String refreshToken = tokenProvider.generateRefreshToken(
                                 userPrincipal.getUsername(),
-                                userPrincipal.getUserId().longValue());
-
-                // Update last login time
-                AuthUser user = userRepository.findById(userPrincipal.getUserId())
-                                .orElseThrow(() -> new ResourceNotFoundException("User", "id",
-                                                userPrincipal.getUserId()));
-                user.setLastLoginAt(LocalDateTime.now());
-                userRepository.save(user);
+                                userPrincipal.getUserId().longValue(),
+                                newSessionVersion);
 
                 // Get roles
                 List<String> roles = authentication.getAuthorities().stream()
@@ -96,6 +296,9 @@ public class AuthService {
                                 .userId(userPrincipal.getUserId())
                                 .username(userPrincipal.getUsername())
                                 .empNo(userPrincipal.getEmpNo())
+                                .employeePhotoId(user.getEmployee() != null
+                                                ? fileStorageService.toPresignedUrl(user.getEmployee().getPhoto())
+                                                : null)
                                 .roles(roles)
                                 .build();
 
@@ -103,11 +306,22 @@ public class AuthService {
                                 .accessToken(accessToken)
                                 .refreshToken(refreshToken)
                                 .tokenType("Bearer")
+                                .requires2Fa(false)
                                 .expiresIn(tokenProvider.getAccessTokenExpirationMs() / 1000) // Convert to seconds
-                                .refreshExpiresIn(tokenProvider.getRefreshTokenExpirationMs() / 1000) // Convert to
-                                                                                                      // seconds
+                                .refreshExpiresIn(tokenProvider.getRefreshTokenExpirationMs() / 1000)
                                 .user(userInfo)
                                 .build();
+        }
+
+        @Transactional
+        public void logout(Integer userId) {
+                AuthUser user = userRepository.findById(userId)
+                                .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+                
+                user.setIsLoggedIn(false);
+                userRepository.save(user);
+                
+                log.info("User {} explicitly logged out. Session freed.", user.getUsername());
         }
 
         @Transactional
@@ -124,7 +338,7 @@ public class AuthService {
                 }
 
                 // Validate email matches employee
-                EmpContactDetail contact = contactDetailRepository.findByEmployee_EmpNo(request.getEmpNo())
+                EmpContactDetail contact = contactDetailRepository.findFirstByEmployee_EmpNoOrderByIsPrimaryDesc(request.getEmpNo())
                                 .orElseThrow(() -> new ResourceNotFoundException(
                                                 "Contact details not found for employee: " + request.getEmpNo()));
 
@@ -196,18 +410,28 @@ public class AuthService {
         }
 
         @Transactional
-        public void forgotPassword(String email) {
-                log.info("Password reset requested for email: {}", email);
+        public void forgotPassword(String identifier) {
+                log.info("Password reset requested for identifier: {}", identifier);
 
-                // Find user by email through primary contact details first, fallback to any contact with that email
-                EmpContactDetail contact = contactDetailRepository.findFirstByEmailIdAndIsPrimaryTrue(email)
-                                .or(() -> contactDetailRepository.findFirstByEmailId(email))
-                                .orElseThrow(() -> new ResourceNotFoundException(
-                                                "No account found with email: " + email));
+                AuthUser user = userRepository.findByUsername(identifier).orElse(null);
+                EmpContactDetail contact = null;
 
-                AuthUser user = userRepository.findByEmployee_EmpNo(contact.getEmployee().getEmpNo())
-                                .orElseThrow(() -> new ResourceNotFoundException(
-                                                "User account not found for this email"));
+                if (user != null && user.getEmployee() != null) {
+                        contact = contactDetailRepository.findFirstByEmployee_EmpNoOrderByIsPrimaryDesc(user.getEmployee().getEmpNo()).orElse(null);
+                }
+
+                if (user == null || contact == null) {
+                        contact = contactDetailRepository.findFirstByEmailIdAndIsPrimaryTrue(identifier)
+                                        .or(() -> contactDetailRepository.findFirstByEmailId(identifier))
+                                        .orElseThrow(() -> new ResourceNotFoundException(
+                                                        "No account found with identifier: " + identifier));
+
+                        user = userRepository.findByEmployee_EmpNo(contact.getEmployee().getEmpNo())
+                                        .orElseThrow(() -> new ResourceNotFoundException(
+                                                        "User account not found for this email"));
+                }
+
+                String targetEmail = (contact != null && contact.getEmailId() != null) ? contact.getEmailId() : identifier;
 
                 // Invalidate all previous reset tokens for this user
                 passwordResetTokenRepository.invalidateAllUserTokens(user.getUserId());
@@ -220,7 +444,7 @@ public class AuthService {
                         com.jeevantech.payroll.entity.auth.PasswordResetToken.builder()
                                 .token(token)
                                 .user(user)
-                                .email(email)
+                                .email(targetEmail)
                                 .expiresAt(LocalDateTime.now().plusMinutes(passwordResetExpiryMinutes))
                                 .used(false)
                                 .build();
@@ -228,7 +452,7 @@ public class AuthService {
                 passwordResetTokenRepository.save(resetToken);
 
                 // Send email with reset link
-                emailService.sendPasswordResetEmail(email, user.getUsername(), token);
+                emailService.sendPasswordResetEmail(targetEmail, user.getUsername(), token);
 
                 log.info("Password reset token created and email sent for user: {}", user.getUsername());
         }
@@ -321,7 +545,7 @@ public class AuthService {
         public com.jeevantech.payroll.dto.response.auth.TokenRefreshResponse refreshToken(String refreshToken) {
                 log.info("Token refresh attempt");
 
-                // Validate refresh token
+                // Validate refresh token signature and expiry
                 if (!tokenProvider.validateToken(refreshToken) || !tokenProvider.validateRefreshToken(refreshToken)) {
                         throw new InvalidCredentialsException("Invalid or expired refresh token");
                 }
@@ -329,6 +553,18 @@ public class AuthService {
                 // Extract user information from refresh token
                 String username = tokenProvider.getUsernameFromToken(refreshToken);
                 Long userId = tokenProvider.getUserIdFromToken(refreshToken);
+
+                // ── Session Version Check on Refresh ──────────────────────────
+                // Reject the refresh if the version in the token no longer matches
+                // the DB version (i.e. user logged in on another device since this token was issued)
+                Integer tokenVersion = tokenProvider.getSessionVersionFromToken(refreshToken);
+                Integer dbVersion = userRepository.findSessionVersionByUserId(Math.toIntExact(userId)).orElse(null);
+
+                if (tokenVersion == null || !tokenVersion.equals(dbVersion)) {
+                        log.warn("Refresh token rejected due to session version mismatch for userId={}", userId);
+                        throw new InvalidCredentialsException("SESSION_INVALIDATED");
+                }
+                // ──────────────────────────────────────────────────────────────
 
                 // Load user details
                 AuthUser user = userRepository.findByUsername(username)
@@ -347,9 +583,14 @@ public class AuthService {
                                 null,
                                 userPrincipal.getAuthorities());
 
-                // Generate new tokens
-                String newAccessToken = tokenProvider.generateToken(authentication);
-                String newRefreshToken = tokenProvider.generateRefreshToken(username, userId);
+                // Issue new tokens carrying the same (still-valid) session version
+                String newAccessToken = tokenProvider.generateAccessToken(
+                                userPrincipal.getUsername(),
+                                userPrincipal.getUserId().longValue(),
+                                userPrincipal.getEmpNo(),
+                                authentication,
+                                dbVersion);
+                String newRefreshToken = tokenProvider.generateRefreshToken(username, userId, dbVersion);
 
                 return com.jeevantech.payroll.dto.response.auth.TokenRefreshResponse.builder()
                                 .accessToken(newAccessToken)
@@ -404,6 +645,9 @@ public class AuthService {
                                 .empNo(user.getEmployee().getEmpNo())
                                 .username(user.getUsername())
                                 .isActive(user.getIsActive())
+                                .employeePhotoId(user.getEmployee() != null
+                                                ? fileStorageService.toPresignedUrl(user.getEmployee().getPhoto())
+                                                : null)
                                 .lastLoginAt(user.getLastLoginAt())
                                 .forcePwChange(user.getForcePwChange())
                                 .roles(roles)

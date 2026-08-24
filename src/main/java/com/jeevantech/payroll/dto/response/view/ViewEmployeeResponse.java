@@ -49,6 +49,10 @@ public class ViewEmployeeResponse {
         private Integer maritalStatusId;
         private Integer nationalityId;
         private Integer motherTongueId;
+        private Integer recommendationId;
+        private Integer religionId;
+        private String recommendation;
+        private String religion;
 
         // User account information
         private Boolean isUser;
@@ -168,10 +172,16 @@ public class ViewEmployeeResponse {
         private String uanNo;
         private String esi;
         private String esiNo;
+        private String uhIdNo;
         private Double voluntaryPfPercent;
         private String travel;
         private String food;
         private String residence;
+
+        /** Presigned URL of the uploaded EPF Form 2 (Revised) PDF, or null. Relevant when pf = "Yes". */
+        private String epfForm2Doc;
+        /** Presigned URL of the uploaded ESIC e-Pehchan card PDF, or null. Relevant when esi = "Yes". */
+        private String esicPehchanDoc;
     }
 
     @Data

@@ -72,7 +72,8 @@ public class EmployeeJobService {
         }
         boolean salaryLocked = false;
         try {
-            salaryLocked = salaryAssignmentRepository.existsByEmployee_EmpNoAndEffectiveToIsNull(employee.getEmpNo());
+            salaryLocked = salaryAssignmentRepository.existsByEmployee_EmpNoAndStatusInAndEffectiveToIsNull(
+                    employee.getEmpNo(), java.util.Arrays.asList("ACTIVE", "PENDING_APPROVAL"));
         } catch (Exception e) {
             log.warn("Could not check salary assignment lock for emp {}: {} — defaulting to unlocked", employee.getEmpNo(), e.getMessage());
         }
@@ -124,6 +125,10 @@ public class EmployeeJobService {
         if (dto.getBranchId() != null) {
             MasterBranch branch = branchRepository.findById(dto.getBranchId())
                     .orElseThrow(() -> new ResourceNotFoundException("Branch", "id", dto.getBranchId()));
+            job.setBranch(branch);
+        } else if (dto.getBranch() != null) {
+            MasterBranch branch = branchRepository.findByBranchNameIgnoreCase(dto.getBranch())
+                    .orElseThrow(() -> new ResourceNotFoundException("Branch", "name", dto.getBranch()));
             job.setBranch(branch);
         }
 

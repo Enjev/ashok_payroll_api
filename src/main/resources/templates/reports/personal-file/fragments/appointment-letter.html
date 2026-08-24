@@ -1,0 +1,94 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- ══════════ APPOINTMENT LETTER p1 · clauses 1-10 ══════════ -->
+  <div class="page">
+    <div class="company" th:text="${data.company?.name}"></div>
+    <div class="center b u sans" style="font-size:11pt;">(Appointment Letter)</div>
+    <div th:class="${trClass} + ' doc-title-ta'" th:text="${labels.get('appointment.01')}"></div>
+
+    <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+      <div class="addr-to">
+        <div th:class="${trClass}" th:text="${labels.get('appointment.02')}"></div>
+        <div class="b" style="margin:2mm 0 1mm;" th:text="${data.employee?.name}"></div>
+        <div style="font-size:9pt; max-width:95mm;" th:text="${data.address?.permanent}"></div>
+      </div>
+      <div class="right" style="font-size:10.5pt;">
+        <div th:class="${trClass}" th:text="${labels.get('appointment.03')}"></div>
+        <div class="b" th:text="${data.job?.dateOfJoining != null ? #temporals.format(data.job.dateOfJoining, 'dd/MM/yyyy') : ''}"></div>
+      </div>
+    </div>
+
+    <p th:class="${trClass} + ' body indent'">
+      <span th:text="${labels.get('appointment.04')}"></span>
+      <span class="b" style="font-family:'Times New Roman',serif;" th:text="${data.job?.designation}"></span>
+      <span th:text="${labels.get('appointment.05')}"></span>
+    </p>
+    <p th:class="${trClass} + ' body indent'" th:text="${labels.get('appointment.06')}"></p>
+
+    <ol th:class="${trClass} + ' clauses'">
+      <li><span th:text="${labels.get('appointment.07')}"></span>
+        <table class="shift-table" style="margin-top:1.5mm;">
+          <tr><td style="width:10mm;">I</td><td th:text="${labels.get('appointment.08')}"></td></tr>
+          <tr><td>II</td><td th:text="${labels.get('appointment.09')}"></td></tr>
+          <tr><td>III</td><td th:text="${labels.get('appointment.10')}"></td></tr>
+          <tr><td style="font-family:'Times New Roman',serif; padding-right:3mm;">General</td><td th:text="${labels.get('appointment.11')}"></td></tr>
+        </table></li>
+      <li th:text="${labels.get('appointment.12')}"></li>
+      <li th:text="${labels.get('appointment.13')}"></li>
+      <li th:with="monthlyWage=${data.job != null and data.job.salaryCategory != null and #strings.containsIgnoreCase(data.job.salaryCategory, 'month')}">
+        <span th:text="${labels.get('appointment.14')}"></span>
+        <span class="b u" th:unless="${monthlyWage}" th:text="${labels.get('appointment.15')}"></span>
+        <s style="opacity:.55;" th:if="${monthlyWage}" th:text="${labels.get('appointment.15')}"></s>
+        /
+        <s style="opacity:.55;" th:unless="${monthlyWage}" th:text="${labels.get('appointment.16')}"></s>
+        <span class="b u" th:if="${monthlyWage}" th:text="${labels.get('appointment.16')}"></span>
+        <span th:text="${labels.get('appointment.17')}"></span><span class="b" style="font-family:'Times New Roman',serif;" th:text="${data.job?.wages != null ? #numbers.formatDecimal(data.job.wages, 1, 0) + '/-' : ''}"></span>
+        <!-- The digits above and the words here are meant to cross-check each other, the
+             way a cheque states an amount twice — a blank gap defeated that. Falls back to
+             the old ruled blank only when there is no wage on file to spell out. -->
+        <span style="white-space:nowrap;">(&nbsp;<span class="b" th:if="${!#strings.isEmpty(wagesInWords)}" th:text="${wagesInWords}"></span><span class="fill w80" th:if="${#strings.isEmpty(wagesInWords)}"></span>&nbsp;)</span>
+        <span class="xs" style="opacity:.6;" th:text="${labels.get('appointment.18')}"></span></li>
+      <li><span th:text="${labels.get('appointment.19')}"></span> <span class="u" th:text="${labels.get('appointment.20')}"></span> <span th:text="${labels.get('appointment.21')}"></span></li>
+      <li th:text="${labels.get('appointment.22')}"></li>
+      <li th:text="${labels.get('appointment.23')}"></li>
+      <li th:text="${labels.get('appointment.24')}"></li>
+      <li th:text="${labels.get('appointment.25')}"></li>
+      <li th:text="${labels.get('appointment.26')}"></li>
+    </ol>
+
+    <div class="pageno"></div>
+  </div>
+
+  <!-- ══════════ APPOINTMENT LETTER p2 · clauses 11-16 + acknowledgement ══════════ -->
+  <div class="page">
+    <ol th:class="${trClass} + ' clauses'" start="11">
+      <li th:text="${labels.get('appointment.27')}"></li>
+      <li th:text="${labels.get('appointment.28')}"></li>
+      <li th:text="${labels.get('appointment.29')}"></li>
+      <li th:text="${labels.get('appointment.31')}"></li>
+      <li th:text="${labels.get('appointment.32')}"></li>
+      <li th:text="${labels.get('appointment.33')}"></li>
+    </ol>
+
+    <p th:class="${trClass} + ' body'" style="margin-top:10mm;" th:text="${labels.get('appointment.34')}"></p>
+    <p th:class="${trClass} + ' body'" th:text="${labels.get('appointment.35')}"></p>
+
+    <div class="sign-row" style="margin-top:24mm;">
+      <div class="sign-box">
+        <div class="sign-line"></div>
+        <div th:class="${trClass}" th:text="${labels.get('appointment.36')}"></div>
+      </div>
+      <div class="sign-box right">
+        <div class="b" style="font-size:9.5pt;" th:if="${data.company?.name != null}" th:text="${'For ' + data.company.name + ','}"></div>
+        <div class="sign-line" style="margin-top:12mm;"></div>
+        <div class="b" th:if="${data.company?.signatoryName != null}" th:text="${data.company.signatoryName}"></div>
+        <div class="small" th:if="${data.company?.signatoryDesignation != null}" th:text="${data.company.signatoryDesignation}"></div>
+        <div class="b">Authorised Signatory.</div>
+        <div th:class="${trClass}" th:text="${labels.get('appointment.37')}"></div>
+      </div>
+    </div>
+
+    <div class="pageno"></div>
+  </div>
+
+</th:block>

@@ -7,6 +7,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "emp_attend_monthly_summary",
@@ -28,6 +29,10 @@ public class EmpAttendMonthlySummary extends BaseAuditEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "monthly_summary_id")
     private Long monthlySummaryId;
+
+    @Version
+    @Column(name = "version")
+    private Long version;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "emp_no", nullable = false)
@@ -85,4 +90,18 @@ public class EmpAttendMonthlySummary extends BaseAuditEntity {
     @Column(name = "status", nullable = false, length = 20)
     @Builder.Default
     private String status = "DRAFT";
+
+    /**
+     * Username of the HR/admin who finalized this monthly summary.
+     * Populated by {@code MonthlyAttendanceConsolidationService.finalizeForEmployee()}.
+     */
+    @Column(name = "finalized_by", length = 100)
+    private String finalizedBy;
+
+    /**
+     * Timestamp at which this monthly summary was finalized.
+     * Once set, the payroll engine treats this record as immutable for the pay period.
+     */
+    @Column(name = "finalized_at")
+    private LocalDateTime finalizedAt;
 }

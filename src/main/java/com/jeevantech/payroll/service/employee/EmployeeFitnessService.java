@@ -55,14 +55,16 @@ public class EmployeeFitnessService {
         if (dto.getWeight() != null) {
             fitness.setWeight(dto.getWeight());
         }
+        if (dto.getIdMark1() != null) {
+            fitness.setIdMark1(dto.getIdMark1());
+        }
+        if (dto.getIdMark2() != null) {
+            fitness.setIdMark2(dto.getIdMark2());
+        }
+
         boolean isDraft = employee.getStatus() == null || employee.getStatus().equals("DRAFT");
         if (isDraft) {
-            if (dto.getIdMark1() != null) {
-                fitness.setIdMark1(dto.getIdMark1());
-            }
-            if (dto.getIdMark2() != null) {
-                fitness.setIdMark2(dto.getIdMark2());
-            }
+            // Keep empty block or other draft-only logic if any
         }
         if (dto.getPhysicalChallenge() != null) {
             fitness.setPhysicalChallenge(dto.getPhysicalChallenge());

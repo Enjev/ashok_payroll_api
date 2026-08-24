@@ -36,13 +36,37 @@ public class JwtTokenProvider {
 
     public String generateToken(Authentication authentication) {
         UserPrincipal userPrincipal = (UserPrincipal) authentication.getPrincipal();
-        return generateAccessToken(userPrincipal.getUsername(), 
-                                   userPrincipal.getUserId().longValue(), 
-                                   userPrincipal.getEmpNo(), 
-                                   authentication);
+        return generateAccessToken(userPrincipal.getUsername(),
+                                   userPrincipal.getUserId().longValue(),
+                                   userPrincipal.getEmpNo(),
+                                   authentication,
+                                   userPrincipal.getSessionVersion());
     }
 
-    public String generateAccessToken(String username, Long userId, String empNo, Authentication authentication) {
+    public String generatePreAuthToken(String username, Long userId) {
+        Date now = new Date();
+        Date expiryDate = new Date(now.getTime() + 5 * 60 * 1000); // 5 minutes validity
+
+        return Jwts.builder()
+                .subject(username)
+                .claim("userId", userId)
+                .claim("type", "pre_auth")
+                .issuedAt(now)
+                .expiration(expiryDate)
+                .signWith(key)
+                .compact();
+    }
+
+    public boolean isPreAuthToken(String token) {
+        try {
+            Claims claims = getClaimsFromToken(token);
+            return "pre_auth".equals(claims.get("type", String.class));
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    public String generateAccessToken(String username, Long userId, String empNo, Authentication authentication, Integer sessionVersion) {
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + jwtExpirationMs);
 
@@ -56,13 +80,14 @@ public class JwtTokenProvider {
                 .claim("empNo", empNo)
                 .claim("authorities", authorities)
                 .claim("type", "access")
+                .claim("sessionVersion", sessionVersion)   // ← session version embedded
                 .issuedAt(now)
                 .expiration(expiryDate)
                 .signWith(key)
                 .compact();
     }
 
-    public String generateRefreshToken(String username, Long userId) {
+    public String generateRefreshToken(String username, Long userId, Integer sessionVersion) {
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + refreshExpirationMs);
 
@@ -70,6 +95,7 @@ public class JwtTokenProvider {
                 .subject(username)
                 .claim("userId", userId)
                 .claim("type", "refresh")
+                .claim("sessionVersion", sessionVersion)   // ← validate version on refresh too
                 .issuedAt(now)
                 .expiration(expiryDate)
                 .signWith(key)
@@ -94,6 +120,16 @@ public class JwtTokenProvider {
     public String getTokenType(String token) {
         Claims claims = getClaimsFromToken(token);
         return claims.get("type", String.class);
+    }
+
+    /**
+     * Extracts the sessionVersion claim from an access or refresh token.
+     * Returns null if the claim is absent (e.g. tokens issued before this feature was deployed).
+     * A null value is treated as a version mismatch by the filter → forces re-login.
+     */
+    public Integer getSessionVersionFromToken(String token) {
+        Claims claims = getClaimsFromToken(token);
+        return claims.get("sessionVersion", Integer.class);
     }
 
     private Claims getClaimsFromToken(String token) {

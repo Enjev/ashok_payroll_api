@@ -60,4 +60,11 @@ public class JobRun extends BaseAuditEntity {
 
     @Column(name = "remarks", columnDefinition = "TEXT")
     private String remarks;
+
+    /**
+     * Object key of the artifact this run produced — the zip of generated PDFs, for a
+     * bulk report export. Null for job types that produce no downloadable result.
+     */
+    @Column(name = "result_storage_key", length = 500)
+    private String resultStorageKey;
 }

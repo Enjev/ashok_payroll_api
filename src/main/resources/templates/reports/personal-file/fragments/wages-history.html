@@ -1,0 +1,79 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- ══════════ WAGES HISTORY · running ledger, 12 rows ══════════ -->
+  <div class="page">
+    <div class="company" th:text="${data.company?.name}"></div>
+    <div class="center" style="font-size:10.5pt; margin-bottom:6mm;"
+         th:text="${data.company?.address != null ? data.company.address : 'NAMAKKAL - 637 013.'}"></div>
+
+    <table style="font-size:10.5pt; margin-bottom:5mm;">
+      <tr>
+        <td th:class="${trClass}" style="width:42mm; padding:1.6mm 0;" th:text="${labels.get('application.03')}"></td>
+        <td style="width:5mm;">:</td>
+        <td class="b" th:text="${data.employee?.name}"></td>
+      </tr>
+      <tr>
+        <td th:class="${trClass}" style="padding:1.6mm 0;" th:text="${labels.get('wages.01')}"></td>
+        <td>:</td>
+        <td class="b" th:text="${data.job?.division}"></td>
+      </tr>
+      <tr>
+        <td th:class="${trClass}" style="padding:1.6mm 0;" th:text="${labels.get('wages.02')}"></td>
+        <td>:</td>
+        <td class="b" th:text="${data.job?.dateOfJoining != null ? #temporals.format(data.job.dateOfJoining, 'dd/MM/yyyy') : ''}"></td>
+      </tr>
+    </table>
+
+    <div class="center b u" style="font-size:12pt; letter-spacing:.08em;">WAGES HISTORY</div>
+    <div th:class="${trClass} + ' center b u'" style="font-size:11pt; margin-bottom:4mm;" th:text="${labels.get('wages.03')}"></div>
+
+    <table class="grid">
+      <thead><tr>
+        <th style="width:22mm;">Date<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('application.19')}"></span></th>
+        <th>Basic<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('wages.04')}"></span></th>
+        <th>DA<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('wages.05')}"></span></th>
+        <!-- Widest heading in the row, so it gets an explicit width taken off the two
+             signature columns; at the default share of the table "Allowance" does not fit
+             on one line and has to be broken mid-word. -->
+        <th style="width:26mm;">Other Allowance<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('wages.06')}"></span></th>
+        <th>Total<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('wages.07')}"></span></th>
+        <th style="width:16mm;">PF<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('wages.08')}"></span></th>
+        <th style="width:18mm;">ESI<br/><span th:class="${trClass} + ' small'" th:text="${labels.get('wages.09')}"></span></th>
+        <th style="width:21mm;">Employee sign</th><th style="width:21mm;">Manager sign</th>
+      </tr></thead>
+      <tbody>
+        <!-- salary revisions held in the system, oldest first (already sorted).
+             Two decimals, not whole rupees: the components are percentages of a daily
+             wage and land on paise (35% of 450 is 157.50). Rounded to rupees the row
+             printed 158 + 135 + 158 against a total of 450 — three columns that visibly
+             fail to add up, on a sheet an employee signs. -->
+        <tr th:each="row : ${data.wageRows}">
+          <td class="center" th:text="${row.effectiveDate != null ? #temporals.format(row.effectiveDate, 'dd/MM/yyyy') : ''}"></td>
+          <td class="center" th:text="${row.basic != null ? #numbers.formatDecimal(row.basic, 1, 2) : ''}"></td>
+          <td class="center" th:text="${row.da != null ? #numbers.formatDecimal(row.da, 1, 2) : ''}"></td>
+          <td class="center" th:text="${row.otherAllowance != null ? #numbers.formatDecimal(row.otherAllowance, 1, 2) : ''}"></td>
+          <td class="center b" th:text="${row.total != null ? #numbers.formatDecimal(row.total, 1, 2) : ''}"></td>
+          <td class="center" th:text="${row.pfPct != null ? row.pfPct.stripTrailingZeros().toPlainString() + '%' : ''}"></td>
+          <td class="center" th:text="${row.esiPct != null ? row.esiPct.stripTrailingZeros().toPlainString() + '%' : ''}"></td>
+          <td></td><td></td>
+        </tr>
+        <!-- ruled rows HR continues by hand, padding the sheet out to 12 rows -->
+        <th:block th:if="${data.wageRows == null or data.wageRows.size() &lt; 12}">
+          <tr class="rowh" th:each="i : ${#numbers.sequence(1, 12 - (data.wageRows != null ? data.wageRows.size() : 0))}">
+            <td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+          </tr>
+        </th:block>
+      </tbody>
+    </table>
+
+    <div style="font-size:8pt; margin-top:2.5mm; line-height:1.4;">
+      <span class="b">Note:</span> Printed rows are the salary revisions held in the system
+      (<span class="b" th:text="${data.wageRows != null ? data.wageRows.size() : 0}"></span> record(s) found). Earlier revisions predating the system are to be
+      entered by hand on the ruled rows above — this sheet is a running ledger and is not a complete
+      wage history unless every revision was recorded in the system.
+    </div>
+
+    <div class="pageno"></div>
+  </div>
+
+</th:block>
