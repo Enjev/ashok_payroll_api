@@ -112,6 +112,15 @@ public class EmployeeService {
     }
 
     @Transactional
+    public void unlockEmployeeOtp(String empNo) {
+        log.info("Admin unlocking OTP for employee: {}", empNo);
+        AuthUser user = authUserRepository.findByEmployee_EmpNo(empNo)
+                .orElseThrow(() -> new ResourceNotFoundException("User", "empNo", empNo));
+
+        userManagementService.unlockOtp(user.getUserId());
+    }
+
+    @Transactional
     public EmployeeResponse createOrUpdateEmployee(CreateEmployeeRequest request, boolean isExplicitUpdate) {
         log.info("Creating/Updating employee: {}, isExplicitUpdate={}", request.getEmpNo(), isExplicitUpdate);
 
@@ -1254,6 +1263,7 @@ public class EmployeeService {
 
         ViewEmployeeResponse.EmployeeBasicView basic = ViewEmployeeResponse.EmployeeBasicView.builder()
                 .employeeNo(employee.getEmpNo())
+                .empName(employee.getEmpName())
                 .status(employee.getStatus())
                 .employeePhotoId(fileStorageService.toPresignedUrl(employee.getPhoto()))
                 .familyPhoto(fileStorageService.toPresignedUrl(employee.getFamilyPhoto()))
@@ -1548,6 +1558,18 @@ public class EmployeeService {
                     .collect(Collectors.toList());
         }
 
+        java.math.BigDecimal gradeSalary = null;
+        String gradeAssigned = null;
+        java.util.Optional<com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment> activeGradeOpt =
+                workGradeAssignmentRepository.findTopByEmployee_EmpNoAndStatusOrderByEffectiveDateDesc(employee.getEmpNo(), "ACTIVE");
+        if (activeGradeOpt.isPresent()) {
+            com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment grade = activeGradeOpt.get();
+            gradeSalary = grade.getTotalSalary();
+            if (grade.getWorkGrade() != null) {
+                gradeAssigned = grade.getWorkGrade().getGrade();
+            }
+        }
+
         return ViewEmployeeResponse.builder()
                 .employee(basic)
                 .employeeFitness(fitness)
@@ -1559,6 +1581,8 @@ public class EmployeeService {
                 .employeeIdProof(idProof)
                 .employeeBankAcc(bankAcc)
                 .employeeFamilyData(family)
+                .gradeSalary(gradeSalary)
+                .gradeAssigned(gradeAssigned)
                 .build();
     }
 

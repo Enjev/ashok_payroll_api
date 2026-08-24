@@ -124,4 +124,13 @@ public class UserManagementController {
         List<PermissionResponse> permissions = userManagementService.getUserPermissions(userId);
         return ResponseEntity.ok(ApiResponse.success(permissions));
     }
+
+    @PostMapping("/users/{userId}/unlock-otp")
+    @PreAuthorize("hasAuthority('MANAGE_USERS')")
+    @Operation(summary = "Unlock user OTP lockout (Admin)", description = "Clear OTP lockout and reset failed attempt count for a user")
+    public ResponseEntity<ApiResponse<Void>> unlockOtp(
+            @Parameter(description = "User ID") @PathVariable Integer userId) {
+        userManagementService.unlockOtp(userId);
+        return ResponseEntity.ok(ApiResponse.success("User OTP lockout cleared successfully", null));
+    }
 }

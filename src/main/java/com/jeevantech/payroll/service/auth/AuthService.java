@@ -252,6 +252,65 @@ public class AuthService {
                 return finalizeLogin(userPrincipal, user, authentication);
         }
 
+        @Transactional
+        public LoginResponse resendOtp(com.jeevantech.payroll.dto.request.auth.ResendOtpRequest request) {
+                if (!tokenProvider.validateToken(request.getTempAuthToken()) || !tokenProvider.isPreAuthToken(request.getTempAuthToken())) {
+                        throw new InvalidCredentialsException("Invalid or expired temporary authentication token");
+                }
+
+                Long userId = tokenProvider.getUserIdFromToken(request.getTempAuthToken());
+                AuthUser user = userRepository.findById(Math.toIntExact(userId))
+                                .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+
+                if (user.getOtpLockoutUntil() != null) {
+                        if (LocalDateTime.now().isBefore(user.getOtpLockoutUntil())) {
+                                throw new InvalidCredentialsException("Account is temporarily locked due to too many failed OTP attempts. Please try again later.");
+                        } else {
+                                user.setFailedOtpAttempts(0);
+                                user.setOtpLockoutUntil(null);
+                        }
+                }
+
+                String otpEmail = contactDetailRepository
+                                .findFirstByEmployee_EmpNoOrderByIsPrimaryDesc(user.getEmployee().getEmpNo())
+                                .map(EmpContactDetail::getEmailId)
+                                .filter(email -> email != null && !email.isBlank())
+                                .orElse(null);
+
+                if (otpEmail == null && looksLikeEmailAddress(user.getUsername())) {
+                        otpEmail = user.getUsername().trim();
+                }
+
+                if (otpEmail == null) {
+                        throw new InvalidCredentialsException(
+                                        "Two-factor authentication is enabled for this account, but there is no "
+                                        + "email address on the employee record to send the code to.");
+                }
+
+                // Invalidate previous unused OTPs
+                authOtpTokenRepository.invalidateAllUserTokens(user.getUserId(), LocalDateTime.now());
+
+                // Generate new 6-digit OTP
+                String otp = String.format("%06d", new java.util.Random().nextInt(999999));
+
+                com.jeevantech.payroll.entity.auth.AuthOtpToken otpToken = com.jeevantech.payroll.entity.auth.AuthOtpToken.builder()
+                        .user(user)
+                        .otpCode(otp)
+                        .expiresAt(LocalDateTime.now().plusMinutes(5)) // 5 minutes validity
+                        .used(false)
+                        .build();
+                authOtpTokenRepository.save(otpToken);
+
+                emailService.sendLoginOtpEmail(otpEmail, user.getUsername(), otp, 5);
+
+                String tempAuthToken = tokenProvider.generatePreAuthToken(user.getUsername(), user.getUserId().longValue());
+
+                return LoginResponse.builder()
+                        .requires2Fa(true)
+                        .tempAuthToken(tempAuthToken)
+                        .build();
+        }
+
         private LoginResponse finalizeLogin(UserPrincipal userPrincipal, AuthUser user, Authentication authentication) {
                 // ── Strict Single Active Session Check ────────────────────────
                 if (Boolean.TRUE.equals(user.getIsLoggedIn()) && user.getLastActiveAt() != null) {
