@@ -26,8 +26,12 @@ spring:
       mail:
         smtp:
           auth: true
-          starttls:
-            enable: true
+          # The encryption mode is NOT set here. It depends on the port and the two are not
+          # interchangeable: 587 wants STARTTLS (plain connect, then upgrade), 465 wants
+          # implicit SSL (TLS from the first byte). Staging runs on 465 while this file only
+          # ever enabled STARTTLS, so the handshake could never complete and no OTP mail has
+          # ever been delivered. MailConfiguration derives it from the port at startup, which
+          # cannot drift the way two independent settings can.
           connectiontimeout: 5000
           timeout: 5000
           writetimeout: 5000
@@ -69,6 +73,13 @@ spring:
 
 # JWT Secret and Storage
 app:
+  mail:
+    # Defaults to the SMTP account itself. The previous default was a gmail.com address
+    # while staging authenticates against Zoho, and a provider will not relay mail for a
+    # sender it does not own — so every send would have been rejected on the From address
+    # even once the port and password were right. Override only with an address the SMTP
+    # account is actually allowed to send as.
+    from: ${APP_MAIL_FROM:${SPRING_MAIL_USERNAME:}}
   jwt:
     secret: ${APP_JWT_SECRET:}
     expiration-ms: 86400000

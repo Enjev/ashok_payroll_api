@@ -65,6 +65,11 @@ public class FileUploadController {
     }
 
     @PostMapping("/refresh-url")
+    // Any authenticated caller, deliberately not a narrower authority: every screen that
+    // shows a stored image or document may need to re-sign it, including an employee
+    // viewing their own record. What matters is that it is no longer anonymous — this
+    // endpoint hands back a working download link for whatever key it is given.
+    @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Refresh a presigned asset URL",
             description = "Given an object key or a previously issued URL (including one that has expired), " +
                     "returns a fresh presigned URL. Call this from the UI when an idle session causes a " +

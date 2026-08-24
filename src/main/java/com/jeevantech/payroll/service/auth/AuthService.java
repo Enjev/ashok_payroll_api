@@ -94,6 +94,25 @@ public class AuthService {
                 }
         }
 
+        /**
+         * Whether a login name can be used as a delivery address for the OTP. Deliberately a
+         * shape check and nothing more — this only decides where to send a code the account
+         * holder already proved they own by supplying the correct password, so the cost of
+         * being slightly permissive is a bounced email, not a disclosure.
+         */
+        private boolean looksLikeEmailAddress(String username) {
+                if (username == null) {
+                        return false;
+                }
+                String trimmed = username.trim();
+                int at = trimmed.indexOf('@');
+                return at > 0
+                                && at == trimmed.lastIndexOf('@')
+                                && trimmed.indexOf('.', at) > at + 1
+                                && !trimmed.endsWith(".")
+                                && !trimmed.contains(" ");
+        }
+
         @Transactional
         public LoginResponse login(LoginRequest request) {
                 log.info("Login attempt for username: {}", request.getUsername());
@@ -136,6 +155,17 @@ public class AuthService {
                                         .map(EmpContactDetail::getEmailId)
                                         .filter(email -> email != null && !email.isBlank())
                                         .orElse(null);
+                        // Fall back to the login name when it is itself an email address. Every
+                        // staff account here signs in with one, so refusing to use it and insisting
+                        // on a separate emp_contact_detail row meant accounts with a perfectly good
+                        // address on file could not receive a code at all — which is what locked
+                        // ADMIN001 out.
+                        if (otpEmail == null && looksLikeEmailAddress(user.getUsername())) {
+                                otpEmail = user.getUsername().trim();
+                                log.info("No contact email on record for {}; sending the login OTP to "
+                                                + "the account's own username instead.",
+                                                user.getEmployee().getEmpNo());
+                        }
                         if (otpEmail == null) {
                                 throw new InvalidCredentialsException(
                                                 "Two-factor authentication is enabled for this account, but there is no "
