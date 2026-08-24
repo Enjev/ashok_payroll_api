@@ -43,7 +43,10 @@
         <s style="opacity:.55;" th:unless="${monthlyWage}" th:text="${labels.get('appointment.16')}"></s>
         <span class="b u" th:if="${monthlyWage}" th:text="${labels.get('appointment.16')}"></span>
         <span th:text="${labels.get('appointment.17')}"></span><span class="b" style="font-family:'Times New Roman',serif;" th:text="${data.job?.wages != null ? #numbers.formatDecimal(data.job.wages, 1, 0) + '/-' : ''}"></span>
-        <span style="white-space:nowrap;">( <span class="fill w80"></span> )</span>
+        <!-- The digits above and the words here are meant to cross-check each other, the
+             way a cheque states an amount twice — a blank gap defeated that. Falls back to
+             the old ruled blank only when there is no wage on file to spell out. -->
+        <span style="white-space:nowrap;">(&nbsp;<span class="b" th:if="${!#strings.isEmpty(wagesInWords)}" th:text="${wagesInWords}"></span><span class="fill w80" th:if="${#strings.isEmpty(wagesInWords)}"></span>&nbsp;)</span>
         <span class="xs" style="opacity:.6;" th:text="${labels.get('appointment.18')}"></span></li>
       <li><span th:text="${labels.get('appointment.19')}"></span> <span class="u" th:text="${labels.get('appointment.20')}"></span> <span th:text="${labels.get('appointment.21')}"></span></li>
       <li th:text="${labels.get('appointment.22')}"></li>

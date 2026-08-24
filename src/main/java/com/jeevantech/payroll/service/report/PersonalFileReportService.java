@@ -16,6 +16,7 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -226,7 +227,17 @@ public class PersonalFileReportService {
         context.setVariable("data", data);
         context.setVariable("labels", personalFileLabels.forLang(lang));
         context.setVariable("trClass", "hi".equals(lang) ? "hi" : "ta");
+        // Computed here rather than on PersonalFileReportData.Job itself: the words belong
+        // in the pack's second language, and that's a property of this render call (lang),
+        // not of the employee's data, which the same Job record could in principle be
+        // asked to render into either language.
+        context.setVariable("wagesInWords", wagesInWords(data, lang));
         return templateEngine.process(TEMPLATE_NAME, context);
+    }
+
+    private String wagesInWords(PersonalFileReportData data, String lang) {
+        BigDecimal wages = data.job() != null ? data.job().wages() : null;
+        return wages != null ? RupeesInWords.forAmount(wages, lang) : "";
     }
 
     /**
