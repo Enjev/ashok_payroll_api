@@ -21,7 +21,7 @@ public class EmpMachineAssignmentController {
 
 
     @GetMapping("/unassigned")
-    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_ALL', 'EMPLOYEE:VIEW_ALL')")
     public ResponseEntity<?> getUnassignedEmployees(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) Integer branchId,
@@ -39,7 +39,7 @@ public class EmpMachineAssignmentController {
     }
 
     @GetMapping("/pending-performance")
-    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_ALL', 'EMPLOYEE:VIEW_ALL')")
     public ResponseEntity<List<MachineAssignmentResponse>> getPendingPerformanceAssignments(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) Integer branchId,
@@ -53,7 +53,7 @@ public class EmpMachineAssignmentController {
     }
 
     @GetMapping("/completed")
-    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_ALL', 'EMPLOYEE:VIEW_ALL')")
     public ResponseEntity<List<MachineAssignmentResponse>> getCompletedAssignments(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) Integer branchId,
@@ -67,7 +67,7 @@ public class EmpMachineAssignmentController {
     }
 
     @GetMapping("/completed/range")
-    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_ALL', 'EMPLOYEE:VIEW_ALL')")
     public ResponseEntity<List<MachineAssignmentResponse>> getCompletedAssignmentsByRange(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
@@ -79,14 +79,14 @@ public class EmpMachineAssignmentController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('ATTENDANCE:CREATE')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'EMPLOYEE:UPDATE')")
     public ResponseEntity<Void> assignMachine(@RequestBody MachineAssignmentRequest request) {
         service.assignMachine(request);
         return ResponseEntity.ok().build();
     }
 
     @PutMapping("/{id}/performance")
-    @PreAuthorize("hasAuthority('ATTENDANCE:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'EMPLOYEE:UPDATE')")
     public ResponseEntity<Void> updatePerformance(
             @PathVariable Long id,
             @RequestBody MachineAssignmentRequest request) {
@@ -95,14 +95,14 @@ public class EmpMachineAssignmentController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('ATTENDANCE:DELETE')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'EMPLOYEE:UPDATE')")
     public ResponseEntity<Void> deleteAssignment(@PathVariable Long id) {
         service.deleteAssignment(id);
         return ResponseEntity.ok().build();
     }
 
     @GetMapping("/available-machines")
-    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_ALL', 'EMPLOYEE:VIEW_ALL')")
     public ResponseEntity<List<com.jeevantech.payroll.entity.master.MasterMachine>> getAvailableMachines(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) Integer shiftId) {
