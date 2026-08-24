@@ -112,6 +112,15 @@ public class EmployeeService {
     }
 
     @Transactional
+    public void unlockEmployeeOtp(String empNo) {
+        log.info("Admin unlocking OTP for employee: {}", empNo);
+        AuthUser user = authUserRepository.findByEmployee_EmpNo(empNo)
+                .orElseThrow(() -> new ResourceNotFoundException("User", "empNo", empNo));
+
+        userManagementService.unlockOtp(user.getUserId());
+    }
+
+    @Transactional
     public EmployeeResponse createOrUpdateEmployee(CreateEmployeeRequest request, boolean isExplicitUpdate) {
         log.info("Creating/Updating employee: {}, isExplicitUpdate={}", request.getEmpNo(), isExplicitUpdate);
 

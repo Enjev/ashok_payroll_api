@@ -36,6 +36,7 @@ public class UserManagementService {
     private final AuthUserRepository userRepository;
     private final AuthRoleRepository roleRepository;
     private final EmpMasterRepository empMasterRepository;
+    private final com.jeevantech.payroll.repository.auth.AuthOtpTokenRepository authOtpTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final PasswordValidator passwordValidator;
 
@@ -202,6 +203,24 @@ public class UserManagementService {
         return permissionResponses;
     }
 
+    @Transactional
+    public void unlockOtp(Integer userId) {
+        log.info("Admin unlocking OTP lockout for user ID: {}", userId);
+
+        AuthUser user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+
+        user.setFailedOtpAttempts(0);
+        user.setOtpLockoutUntil(null);
+        userRepository.save(user);
+
+        if (authOtpTokenRepository != null) {
+            authOtpTokenRepository.invalidateAllUserTokens(userId, LocalDateTime.now());
+        }
+
+        log.info("OTP lockout successfully cleared for user: {} (userId: {})", user.getUsername(), userId);
+    }
+
     private UserResponse mapToUserResponse(AuthUser user) {
         List<String> roles = user.getRoles().stream()
                 .map(AuthRole::getRoleCode)
@@ -209,12 +228,15 @@ public class UserManagementService {
 
         return UserResponse.builder()
                 .userId(user.getUserId())
-                .empNo(user.getEmployee().getEmpNo())
+                .empNo(user.getEmployee() != null ? user.getEmployee().getEmpNo() : null)
                 .username(user.getUsername())
                 .isActive(user.getIsActive())
                 .canLogin(user.getCanLogin())
                 .lastLoginAt(user.getLastLoginAt())
                 .forcePwChange(user.getForcePwChange())
+                .is2faEnabled(user.getIs2faEnabled())
+                .otpLockoutUntil(user.getOtpLockoutUntil())
+                .failedOtpAttempts(user.getFailedOtpAttempts())
                 .roles(roles)
                 .build();
     }
