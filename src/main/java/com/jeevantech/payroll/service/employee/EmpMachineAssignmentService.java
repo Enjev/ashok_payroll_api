@@ -39,6 +39,7 @@ public class EmpMachineAssignmentService {
         List<EmpMachineAssignment> assigned = repository.findActiveAssignmentsForDate(date);
         
         Set<String> assignedEmpNos = assigned.stream()
+                .filter(a -> shiftId == null || a.getShiftId() == null || a.getShiftId().equals(shiftId))
                 .map(EmpMachineAssignment::getEmpNo)
                 .collect(Collectors.toSet());
 
