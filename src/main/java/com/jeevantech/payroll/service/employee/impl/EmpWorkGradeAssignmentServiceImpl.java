@@ -45,12 +45,16 @@ public class EmpWorkGradeAssignmentServiceImpl implements EmpWorkGradeAssignment
             entity = existing.get();
             entity.setWorkGrade(workGrade);
             entity.setEffectiveDate(request.getEffectiveDate());
-            entity.setStatus(request.getStatus());
+            entity.setStatus("PENDING_APPROVAL");
             entity.setSkill(request.getSkill());
         } else {
-            entity = mapper.toEntity(request);
-            entity.setEmployee(employee);
-            entity.setWorkGrade(workGrade);
+            entity = EmpWorkGradeAssignment.builder()
+                    .employee(employee)
+                    .workGrade(workGrade)
+                    .effectiveDate(request.getEffectiveDate())
+                    .status("PENDING_APPROVAL")
+                    .skill(request.getSkill())
+                    .build();
         }
 
         applyAdditionalFields(entity, request, workGrade);
@@ -102,14 +106,24 @@ public class EmpWorkGradeAssignmentServiceImpl implements EmpWorkGradeAssignment
     }
 
     @Override
-    public Page<EmpWorkGradeAssignmentResponse> searchAssignments(String searchTerm, Pageable pageable) {
+    public Page<EmpWorkGradeAssignmentResponse> searchAssignments(String searchTerm, String status, Pageable pageable) {
         Page<EmpWorkGradeAssignment> page;
         if (searchTerm != null && !searchTerm.trim().isEmpty()) {
-            page = repository.search(searchTerm, pageable);
+            page = repository.search(searchTerm, status, pageable);
         } else {
-            page = repository.findAll(pageable);
+            page = repository.findAllByStatus(status, pageable);
         }
         return page.map(mapper::toResponse);
+    }
+
+    @Override
+    @Transactional
+    public void bulkUpdateStatus(java.util.List<Long> ids, String status) {
+        java.util.List<EmpWorkGradeAssignment> assignments = repository.findAllById(ids);
+        for (EmpWorkGradeAssignment assignment : assignments) {
+            assignment.setStatus(status);
+        }
+        repository.saveAll(assignments);
     }
 
     private void applyAdditionalFields(EmpWorkGradeAssignment entity, EmpWorkGradeAssignmentRequest request, MasterWorkGrade primaryWorkGrade) {
