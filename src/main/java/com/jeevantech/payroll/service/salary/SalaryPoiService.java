@@ -29,6 +29,14 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+/**
+ * Service managing Proof of Investment (POI) documents.
+ *
+ * NOTE ON CLIENT REQUIREMENTS:
+ * POI submissions and verifications are managed independently for record keeping and audit,
+ * and are NOT wired to the monthly salary calculation engine (SalaryCalculationService / PayrollRunService).
+ * Tax exemptions/rebates are not automatically computed in payroll runs as per client requirements.
+ */
 @Service
 @RequiredArgsConstructor
 public class SalaryPoiService {
