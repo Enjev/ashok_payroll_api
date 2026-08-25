@@ -36,10 +36,14 @@ public class EmpMachineAssignmentService {
 
     public List<MachineAssignmentResponse> getUnassignedEmployees(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
         List<Object[]> results = repository.findPunchedInEmployeesForDate(date);
-        List<EmpMachineAssignment> assigned = repository.findActiveAssignmentsForDate(date);
+        List<EmpMachineAssignment> assigned;
+        if (shiftId != null) {
+            assigned = repository.findActiveAssignmentsForDateAndShift(date, shiftId);
+        } else {
+            assigned = repository.findActiveAssignmentsForDate(date);
+        }
         
         Set<String> assignedEmpNos = assigned.stream()
-                .filter(a -> shiftId == null || a.getShiftId() == null || a.getShiftId().equals(shiftId))
                 .map(EmpMachineAssignment::getEmpNo)
                 .collect(Collectors.toSet());
 
@@ -252,9 +256,14 @@ public class EmpMachineAssignmentService {
         LocalDate assignmentDate = request.getDate() != null ? request.getDate() : LocalDate.now();
 
         if (request.getMachineIds() != null && !request.getMachineIds().isEmpty()) {
-            List<EmpMachineAssignment> existingAssignments = repository.findActiveAssignmentsForDate(assignmentDate);
+            List<EmpMachineAssignment> existingAssignments;
+            if (request.getShiftId() != null) {
+                existingAssignments = repository.findActiveAssignmentsForDateAndShift(assignmentDate, request.getShiftId());
+            } else {
+                existingAssignments = repository.findActiveAssignmentsForDate(assignmentDate);
+            }
+            
             List<Integer> assignedMachineIds = existingAssignments.stream()
-                    .filter(a -> a.getShiftId() != null && a.getShiftId().equals(request.getShiftId()))
                     .filter(a -> a.getMachineIds() != null)
                     .flatMap(a -> a.getMachineIds().stream())
                     .collect(Collectors.toList());
@@ -363,9 +372,8 @@ public class EmpMachineAssignmentService {
             return allMachines;
         }
 
-        List<EmpMachineAssignment> assignments = repository.findActiveAssignmentsForDate(date);
+        List<EmpMachineAssignment> assignments = repository.findActiveAssignmentsForDateAndShift(date, shiftId);
         Set<Integer> assignedMachineIds = assignments.stream()
-                .filter(a -> a.getShiftId() != null && a.getShiftId().equals(shiftId))
                 .filter(a -> a.getMachineIds() != null)
                 .flatMap(a -> a.getMachineIds().stream())
                 .collect(Collectors.toSet());

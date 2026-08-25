@@ -15,6 +15,7 @@ import com.jeevantech.payroll.repository.auth.AuthRoleRepository;
 import com.jeevantech.payroll.repository.auth.AuthUserRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.util.PasswordValidator;
+import com.jeevantech.payroll.security.SessionVersionCacheService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -39,6 +40,7 @@ public class UserManagementService {
     private final com.jeevantech.payroll.repository.auth.AuthOtpTokenRepository authOtpTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final PasswordValidator passwordValidator;
+    private final SessionVersionCacheService sessionVersionCacheService;
 
     @Transactional(readOnly = true)
     public boolean isUsernameAvailable(String username) {
@@ -148,6 +150,8 @@ public class UserManagementService {
         user.setForcePwChange(request.getForcePwChange() != null ? request.getForcePwChange() : true);
 
         userRepository.save(user);
+        userRepository.incrementSessionVersion(userId);
+        sessionVersionCacheService.evictForUser(userId);
         log.info("Password reset successfully by admin for user: {}", userId);
     }
 

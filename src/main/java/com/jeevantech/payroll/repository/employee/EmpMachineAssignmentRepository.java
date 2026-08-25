@@ -18,6 +18,10 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
     List<EmpMachineAssignment> findActiveAssignmentsForDate(@Param("date") LocalDate date);
 
     @EntityGraph(attributePaths = {"machineIds"})
+    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.effectiveFrom <= :date AND (ema.effectiveTo IS NULL OR ema.effectiveTo >= :date) AND ema.shiftId = :shiftId")
+    List<EmpMachineAssignment> findActiveAssignmentsForDateAndShift(@Param("date") LocalDate date, @Param("shiftId") Integer shiftId);
+
+    @EntityGraph(attributePaths = {"machineIds"})
     @Query("SELECT ema FROM EmpMachineAssignment ema WHERE (ema.performance IS NULL OR ema.performance = '')")
     List<EmpMachineAssignment> findAllPendingPerformanceAssignments();
 
