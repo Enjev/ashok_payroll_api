@@ -26,6 +26,8 @@ public class MasterWorkCapacityDto {
 
     private Integer isActive;
     
+    private Integer machineCount;
+    
     private String createdBy;
     private LocalDateTime createdAt;
     private String updatedBy;

@@ -6,6 +6,8 @@ import com.jeevantech.payroll.entity.employee.EmpJobDetail;
 import com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment;
 import com.jeevantech.payroll.repository.employee.EmpMachineAssignmentRepository;
 import com.jeevantech.payroll.repository.employee.EmpWorkGradeAssignmentRepository;
+import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
+import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.stream.Collectors;
+import java.time.LocalTime;
 
 @Service
 @RequiredArgsConstructor
@@ -23,6 +26,7 @@ public class PerformanceDashboardService {
     private final EmpMachineAssignmentRepository assignmentRepository;
     private final EmpWorkGradeAssignmentRepository gradeAssignmentRepository;
     private final com.jeevantech.payroll.repository.master.MasterMachineRepository machineRepository;
+    private final EmpAttendDailySummaryRepository attendSummaryRepository;
 
     @Transactional(readOnly = true)
     public List<MachineAssignmentResponse> getDashboardDataByRange(
@@ -37,16 +41,30 @@ public class PerformanceDashboardService {
                 .distinct()
                 .collect(Collectors.toList());
 
+        if (empNos.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+
         // 3. Fetch active grade assignments for these employees
         List<EmpWorkGradeAssignment> gradeAssignments = gradeAssignmentRepository.findAllByEmployee_EmpNoInAndStatus(empNos, "ACTIVE");
 
-        // 4. Create a map of empNo -> grade string
+        // 4. Create maps for empNo -> grade string, and empNo -> expected machine count
         Map<String, String> empGradeMap = gradeAssignments.stream()
                 .filter(ga -> ga.getWorkGrade() != null)
                 .collect(Collectors.toMap(
                         ga -> ga.getEmployee().getEmpNo(),
                         ga -> ga.getWorkGrade().getGrade(),
                         (existing, replacement) -> existing // In case of duplicates, keep the first one
+                ));
+
+        Map<String, Integer> expectedMachineMap = gradeAssignments.stream()
+                .filter(ga -> ga.getWorkGrade() != null && ga.getWorkGrade().getWorkCapacities() != null)
+                .collect(Collectors.toMap(
+                        ga -> ga.getEmployee().getEmpNo(),
+                        ga -> ga.getWorkGrade().getWorkCapacities().stream()
+                                .mapToInt(cap -> cap.getMachineCount() != null ? cap.getMachineCount() : 0)
+                                .sum(),
+                        (existing, replacement) -> existing
                 ));
 
         // 5. Bulk load Machines
@@ -59,6 +77,16 @@ public class PerformanceDashboardService {
         if (!machineIds.isEmpty()) {
             machineRepository.findAllById(machineIds).forEach(m -> machineMap.put(m.getMachineId(), m.getMachineName()));
         }
+
+        // 5b. Fetch Attendance Daily Summaries for the exact employees and date range
+        List<EmpAttendDailySummary> summaries = attendSummaryRepository.findByEmployeeInAndDateRange(empNos, startDate, endDate);
+        Map<String, LocalTime> attendanceMap = summaries.stream()
+                .filter(s -> s.getFirstInTime() != null)
+                .collect(Collectors.toMap(
+                        s -> s.getEmployee().getEmpNo() + "_" + s.getAttendDate().toString(),
+                        EmpAttendDailySummary::getFirstInTime,
+                        (existing, replacement) -> existing
+                ));
 
         // 6. Map entities to response DTOs and set the explicit grade
         List<MachineAssignmentResponse> responses = assignments.stream()
@@ -73,6 +101,16 @@ public class PerformanceDashboardService {
                                 .collect(Collectors.joining(", "));
                         response.setMachineNo(machineNames);
                     }
+                    
+                    String attendDateStr = assignment.getEffectiveFrom() != null ? assignment.getEffectiveFrom().toString() : "-";
+                    response.setAttendDate(attendDateStr);
+                    
+                    String key = assignment.getEmpNo() + "_" + attendDateStr;
+                    LocalTime punchIn = attendanceMap.get(key);
+                    response.setPunchInTime(punchIn != null ? punchIn.toString() : "-");
+                    
+                    response.setExpectedMachineCount(expectedMachineMap.getOrDefault(assignment.getEmpNo(), 0));
+                    response.setActualMachineCount(assignment.getMachineIds() != null ? assignment.getMachineIds().size() : 0);
                     
                     return response;
                 })

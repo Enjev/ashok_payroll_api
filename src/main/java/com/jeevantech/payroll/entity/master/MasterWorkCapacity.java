@@ -26,4 +26,7 @@ public class MasterWorkCapacity extends BaseAuditEntity {
 
     @Column(name = "is_active", columnDefinition = "integer default 1")
     private Integer isActive;
+
+    @Column(name = "machine_count", columnDefinition = "integer default 0")
+    private Integer machineCount;
 }
