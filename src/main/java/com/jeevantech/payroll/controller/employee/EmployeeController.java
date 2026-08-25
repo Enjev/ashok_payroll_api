@@ -385,15 +385,18 @@ public class EmployeeController {
 
     @PutMapping("/{empNo}/login-access")
     @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
-    @Operation(
-        summary = "Toggle user login access",
-        description = "Enable or disable login access for an employee."
-    )
+    @Operation(summary = "Toggle user login access", description = "Enable or disable login access for an employee.")
     public ResponseEntity<ApiResponse<Void>> toggleUserAccess(
             @Parameter(description = "Employee number") @PathVariable String empNo,
-            @Parameter(description = "Enable access?") @RequestParam boolean enable) {
+            @Parameter(description = "Enable access?") @RequestParam boolean enable,
+            @RequestBody(required = false) java.util.Map<String, String> body) {
 
-        employeeService.updateUserAccess(empNo, enable);
+        String password = null;
+        if (body != null && body.containsKey("password")) {
+            password = body.get("password");
+        }
+
+        employeeService.updateUserAccess(empNo, enable, password);
         String message = enable ? "User access enabled" : "User access disabled";
         return ResponseEntity.ok(ApiResponse.success(message, null));
     }

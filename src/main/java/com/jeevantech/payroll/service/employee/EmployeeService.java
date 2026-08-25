@@ -20,6 +20,8 @@ import com.jeevantech.payroll.service.storage.FileStorageService;
 import com.jeevantech.payroll.dto.request.auth.CreateUserRequest;
 import com.jeevantech.payroll.dto.response.auth.UserResponse;
 import com.jeevantech.payroll.repository.auth.AuthRoleRepository;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import com.jeevantech.payroll.security.SessionVersionCacheService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -79,11 +81,14 @@ public class EmployeeService {
     // Grade assignment — used to populate gradeSalary for Worker category
     private final EmpWorkGradeAssignmentRepository workGradeAssignmentRepository;
 
+    private final PasswordEncoder passwordEncoder;
+    private final SessionVersionCacheService sessionVersionCacheService;
+
     /**
      * Create or update a complete employee record.
      */
     @Transactional
-    public void updateUserAccess(String empNo, boolean enable) {
+    public void updateUserAccess(String empNo, boolean enable, String password) {
         log.info("Updating user access for employee: {}, enable: {}", empNo, enable);
         if (!empMasterRepository.existsByEmpNo(empNo)) {
             throw new EmployeeNotFoundException(empNo, "emp_no");
@@ -91,11 +96,23 @@ public class EmployeeService {
 
         if (enable) {
             // Check if user exists
-            if (authUserRepository.findByEmployee_EmpNo(empNo).isEmpty()) {
+            Optional<AuthUser> existingUserOpt = authUserRepository.findByEmployee_EmpNo(empNo);
+            if (existingUserOpt.isEmpty()) {
                 // Create user
                 EmpMaster employee = empMasterRepository.findById(empNo)
                         .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
-                createUserAccountForEmployee(employee, false, null);
+                createUserAccountForEmployee(employee, false, null, password);
+            } else {
+                AuthUser user = existingUserOpt.get();
+                user.setCanLogin(true);
+                user.setIsActive(true);
+                if (password != null && !password.trim().isEmpty()) {
+                    user.setPasswordHash(passwordEncoder.encode(password));
+                    user.setForcePwChange(true);
+                    authUserRepository.incrementSessionVersion(user.getUserId());
+                    sessionVersionCacheService.evictForUser(user.getUserId());
+                }
+                authUserRepository.save(user);
             }
         } else {
             // Remove user
@@ -165,7 +182,7 @@ public class EmployeeService {
             final String empNo = employee.getEmpNo();
             EmpMaster refreshedEmployee = empMasterRepository.findById(empNo)
                     .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
-            createUserAccountForEmployee(refreshedEmployee, isExplicitUpdate, request.getRoleIds());
+            createUserAccountForEmployee(refreshedEmployee, isExplicitUpdate, request.getRoleIds(), null);
             employee = refreshedEmployee; // Update reference for response building
         }
 
@@ -450,7 +467,7 @@ public class EmployeeService {
         handleEmployeeRoles(employee, basicInfo.getRoleIds());
 
         if (basicInfo.getIsUser() != null) {
-            updateUserAccess(empNo, basicInfo.getIsUser());
+            updateUserAccess(empNo, basicInfo.getIsUser(), null);
         }
 
         if (basicInfo.getPhoto() != null) {
@@ -892,7 +909,7 @@ public class EmployeeService {
      * @param isUpdate Whether this is an update operation
      * @throws IllegalStateException if email ID is not available
      */
-    private void createUserAccountForEmployee(EmpMaster employee, boolean isUpdate, List<Integer> roleIds) {
+    private void createUserAccountForEmployee(EmpMaster employee, boolean isUpdate, List<Integer> roleIds, String password) {
         // Resolve roleIds: prioritize employee.getRoles(), fallback to request roleIds,
         // then default to EMPLOYEE
         List<Integer> resolvedRoleIds = new ArrayList<>();
@@ -960,11 +977,13 @@ public class EmployeeService {
         // Use email as username directly
         String username = emailId;
 
+        String finalPassword = (password != null && !password.trim().isEmpty()) ? password : "Welcome@123";
+
         // Create user request with default password and resolved roles
         CreateUserRequest userRequest = CreateUserRequest.builder()
                 .empNo(employee.getEmpNo())
                 .username(username)
-                .password("Welcome@123") // Default password - user will be forced to change
+                .password(finalPassword) // User will be forced to change
                 .roleIds(resolvedRoleIds.isEmpty() ? null : resolvedRoleIds)
                 .build();
 
