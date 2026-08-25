@@ -33,6 +33,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+/**
+ *
+ * NOTE ON CLIENT REQUIREMENTS:
+ * TDS, Loan repayments (EmpLoan), POI (Proof of Investment), and IT Declarations (EmpItDeclaration)
+ * are NOT wired to the payroll run execution. All salary computations are driven exclusively by
+ * active salary assignments, attendance summaries, OT, rate multipliers, attendance rewards,
+ * benefit norms (PF/ESI), and one-off allowance/deduction entries.
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor

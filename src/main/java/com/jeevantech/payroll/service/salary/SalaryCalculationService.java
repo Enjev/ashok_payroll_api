@@ -44,6 +44,17 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+/**
+ * Core Salary Calculation Engine.
+ *
+ * NOTE ON CLIENT REQUIREMENTS / BUSINESS SCOPE:
+ * As per explicit client requirements, the following modules are intentionally NOT wired
+ * into this salary engine calculation:
+ *  - TDS (Tax Deducted at Source) / Income Tax calculation: Handled externally / deferred.
+ *  - Loan Management (EmpLoan / Repayments / EMI recovery): Managed independently and not auto-deducted in payroll.
+ *  - POI (Proof of Investment): Upload & verification only; not evaluated for tax rebate in salary runs.
+ *  - IT Declaration (Income Tax 80C/80D/HRA): Captured for records; not plugged into salary deduction engine.
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -132,6 +143,10 @@ public class SalaryCalculationService {
             }
         }
         ctx.activeAttendanceRewards = masterAttendanceRewardRepository.findByStatus(1);
+
+        // NOTE (Client Requirements):
+        // TDS, Loan Repayments (EmpLoan), POI (Proof of Investment), and IT Declarations (EmpItDeclaration)
+        // are intentionally NOT loaded or connected to the salary calculation context as per client requirements.
 
         return ctx;
     }
@@ -443,6 +458,11 @@ public class SalaryCalculationService {
         }
         
         BigDecimal totalDeductions = pfEmployee.add(esiEmployee).add(customDeductionTotal);
+
+        // NOTE (Client Requirements):
+        // 1. TDS (Tax Deducted at Source): Not deducted here (defaults to 0.00). Tax calculation is not wired to this salary engine.
+        // 2. Loan Repayments / EMI: Not auto-deducted here. EmpLoan repayments are managed independently.
+        // 3. POI & IT Declarations: Do not adjust tax or deduction components in this engine.
         BigDecimal netSalary = grossSalary.subtract(totalDeductions);
 
         // Round everything at the final step before persisting
@@ -465,7 +485,7 @@ public class SalaryCalculationService {
                 .grossEarnings(grossSalary)
                 .totalDeductions(totalDeductions)
                 .netPay(netSalary)
-                .tdsDeducted(BigDecimal.ZERO)
+                .tdsDeducted(BigDecimal.ZERO) // Per client requirements: TDS is not wired to the salary calculation engine
                 .pfEmployee(pfEmployee)
                 .pfEmployer(pfEmployer)
                 .esiEmployee(esiEmployee)
