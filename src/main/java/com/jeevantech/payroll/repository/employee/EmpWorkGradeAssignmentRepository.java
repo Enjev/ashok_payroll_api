@@ -16,13 +16,15 @@ public interface EmpWorkGradeAssignmentRepository extends JpaRepository<EmpWorkG
 
     @EntityGraph(attributePaths = {"employee", "workGrade", "additionalWorkGrade"})
     @Query("SELECT e FROM EmpWorkGradeAssignment e JOIN e.employee emp WHERE " +
+           "(:status IS NULL OR e.status = :status) AND (" +
            "LOWER(emp.firstName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
            "LOWER(emp.empNo) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
-           "LOWER(e.workGrade.grade) LIKE LOWER(CONCAT('%', :searchTerm, '%'))")
-    Page<EmpWorkGradeAssignment> search(@Param("searchTerm") String searchTerm, Pageable pageable);
+           "LOWER(e.workGrade.grade) LIKE LOWER(CONCAT('%', :searchTerm, '%')))")
+    Page<EmpWorkGradeAssignment> search(@Param("searchTerm") String searchTerm, @Param("status") String status, Pageable pageable);
 
     @EntityGraph(attributePaths = {"employee", "workGrade", "additionalWorkGrade"})
-    Page<EmpWorkGradeAssignment> findAll(Pageable pageable);
+    @Query("SELECT e FROM EmpWorkGradeAssignment e WHERE (:status IS NULL OR e.status = :status)")
+    Page<EmpWorkGradeAssignment> findAllByStatus(@Param("status") String status, Pageable pageable);
 
     @EntityGraph(attributePaths = {"employee", "workGrade", "additionalWorkGrade"})
     Optional<EmpWorkGradeAssignment> findByEmployeeEmpNo(String empNo);

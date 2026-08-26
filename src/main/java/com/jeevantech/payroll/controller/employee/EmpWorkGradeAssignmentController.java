@@ -68,6 +68,7 @@ public class EmpWorkGradeAssignmentController {
     @Operation(summary = "Search grade assignments")
     public ResponseEntity<ApiResponse<PagedResponse<EmpWorkGradeAssignmentResponse>>> searchAssignments(
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(defaultValue = "updatedDateTime") String sortBy,
@@ -75,8 +76,18 @@ public class EmpWorkGradeAssignmentController {
         
         Sort sort = sortDir.equalsIgnoreCase("desc") ? Sort.by(sortBy).descending() : Sort.by(sortBy).ascending();
         Pageable pageable = PageRequest.of(page, size, sort);
-        Page<EmpWorkGradeAssignmentResponse> results = service.searchAssignments(search, pageable);
+        Page<EmpWorkGradeAssignmentResponse> results = service.searchAssignments(search, status, pageable);
         
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(results)));
+    }
+
+    @PutMapping("/bulk-status")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(summary = "Bulk update assignment statuses")
+    public ResponseEntity<ApiResponse<Void>> bulkUpdateStatus(
+            @RequestParam String status,
+            @RequestBody java.util.List<Long> ids) {
+        service.bulkUpdateStatus(ids, status);
+        return ResponseEntity.ok(ApiResponse.success("Assignments updated successfully", null));
     }
 }
