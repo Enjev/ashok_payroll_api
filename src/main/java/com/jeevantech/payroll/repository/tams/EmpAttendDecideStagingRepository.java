@@ -25,6 +25,7 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
            "WHERE d.decision IN ('PENDING', 'EDITED') " +
            "AND d.attendDate BETWEEN :startDate AND :endDate " +
            "AND (:branchId IS NULL OR b.branchId = :branchId) " +
+           "AND (:divisionId IS NULL OR (j IS NOT NULL AND j.division IS NOT NULL AND j.division.lookupId = :divisionId)) " +
            "AND (:departmentId IS NULL OR (j IS NOT NULL AND j.department IS NOT NULL AND j.department.lookupId = :departmentId)) " +
            "AND (:designationId IS NULL OR (j IS NOT NULL AND j.designation IS NOT NULL AND j.designation.lookupId = :designationId)) " +
            "AND (:categoryId IS NULL OR (j IS NOT NULL AND j.category IS NOT NULL AND j.category.lookupId = :categoryId)) " +
@@ -34,6 +35,7 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate,
             @Param("branchId") Integer branchId,
+            @Param("divisionId") Integer divisionId,
             @Param("departmentId") Integer departmentId,
             @Param("designationId") Integer designationId,
             @Param("categoryId") Integer categoryId,
@@ -75,6 +77,7 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
            "LEFT JOIN FETCH d.dailySummary s " +
            "WHERE d.attendDate BETWEEN :startDate AND :endDate " +
            "AND (:branchId IS NULL OR b.branchId = :branchId) " +
+           "AND (:divisionId IS NULL OR (j IS NOT NULL AND j.division IS NOT NULL AND j.division.lookupId = :divisionId)) " +
            "AND (:departmentId IS NULL OR (j IS NOT NULL AND j.department IS NOT NULL AND j.department.lookupId = :departmentId)) " +
            "AND (:designationId IS NULL OR (j IS NOT NULL AND j.designation IS NOT NULL AND j.designation.lookupId = :designationId)) " +
            "AND (:categoryId IS NULL OR (j IS NOT NULL AND j.category IS NOT NULL AND j.category.lookupId = :categoryId)) " +
@@ -84,6 +87,7 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate,
             @Param("branchId") Integer branchId,
+            @Param("divisionId") Integer divisionId,
             @Param("departmentId") Integer departmentId,
             @Param("designationId") Integer designationId,
             @Param("categoryId") Integer categoryId,

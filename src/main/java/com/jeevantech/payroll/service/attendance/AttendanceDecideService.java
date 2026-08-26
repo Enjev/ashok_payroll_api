@@ -246,15 +246,22 @@ public class AttendanceDecideService {
     @Transactional(readOnly = true)
     public List<AttendanceDecideResponse> getPendingRecords(
             LocalDate startDate, LocalDate endDate, String search,
-            Integer branchId, Integer departmentId, Integer designationId, Integer categoryId) {
+            Integer branchId, Integer divisionId, Integer departmentId, Integer designationId, Integer categoryId) {
 
-        // All filters pushed to DB \u2014 no in-memory filtering needed
+        // All filters pushed to DB — no in-memory filtering needed
         String searchTrimmed = (search != null && !search.trim().isEmpty()) ? search.trim() : null;
         return stagingRepository
-                .findPendingByFilters(startDate, endDate, branchId, departmentId, designationId, categoryId, searchTrimmed)
+                .findPendingByFilters(startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, searchTrimmed)
                 .stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<AttendanceDecideResponse> getPendingRecords(
+            LocalDate startDate, LocalDate endDate, String search,
+            Integer branchId, Integer departmentId, Integer designationId, Integer categoryId) {
+        return getPendingRecords(startDate, endDate, search, branchId, null, departmentId, designationId, categoryId);
     }
 
     @Transactional(readOnly = true)
@@ -268,11 +275,18 @@ public class AttendanceDecideService {
     public List<AttendanceDecideResponse> getHistoryRecords(
             LocalDate startDate, LocalDate endDate, String search,
             Integer branchId, Integer departmentId, Integer designationId, Integer categoryId) {
+        return getHistoryRecords(startDate, endDate, search, branchId, null, departmentId, designationId, categoryId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AttendanceDecideResponse> getHistoryRecords(
+            LocalDate startDate, LocalDate endDate, String search,
+            Integer branchId, Integer divisionId, Integer departmentId, Integer designationId, Integer categoryId) {
 
         // All filters pushed to DB
         String searchTrimmed = (search != null && !search.trim().isEmpty()) ? search.trim() : null;
         return stagingRepository
-                .findAllByFilters(startDate, endDate, branchId, departmentId, designationId, categoryId, searchTrimmed)
+                .findAllByFilters(startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, searchTrimmed)
                 .stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
@@ -586,7 +600,7 @@ public class AttendanceDecideService {
                 .branchId(r.getBranch().getBranchId())
                 .branchName(r.getBranch().getBranchName())
                 .attendDate(r.getAttendDate())
-                .shiftName(r.getShiftName())
+                .shiftName(r.getShiftName() != null ? r.getShiftName() : (r.getDailySummary() != null && r.getDailySummary().getShift() != null ? r.getDailySummary().getShift().getShiftName() : null))
                 .originalInTime(r.getOriginalInTime())
                 .originalOutTime(r.getOriginalOutTime())
                 .originalOtMins(r.getOriginalOtMins())
