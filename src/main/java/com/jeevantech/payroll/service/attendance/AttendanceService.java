@@ -960,8 +960,15 @@ public class AttendanceService {
     public List<AttendanceSummaryResponse> getAllEmployeeAttendanceByDateRange(
             LocalDate startDate, LocalDate endDate,
             Integer departmentId, Integer designationId, Integer categoryId, Integer branchId) {
+        return getAllEmployeeAttendanceByDateRange(startDate, endDate, departmentId, designationId, categoryId, branchId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AttendanceSummaryResponse> getAllEmployeeAttendanceByDateRange(
+            LocalDate startDate, LocalDate endDate,
+            Integer departmentId, Integer designationId, Integer categoryId, Integer branchId, Integer divisionId) {
         return dailySummaryRepository.findAllByDateRange(startDate, endDate).stream()
-                .filter(summary -> matchesAttendanceFilters(summary, departmentId, designationId, categoryId, branchId))
+                .filter(summary -> matchesAttendanceFilters(summary, departmentId, designationId, categoryId, branchId, divisionId))
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }
@@ -970,25 +977,35 @@ public class AttendanceService {
     public List<AttendanceSummaryResponse> getAttendanceForReportingEmployeesByDateRange(
             String managerEmpNo, LocalDate startDate, LocalDate endDate,
             Integer departmentId, Integer designationId, Integer categoryId, Integer branchId) {
+        return getAttendanceForReportingEmployeesByDateRange(managerEmpNo, startDate, endDate, departmentId, designationId, categoryId, branchId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AttendanceSummaryResponse> getAttendanceForReportingEmployeesByDateRange(
+            String managerEmpNo, LocalDate startDate, LocalDate endDate,
+            Integer departmentId, Integer designationId, Integer categoryId, Integer branchId, Integer divisionId) {
         List<String> reportingEmpNos = jobDetailRepository.findByReportsTo(managerEmpNo).stream()
                 .map(job -> job.getEmployee().getEmpNo())
                 .collect(Collectors.toList());
         reportingEmpNos.add(managerEmpNo);
 
         return dailySummaryRepository.findByEmployeeInAndDateRange(reportingEmpNos, startDate, endDate).stream()
-                .filter(summary -> matchesAttendanceFilters(summary, departmentId, designationId, categoryId, branchId))
+                .filter(summary -> matchesAttendanceFilters(summary, departmentId, designationId, categoryId, branchId, divisionId))
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }
 
     private boolean matchesAttendanceFilters(EmpAttendDailySummary summary,
                                              Integer departmentId, Integer designationId,
-                                             Integer categoryId, Integer branchId) {
+                                             Integer categoryId, Integer branchId, Integer divisionId) {
         EmpJobDetail job = summary.getEmployee().getJobDetail();
         if (job == null) {
-            return departmentId == null && designationId == null && categoryId == null && branchId == null;
+            return departmentId == null && designationId == null && categoryId == null && branchId == null && divisionId == null;
         }
         if (branchId != null && (job.getBranch() == null || !branchId.equals(job.getBranch().getBranchId()))) {
+            return false;
+        }
+        if (divisionId != null && (job.getDivision() == null || !divisionId.equals(job.getDivision().getLookupId()))) {
             return false;
         }
         if (departmentId != null && (job.getDepartment() == null || !departmentId.equals(job.getDepartment().getLookupId()))) {

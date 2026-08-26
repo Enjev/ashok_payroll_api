@@ -152,10 +152,11 @@ public class AttendanceController {
             @RequestParam(required = false) Integer departmentId,
             @RequestParam(required = false) Integer designationId,
             @RequestParam(required = false) Integer categoryId,
-            @RequestParam(required = false) Integer branchId) {
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer divisionId) {
         
         List<AttendanceSummaryResponse> responses = attendanceService.getAllEmployeeAttendanceByDateRange(
-                startDate, endDate, departmentId, designationId, categoryId, branchId);
+                startDate, endDate, departmentId, designationId, categoryId, branchId, divisionId);
         return ResponseEntity.ok(ApiResponse.success("Attendance retrieved successfully", responses));
     }
 
@@ -171,8 +172,9 @@ public class AttendanceController {
             @Parameter(description = "Department ID") @RequestParam(required = false) Integer departmentId,
             @Parameter(description = "Designation ID") @RequestParam(required = false) Integer designationId,
             @Parameter(description = "Category ID") @RequestParam(required = false) Integer categoryId,
-            @Parameter(description = "Branch ID") @RequestParam(required = false) Integer branchId) {
-        List<AttendanceSummaryResponse> attendance = attendanceService.getAttendanceForReportingEmployeesByDateRange(empNo, startDate, endDate, departmentId, designationId, categoryId, branchId);
+            @Parameter(description = "Branch ID") @RequestParam(required = false) Integer branchId,
+            @Parameter(description = "Division ID") @RequestParam(required = false) Integer divisionId) {
+        List<AttendanceSummaryResponse> attendance = attendanceService.getAttendanceForReportingEmployeesByDateRange(empNo, startDate, endDate, departmentId, designationId, categoryId, branchId, divisionId);
         return ResponseEntity.ok(ApiResponse.success(attendance));
     }
 

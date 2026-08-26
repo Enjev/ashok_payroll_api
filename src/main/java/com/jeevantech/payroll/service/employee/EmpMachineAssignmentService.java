@@ -109,16 +109,17 @@ public class EmpMachineAssignmentService {
 
     @Transactional(readOnly = true)
     public List<MachineAssignmentResponse> getPendingPerformanceAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
-        List<EmpMachineAssignment> assignments = repository.findAllPendingPerformanceAssignments();
-        List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, date);
+        LocalDate queryDate = date != null ? date : LocalDate.now();
+        List<EmpMachineAssignment> assignments = repository.findPendingPerformanceAssignmentsForDate(queryDate);
+        List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, queryDate);
         return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
     }
 
     @Transactional(readOnly = true)
     public List<MachineAssignmentResponse> getCompletedAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
-        java.time.LocalDateTime cutoffTime = java.time.LocalDateTime.now().minusHours(12);
-        List<EmpMachineAssignment> assignments = repository.findCompletedAssignmentsSince(cutoffTime);
-        List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, date);
+        LocalDate queryDate = date != null ? date : LocalDate.now();
+        List<EmpMachineAssignment> assignments = repository.findCompletedAssignmentsForDate(queryDate);
+        List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, queryDate);
         return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
     }
 

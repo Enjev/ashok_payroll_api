@@ -157,7 +157,7 @@ public class AttendanceSyncService {
                             : branchRepository.findAll().stream().findFirst().orElse(null);
 
                     if (fallbackBranch != null) {
-                        String rawDirection = ("OUT".equalsIgnoreCase(punch.getPunchType())) ? "OUT" : "IN";
+                        String rawDirection = ("OUT".equalsIgnoreCase(punch.getPunchType()) || "1".equals(punch.getPunchType())) ? "OUT" : "IN";
                         EmpAttendRawPunch unregPunch = EmpAttendRawPunch.builder()
                                 .employee(employee)
                                 .branch(fallbackBranch)
@@ -192,17 +192,22 @@ public class AttendanceSyncService {
 
 
                 // Validate & resolve punch direction based on machine configuration (deviceType)
-                String direction = punch.getPunchType();
+                String direction;
                 if (device != null && device.getDeviceType() != null) {
                     String devType = device.getDeviceType().toUpperCase();
                     if ("IN".equals(devType)) {
                         direction = "IN";
                     } else if ("OUT".equals(devType)) {
                         direction = "OUT";
+                    } else {
+                        // Two-Way / Multi-purpose Device (IN_AND_OUT)
+                        direction = ("OUT".equalsIgnoreCase(punch.getPunchType()) || "1".equals(punch.getPunchType())) ? "OUT" : "IN";
                     }
+                } else {
+                    direction = ("OUT".equalsIgnoreCase(punch.getPunchType()) || "1".equals(punch.getPunchType())) ? "OUT" : "IN";
                 }
 
-                if (!"IN".equalsIgnoreCase(direction) && !"OUT".equalsIgnoreCase(direction)) {
+                if (!"IN".equals(direction) && !"OUT".equals(direction)) {
                     log.error("SYNC: Invalid punch direction '{}' — punch rejected", direction);
                     throw new ValidationException("Invalid punch direction: " + direction);
                 }
