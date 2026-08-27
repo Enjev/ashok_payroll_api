@@ -30,5 +30,20 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
             @Param("empNo") String empNo,
             @Param("fromMonth") String fromMonth,
             @Param("toMonth") String toMonth);
+
+    /**
+     * Employee numbers that already have an ACTIVE payslip for the month.
+     *
+     * <p>One query for the whole run, replacing an existence check that fired once per employee
+     * inside the publish loop. Only active payslips count: a reverted run's payslips are retained
+     * but deactivated, and they must not block republishing the month.</p>
+     */
+    @Query("SELECT p.employee.empNo FROM EmpPayslip p "
+         + "WHERE p.payMonth = :payMonth AND p.isActive = true")
+    List<String> findActiveEmpNosByPayMonth(@Param("payMonth") String payMonth);
+
+    /** Active payslips for a month — what an employee would actually be paid. */
+    @Query("SELECT p FROM EmpPayslip p WHERE p.payMonth = :payMonth AND p.isActive = true")
+    List<EmpPayslip> findActiveByPayMonth(@Param("payMonth") String payMonth);
 }
 

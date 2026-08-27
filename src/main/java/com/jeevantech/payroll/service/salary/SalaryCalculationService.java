@@ -2,10 +2,12 @@ package com.jeevantech.payroll.service.salary;
 
 import com.jeevantech.payroll.dto.request.salary.SalaryCalculationRequest;
 import com.jeevantech.payroll.dto.response.salary.SalaryPreviewResponse;
+import com.jeevantech.payroll.entity.employee.EmpBenefitDetail;
 import com.jeevantech.payroll.entity.employee.EmpExitDetail;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
-import com.jeevantech.payroll.entity.master.BenefitsNorms;
+import com.jeevantech.payroll.entity.master.MasterSalaryCalculationSetting;
 import com.jeevantech.payroll.entity.master.MasterSalaryStructure;
+import com.jeevantech.payroll.entity.master.MasterVariable;
 import com.jeevantech.payroll.entity.salary.EmpAllowanceDeduction;
 import com.jeevantech.payroll.entity.salary.EmpSalaryAssignment;
 import com.jeevantech.payroll.entity.salary.PayrollRun;
@@ -14,18 +16,26 @@ import com.jeevantech.payroll.entity.salary.PayrollRunEntryLine;
 import com.jeevantech.payroll.entity.salary.SalaryAssignmentVariable;
 import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import com.jeevantech.payroll.entity.tams.EmpAttendMonthlySummary;
-import com.jeevantech.payroll.entity.master.MasterAttendanceReward;
-import com.jeevantech.payroll.entity.master.MasterRateMultiplier;
+import com.jeevantech.payroll.exception.ValidationException;
+import com.jeevantech.payroll.repository.employee.EmpBenefitDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpExitDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
-import com.jeevantech.payroll.repository.master.BenefitsNormsRepository;
+import com.jeevantech.payroll.repository.master.MasterSalaryCalculationSettingRepository;
 import com.jeevantech.payroll.repository.salary.EmpAllowanceDeductionRepository;
 import com.jeevantech.payroll.repository.salary.EmpSalaryAssignmentRepository;
-import com.jeevantech.payroll.repository.master.MasterAttendanceRewardRepository;
-import com.jeevantech.payroll.repository.master.MasterRateMultiplierRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
-import com.jeevantech.payroll.repository.tams.EmpOvertimeRepository;
 import com.jeevantech.payroll.service.attendance.MonthlyAttendanceConsolidationService;
+import com.jeevantech.payroll.service.salary.engine.AttendanceDays;
+import com.jeevantech.payroll.service.salary.engine.BenefitNormsResolver;
+import com.jeevantech.payroll.service.salary.engine.BenefitNormsSnapshot;
+import com.jeevantech.payroll.service.salary.engine.CalculationType;
+import com.jeevantech.payroll.service.salary.engine.EarnedComponent;
+import com.jeevantech.payroll.service.salary.engine.PayComponent;
+import com.jeevantech.payroll.service.salary.engine.RoundingPolicy;
+import com.jeevantech.payroll.service.salary.engine.SalaryComputationInput;
+import com.jeevantech.payroll.service.salary.engine.SalaryComputationResult;
+import com.jeevantech.payroll.service.salary.engine.SalaryFormula;
+import com.jeevantech.payroll.service.salary.engine.SalaryType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
@@ -37,486 +47,607 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
- * Core Salary Calculation Engine.
+ * <h1>Salary calculation orchestration — data gathering, NOT arithmetic</h1>
  *
- * NOTE ON CLIENT REQUIREMENTS / BUSINESS SCOPE:
- * As per explicit client requirements, the following modules are intentionally NOT wired
- * into this salary engine calculation:
- *  - TDS (Tax Deducted at Source) / Income Tax calculation: Handled externally / deferred.
- *  - Loan Management (EmpLoan / Repayments / EMI recovery): Managed independently and not auto-deducted in payroll.
- *  - POI (Proof of Investment): Upload & verification only; not evaluated for tax rebate in salary runs.
- *  - IT Declaration (Income Tax 80C/80D/HRA): Captured for records; not plugged into salary deduction engine.
+ * <p>This service has exactly two jobs:</p>
+ * <ol>
+ *   <li><b>Gather</b> everything one employee's calculation needs, in bulk, into a
+ *       {@link SalaryCalculationContext}.</li>
+ *   <li><b>Translate</b> — build a {@link SalaryComputationInput}, hand it to
+ *       {@link SalaryFormula}, and map the {@link SalaryComputationResult} onto a
+ *       {@link PayrollRunEntry}.</li>
+ * </ol>
+ *
+ * <p><b>There is deliberately no arithmetic in this class.</b> Every formula lives in
+ * {@code service.salary.engine} — read that package's {@code package-info.java} first; it documents
+ * the eleven-step formula with worked examples. If you find yourself writing a multiplication here,
+ * it belongs in the engine where it can be unit-tested without a database.</p>
+ *
+ * <h2>Why the split matters</h2>
+ * <p>The arithmetic used to live here, tangled with repository calls, which meant it could not be
+ * tested without a running database and was never tested at all. It was also wrong in ways that
+ * looked plausible: the PF base was the single component literally named {@code "Basic"} (so DA never
+ * counted), the ESI base was the entire prorated gross including overtime and washing allowance, and
+ * week-off days were excluded from paid days. On the business team's own example the engine paid
+ * ₹17,439 where the correct figure is ₹16,955, and deducted ₹778 of PF where the correct figure is
+ * ₹1,459 — a 47% under-deduction of a statutory contribution.</p>
+ *
+ * <h2>Two gates that must never be bypassed</h2>
+ * <ul>
+ *   <li><b>Attendance finalization.</b> A production run refuses to compute unless every employee's
+ *       monthly attendance is {@code FINALIZED}. The previous implementation caught that exception
+ *       and silently switched the <em>whole run</em> to DRAFT daily records, setting a
+ *       {@code isPreviewMode} flag that nothing ever read. See
+ *       {@link #buildContext(List, String, YearMonth, boolean)}.</li>
+ *   <li><b>Per-employee anomalies.</b> An employee with an unresolved {@code ANOMALY} day is skipped
+ *       with a reason, not paid. A mid-month joiner is <em>not</em> an anomaly — it is an ordinary
+ *       case handled by narrowing the active window.</li>
+ * </ul>
+ *
+ * @see com.jeevantech.payroll.service.salary.engine.SalaryFormula
+ * @see com.jeevantech.payroll.service.salary.engine
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class SalaryCalculationService {
 
+    /** Stamped onto audit rows so numbers can be traced to the build that produced them. */
+    public static final String ENGINE_VERSION = "2.0-flagged-bases";
+
     private final EmpMasterRepository empMasterRepository;
     private final EmpAttendDailySummaryRepository attendDailySummaryRepository;
-    private final EmpOvertimeRepository overtimeRepository;
     private final EmpSalaryAssignmentRepository salaryAssignmentRepository;
     private final EmpAllowanceDeductionRepository allowanceDeductionRepository;
-    private final BenefitsNormsRepository benefitsNormsRepository;
     private final EmpExitDetailRepository exitDetailRepository;
-    private final MasterRateMultiplierRepository masterRateMultiplierRepository;
-    private final MasterAttendanceRewardRepository masterAttendanceRewardRepository;
+    private final EmpBenefitDetailRepository benefitDetailRepository;
+    private final MasterSalaryCalculationSettingRepository calcSettingRepository;
+    private final com.jeevantech.payroll.repository.master.MasterCommonLookupRepository lookupRepository;
+    private final BenefitNormsResolver benefitNormsResolver;
 
     // Lazy to avoid a potential circular dependency via the ApplicationContext chain.
     @Lazy
     private final MonthlyAttendanceConsolidationService consolidationService;
 
+    // ═════════════════════════════════════════════════════════════════════════
+    //  CONTEXT — everything a run needs, fetched in bulk
+    // ═════════════════════════════════════════════════════════════════════════
+
+    /**
+     * All per-run data, pre-fetched so {@code computeForEmployee} performs <b>zero</b> queries.
+     *
+     * <p>This is what keeps a 5,000-employee run cheap: roughly ten queries independent of N,
+     * then N pure in-memory computations. The previous version pre-fetched some of this and then
+     * re-queried per employee anyway — {@code customDeductionsByEmp} was populated and never read,
+     * while the calculator issued its own query for the same rows.</p>
+     */
     public static class SalaryCalculationContext {
-        public Map<String, List<EmpExitDetail>>         exitDetailsByEmp       = new HashMap<>();
-        /** Populated only in preview/fallback mode — empty for production payroll runs. */
-        public Map<String, List<EmpAttendDailySummary>> dailySummariesByEmp    = new HashMap<>();
-        /** Populated for production runs from the finalized EmpAttendMonthlySummary. */
-        public Map<String, EmpAttendMonthlySummary>     monthlyAttendanceByEmp = new HashMap<>();
-        public Map<String, Integer>                     otMinutesByEmp         = new HashMap<>();
-        public Map<String, EmpSalaryAssignment>         activeAssignmentByEmp  = new HashMap<>();
-        public Map<String, List<EmpAllowanceDeduction>> customDeductionsByEmp  = new HashMap<>();
-        public Map<String, BigDecimal>                  activeRateMultipliers  = new HashMap<>();
-        public List<MasterAttendanceReward>             activeAttendanceRewards = new ArrayList<>();
-        /** If true, attendance was sourced from daily records (preview/mid-month). */
+        public Map<String, List<EmpExitDetail>>         exitDetailsByEmp        = new HashMap<>();
+        /** Populated only in preview mode — empty for production runs. */
+        public Map<String, List<EmpAttendDailySummary>> dailySummariesByEmp     = new HashMap<>();
+        /** Populated for production runs from the FINALIZED monthly summary. */
+        public Map<String, EmpAttendMonthlySummary>     monthlyAttendanceByEmp  = new HashMap<>();
+        public Map<String, EmpSalaryAssignment>         activeAssignmentByEmp   = new HashMap<>();
+        public Map<String, List<EmpAllowanceDeduction>> customDeductionsByEmp   = new HashMap<>();
+        /** {@code is_pf} / {@code is_esi} — the only gates on the statutory deductions. */
+        public Map<String, EmpBenefitDetail>            benefitDetailByEmp      = new HashMap<>();
+        /** Salary type and denominator policy, by salary category id. */
+        public Map<Integer, MasterSalaryCalculationSetting> calcSettingByCategory = new HashMap<>();
+        /**
+         * {@code master_common_lookup} ids to labels for {@code SALARY_TYPE} — e.g. 26 -> "Daily".
+         *
+         * <p>Needed because {@code master_salary_category.salary_type} is an FK to that lookup, and
+         * it is the authoritative source of the salary type when no
+         * {@code master_salary_calculation_settings} row exists.</p>
+         */
+        public Map<Integer, String> salaryTypeLookup = new HashMap<>();
+        public Map<String, EmpMaster>                   employeeByEmpNo         = new HashMap<>();
+
+        /** PF norms in force for the pay month, by effective date. */
+        public BenefitNormsSnapshot pfNorms;
+        /** ESI norms in force for the pay month. */
+        public BenefitNormsSnapshot esiNorms;
+
+        /**
+         * True when attendance was sourced from DRAFT daily records rather than a FINALIZED monthly
+         * summary. <b>Only ever true in preview.</b> A production run refuses to build a context in
+         * this state, so nothing downstream has to remember to check it.
+         */
         public boolean isPreviewMode = false;
+
+        /** Employees that cannot be paid, with the reason. Surfaced to the caller, never silent. */
+        public Map<String, String> skippedWithReason = new LinkedHashMap<>();
     }
 
-    public SalaryCalculationContext buildContext(List<String> empNos, String payMonth, YearMonth yearMonth) {
+    /**
+     * Pre-fetch everything for a run.
+     *
+     * @param productionMode {@code true} for a real payroll run — attendance MUST be finalized for
+     *        every employee or this throws. {@code false} for the UI preview, which may fall back to
+     *        DRAFT daily records (and the response is flagged so the UI can say so).
+     *
+     * @throws ValidationException in production mode when any employee's attendance is not
+     *         {@code FINALIZED}, listing the employees so HR knows exactly what to fix. This is the
+     *         gate the previous implementation swallowed.
+     */
+    public SalaryCalculationContext buildContext(List<String> empNos,
+                                                String payMonth,
+                                                YearMonth yearMonth,
+                                                boolean productionMode) {
         SalaryCalculationContext ctx = new SalaryCalculationContext();
         if (empNos == null || empNos.isEmpty()) return ctx;
 
-        LocalDate startDate = yearMonth.atDay(1);
-        LocalDate endDate = yearMonth.atEndOfMonth();
-        int year = yearMonth.getYear();
-        int month = yearMonth.getMonthValue();
+        final int year  = yearMonth.getYear();
+        final int month = yearMonth.getMonthValue();
+        final LocalDate payMonthStart = yearMonth.atDay(1);
 
-        // 1. Exit Details
+        // 1. Effective-dated statutory norms. Selected by pay month, NOT "latest active" —
+        //    otherwise a retro run silently applies today's rates to an earlier period.
+        ctx.pfNorms  = benefitNormsResolver.pf(payMonthStart).orElse(null);
+        ctx.esiNorms = benefitNormsResolver.esi(payMonthStart).orElse(null);
+
+        // 2. Employees, in bulk. Removes an N+1 that fired once per employee in the run loop.
+        List<EmpMaster> employees = empMasterRepository.findAllById(empNos);
+        ctx.employeeByEmpNo = employees.stream()
+                .collect(Collectors.toMap(EmpMaster::getEmpNo, e -> e, (a, b) -> a));
+
+        // 3. Exit details, for clipping the active window at the last working day.
         List<EmpExitDetail> exits = exitDetailRepository.findByEmployeeEmpNoInAndStatus(empNos, "APPROVED");
-        ctx.exitDetailsByEmp = exits.stream().collect(Collectors.groupingBy(e -> e.getEmployee().getEmpNo()));
+        ctx.exitDetailsByEmp = exits.stream()
+                .collect(Collectors.groupingBy(e -> e.getEmployee().getEmpNo()));
 
-        // 2. Monthly Attendance (FINALIZED) — single round-trip with JOIN FETCH.
-        //    Falls back to daily records if any employee is not yet finalized (preview path).
+        // 4. Attendance. THE GATE: a production run requires FINALIZED attendance for everyone.
         try {
-            ctx.monthlyAttendanceByEmp = consolidationService
-                    .getMonthlyAttendanceSummaryForPayroll(empNos, year, month);
-        } catch (com.jeevantech.payroll.exception.ValidationException ex) {
-            // Partial finalization — fall back to raw daily records for the missing employees.
-            log.warn("buildContext: falling back to daily records for some employees — {}", ex.getMessage());
+            ctx.monthlyAttendanceByEmp =
+                    consolidationService.getMonthlyAttendanceSummaryForPayroll(empNos, year, month);
+        } catch (ValidationException ex) {
+            if (productionMode) {
+                // Do NOT degrade to draft data. The previous implementation caught this, set a flag
+                // nothing read, loaded DRAFT records for EVERY employee (not just the unfinalized
+                // ones, since the map assignment never completed), and let the run compute, approve
+                // and publish. One unfinalized employee silently switched an entire month onto
+                // unapproved attendance with no signal.
+                log.error("Payroll run blocked — attendance is not finalized. {}", ex.getMessage());
+                throw ex;
+            }
+            log.warn("Preview mode: falling back to DRAFT daily records — {}", ex.getMessage());
             ctx.isPreviewMode = true;
-            List<EmpAttendDailySummary> daily = attendDailySummaryRepository.findByEmployeeInAndMonth(empNos, year, month);
-            ctx.dailySummariesByEmp = daily.stream().collect(Collectors.groupingBy(e -> e.getEmployee().getEmpNo()));
+            List<EmpAttendDailySummary> daily =
+                    attendDailySummaryRepository.findByEmployeeInAndMonth(empNos, year, month);
+            ctx.dailySummariesByEmp = daily.stream()
+                    .collect(Collectors.groupingBy(e -> e.getEmployee().getEmpNo()));
         }
 
-        // 3. Overtime
-        List<Object[]> otData = overtimeRepository.sumApprovedOvertimeMinutesByEmpNos(empNos, startDate, endDate);
-        for (Object[] row : otData) {
-            ctx.otMinutesByEmp.put((String) row[0], ((Number) row[1]).intValue());
-        }
-
-        // 4. Salary Assignments
-        List<EmpSalaryAssignment> assignments = salaryAssignmentRepository.findByEmployee_EmpNoInAndStatusAndEffectiveToIsNull(empNos, "ACTIVE");
+        // 5. Salary assignments (the contracted components), FULLY HYDRATED.
+        //    findActiveForPayroll JOIN FETCHes the category and every variable with its master
+        //    variable, so the pf/esi flags and the salary-type lookup are all in memory. Without
+        //    that the "pre-fetched" context would still issue a query per employee for the category
+        //    and per variable for the flags, and would break entirely outside a transaction.
+        List<EmpSalaryAssignment> assignments = salaryAssignmentRepository
+                .findActiveForPayroll(empNos, "ACTIVE");
         for (EmpSalaryAssignment a : assignments) {
             ctx.activeAssignmentByEmp.put(a.getEmployee().getEmpNo(), a);
         }
 
-        // 5. Custom Deductions
-        List<EmpAllowanceDeduction> deductions = allowanceDeductionRepository.findByEmployee_EmpNoInAndStatus(empNos, "ACTIVE");
-        ctx.customDeductionsByEmp = deductions.stream().collect(Collectors.groupingBy(e -> e.getEmployee().getEmpNo()));
+        // 6. Ad-hoc incentives and deductions for the month.
+        List<EmpAllowanceDeduction> deductions =
+                allowanceDeductionRepository.findByEmployee_EmpNoInAndStatus(empNos, "ACTIVE");
+        ctx.customDeductionsByEmp = deductions.stream()
+                .collect(Collectors.groupingBy(e -> e.getEmployee().getEmpNo()));
 
-        // 6. Rate Multipliers & Attendance Rewards
-        List<MasterRateMultiplier> multipliers = masterRateMultiplierRepository.findByStatus(1);
-        for (MasterRateMultiplier m : multipliers) {
-            try {
-                if (m.getSalaryCategory() != null && m.getMultiplier() != null) {
-                    ctx.activeRateMultipliers.put(m.getSalaryCategory(), new BigDecimal(m.getMultiplier()));
+        // 7. PF/ESI eligibility. Bulk — previously never fetched at all, so every employee was
+        //    deducted PF and ESI regardless of their configured eligibility.
+        List<EmpBenefitDetail> benefits = benefitDetailRepository.findByEmployee_EmpNoIn(empNos);
+        ctx.benefitDetailByEmp = benefits.stream()
+                .collect(Collectors.toMap(b -> b.getEmployee().getEmpNo(), b -> b, (a, b) -> a));
+
+        // 8a. SALARY_TYPE lookup labels. master_salary_category.salary_type is an FK to this, and
+        //     it is the authoritative fallback when no calculation-settings row exists.
+        for (com.jeevantech.payroll.entity.master.MasterCommonLookup l :
+                lookupRepository.findByCategoryCode("SALARY_TYPE")) {
+            ctx.salaryTypeLookup.put(l.getLookupId(), l.getLookupValue());
+        }
+
+        // 8b. Salary type + denominator policy per category. This table existed but the calculator
+        //    never read it, which made the whole Salary Calculation Settings screen inert.
+        List<Integer> categoryIds = assignments.stream()
+                .map(a -> a.getSalaryCategory() != null ? a.getSalaryCategory().getId() : null)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (!categoryIds.isEmpty()) {
+            for (MasterSalaryCalculationSetting s : calcSettingRepository.findActiveByCategoryIdIn(categoryIds)) {
+                if (s.getSalaryCategory() != null) {
+                    ctx.calcSettingByCategory.put(s.getSalaryCategory().getId(), s);
                 }
-            } catch (Exception e) {
-                log.warn("Failed to parse multiplier for category {}: {}", m.getSalaryCategory(), m.getMultiplier());
             }
         }
-        ctx.activeAttendanceRewards = masterAttendanceRewardRepository.findByStatus(1);
-
-        // NOTE (Client Requirements):
-        // TDS, Loan Repayments (EmpLoan), POI (Proof of Investment), and IT Declarations (EmpItDeclaration)
-        // are intentionally NOT loaded or connected to the salary calculation context as per client requirements.
-
         return ctx;
     }
 
-    /**
-     * Used by the UI for real-time preview (does not persist anything)
-     */
+    /** Backwards-compatible overload — preview semantics (fallback allowed). */
+    public SalaryCalculationContext buildContext(List<String> empNos, String payMonth, YearMonth yearMonth) {
+        return buildContext(empNos, payMonth, yearMonth, false);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    //  PREVIEW — used by the UI, persists nothing
+    // ═════════════════════════════════════════════════════════════════════════
+
     @Transactional(readOnly = true)
     public List<SalaryPreviewResponse> calculatePreview(SalaryCalculationRequest request) {
         List<SalaryPreviewResponse> responses = new ArrayList<>();
         YearMonth yearMonth = YearMonth.parse(request.getPayMonth(), DateTimeFormatter.ofPattern("yyyy-MM"));
 
-        List<BenefitsNorms> allNorms = benefitsNormsRepository.findAllActive();
-        BenefitsNorms pfNorms = allNorms.stream().filter(n -> "PF".equalsIgnoreCase(n.getBenefitName())).findFirst().orElse(null);
-        BenefitsNorms esiNorms = allNorms.stream().filter(n -> "ESI".equalsIgnoreCase(n.getBenefitName())).findFirst().orElse(null);
-
-        SalaryCalculationContext ctx = buildContext(request.getEmpIds(), request.getPayMonth(), yearMonth);
+        SalaryCalculationContext ctx = buildContext(request.getEmpIds(), request.getPayMonth(), yearMonth, false);
 
         for (String empNo : request.getEmpIds()) {
-            Optional<EmpMaster> empOpt = empMasterRepository.findById(empNo);
-            if (empOpt.isEmpty()) continue;
-
-            // Server-side guard: skip terminated/inactive employees even if the
-            // frontend's employee list is stale (e.g. cached page or direct API call).
-            EmpMaster emp = empOpt.get();
-            if (!"ACTIVE".equals(emp.getStatus())) {
-                log.warn("calculatePreview: skipping employee {} — status is '{}', not ACTIVE",
-                        empNo, emp.getStatus());
+            EmpMaster emp = ctx.employeeByEmpNo.get(empNo);
+            if (emp == null) {
+                ctx.skippedWithReason.put(empNo, "Employee not found");
                 continue;
             }
-
-            PayrollRunEntry entry = computeForEmployee(emp, request.getPayMonth(), yearMonth, pfNorms, esiNorms, null, ctx);
+            // Server-side guard: skip terminated/inactive employees even if the frontend's list is
+            // stale (cached page, or a direct API call).
+            if (!"ACTIVE".equals(emp.getStatus())) {
+                ctx.skippedWithReason.put(empNo, "Employee status is '" + emp.getStatus() + "', not ACTIVE");
+                continue;
+            }
+            PayrollRunEntry entry = computeForEmployee(emp, request.getPayMonth(), yearMonth, null, ctx);
             if (entry != null) {
-                responses.add(mapToPreviewResponse(entry));
+                responses.add(mapToPreviewResponse(entry, ctx.isPreviewMode));
             }
         }
         return responses;
     }
 
+    // ═════════════════════════════════════════════════════════════════════════
+    //  COMPUTE — gather, delegate to the formula, map the result
+    // ═════════════════════════════════════════════════════════════════════════
+
     /**
-     * Pure stateless calculation method that returns a staging PayrollRunEntry.
-     * Can be linked to a PayrollRun if provided.
+     * Compute one employee's salary and return an unsaved {@link PayrollRunEntry}.
+     *
+     * @return {@code null} when the employee cannot be paid. The reason is recorded in
+     *         {@code ctx.skippedWithReason} — a skip is always explained, never silent.
      */
-    public PayrollRunEntry computeForEmployee(EmpMaster emp, String payMonth, YearMonth yearMonth, 
-                                            BenefitsNorms pfNorms, BenefitsNorms esiNorms, PayrollRun run,
-                                            SalaryCalculationContext ctx) {
-        
-        String empNo = emp.getEmpNo();
-        int year = yearMonth.getYear();
-        int month = yearMonth.getMonthValue();
-        int calendarDays = yearMonth.lengthOfMonth();
+    public PayrollRunEntry computeForEmployee(EmpMaster emp,
+                                              String payMonth,
+                                              YearMonth yearMonth,
+                                              PayrollRun run,
+                                              SalaryCalculationContext ctx) {
+        final String empNo = emp.getEmpNo();
+
+        // ── STEP 0: the employee's active window ─────────────────────────────
+        LocalDate periodStart = yearMonth.atDay(1);
+        LocalDate periodEnd   = yearMonth.atEndOfMonth();
 
         LocalDate doj = emp.getJobDetail() != null ? emp.getJobDetail().getDateOfJoining() : null;
-        LocalDate startDate = yearMonth.atDay(1);
-        LocalDate endDate = yearMonth.atEndOfMonth();
-        
-        if (doj != null && doj.isAfter(startDate)) {
-            startDate = doj;
+        if (doj != null && doj.isAfter(periodStart)) {
+            periodStart = doj;            // a mid-month joiner is a NORMAL case, never an error
+        }
+        List<EmpExitDetail> exits = ctx.exitDetailsByEmp.getOrDefault(empNo, List.of());
+        if (!exits.isEmpty() && exits.get(0).getLastWorkingDay() != null) {
+            LocalDate lwd = exits.get(0).getLastWorkingDay();
+            if (lwd.isBefore(periodEnd)) periodEnd = lwd;
+        }
+        if (periodStart.isAfter(periodEnd)) {
+            ctx.skippedWithReason.put(empNo, "No active days in this pay month (joined after it ended, "
+                    + "or left before it began)");
+            return null;
+        }
+        final int calendarDaysInPeriod = (int) ChronoUnit.DAYS.between(periodStart, periodEnd) + 1;
+
+        // ── The salary assignment defines the contracted components ──────────
+        EmpSalaryAssignment assignment = ctx.activeAssignmentByEmp.get(empNo);
+        if (assignment == null) {
+            ctx.skippedWithReason.put(empNo, "No ACTIVE salary assignment");
+            return null;
         }
 
-        List<EmpExitDetail> exitDetails = (ctx != null) 
-            ? ctx.exitDetailsByEmp.getOrDefault(empNo, new ArrayList<>())
-            : exitDetailRepository.findByEmployeeEmpNoAndStatus(empNo, "APPROVED");
-        if (!exitDetails.isEmpty()) {
-            LocalDate exitDate = exitDetails.get(0).getLastWorkingDay();
-            if (exitDate != null && exitDate.isBefore(endDate)) {
-                endDate = exitDate;
+        // ── STEP 1: day buckets, with absence derived as the residual ────────
+        AttendanceDays days;
+        try {
+            days = resolveAttendanceDays(empNo, ctx, periodStart, periodEnd, calendarDaysInPeriod);
+        } catch (IllegalArgumentException | UnresolvedAnomalyException ex) {
+            ctx.skippedWithReason.put(empNo, ex.getMessage());
+            return null;
+        }
+
+        // ── Salary type and denominator policy ───────────────────────────────
+        //
+        // MONTHLY and DAILY are DIFFERENT FORMULAS, so getting this wrong is not a rounding error:
+        // paying a daily worker's 520/day rate as if it were a monthly salary underpays by ~96%,
+        // and the reverse overpays by ~30x. There is therefore NO safe default — the type is
+        // resolved from the most authoritative source available, and if none exists the employee is
+        // skipped with a reason rather than guessed at.
+        //
+        // Resolution order:
+        //   1. master_salary_calculation_settings.salary_type  (explicit per-category setting)
+        //   2. master_salary_category.salary_type              (FK to the SALARY_TYPE lookup)
+        //   3. refuse
+        Integer categoryId = assignment.getSalaryCategory() != null ? assignment.getSalaryCategory().getId() : null;
+        MasterSalaryCalculationSetting setting = categoryId != null ? ctx.calcSettingByCategory.get(categoryId) : null;
+
+        String salaryTypeLabel = null;
+        if (setting != null && setting.getSalaryType() != null && !setting.getSalaryType().isBlank()) {
+            salaryTypeLabel = setting.getSalaryType();
+        } else if (assignment.getSalaryCategory() != null
+                && assignment.getSalaryCategory().getSalaryType() != null) {
+            // Fall back to the category's lookup — populated in practice even when the
+            // calculation-settings table is empty.
+            salaryTypeLabel = ctx.salaryTypeLookup.get(assignment.getSalaryCategory().getSalaryType());
+        }
+        if (salaryTypeLabel == null || salaryTypeLabel.isBlank()) {
+            ctx.skippedWithReason.put(empNo,
+                    "Salary type is not configured for salary category '"
+                    + (assignment.getSalaryCategory() != null ? assignment.getSalaryCategory().getCategoryName() : "?")
+                    + "'. MONTHLY and DAILY are different formulas, so this cannot be guessed — set it "
+                    + "in Payroll Settings > Salary Category, or in Salary Calculation Settings.");
+            return null;
+        }
+        SalaryType salaryType = SalaryType.fromLabel(salaryTypeLabel);
+
+        CalculationType calculationType = (setting != null && setting.getCalculationType() != null)
+                ? CalculationType.fromLabel(setting.getCalculationType())
+                : CalculationType.ACTUAL_MONTH_DAYS;   // what the business uses; irrelevant for DAILY
+
+        // ── Contracted components, with their PF/ESI flags ───────────────────
+        List<PayComponent> components = resolveComponents(assignment);
+        if (components.isEmpty()) {
+            ctx.skippedWithReason.put(empNo, "Salary assignment has no earning components");
+            return null;
+        }
+
+        // ── STEP 9: ad-hoc incentives and deductions for this pay month ──────
+        BigDecimal incentiveTotal      = BigDecimal.ZERO;
+        BigDecimal otherDeductionTotal = BigDecimal.ZERO;
+        List<EmpAllowanceDeduction> adHoc = ctx.customDeductionsByEmp.getOrDefault(empNo, List.of())
+                .stream()
+                .filter(e -> payMonth.equals(e.getPayMonth()))
+                .toList();
+        for (EmpAllowanceDeduction e : adHoc) {
+            if ("ALLOWANCE".equalsIgnoreCase(e.getVariableType())) {
+                incentiveTotal = incentiveTotal.add(nz(e.getAmount()));
+            } else if ("DEDUCTION".equalsIgnoreCase(e.getVariableType())) {
+                otherDeductionTotal = otherDeductionTotal.add(nz(e.getAmount()));
             }
         }
-        
-        int maxCalendarDays = calendarDays;
-        if (startDate.isAfter(endDate) || startDate.isAfter(yearMonth.atEndOfMonth()) || endDate.isBefore(yearMonth.atDay(1))) {
-            maxCalendarDays = 0;
-        } else if (startDate.isAfter(yearMonth.atDay(1)) || endDate.isBefore(yearMonth.atEndOfMonth())) {
-            maxCalendarDays = (int) java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate) + 1;
+
+        // ── PF/ESI eligibility: the ONLY statutory gate ──────────────────────
+        // A MISSING benefit-detail row is a configuration error, not "not eligible" — both flags
+        // default to false, so treating absence as ineligibility would quietly stop PF for people
+        // who should have it.
+        EmpBenefitDetail benefit = ctx.benefitDetailByEmp.get(empNo);
+        if (benefit == null) {
+            ctx.skippedWithReason.put(empNo,
+                    "No benefit detail record — PF/ESI eligibility is unknown. Configure it on the "
+                    + "employee before running payroll (treating a missing record as 'not eligible' "
+                    + "would silently stop statutory deductions).");
+            return null;
         }
 
-        // ── Attendance Data ──────────────────────────────────────────────────────
-        // Production path: read from the pre-built finalized monthly summary (O(1) map lookup).
-        // Preview/fallback path: re-aggregate from daily records when monthly is not yet finalized.
+        // ── Delegate the entire calculation to the pure engine ───────────────
+        SalaryComputationResult result = SalaryFormula.compute(SalaryComputationInput.builder()
+                .empNo(empNo)
+                .salaryType(salaryType)
+                .calculationType(calculationType)
+                .components(components)
+                .days(days)
+                .pfEligible(Boolean.TRUE.equals(benefit.getIsPf()))
+                .esiEligible(Boolean.TRUE.equals(benefit.getIsEsi()))
+                .incentiveTotal(incentiveTotal)
+                .incentiveEsiApplicable(true)   // confirmed: ESI applies to the monthly incentive
+                .otherDeductionTotal(otherDeductionTotal)
+                .pfNorms(ctx.pfNorms)
+                .esiNorms(ctx.esiNorms)
+                .build());
 
-        int workingDaysInMonth;
-        BigDecimal lopDays;
-        BigDecimal paidDays;
-        List<SalaryPreviewResponse.LopDetail> lopDetails = new ArrayList<>();
+        return toEntry(result, emp, run, adHoc, ctx);
+    }
 
-        boolean useMonthly = ctx != null && ctx.monthlyAttendanceByEmp.containsKey(empNo);
+    /**
+     * Read the day buckets from the FINALIZED monthly summary, or re-aggregate from daily records in
+     * preview.
+     *
+     * <p>The monthly summary is the production path and it is a single map lookup — the expensive
+     * aggregation already happened at consolidation time, off the payroll critical path.</p>
+     *
+     * @throws UnresolvedAnomalyException when the period contains an {@code ANOMALY} day. Per the
+     *         business, no salary is generated for an employee with unresolved anomalies. Note this
+     *         checks the day's STATUS, not the staging record's resolution flag: HR "Reject" marks a
+     *         flag resolved while leaving the day as {@code ANOMALY} with a full-day LOP.
+     */
+    private AttendanceDays resolveAttendanceDays(String empNo,
+                                                 SalaryCalculationContext ctx,
+                                                 LocalDate periodStart,
+                                                 LocalDate periodEnd,
+                                                 int calendarDaysInPeriod) {
+        EmpAttendMonthlySummary monthly = ctx.monthlyAttendanceByEmp.get(empNo);
 
-        if (useMonthly) {
-            // ── Fast path: single map lookup, no iteration ──
-            EmpAttendMonthlySummary monthly = ctx.monthlyAttendanceByEmp.get(empNo);
-            workingDaysInMonth = monthly.getTotalWorkingDays() != null ? monthly.getTotalWorkingDays() : 0;
-            lopDays            = monthly.getLopDays()          != null ? monthly.getLopDays()          : BigDecimal.ZERO;
-            paidDays           = new BigDecimal(workingDaysInMonth).subtract(lopDays);
-            if (paidDays.compareTo(BigDecimal.ZERO) < 0) paidDays = BigDecimal.ZERO;
+        if (monthly != null) {
+            // ── Production path: one map lookup, no iteration ──
+            BigDecimal weekOff = monthly.getWeekOffDaysPaid() != null
+                    ? monthly.getWeekOffDaysPaid()                       // the six-day rule has been applied
+                    : bd(monthly.getWeekOffDays());                      // fallback until it lands
+            return AttendanceDays.reconcile(
+                    nz(monthly.getPresentDays()),
+                    weekOff,
+                    bd(monthly.getHolidayDays()),
+                    bd(monthly.getHolidayWorkedDays()),
+                    nz(monthly.getLeaveDays()),
+                    calendarDaysInPeriod);
+        }
 
-        } else {
-            // ── Fallback / preview: aggregate from daily records ──
-            List<EmpAttendDailySummary> dailySummaries = (ctx != null)
-                    ? ctx.dailySummariesByEmp.getOrDefault(empNo, new ArrayList<>())
-                    : attendDailySummaryRepository.findByEmployeeAndMonth(empNo, year, month);
+        // ── Preview path: re-aggregate from daily records ──
+        List<EmpAttendDailySummary> daily = ctx.dailySummariesByEmp.getOrDefault(empNo, List.of());
+        BigDecimal worked = BigDecimal.ZERO, weekOff = BigDecimal.ZERO, holiday = BigDecimal.ZERO,
+                   holidayWorked = BigDecimal.ZERO, paidLeave = BigDecimal.ZERO;
+        final BigDecimal HALF = new BigDecimal("0.5");
 
-            int weekOffs = 0;
-            int holidays = 0;
-            BigDecimal explicitLopDays = BigDecimal.ZERO;
-
-            for (EmpAttendDailySummary summary : dailySummaries) {
-                if (summary.getAttendDate() != null && summary.getAttendDate().isBefore(startDate)) continue;
-                if ("WEEK_OFF".equalsIgnoreCase(summary.getStatus()))  { weekOffs++; continue; }
-                if ("HOLIDAY".equalsIgnoreCase(summary.getStatus()))   { holidays++; continue; }
-                if ("HALF_DAY".equalsIgnoreCase(summary.getStatus())) {
-                    explicitLopDays = explicitLopDays.add(new BigDecimal("0.5"));
-                    if (summary.getAttendDate() != null)
-                        lopDetails.add(SalaryPreviewResponse.LopDetail.builder().date(summary.getAttendDate().toString()).reason("Half Day").build());
-                } else if ("ABSENT".equalsIgnoreCase(summary.getStatus())) {
-                    explicitLopDays = explicitLopDays.add(BigDecimal.ONE);
-                    if (summary.getAttendDate() != null)
-                        lopDetails.add(SalaryPreviewResponse.LopDetail.builder().date(summary.getAttendDate().toString()).reason("Absent").build());
-                }
+        for (EmpAttendDailySummary s : daily) {
+            LocalDate d = s.getAttendDate();
+            if (d == null || d.isBefore(periodStart) || d.isAfter(periodEnd)) continue;
+            String st = s.getStatus() == null ? "ABSENT" : s.getStatus().toUpperCase();
+            switch (st) {
+                case "PRESENT", "ON_DUTY"        -> worked = worked.add(BigDecimal.ONE);
+                case "WEEK_OFF"                  -> weekOff = weekOff.add(BigDecimal.ONE);
+                case "HOLIDAY"                   -> holiday = holiday.add(BigDecimal.ONE);
+                case "HOLIDAY_WORKED"            -> holidayWorked = holidayWorked.add(BigDecimal.ONE);
+                case "LEAVE"                     -> paidLeave = paidLeave.add(BigDecimal.ONE);
+                // Confirmed mapping: HALF_DAY is 0.5 worked + 0.5 unpaid (the unpaid half falls out
+                // as part of the derived residual). HALF_DAY_LEAVE carries no LOP.
+                case "HALF_DAY"                  -> worked = worked.add(HALF);
+                case "HALF_DAY_ON_DUTY"          -> worked = worked.add(HALF);
+                case "HALF_DAY_LEAVE"            -> { worked = worked.add(HALF); paidLeave = paidLeave.add(HALF); }
+                // Permission is IGNORED for pay: the day is a regular paid day. The old mapping
+                // charged 0.5 LOP for approved permission, which was a defect.
+                case "HALF_DAY_PERMISSION"       -> worked = worked.add(BigDecimal.ONE);
+                case "ANOMALY"                   -> throw new UnresolvedAnomalyException(
+                        "Attendance anomaly on " + d + " is unresolved — no salary is generated until "
+                        + "it is corrected in Attendance > Decide.");
+                case "ABSENT"                    -> { /* absence is derived as the residual */ }
+                default -> log.debug("resolveAttendanceDays: unknown status '{}' for emp={} on {}", st, empNo, d);
             }
-
-            workingDaysInMonth = Math.max(maxCalendarDays - weekOffs - holidays, 0);
-            lopDays  = explicitLopDays;
-            paidDays = new BigDecimal(workingDaysInMonth).subtract(lopDays);
-            if (paidDays.compareTo(BigDecimal.ZERO) < 0) paidDays = BigDecimal.ZERO;
         }
+        return AttendanceDays.reconcile(worked, weekOff, holiday, holidayWorked, paidLeave, calendarDaysInPeriod);
+    }
 
-        // Overtime Data
-        Integer otMinutes = (ctx != null)
-            ? ctx.otMinutesByEmp.get(empNo)
-            : overtimeRepository.sumApprovedOvertimeMinutes(empNo, startDate, endDate);
-        BigDecimal overtimeHours = BigDecimal.ZERO;
-        if (otMinutes != null && otMinutes > 0) {
-            overtimeHours = new BigDecimal(otMinutes).divide(new BigDecimal("60"), 2, RoundingMode.HALF_UP);
-        }
+    /**
+     * The contracted components, taken from the employee's assignment or falling back to the
+     * category's structure, each carrying its {@code pf} and {@code esi} flags.
+     *
+     * <p><b>Only earning components are included</b> ({@code master_variable.type == 0}). The flags
+     * come from the master variable, never from the component's name — matching on {@code "Basic"}
+     * means renaming a master variable silently zeroes a statutory base.</p>
+     */
+    private List<PayComponent> resolveComponents(EmpSalaryAssignment assignment) {
+        List<PayComponent> out = new ArrayList<>();
 
-        // Salary Details
-        EmpSalaryAssignment assignment = null;
-        if (ctx != null) {
-            assignment = ctx.activeAssignmentByEmp.get(empNo);
-        } else {
-            Optional<EmpSalaryAssignment> assignmentOpt = salaryAssignmentRepository
-                    .findFirstByEmployee_EmpNoAndStatusAndEffectiveToIsNull(empNo, "ACTIVE");
-            if (assignmentOpt.isPresent()) assignment = assignmentOpt.get();
-        }
-        
-        if (assignment == null) return null;
-
-        BigDecimal totalGrossSetting = assignment.getBasicSalary() != null ? assignment.getBasicSalary() : BigDecimal.ZERO;
-        
-        BigDecimal baseBasic = BigDecimal.ZERO;
-        BigDecimal baseHra = BigDecimal.ZERO;
-        BigDecimal baseSpecial = BigDecimal.ZERO;
-        BigDecimal otBaseAmount = BigDecimal.ZERO;
-        
-        BigDecimal baseGross = BigDecimal.ZERO;
-        java.util.Map<String, BigDecimal> dynamicEarningsMap = new java.util.HashMap<>();
-        
         if (assignment.getVariables() != null && !assignment.getVariables().isEmpty()) {
             for (SalaryAssignmentVariable v : assignment.getVariables()) {
-                if (v.getVariable() != null) {
-                    String varName = v.getVariable().getVariableName();
-                    BigDecimal calcValue = v.getCalculatedAmount();
-                    
-                    if ("Basic".equalsIgnoreCase(varName)) {
-                        baseBasic = baseBasic.add(calcValue);
-                    } else if ("HRA".equalsIgnoreCase(varName)) {
-                        baseHra = baseHra.add(calcValue);
-                    } else if ("Special Allowance".equalsIgnoreCase(varName)) {
-                        baseSpecial = baseSpecial.add(calcValue);
-                    }
-                    
-                    if (v.getVariable().getType() != null && v.getVariable().getType() == 0) {
-                        baseGross = baseGross.add(calcValue);
-                        dynamicEarningsMap.put(varName, calcValue);
-                        if (Boolean.TRUE.equals(v.getVariable().getOt())) {
-                            otBaseAmount = otBaseAmount.add(calcValue);
-                        }
-                    }
-                }
+                MasterVariable mv = v.getVariable();
+                if (mv == null || mv.getType() == null || mv.getType() != 0) continue;   // earnings only
+                out.add(new PayComponent(
+                        mv.getId(),
+                        mv.getVariableName(),
+                        nz(v.getCalculatedAmount()),
+                        Boolean.TRUE.equals(mv.getPf()),
+                        Boolean.TRUE.equals(mv.getEsi())));
             }
-        } else if (assignment.getSalaryCategory() != null && assignment.getSalaryCategory().getSalaryStructures() != null) {
-            for (MasterSalaryStructure structure : assignment.getSalaryCategory().getSalaryStructures()) {
-                if (structure.getVariable() != null) {
-                    String varName = structure.getVariable().getVariableName();
-                    BigDecimal calcValue = structure.getValue();
-                    if ("PERCENTAGE".equalsIgnoreCase(structure.getValueType())) {
-                        calcValue = totalGrossSetting.multiply(structure.getValue()).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-                    }
-                    
-                    if ("Basic".equalsIgnoreCase(varName)) {
-                        baseBasic = baseBasic.add(calcValue);
-                    } else if ("HRA".equalsIgnoreCase(varName)) {
-                        baseHra = baseHra.add(calcValue);
-                    } else if ("Special Allowance".equalsIgnoreCase(varName)) {
-                        baseSpecial = baseSpecial.add(calcValue);
-                    }
-                    
-                    if (structure.getVariable().getType() != null && structure.getVariable().getType() == 0) {
-                        baseGross = baseGross.add(calcValue);
-                        dynamicEarningsMap.put(varName, calcValue);
-                        if (Boolean.TRUE.equals(structure.getVariable().getOt())) {
-                            otBaseAmount = otBaseAmount.add(calcValue);
-                        }
-                    }
+            return out;
+        }
+
+        // Fallback: derive from the category's salary structure.
+        if (assignment.getSalaryCategory() != null && assignment.getSalaryCategory().getSalaryStructures() != null) {
+            BigDecimal totalGross = nz(assignment.getBasicSalary());
+            for (MasterSalaryStructure st : assignment.getSalaryCategory().getSalaryStructures()) {
+                MasterVariable mv = st.getVariable();
+                if (mv == null || mv.getType() == null || mv.getType() != 0) continue;
+                BigDecimal amount = nz(st.getValue());
+                if ("PERCENTAGE".equalsIgnoreCase(st.getValueType())) {
+                    amount = totalGross.multiply(amount)
+                            .divide(new BigDecimal("100"), RoundingPolicy.INTERMEDIATE_SCALE, RoundingMode.HALF_UP);
                 }
+                out.add(new PayComponent(
+                        mv.getId(),
+                        mv.getVariableName(),
+                        amount,
+                        Boolean.TRUE.equals(mv.getPf()),
+                        Boolean.TRUE.equals(mv.getEsi())));
             }
         }
+        return out;
+    }
 
-        // prorationFactor: keep 6dp of precision so subsequent multiplications
-        // don't accumulate error. Only round at the final line-item level.
-        BigDecimal prorationFactor = workingDaysInMonth > 0
-                ? paidDays.divide(new BigDecimal(workingDaysInMonth), 6, RoundingMode.HALF_UP)
-                : BigDecimal.ZERO;
+    // ═════════════════════════════════════════════════════════════════════════
+    //  MAPPING — result to persistable entry, provenance included
+    // ═════════════════════════════════════════════════════════════════════════
 
-        java.util.Map<String, BigDecimal> proratedDynamicEarnings = new java.util.HashMap<>();
-        for (java.util.Map.Entry<String, BigDecimal> dEntry : dynamicEarningsMap.entrySet()) {
-            // Multiply at full precision; DO NOT round here yet.
-            proratedDynamicEarnings.put(dEntry.getKey(),
-                    dEntry.getValue().multiply(prorationFactor));
-        }
+    /**
+     * Map a {@link SalaryComputationResult} onto a {@link PayrollRunEntry}, carrying every
+     * intermediate through as input provenance.
+     *
+     * <p>Storing the inputs alongside the outputs is what makes a payslip explainable later and an
+     * attempt-to-attempt diff meaningful after a rerun. Without it, "the net changed" has no
+     * available answer to "why".</p>
+     */
+    private PayrollRunEntry toEntry(SalaryComputationResult r,
+                                    EmpMaster emp,
+                                    PayrollRun run,
+                                    List<EmpAllowanceDeduction> adHoc,
+                                    SalaryCalculationContext ctx) {
+        AttendanceDays d = r.getDays();
 
-        // Gross: full-precision multiply
-        BigDecimal grossSalary = baseGross.multiply(prorationFactor);
-        
-        BigDecimal overtimePay = BigDecimal.ZERO;
-        if (overtimeHours.compareTo(BigDecimal.ZERO) > 0) {
-            String catName = assignment.getSalaryCategory() != null ? assignment.getSalaryCategory().getCategoryName() : null;
-            BigDecimal multiplier = catName != null && ctx != null ? ctx.activeRateMultipliers.get(catName) : null;
-            
-            // Only calculate overtime if the salary category has a configured multiplier
-            if (multiplier != null) {
-                BigDecimal categoryWorkingHours = assignment.getSalaryCategory() != null && assignment.getSalaryCategory().getWorkingHours() != null 
-                        ? assignment.getSalaryCategory().getWorkingHours() 
-                        : new BigDecimal("8");
-                BigDecimal standardMonthlyHours = new BigDecimal(workingDaysInMonth).multiply(categoryWorkingHours);
-                if (standardMonthlyHours.compareTo(BigDecimal.ZERO) > 0) {
-                    // Keep intermediate rate at high precision
-                    BigDecimal hourlyRate = otBaseAmount.divide(standardMonthlyHours, 6, RoundingMode.HALF_UP);
-                    overtimePay = overtimeHours.multiply(hourlyRate).multiply(multiplier);
-                }
-            }
-        }
-        grossSalary = grossSalary.add(overtimePay);
-        baseGross = baseGross.add(overtimePay);
-        
-        List<EmpAllowanceDeduction> customEntries = allowanceDeductionRepository.findByEmployee_EmpNoAndStatus(empNo, "ACTIVE");
-        BigDecimal customAllowanceTotal = BigDecimal.ZERO;
-        BigDecimal customDeductionTotal = BigDecimal.ZERO;
-
-        for (EmpAllowanceDeduction cEntry : customEntries) {
-            if (payMonth.equals(cEntry.getPayMonth())) {
-                if ("ALLOWANCE".equalsIgnoreCase(cEntry.getVariableType())) {
-                    customAllowanceTotal = customAllowanceTotal.add(cEntry.getAmount());
-                } else if ("DEDUCTION".equalsIgnoreCase(cEntry.getVariableType())) {
-                    customDeductionTotal = customDeductionTotal.add(cEntry.getAmount());
-                }
-            }
-        }
-        grossSalary = grossSalary.add(customAllowanceTotal);
-        
-        // 7. Attendance Reward
-        BigDecimal attendanceRewardAmount = BigDecimal.ZERO;
-        MasterAttendanceReward appliedReward = null;
-        if (ctx != null && ctx.activeAttendanceRewards != null) {
-            for (MasterAttendanceReward reward : ctx.activeAttendanceRewards) {
-                // Use lopDays (the canonical variable, in scope for both monthly and daily paths)
-                if (lopDays.compareTo(reward.getMinLeaves()) >= 0 &&
-                    lopDays.compareTo(reward.getMaxLeaves()) <= 0) {
-                    if (appliedReward == null || reward.getRewardAmount().compareTo(appliedReward.getRewardAmount()) > 0) {
-                        appliedReward = reward;
-                    }
-                }
-            }
-        }
-        if (appliedReward != null) {
-            attendanceRewardAmount = appliedReward.getRewardAmount();
-            grossSalary = grossSalary.add(attendanceRewardAmount);
-        }
-        
-        BigDecimal pfEmployee = BigDecimal.ZERO;
-        BigDecimal pfEmployer = BigDecimal.ZERO;
-        if (pfNorms != null && (pfNorms.getMinimumLimit() == null || baseBasic.compareTo(pfNorms.getMinimumLimit()) >= 0)) {
-            // PF basis: use full-precision proration, cap at ceiling, then round once at contribution level
-            BigDecimal pfBasis = baseBasic.multiply(prorationFactor);
-            if (pfNorms.getCeilingLimit() != null && pfNorms.getCeilingLimit().compareTo(BigDecimal.ZERO) > 0) {
-                BigDecimal proratedCeiling = pfNorms.getCeilingLimit().multiply(prorationFactor);
-                if (pfBasis.compareTo(proratedCeiling) > 0) {
-                    pfBasis = proratedCeiling;
-                }
-            }
-            pfEmployee = pfBasis.multiply(pfNorms.getEmployeeContribution())
-                    .divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP);
-
-            BigDecimal totalEmployerPct = pfNorms.getEmployerContribution()
-                    .add(pfNorms.getEmployerEPS())
-                    .add(pfNorms.getEpfAdmin())
-                    .add(pfNorms.getEdli())
-                    .add(pfNorms.getEdliAdmin());
-            pfEmployer = pfBasis.multiply(totalEmployerPct)
-                    .divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP);
-        }
-
-        BigDecimal esiEmployee = BigDecimal.ZERO;
-        BigDecimal esiEmployer = BigDecimal.ZERO;
-        if (esiNorms != null && (esiNorms.getCeilingLimit() == null || baseGross.compareTo(esiNorms.getCeilingLimit()) <= 0)) {
-            esiEmployee = grossSalary.multiply(esiNorms.getEmployeeContribution()).divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP);
-            esiEmployer = grossSalary.multiply(esiNorms.getEmployerContribution()).divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP);
-        }
-        
-        BigDecimal totalDeductions = pfEmployee.add(esiEmployee).add(customDeductionTotal);
-
-        // NOTE (Client Requirements):
-        // 1. TDS (Tax Deducted at Source): Not deducted here (defaults to 0.00). Tax calculation is not wired to this salary engine.
-        // 2. Loan Repayments / EMI: Not auto-deducted here. EmpLoan repayments are managed independently.
-        // 3. POI & IT Declarations: Do not adjust tax or deduction components in this engine.
-        BigDecimal netSalary = grossSalary.subtract(totalDeductions);
-
-        // Round everything at the final step before persisting
-        grossSalary = grossSalary.setScale(2, RoundingMode.HALF_UP);
-        totalDeductions = totalDeductions.setScale(2, RoundingMode.HALF_UP);
-        netSalary = netSalary.setScale(2, RoundingMode.HALF_UP);
-        pfEmployee = pfEmployee.setScale(2, RoundingMode.HALF_UP);
-        pfEmployer = pfEmployer.setScale(2, RoundingMode.HALF_UP);
-        esiEmployee = esiEmployee.setScale(2, RoundingMode.HALF_UP);
-        esiEmployer = esiEmployer.setScale(2, RoundingMode.HALF_UP);
-        overtimePay = overtimePay.setScale(2, RoundingMode.HALF_UP);
-
-        // Build Staging Entry
         PayrollRunEntry entry = PayrollRunEntry.builder()
                 .payrollRun(run)
                 .employee(emp)
-                .workingDays(workingDaysInMonth)
-                .lopDays(lopDays)
-                .paidDays(paidDays)
-                .grossEarnings(grossSalary)
-                .totalDeductions(totalDeductions)
-                .netPay(netSalary)
-                .tdsDeducted(BigDecimal.ZERO) // Per client requirements: TDS is not wired to the salary calculation engine
-                .pfEmployee(pfEmployee)
-                .pfEmployer(pfEmployer)
-                .esiEmployee(esiEmployee)
-                .esiEmployer(esiEmployer)
+                // ── legacy columns, kept populated so existing reports keep working ──
+                .workingDays(r.getDenominatorDays())
+                .lopDays(RoundingPolicy.money(d.absent()))
+                .paidDays(RoundingPolicy.money(r.getPaidWeight()))
+                // ── headline figures ──
+                .grossEarnings(RoundingPolicy.money(r.getTotalEarnings()))
+                .totalDeductions(RoundingPolicy.money(r.getTotalDeductions()))
+                .netPay(r.getNetPay())
+                .tdsDeducted(BigDecimal.ZERO)   // TODO(B10): TDS is entered manually in the deduction bucket for now
+                .pfEmployee(r.getPfEmployee())
+                .pfEmployer(r.getPfEmployerCost())
+                .esiEmployee(r.getEsiEmployee())
+                .esiEmployer(r.getEsiEmployer())
+                // ── input provenance ──
+                .workedDays(RoundingPolicy.money(d.worked()))
+                .weekOffDays(RoundingPolicy.money(d.weekOff()))
+                .holidayDays(RoundingPolicy.money(d.holiday()))
+                .holidayWorkedDays(RoundingPolicy.money(d.holidayWorked()))
+                .paidLeaveDays(RoundingPolicy.money(d.paidLeave()))
+                .absentDays(RoundingPolicy.money(d.absent()))
+                .denominatorDays(r.getDenominatorDays())
+                .paidWeight(RoundingPolicy.money(r.getPaidWeight()))
+                .prorationFactor(r.getProrationFactor())
+                .pfBase(RoundingPolicy.money(r.getPfBase()))
+                .pfBaseUncapped(RoundingPolicy.money(r.getPfBaseUncapped()))
+                .esiBase(RoundingPolicy.money(r.getEsiBase()))
+                .esiBaseUncapped(RoundingPolicy.money(r.getEsiBaseUncapped()))
+                .pfEps(r.getPfEps())
+                .pfEpf(r.getPfEpf())
+                .pfEdli(r.getPfEdli())
+                .pfAdmin(r.getPfAdmin())
+                .salaryType(r.getSalaryType() != null ? r.getSalaryType().name() : null)
+                .calculationType(r.getCalculationType() != null ? r.getCalculationType().name() : null)
+                .pfNormsEffectiveFrom(ctx.pfNorms != null ? ctx.pfNorms.effectiveFrom() : null)
+                .esiNormsEffectiveFrom(ctx.esiNorms != null ? ctx.esiNorms.effectiveFrom() : null)
+                .computationNotes(r.getNotes().isEmpty() ? null : String.join("\n", r.getNotes()))
                 .status("COMPUTED")
                 .build();
 
-        // Attach Lines
-        for (java.util.Map.Entry<String, BigDecimal> e : proratedDynamicEarnings.entrySet()) {
-            entry.getLines().add(buildLine(entry, e.getKey(), e.getValue().setScale(2, RoundingMode.HALF_UP), "EARNING"));
+        // ── Payslip lines: one per earned component, then the statutory and ad-hoc lines ──
+        for (EarnedComponent ec : r.getEarnedComponents()) {
+            entry.getLines().add(line(entry, ec.name(), ec.earnedForDisplay(), "EARNING"));
         }
-        entry.getLines().add(buildLine(entry, "PF", pfEmployee, "DEDUCTION"));
-        if (esiEmployee.compareTo(BigDecimal.ZERO) > 0) {
-            entry.getLines().add(buildLine(entry, "ESI", esiEmployee, "DEDUCTION"));
+        if (r.getPfEmployee().signum() > 0) {
+            entry.getLines().add(line(entry, "PF", r.getPfEmployee(), "DEDUCTION"));
         }
-        if (overtimePay.compareTo(BigDecimal.ZERO) > 0) {
-            entry.getLines().add(buildLine(entry, "Overtime Pay", overtimePay, "EARNING"));
+        if (r.getEsiEmployee().signum() > 0) {
+            entry.getLines().add(line(entry, "ESI", r.getEsiEmployee(), "DEDUCTION"));
         }
-        for (EmpAllowanceDeduction cEntry : customEntries) {
-            if (payMonth.equals(cEntry.getPayMonth())) {
-                entry.getLines().add(buildLine(entry, cEntry.getVariableName(), cEntry.getAmount(), cEntry.getVariableType()));
-            }
+        for (EmpAllowanceDeduction e : adHoc) {
+            entry.getLines().add(line(entry, e.getVariableName(), nz(e.getAmount()), e.getVariableType()));
         }
-        if (attendanceRewardAmount.compareTo(BigDecimal.ZERO) > 0) {
-            entry.getLines().add(buildLine(entry, "Attendance Reward", attendanceRewardAmount, "EARNING"));
-        }
-        
         return entry;
     }
 
-    private PayrollRunEntryLine buildLine(PayrollRunEntry entry, String name, BigDecimal amount, String type) {
+    private PayrollRunEntryLine line(PayrollRunEntry entry, String name, BigDecimal amount, String type) {
         return PayrollRunEntryLine.builder()
                 .payrollRunEntry(entry)
                 .variableName(name)
@@ -525,55 +656,164 @@ public class SalaryCalculationService {
                 .build();
     }
 
-    private SalaryPreviewResponse mapToPreviewResponse(PayrollRunEntry entry) {
+    /** Map an entry onto the UI preview DTO. Additive — existing fields keep their meaning. */
+    private SalaryPreviewResponse mapToPreviewResponse(PayrollRunEntry e, boolean draftAttendance) {
+        Map<String, BigDecimal> dynEarnings = new LinkedHashMap<>();
         BigDecimal customAllowances = BigDecimal.ZERO;
         BigDecimal customDeductions = BigDecimal.ZERO;
-        BigDecimal overtimePay = BigDecimal.ZERO;
-        java.util.Map<String, BigDecimal> dynEarnings = new java.util.HashMap<>();
-        
-        for(PayrollRunEntryLine line : entry.getLines()) {
-            if ("Overtime Pay".equals(line.getVariableName())) {
-                overtimePay = line.getAmount();
-            } else if ("EARNING".equals(line.getLineType())) {
-                if (!"Overtime Pay".equals(line.getVariableName())) {
-                    dynEarnings.put(line.getVariableName(), line.getAmount());
-                }
-            } else if ("DEDUCTION".equals(line.getLineType()) && !"PF".equals(line.getVariableName()) && !"ESI".equals(line.getVariableName())) {
-                customDeductions = customDeductions.add(line.getAmount());
+
+        for (PayrollRunEntryLine l : e.getLines()) {
+            if ("EARNING".equals(l.getLineType())) {
+                dynEarnings.put(l.getVariableName(), l.getAmount());
+            } else if ("ALLOWANCE".equalsIgnoreCase(l.getLineType())) {
+                customAllowances = customAllowances.add(nz(l.getAmount()));
+            } else if ("DEDUCTION".equals(l.getLineType())
+                    && !"PF".equals(l.getVariableName()) && !"ESI".equals(l.getVariableName())) {
+                customDeductions = customDeductions.add(nz(l.getAmount()));
             }
         }
-        
-        // This is an estimation for preview compatibility.
-        BigDecimal basic = dynEarnings.getOrDefault("Basic", BigDecimal.ZERO);
-        BigDecimal hra = dynEarnings.getOrDefault("HRA", BigDecimal.ZERO);
-        BigDecimal special = dynEarnings.getOrDefault("Special Allowance", BigDecimal.ZERO);
 
         SalaryPreviewResponse.Breakdown breakdown = SalaryPreviewResponse.Breakdown.builder()
-                .basic(basic)
-                .hra(hra)
-                .specialAllowance(special)
-                .pfEmployee(entry.getPfEmployee())
-                .pfEmployer(entry.getPfEmployer())
-                .esiEmployee(entry.getEsiEmployee())
-                .esiEmployer(entry.getEsiEmployer())
-                .overtimePay(overtimePay)
-                .customAllowances(customAllowances) // Note: Need a better way to distinguish custom vs static in line type if strictly needed
+                .basic(dynEarnings.getOrDefault("Basic", dynEarnings.getOrDefault("BASIC", BigDecimal.ZERO)))
+                .hra(dynEarnings.getOrDefault("HRA", BigDecimal.ZERO))
+                .specialAllowance(dynEarnings.getOrDefault("Special Allowance", BigDecimal.ZERO))
+                .pfEmployee(e.getPfEmployee())
+                .pfEmployer(e.getPfEmployer())
+                .esiEmployee(e.getEsiEmployee())
+                .esiEmployer(e.getEsiEmployer())
+                .overtimePay(BigDecimal.ZERO)   // overtime is out of payroll scope
+                .customAllowances(customAllowances)
                 .customDeductions(customDeductions)
                 .dynamicEarnings(dynEarnings)
+                // ── the day split and statutory detail the business sheet leads with ──
+                .workedDays(e.getWorkedDays())
+                .weekOffDays(e.getWeekOffDays())
+                .holidayDays(e.getHolidayDays())
+                .holidayWorkedDays(e.getHolidayWorkedDays())
+                .paidLeaveDays(e.getPaidLeaveDays())
+                .absentDays(e.getAbsentDays())
+                .denominatorDays(e.getDenominatorDays())
+                .paidWeight(e.getPaidWeight())
+                .prorationFactor(e.getProrationFactor())
+                .pfBase(e.getPfBase())
+                .esiBase(e.getEsiBase())
+                .pfEps(e.getPfEps())
+                .pfEpf(e.getPfEpf())
+                .pfEdli(e.getPfEdli())
+                .pfAdmin(e.getPfAdmin())
+                .salaryType(e.getSalaryType())
+                .calculationType(e.getCalculationType())
+                .computationNotes(e.getComputationNotes())
                 .build();
 
         return SalaryPreviewResponse.builder()
-                .key(entry.getEmployee().getEmpNo())
-                .empNo(entry.getEmployee().getEmpNo())
-                .empName(entry.getEmployee().getFirstName() + " " + (entry.getEmployee().getLastName() != null ? entry.getEmployee().getLastName() : ""))
-                .department(entry.getEmployee().getJobDetail() != null && entry.getEmployee().getJobDetail().getDepartment() != null ? entry.getEmployee().getJobDetail().getDepartment().getLookupValue() : "N/A")
-                .totalDays(entry.getWorkingDays())
-                .paidDays(entry.getPaidDays())
-                .lopDays(entry.getLopDays())
-                .grossSalary(entry.getGrossEarnings())
-                .deductions(entry.getTotalDeductions())
-                .netSalary(entry.getNetPay())
+                .key(e.getEmployee().getEmpNo())
+                .empNo(e.getEmployee().getEmpNo())
+                .empName(e.getEmployee().getFirstName() + " "
+                        + (e.getEmployee().getLastName() != null ? e.getEmployee().getLastName() : ""))
+                .department(e.getEmployee().getJobDetail() != null
+                        && e.getEmployee().getJobDetail().getDepartment() != null
+                        ? e.getEmployee().getJobDetail().getDepartment().getLookupValue() : "N/A")
+                .totalDays(e.getDenominatorDays())
+                .paidDays(e.getPaidWeight())
+                .lopDays(e.getAbsentDays())
+                .overtimeHours(BigDecimal.ZERO)
+                .grossSalary(e.getGrossEarnings())
+                .deductions(e.getTotalDeductions())
+                .netSalary(e.getNetPay())
+                .draftAttendance(draftAttendance)
                 .breakdown(breakdown)
                 .build();
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    //  ELIGIBILITY — drives the UI gate so the Run action is never a trap
+    // ═════════════════════════════════════════════════════════════════════════
+
+    /**
+     * Check every prerequisite for running payroll, and report exactly what is missing.
+     *
+     * <p>The hard block is <b>attendance finalization</b>: payroll may not run on attendance nobody
+     * has signed off. The others (missing salary assignment, missing benefit detail) are per-employee
+     * skips rather than run blockers, but they are reported so HR can fix them before the run rather
+     * than discovering a short payroll afterwards.</p>
+     */
+    @Transactional(readOnly = true)
+    public com.jeevantech.payroll.dto.response.salary.PayrollEligibilityResponse checkEligibility(
+            String payMonth, List<String> empIds, String runType) {
+
+        YearMonth yearMonth = YearMonth.parse(payMonth, DateTimeFormatter.ofPattern("yyyy-MM"));
+        LocalDate payMonthStart = yearMonth.atDay(1);
+
+        // Default to every active employee when the caller does not narrow the scope.
+        List<String> scope = (empIds == null || empIds.isEmpty())
+                ? empMasterRepository.findByStatus("ACTIVE", org.springframework.data.domain.Pageable.unpaged())
+                        .getContent().stream().map(EmpMaster::getEmpNo).toList()
+                : empIds;
+
+        List<String> notFinalized  = new ArrayList<>();
+        List<String> noAssignment  = new ArrayList<>();
+        List<String> noBenefit     = new ArrayList<>();
+
+        // ── Attendance: the hard prerequisite ──
+        // Probe with the NON-THROWING lookup. Calling the gate method here and catching its
+        // ValidationException would mark this read-only transaction rollback-only, and the caller
+        // would then fail on commit with UnexpectedRollbackException despite handling the exception.
+        Map<String, EmpAttendMonthlySummary> finalized = consolidationService
+                .findFinalizedForPayroll(scope, yearMonth.getYear(), yearMonth.getMonthValue());
+        notFinalized.addAll(scope.stream().filter(e -> !finalized.containsKey(e)).toList());
+
+        // ── Salary assignments ──
+        List<EmpSalaryAssignment> assignments = salaryAssignmentRepository
+                .findActiveForPayroll(scope, "ACTIVE");
+        java.util.Set<String> haveAssignment = assignments.stream()
+                .map(a -> a.getEmployee().getEmpNo()).collect(Collectors.toSet());
+        noAssignment.addAll(scope.stream().filter(e -> !haveAssignment.contains(e)).toList());
+
+        // ── PF/ESI eligibility records ──
+        java.util.Set<String> haveBenefit = benefitDetailRepository.findByEmployee_EmpNoIn(scope).stream()
+                .map(b -> b.getEmployee().getEmpNo()).collect(Collectors.toSet());
+        noBenefit.addAll(scope.stream().filter(e -> !haveBenefit.contains(e)).toList());
+
+        // ── Statutory norms ──
+        Optional<BenefitNormsSnapshot> pf  = benefitNormsResolver.pf(payMonthStart);
+        Optional<BenefitNormsSnapshot> esi = benefitNormsResolver.esi(payMonthStart);
+        boolean normsOk = pf.isPresent() && esi.isPresent();
+
+        String blocking = null;
+        if (!notFinalized.isEmpty()) {
+            blocking = "Attendance is not finalized for " + notFinalized.size() + " employee(s). "
+                     + "Finalize the month in Attendance > Monthly Summary before running payroll.";
+        } else if (!normsOk) {
+            String missing = (pf.isEmpty() ? "PF " : "") + (esi.isEmpty() ? "ESI" : "");
+            blocking = "No active " + missing.trim() + " benefit norms effective on or before "
+                     + payMonthStart + ". Configure them in Payroll Settings > Benefits Norms.";
+        }
+
+        return com.jeevantech.payroll.dto.response.salary.PayrollEligibilityResponse.builder()
+                .payMonth(payMonth)
+                .canRun(blocking == null)
+                .blockingReason(blocking)
+                .employeeCount(scope.size())
+                .attendanceNotFinalized(notFinalized)
+                .missingSalaryAssignment(noAssignment)
+                .missingBenefitDetail(noBenefit)
+                .benefitNormsConfigured(normsOk)
+                .pfNormsEffectiveFrom(pf.map(n -> String.valueOf(n.effectiveFrom())).orElse(null))
+                .esiNormsEffectiveFrom(esi.map(n -> String.valueOf(n.effectiveFrom())).orElse(null))
+                .build();
+    }
+
+    private static BigDecimal nz(BigDecimal v)  { return v == null ? BigDecimal.ZERO : v; }
+    private static BigDecimal bd(Integer v)     { return v == null ? BigDecimal.ZERO : BigDecimal.valueOf(v); }
+
+    /**
+     * An employee has an unresolved attendance anomaly, so no salary is generated for them.
+     *
+     * <p>Deliberately a per-employee condition rather than a run-level failure: one bad attendance
+     * record must not block payroll for everybody else.</p>
+     */
+    public static class UnresolvedAnomalyException extends RuntimeException {
+        public UnresolvedAnomalyException(String message) { super(message); }
     }
 }

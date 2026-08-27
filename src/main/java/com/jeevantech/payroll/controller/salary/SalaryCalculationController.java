@@ -2,6 +2,7 @@ package com.jeevantech.payroll.controller.salary;
 
 import com.jeevantech.payroll.dto.request.salary.SalaryCalculationRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
+import com.jeevantech.payroll.dto.response.salary.PayrollEligibilityResponse;
 import com.jeevantech.payroll.dto.response.salary.SalaryPreviewResponse;
 import com.jeevantech.payroll.service.salary.PayrollRunService;
 import com.jeevantech.payroll.service.salary.SalaryCalculationService;
@@ -35,6 +36,36 @@ public class SalaryCalculationController {
                 .build());
     }
 
+
+    /**
+     * Can payroll be run for this month, and if not, exactly what needs fixing?
+     *
+     * <p>This drives the UI gate: the Calculate / Run Payroll action stays disabled until
+     * {@code canRun} is true, showing {@code blockingReason} and the named employees rather than a
+     * generic error after the fact.</p>
+     *
+     * <p><b>The hard prerequisite is attendance finalization.</b> A production run refuses to compute
+     * on DRAFT attendance. Previously the run silently degraded the entire month onto unapproved
+     * records when even one employee was unfinalized, and nothing surfaced that.</p>
+     */
+    @GetMapping("/eligibility")
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:CREATE', 'PROCESS_PAYROLL')")
+    public ResponseEntity<ApiResponse<PayrollEligibilityResponse>> checkEligibility(
+            @RequestParam String payMonth,
+            @RequestParam(required = false) List<String> empIds,
+            @RequestParam(defaultValue = "FULL_RUN") String runType) {
+
+        PayrollEligibilityResponse eligibility =
+                salaryCalculationService.checkEligibility(payMonth, empIds, runType);
+
+        return ResponseEntity.ok(ApiResponse.<PayrollEligibilityResponse>builder()
+                .status("success")
+                .message(eligibility.isCanRun()
+                        ? "Payroll can be run for " + payMonth
+                        : "Payroll is blocked for " + payMonth + ": " + eligibility.getBlockingReason())
+                .data(eligibility)
+                .build());
+    }
 
     @GetMapping("/processed-status")
     @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:CREATE')")

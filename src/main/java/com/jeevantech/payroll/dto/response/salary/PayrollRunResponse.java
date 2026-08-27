@@ -25,4 +25,17 @@ public class PayrollRunResponse {
     
     private String revertedBy;
     private LocalDateTime revertedAt;
+
+    /**
+     * Which attempt of the month this is. A rerun creates a new attempt rather than editing the
+     * previous one, so the UI can show a month's full history.
+     */
+    private Integer attemptNo;
+
+    /**
+     * Whether this is the LIVE run for the month. Exactly one active run per (payMonth, runType)
+     * exists, enforced by a partial unique index. Recalled, discarded and superseded attempts are
+     * retained but inactive.
+     */
+    private Boolean isActive;
 }
