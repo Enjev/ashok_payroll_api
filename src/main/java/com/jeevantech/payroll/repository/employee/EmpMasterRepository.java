@@ -256,4 +256,30 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
 
         org.springframework.data.domain.Page<EmpMaster> findByStatus(String status,
                         org.springframework.data.domain.Pageable pageable);
+
+        /**
+         * Flat identity rows for report headers: empNo, first, middle, last, department, designation.
+         *
+         * <p>A projection rather than entities on purpose. A full-company attendance register needs
+         * the name and department of ~600 employees, and loading EmpMaster for that pulls its EAGER
+         * to-one associations with it — the exact N+1 that made the employee search take 23 seconds.
+         * Here nothing but these six columns crosses the wire.</p>
+         */
+        @Query("""
+                SELECT e.empNo, e.firstName, e.middleName, e.lastName,
+                       jd.department.lookupValue, jd.designation.lookupValue
+                FROM EmpMaster e LEFT JOIN e.jobDetail jd
+                WHERE e.empNo IN :empNos
+                """)
+        List<Object[]> findIdentityRowsByEmpNos(@Param("empNos") List<String> empNos);
+
+        /** Same projection for every employee in a status, for "export all" report runs. */
+        @Query("""
+                SELECT e.empNo, e.firstName, e.middleName, e.lastName,
+                       jd.department.lookupValue, jd.designation.lookupValue
+                FROM EmpMaster e LEFT JOIN e.jobDetail jd
+                WHERE e.status = :status
+                """)
+        List<Object[]> findIdentityRowsByStatus(@Param("status") String status);
+
 }
