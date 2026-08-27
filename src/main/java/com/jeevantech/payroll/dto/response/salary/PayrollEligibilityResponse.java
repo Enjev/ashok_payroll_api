@@ -24,8 +24,23 @@ public class PayrollEligibilityResponse {
     /** True when every prerequisite is satisfied and a production run may proceed. */
     private boolean canRun;
 
-    /** A single sentence for the UI to show on the disabled action. Null when {@link #canRun}. */
+    /**
+     * Why the run cannot proceed AT ALL. Null when {@link #canRun}.
+     *
+     * <p>Set only when <em>no</em> employee could be paid. Employees awaiting attendance approval or
+     * missing a salary assignment are skipped individually rather than blocking the run — a month
+     * always has a few stragglers, and the rest of the workforce should still get paid.</p>
+     */
     private String blockingReason;
+
+    /**
+     * A non-blocking heads-up: how many will be paid, how many skipped and why. Shown before the
+     * user commits to a run so the outcome is never a surprise.
+     */
+    private String warning;
+
+    /** Employees that can actually be paid — finalized attendance AND an active salary assignment. */
+    private int eligibleCount;
 
     /** Total employees in scope. */
     private int employeeCount;

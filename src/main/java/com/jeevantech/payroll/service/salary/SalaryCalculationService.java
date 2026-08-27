@@ -160,11 +160,19 @@ public class SalaryCalculationService {
         public BenefitNormsSnapshot esiNorms;
 
         /**
-         * True when attendance was sourced from DRAFT daily records rather than a FINALIZED monthly
-         * summary. <b>Only ever true in preview.</b> A production run refuses to build a context in
-         * this state, so nothing downstream has to remember to check it.
+         * True when at least one employee's attendance came from DRAFT daily records rather than a
+         * FINALIZED monthly summary. Only ever true in preview — a production run skips such
+         * employees instead of computing them.
          */
         public boolean isPreviewMode = false;
+
+        /**
+         * The specific employees whose figures came from DRAFT attendance.
+         *
+         * <p>Per-employee rather than a single run-wide flag, so the UI can mark exactly those rows
+         * as indicative rather than labelling a whole month unpayable because of a few stragglers.</p>
+         */
+        public java.util.Set<String> draftAttendanceEmpNos = new java.util.HashSet<>();
 
         /** Employees that cannot be paid, with the reason. Surfaced to the caller, never silent. */
         public Map<String, String> skippedWithReason = new LinkedHashMap<>();
@@ -207,26 +215,52 @@ public class SalaryCalculationService {
         ctx.exitDetailsByEmp = exits.stream()
                 .collect(Collectors.groupingBy(e -> e.getEmployee().getEmpNo()));
 
-        // 4. Attendance. THE GATE: a production run requires FINALIZED attendance for everyone.
-        try {
-            ctx.monthlyAttendanceByEmp =
-                    consolidationService.getMonthlyAttendanceSummaryForPayroll(empNos, year, month);
-        } catch (ValidationException ex) {
+        // 4. Attendance — PER-EMPLOYEE, never all-or-nothing.
+        //
+        //    Uses the NON-THROWING lookup deliberately. The previous version called the throwing
+        //    gate method and caught its ValidationException, which had two serious consequences:
+        //
+        //    a) Inside a @Transactional(readOnly = true) method (calculatePreview is one), throwing
+        //       marks the transaction rollback-only, so the request then failed on commit with
+        //       "Transaction silently rolled back because it has been marked as rollback-only" —
+        //       an HTTP 500 whenever the selection mixed finalized and unfinalized employees.
+        //
+        //    b) It made the gate all-or-nothing: one employee awaiting attendance approval blocked
+        //       payroll for everybody else, which is wrong operationally. A month always has a few
+        //       stragglers, and the rest of the workforce should still get paid.
+        //
+        //    Employees WITHOUT finalized attendance are now skipped individually with a recorded
+        //    reason, and the run reports how many were computed versus skipped.
+        ctx.monthlyAttendanceByEmp =
+                consolidationService.findFinalizedForPayroll(empNos, year, month);
+
+        List<String> notFinalized = empNos.stream()
+                .filter(e -> !ctx.monthlyAttendanceByEmp.containsKey(e))
+                .toList();
+
+        if (!notFinalized.isEmpty()) {
             if (productionMode) {
-                // Do NOT degrade to draft data. The previous implementation caught this, set a flag
-                // nothing read, loaded DRAFT records for EVERY employee (not just the unfinalized
-                // ones, since the map assignment never completed), and let the run compute, approve
-                // and publish. One unfinalized employee silently switched an entire month onto
-                // unapproved attendance with no signal.
-                log.error("Payroll run blocked — attendance is not finalized. {}", ex.getMessage());
-                throw ex;
+                // A production run must never compute on unapproved attendance — but it skips only
+                // the affected employees, it does not abandon the run.
+                for (String e : notFinalized) {
+                    ctx.skippedWithReason.put(e,
+                            "Attendance for this month is not finalized — awaiting review/approval in "
+                            + "Attendance > Correction. This employee was not paid in this run.");
+                }
+                log.warn("Payroll run: {} of {} employee(s) skipped because attendance is not finalized.",
+                         notFinalized.size(), empNos.size());
+            } else {
+                // Preview may fall back to DRAFT records, but ONLY for the employees that need it,
+                // and the response is flagged so the UI can label those figures as not payable.
+                log.info("Preview: falling back to DRAFT daily records for {} of {} employee(s).",
+                         notFinalized.size(), empNos.size());
+                ctx.isPreviewMode = true;
+                ctx.draftAttendanceEmpNos.addAll(notFinalized);
+                List<EmpAttendDailySummary> daily =
+                        attendDailySummaryRepository.findByEmployeeInAndMonth(notFinalized, year, month);
+                ctx.dailySummariesByEmp = daily.stream()
+                        .collect(Collectors.groupingBy(e -> e.getEmployee().getEmpNo()));
             }
-            log.warn("Preview mode: falling back to DRAFT daily records — {}", ex.getMessage());
-            ctx.isPreviewMode = true;
-            List<EmpAttendDailySummary> daily =
-                    attendDailySummaryRepository.findByEmployeeInAndMonth(empNos, year, month);
-            ctx.dailySummariesByEmp = daily.stream()
-                    .collect(Collectors.groupingBy(e -> e.getEmployee().getEmpNo()));
         }
 
         // 5. Salary assignments (the contracted components), FULLY HYDRATED.
@@ -304,11 +338,39 @@ public class SalaryCalculationService {
                 ctx.skippedWithReason.put(empNo, "Employee status is '" + emp.getStatus() + "', not ACTIVE");
                 continue;
             }
-            PayrollRunEntry entry = computeForEmployee(emp, request.getPayMonth(), yearMonth, null, ctx);
-            if (entry != null) {
-                responses.add(mapToPreviewResponse(entry, ctx.isPreviewMode));
+            try {
+                PayrollRunEntry entry = computeForEmployee(emp, request.getPayMonth(), yearMonth, null, ctx);
+                if (entry != null) {
+                    responses.add(mapToPreviewResponse(entry, ctx.draftAttendanceEmpNos.contains(empNo)));
+                }
+                // A null return already recorded its reason in ctx.skippedWithReason.
+            } catch (Exception ex) {
+                // One bad record must never fail the whole preview. Capture it as a skip with the
+                // reason so the UI can show "computed N, skipped M — here is why" instead of a 500.
+                log.warn("Preview: employee {} could not be computed — {}", empNo, ex.getMessage());
+                ctx.skippedWithReason.put(empNo,
+                        ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage());
             }
         }
+
+        // Emit a row for every employee that could NOT be computed, carrying the reason. Returning
+        // fewer rows than were selected leaves the user guessing which ones vanished and why.
+        ctx.skippedWithReason.forEach((empNo, reason) -> {
+            EmpMaster emp = ctx.employeeByEmpNo.get(empNo);
+            responses.add(SalaryPreviewResponse.builder()
+                    .key(empNo)
+                    .empNo(empNo)
+                    .empName(emp != null
+                            ? (emp.getFirstName() + " " + (emp.getLastName() != null ? emp.getLastName() : "")).trim()
+                            : empNo)
+                    .department(emp != null && emp.getJobDetail() != null
+                            && emp.getJobDetail().getDepartment() != null
+                            ? emp.getJobDetail().getDepartment().getLookupValue() : "N/A")
+                    .skipped(true)
+                    .skipReason(reason)
+                    .build());
+        });
+
         return responses;
     }
 
@@ -802,18 +864,35 @@ public class SalaryCalculationService {
         Optional<BenefitNormsSnapshot> esi = benefitNormsResolver.esi(payMonthStart);
         boolean normsOk = pf.isPresent() && esi.isPresent();
 
+        // How many employees can actually be paid: finalized attendance AND a salary assignment.
+        int eligibleCount = (int) scope.stream()
+                .filter(finalized::contains)
+                .filter(haveAssignment::contains)
+                .count();
+
+        // A run is BLOCKED only when nothing could come of it. Unfinalized or unassigned employees
+        // are skipped individually and reported — they must not stop everyone else being paid,
+        // because a month always has a few stragglers awaiting attendance approval.
         String blocking = null;
-        if (!notFinalized.isEmpty()) {
-            blocking = "Attendance is not finalized for " + notFinalized.size() + " of "
-                     + scope.size() + " employee(s). Finalize the month in "
-                     + "Attendance > Monthly Summary before running payroll.";
+        String warning = null;
+        if (eligibleCount == 0) {
+            blocking = "No employee in scope can be paid yet: "
+                     + notFinalized.size() + " awaiting attendance finalization and "
+                     + noAssignment.size() + " without an active salary assignment, out of "
+                     + scope.size() + ".";
         } else if (!normsOk) {
             String missing = (pf.isEmpty() ? "PF " : "") + (esi.isEmpty() ? "ESI" : "");
             blocking = "No active " + missing.trim() + " benefit norms effective on or before "
                      + payMonthStart + ". Configure them in Payroll Settings > Benefits Norms.";
-        } else if (noAssignment.size() == scope.size()) {
-            blocking = "None of the " + scope.size() + " employee(s) in scope has an active salary "
-                     + "assignment, so the run would produce nothing.";
+        }
+
+        // Not blocking, but the user should know before they commit to a run.
+        if (blocking == null && (notFinalized.size() + noAssignment.size()) > 0) {
+            warning = "Payroll will run for " + eligibleCount + " of " + scope.size()
+                    + " employee(s). "
+                    + (notFinalized.isEmpty() ? "" : notFinalized.size() + " awaiting attendance finalization. ")
+                    + (noAssignment.isEmpty() ? "" : noAssignment.size() + " without an active salary assignment. ")
+                    + "The rest will be skipped, each with a reason.";
         }
 
         // Cap the returned lists: the UI shows counts and a sample, and a 595-element array on
@@ -824,6 +903,8 @@ public class SalaryCalculationService {
                 .payMonth(payMonth)
                 .canRun(blocking == null)
                 .blockingReason(blocking)
+                .warning(warning)
+                .eligibleCount(eligibleCount)
                 .employeeCount(scope.size())
                 .attendanceNotFinalizedCount(notFinalized.size())
                 .missingSalaryAssignmentCount(noAssignment.size())

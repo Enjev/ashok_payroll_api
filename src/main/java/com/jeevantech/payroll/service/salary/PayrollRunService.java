@@ -202,6 +202,17 @@ public class PayrollRunService {
                 }
             }
 
+            // Nothing computed is not a successful run — it is a misconfiguration, and leaving it
+            // COMPUTED would let someone approve and publish an empty month.
+            if (entriesToSave.isEmpty()) {
+                StringBuilder why = new StringBuilder(
+                        "No employee could be paid in this run. Skipped " + ctx.skippedWithReason.size()
+                        + ", failed " + failedEmpNos.size() + ".");
+                ctx.skippedWithReason.forEach((k, v) -> why.append("\n  ").append(k).append(" — ").append(v));
+                failRun(run, why.toString());
+                return;
+            }
+
             payrollRunEntryRepository.saveAll(entriesToSave);
             run.setStatus("COMPUTED");
 

@@ -35,6 +35,18 @@ public class SalaryPreviewResponse {
      * not payable.</p>
      */
     private Boolean draftAttendance;
+
+    /**
+     * TRUE when this employee could NOT be calculated.
+     *
+     * <p>A skipped employee still gets a row, carrying {@link #skipReason}. Silently returning
+     * fewer rows than were selected leaves the user guessing which ones vanished and why — and one
+     * bad record must never fail the whole preview.</p>
+     */
+    private Boolean skipped;
+
+    /** Why this employee was skipped, in words a user can act on. */
+    private String skipReason;
     
     @Data
     @Builder

@@ -154,22 +154,40 @@ class SalaryEngineStagingIntegrationTest {
 
     @Test
     @Order(6)
-    @DisplayName("a production run REFUSES to compute on non-finalized attendance")
-    void productionRunEnforcesTheFinalizationGate() {
+    @DisplayName("a production run SKIPS employees without finalized attendance — it does not block everyone")
+    void productionRunSkipsUnfinalizedRatherThanBlocking() {
         List<String> empNos = someActiveEmployees(25);
         assertFalse(empNos.isEmpty(), "staging should have active employees");
 
-        try {
-            salaryCalculationService.buildContext(empNos, PAY_MONTH.toString(), PAY_MONTH, true);
-            // If it succeeded, attendance genuinely is finalized for these employees — also valid.
-            System.out.println("[gate] attendance IS finalized for the sampled employees");
-        } catch (com.jeevantech.payroll.exception.ValidationException expected) {
-            // This is the gate doing its job. Previously this exception was caught and swallowed,
-            // and the whole run silently degraded onto DRAFT attendance with no signal.
-            assertTrue(expected.getMessage().toLowerCase().contains("finaliz"),
-                    "the message must name the problem: " + expected.getMessage());
-            System.out.println("[gate] correctly BLOCKED production run: " + expected.getMessage());
-        }
+        // This used to THROW, aborting the entire run because a single employee was awaiting
+        // attendance approval. Two problems with that: operationally a month always has a few
+        // stragglers and the rest of the workforce should still get paid; and technically, throwing
+        // inside a read-only transaction marked it rollback-only, so the request then failed on
+        // commit with an HTTP 500 whenever a selection mixed finalized and unfinalized employees.
+        SalaryCalculationService.SalaryCalculationContext ctx =
+                salaryCalculationService.buildContext(empNos, PAY_MONTH.toString(), PAY_MONTH, true);
+
+        assertNotNull(ctx, "a production context must build, not throw");
+
+        int finalized = ctx.monthlyAttendanceByEmp.size();
+        int skipped   = ctx.skippedWithReason.size();
+        System.out.println("[gate] production: finalized=" + finalized + " skipped=" + skipped
+                + " of " + empNos.size());
+
+        // Every employee is accounted for: either usable attendance, or a recorded skip reason.
+        assertEquals(empNos.size(), finalized + skipped,
+                "every employee must either have finalized attendance or a recorded skip reason");
+
+        // A production run must never silently fall back to DRAFT records.
+        assertFalse(ctx.isPreviewMode, "a production run must not use draft attendance");
+        assertTrue(ctx.draftAttendanceEmpNos.isEmpty(),
+                "no employee may be computed from draft attendance in a production run");
+
+        // And every skip must explain itself.
+        ctx.skippedWithReason.forEach((emp, reason) -> {
+            assertNotNull(reason, emp + ": a skip must carry a reason");
+            assertFalse(reason.isBlank(), emp + ": a skip reason must not be blank");
+        });
     }
 
     @Test
