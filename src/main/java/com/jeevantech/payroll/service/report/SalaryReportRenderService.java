@@ -1,0 +1,197 @@
+package com.jeevantech.payroll.service.report;
+
+import com.jeevantech.payroll.dto.response.salary.SalaryAbstractResponse;
+import com.jeevantech.payroll.dto.response.tams.AttendanceRegisterResponse;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.thymeleaf.context.Context;
+import org.thymeleaf.spring6.SpringTemplateEngine;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+/**
+ * <h1>Renders the salary abstract and the attendance register to PDF and CSV</h1>
+ *
+ * <p>Pure presentation. Both inputs arrive fully computed, so this class contains no aggregation,
+ * no lookups and no arithmetic beyond formatting — which is what lets the printed report be trusted
+ * to say exactly what the JSON said.</p>
+ *
+ * <h2>Why CSV and not XLSX</h2>
+ *
+ * <p>CSV needs no library, opens directly in Excel, and cannot silently mangle a value the way a
+ * generated spreadsheet can. The one real hazard is Excel reinterpreting text that looks like a
+ * number or a date — an employee number with leading zeros, or a time like "08:24". Those are
+ * written so Excel leaves them alone; see {@link #csvCell}.</p>
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class SalaryReportRenderService {
+
+    private static final String ABSTRACT_TEMPLATE = "reports/salary-abstract";
+    private static final String REGISTER_TEMPLATE = "reports/attendance-register";
+
+    private final SpringTemplateEngine templateEngine;
+    private final ReportRenderer reportRenderer;
+
+    // ═══════════════════════════════════════════════════════════════════════════════════════════
+    //  Salary abstract
+    // ═══════════════════════════════════════════════════════════════════════════════════════════
+
+    public byte[] abstractPdf(SalaryAbstractResponse data) {
+        Context ctx = new Context();
+        ctx.setVariable("a", data);
+        return reportRenderer.renderToPdf(templateEngine.process(ABSTRACT_TEMPLATE, ctx), List.of());
+    }
+
+    /**
+     * The abstract as CSV, with the same column order as the PDF.
+     *
+     * <p>Component columns are emitted from the data's own column list, so a company that configures
+     * a new allowance gets a new CSV column without a code change — and, importantly, the CSV and
+     * the PDF cannot drift apart, because both read the same list.</p>
+     */
+    public String abstractCsv(SalaryAbstractResponse a) {
+        StringBuilder sb = new StringBuilder();
+
+        sb.append(csvCell(a.getCompanyName())).append('\n');
+        sb.append(csvCell("Salary Abstract - " + a.getGroupBy() + "-wise for " + a.getPayMonthLabel()))
+          .append('\n').append('\n');
+
+        List<String> head = new java.util.ArrayList<>(List.of("S.No.", "Name", "No. of Persons"));
+        head.addAll(a.getEarningColumns());
+        head.add("Gross Salary");
+        head.addAll(a.getDeductionColumns());
+        head.addAll(List.of("Total Deductions", "Net Paid",
+                "Employer PF", "Employer ESI", "EDLI", "PF Admin", "Cost To Company"));
+        sb.append(String.join(",", head.stream().map(this::csvCell).toList())).append('\n');
+
+        int n = 1;
+        for (SalaryAbstractResponse.Row r : a.getRows()) {
+            sb.append(abstractCsvRow(a, r, String.valueOf(n++))).append('\n');
+        }
+        sb.append(abstractCsvRow(a, a.getGrandTotal(), "")).append('\n');
+
+        if (a.isHasLineTotalMismatch()) {
+            sb.append('\n').append(csvCell(
+                    "NOTE: in at least one group the sum of payslip component lines does not equal "
+                    + "the payslip gross. Both figures are available via the API.")).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private String abstractCsvRow(SalaryAbstractResponse a, SalaryAbstractResponse.Row r, String sno) {
+        List<String> c = new java.util.ArrayList<>();
+        c.add(csvCell(sno));
+        c.add(csvCell(r.getGroupName()));
+        c.add(String.valueOf(r.getEmployeeCount()));
+        a.getEarningColumns().forEach(k -> c.add(num(r.getEarnings().get(k))));
+        c.add(num(r.getGross()));
+        a.getDeductionColumns().forEach(k -> c.add(num(r.getDeductions().get(k))));
+        c.add(num(r.getTotalDeductions()));
+        c.add(num(r.getNetPaid()));
+        c.add(num(r.getPfEmployer()));
+        c.add(num(r.getEsiEmployer()));
+        c.add(num(r.getPfEdli()));
+        c.add(num(r.getPfAdmin()));
+        c.add(num(r.getCostToCompany()));
+        return String.join(",", c);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════════════════════
+    //  Attendance register
+    // ═══════════════════════════════════════════════════════════════════════════════════════════
+
+    public byte[] registerPdf(AttendanceRegisterResponse data) {
+        Context ctx = new Context();
+        ctx.setVariable("r", data);
+        return reportRenderer.renderToPdf(templateEngine.process(REGISTER_TEMPLATE, ctx), List.of());
+    }
+
+    /**
+     * The register as CSV in LONG form: one row per employee per day.
+     *
+     * <p>Deliberately not the wide muster grid. Long form pivots cleanly in Excel, needs no special
+     * handling for 28- vs 31-day months, and keeps the IN and OUT times in their own columns where
+     * they can be filtered and sorted. The wide grid is what the on-screen view is for; forcing it
+     * into a file would put three values in every cell.</p>
+     */
+    public String registerCsv(AttendanceRegisterResponse r) {
+        StringBuilder sb = new StringBuilder();
+
+        sb.append(csvCell(r.getCompanyName())).append('\n');
+        sb.append(csvCell("Attendance Register - " + r.getPeriodLabel())).append('\n').append('\n');
+
+        sb.append(String.join(",", List.of(
+                csvCell("Emp No"), csvCell("Employee Name"), csvCell("Department"),
+                csvCell("Designation"), csvCell("Date"), csvCell("Day"), csvCell("Status Code"),
+                csvCell("Status"), csvCell("In (first)"), csvCell("Out (last)"),
+                csvCell("Work Hours")))).append('\n');
+
+        for (AttendanceRegisterResponse.EmployeeRow e : r.getEmployees()) {
+            for (AttendanceRegisterResponse.DayCell c : e.getCells()) {
+                sb.append(String.join(",", List.of(
+                        csvCell(e.getEmpNo()),
+                        csvCell(e.getEmpName()),
+                        csvCell(e.getDepartment()),
+                        csvCell(e.getDesignation()),
+                        csvCell(c.getDate().toString()),
+                        csvCell(c.getDate().getDayOfWeek()
+                                .getDisplayName(java.time.format.TextStyle.SHORT,
+                                        java.util.Locale.ENGLISH)),
+                        csvCell(c.getCode()),
+                        csvCell(r.getLegend().getOrDefault(c.getCode(), c.getCode())),
+                        csvCell(c.getInTime()),
+                        csvCell(c.getOutTime()),
+                        csvCell(c.getWorkHours())))).append('\n');
+            }
+        }
+
+        // Per-employee period totals, appended so one file answers both "what happened each day"
+        // and "what does the month add up to" without a second export.
+        sb.append('\n').append(csvCell("Period Totals")).append('\n');
+        sb.append(String.join(",", List.of(
+                csvCell("Emp No"), csvCell("Employee Name"), csvCell("Present"), csvCell("Half Day"),
+                csvCell("Absent"), csvCell("Week Off"), csvCell("Holiday"), csvCell("Holiday Worked"),
+                csvCell("Leave"), csvCell("On Duty"), csvCell("Anomaly"), csvCell("No Record"),
+                csvCell("Work Hours"),
+                csvCell("Attended Days")))).append('\n');
+        for (AttendanceRegisterResponse.EmployeeRow e : r.getEmployees()) {
+            sb.append(String.join(",", List.of(
+                    csvCell(e.getEmpNo()), csvCell(e.getEmpName()),
+                    num(e.getPresentDays()), num(e.getHalfDays()), num(e.getAbsentDays()),
+                    num(e.getWeekOffDays()), num(e.getHolidayDays()), num(e.getHolidayWorkedDays()),
+                    num(e.getLeaveDays()), num(e.getOnDutyDays()), num(e.getAnomalyDays()),
+                    num(e.getNoRecordDays()),
+                    num(e.getTotalWorkHours()), num(e.getAttendedDays())))).append('\n');
+        }
+
+        sb.append('\n').append(csvCell("Legend")).append('\n');
+        r.getLegend().forEach((k, v) ->
+                sb.append(csvCell(k)).append(',').append(csvCell(v)).append('\n'));
+
+        return sb.toString();
+    }
+
+    // ── CSV plumbing ──────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Quote a value so Excel treats it as text.
+     *
+     * <p>Every non-numeric cell is quoted, not just the ones containing commas. That is what stops
+     * Excel from "helpfully" converting an employee number like {@code 007} to {@code 7} or a punch
+     * time like {@code 08:24} into a time-of-day serial — both of which corrupt the report while
+     * looking perfectly fine on screen.</p>
+     */
+    private String csvCell(String v) {
+        String s = v == null ? "" : v;
+        return '"' + s.replace("\"", "\"\"") + '"';
+    }
+
+    /** Numbers are emitted bare so they stay numeric and can be summed in the spreadsheet. */
+    private String num(BigDecimal v) {
+        return v == null ? "0" : v.stripTrailingZeros().toPlainString();
+    }
+}

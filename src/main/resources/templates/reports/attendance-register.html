@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<!--
+  Attendance register — per employee, one row per calendar day, with first IN and last OUT.
+
+  LAYOUT DECISION: days are ROWS, not columns.
+
+  The obvious design is the muster-roll grid (employees down, days across). It does not survive
+  contact with A4: 31 day-columns that each have to show a code, an IN time and an OUT time need
+  roughly 550mm of width, and A4 landscape gives 277mm. Squeezing it produces either unreadable
+  4pt text or wrapped times that cannot be trusted at a glance — on a document used to settle pay
+  disputes.
+
+  So the printable form is one block per employee with the month running downwards, which fits a
+  portrait page comfortably and reads like a bank statement. The wide grid still exists for
+  on-screen use, where horizontal scrolling is free.
+
+  Each employee starts on a new page so a single person's register can be printed, signed or handed
+  over on its own.
+-->
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8"/>
+  <title th:text="'Attendance Register - ' + ${r.periodLabel}">Attendance Register</title>
+  <style>
+    @page { size: A4; margin: 12mm; }
+
+    body {
+      font-family: "Liberation Sans", Arial, Helvetica, sans-serif;
+      font-size: 9pt;
+      color: #000;
+      margin: 0;
+    }
+
+    .emp { page-break-after: always; }
+    .emp:last-child { page-break-after: auto; }
+
+    h1 { font-size: 12.5pt; margin: 0; text-align: center; }
+    .sub { font-size: 9.5pt; font-weight: bold; text-align: center; margin: 2pt 0 8pt 0; }
+
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 0.6pt solid #000; padding: 2.1pt 4pt; }
+    th { font-weight: bold; text-align: center; }
+    .t { text-align: left; }
+    .c { text-align: center; }
+    .n { text-align: right; }
+
+    /* Identity strip above each employee's month. */
+    .id td { border: 0.6pt solid #000; }
+    .id .lbl { width: 14%; }
+    .id .val { width: 36%; font-weight: bold; }
+
+    /* Non-working days are shaded so the working pattern is visible at a glance. Shading is a
+       READING AID only — the code column is authoritative, because a photocopy loses the grey. */
+    tr.off td { background: #ececec; }
+    tr.norec td { background: #f7f7f7; font-style: italic; }
+    /* An anomaly is an action item, not a rest day, so it is marked distinctly from .off. */
+    tr.anom td { background: #fbe9e7; font-weight: bold; }
+
+    .totals { margin-top: 8pt; }
+    .totals th, .totals td { padding: 2.1pt 3pt; font-size: 8pt; }
+
+    .legend { margin-top: 8pt; font-size: 7.5pt; }
+    .legend span { margin-right: 10pt; white-space: nowrap; display: inline-block; }
+
+    .warn {
+      border: 1pt solid #000; padding: 4pt 6pt; margin: 6pt 0;
+      font-size: 8.5pt; font-weight: bold;
+    }
+
+    .sign { margin-top: 22pt; font-size: 9pt; }
+    .sign td { border: 0; padding-top: 20pt; }
+  </style>
+</head>
+<body>
+
+<div class="emp" th:each="e : ${r.employees}">
+
+  <h1 th:text="${r.companyName}">ASHOK TEXTILE MILLS (P) LTD</h1>
+  <div class="sub">
+    Attendance Register for <span th:text="${r.periodLabel}">August 2026</span>
+  </div>
+
+  <!-- Identity -->
+  <table class="id">
+    <tr>
+      <td class="lbl">Employee No.</td>
+      <td class="val" th:text="${e.empNo}">10063</td>
+      <td class="lbl">Department</td>
+      <td class="val" th:text="${e.department}">Warehouse &amp; Vendor</td>
+    </tr>
+    <tr>
+      <td class="lbl">Employee Name</td>
+      <td class="val" th:text="${e.empName}">Chandra Manivannan</td>
+      <td class="lbl">Designation</td>
+      <td class="val" th:text="${e.designation}">Fabric Roll Winding</td>
+    </tr>
+  </table>
+
+  <!-- An employee with no rows at all still gets a page. "No data" and "not included in the
+       report" must not look the same to whoever is reading it. -->
+  <div class="warn" th:if="${e.noRecordDays == e.cells.size()}">
+    No attendance was recorded for this employee anywhere in this period. This is NOT the same as
+    being absent — the days below were never processed by the attendance engine.
+  </div>
+
+  <!-- The month -->
+  <table style="margin-top:6pt">
+    <thead>
+    <tr>
+      <th style="width:14%">Date</th>
+      <th style="width:8%">Day</th>
+      <th style="width:10%">Status</th>
+      <th style="width:13%">In (first)</th>
+      <th style="width:13%">Out (last)</th>
+      <th style="width:9%">Hours</th>
+      <th>Remark</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr th:each="c : ${e.cells}"
+        th:classappend="${c.noRecord} ? 'norec' : (${c.code == 'AN'} ? 'anom' :
+                        (${c.code == 'WO' or c.code == 'NH'} ? 'off' : ''))">
+      <td class="c" th:text="${#temporals.format(c.date, 'dd-MM-yyyy')}">01-08-2026</td>
+      <td class="c" th:text="${#temporals.format(c.date, 'EEE')}">Sat</td>
+      <td class="c" th:text="${c.code}">P</td>
+      <td class="c" th:text="${c.inTime}">08:24</td>
+      <td class="c" th:text="${c.outTime}">17:33</td>
+      <td class="n"  th:text="${c.workHours}">8.5</td>
+      <td class="t" style="white-space:nowrap" th:text="${r.legend.get(c.code)}">Present</td>
+    </tr>
+    </tbody>
+  </table>
+
+  <!-- Period totals -->
+  <table class="totals">
+    <tr>
+      <th>Present</th><th>Half day</th><th>Absent</th><th>Week off</th>
+      <th>Holiday</th><th>Hol. worked</th><th>Leave</th><th>On duty</th><th>Anomaly</th>
+      <th>No record</th><th>Work hrs</th><th>Attended days</th>
+    </tr>
+    <tr>
+      <td class="c" th:text="${e.presentDays}">16</td>
+      <td class="c" th:text="${e.halfDays}">0</td>
+      <td class="c" th:text="${e.absentDays}">11</td>
+      <td class="c" th:text="${e.weekOffDays}">4</td>
+      <td class="c" th:text="${e.holidayDays}">0</td>
+      <td class="c" th:text="${e.holidayWorkedDays}">0</td>
+      <td class="c" th:text="${e.leaveDays}">0</td>
+      <td class="c" th:text="${e.onDutyDays}">0</td>
+      <td class="c" th:text="${e.anomalyDays}">0</td>
+      <td class="c" th:text="${e.noRecordDays}">0</td>
+      <td class="n" th:text="${e.totalWorkHours}">136</td>
+      <td class="c" th:text="${e.attendedDays}">16</td>
+    </tr>
+  </table>
+
+  <div class="legend">
+    <b>Legend:</b>
+    <span th:each="l : ${r.legend}">
+      <b th:text="${l.key}">P</b> = <span th:text="${l.value}">Present</span>
+    </span>
+    <div style="margin-top:3pt">
+      An <b>AN</b> (anomaly) day is one the attendance engine could not interpret, almost always an
+      IN punch with no matching OUT. It is treated as absent WITH loss of pay, and it blocks salary
+      for the whole period until corrected in Attendance &gt; Correction.
+      <br/>
+      Attended days = Present + (Half days x 0.5) + Holiday worked + On duty — days on which
+      service was actually rendered. Week offs, holidays and leave are counted separately and are
+      NOT included, because whether they are paid depends on the employee's salary type: monthly
+      staff are paid for week offs, daily-wage workers are not. This register reports attendance,
+      not pay; refer to the payslip for what was actually paid.
+    </div>
+  </div>
+
+  <table class="sign">
+    <tr>
+      <td class="c" style="width:33%">Employee Signature</td>
+      <td class="c" style="width:34%">Verified By</td>
+      <td class="c" style="width:33%">Manager</td>
+    </tr>
+  </table>
+
+</div>
+
+</body>
+</html>

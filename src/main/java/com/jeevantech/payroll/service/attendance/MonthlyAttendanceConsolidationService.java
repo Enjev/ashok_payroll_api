@@ -99,6 +99,12 @@ public class MonthlyAttendanceConsolidationService {
         int holidays   = 0;
         int weekOffs   = 0;
         int halfDays   = 0;
+        // Holidays the employee actually WORKED. Paid at 2x by the salary engine, with the premium
+        // counting towards both statutory bases. Previously HOLIDAY_PUNCH was detected and routed to
+        // the HR decide queue, but consolidation collapsed everything into `holidays` — so by the
+        // time payroll read this summary a worked holiday was indistinguishable from an unworked one
+        // and the double-wage entitlement could not be paid at all.
+        int holidayWorked = 0;
 
         for (EmpAttendDailySummary s : rows) {
             String st = s.getStatus() != null ? s.getStatus() : "ABSENT";
@@ -111,15 +117,24 @@ public class MonthlyAttendanceConsolidationService {
                 case "ANOMALY"           -> { absent  = absent.add(BigDecimal.ONE);  lop = lop.add(BigDecimal.ONE); }
                 case "LEAVE"             -> leave = leave.add(BigDecimal.ONE);
                 case "HOLIDAY"           -> holidays++;
+                case "HOLIDAY_WORKED"    -> holidayWorked++;
                 case "WEEK_OFF"          -> weekOffs++;
                 case "HALF_DAY"          -> { halfDays++; present = present.add(new BigDecimal("0.5")); absent = absent.add(new BigDecimal("0.5")); lop = lop.add(new BigDecimal("0.5")); }
                 case "HALF_DAY_LEAVE"    -> { halfDays++; leave   = leave.add(new BigDecimal("0.5")); present = present.add(new BigDecimal("0.5")); }
                 case "HALF_DAY_ON_DUTY"  -> { halfDays++; present = present.add(new BigDecimal("0.5")); onDuty  = onDuty.add(new BigDecimal("0.5")); }
-                case "HALF_DAY_PERMISSION" -> { halfDays++; present = present.add(new BigDecimal("0.5")); absent = absent.add(new BigDecimal("0.5")); lop = lop.add(new BigDecimal("0.5")); }
+                // Permission is IGNORED for pay purposes: the day counts as a regular PAID day.
+                // This previously charged 0.5 absent + 0.5 LOP, so approved permission cost the
+                // employee half a day's wage while HALF_DAY_LEAVE cost nothing - an inconsistency
+                // rather than a policy. Permission is capped at 1.5 hours per day, so a half-day
+                // permission should not arise at all; the half-day counter is kept for visibility.
+                case "HALF_DAY_PERMISSION" -> { halfDays++; present = present.add(BigDecimal.ONE); }
                 default -> log.debug("consolidateForEmployee: unknown status '{}' for emp={} on {}", st, empNo, s.getAttendDate());
             }
         }
 
+        // Legacy figure, kept for existing reports. NOTE: the salary engine does NOT use this as a
+        // denominator - it uses month days per master_salary_calculation_settings.calculation_type,
+        // because week-offs and holidays are PAID days rather than days to be excluded.
         int totalWorkingDays = Math.max(daysInMonth - holidays - weekOffs, 0);
 
         // ── Upsert ───────────────────────────────────────────────────────
@@ -136,7 +151,14 @@ public class MonthlyAttendanceConsolidationService {
         entity.setAbsentDays(absent.setScale(2, RoundingMode.HALF_UP));
         entity.setLeaveDays(leave.setScale(2, RoundingMode.HALF_UP));
         entity.setHolidayDays(holidays);
+        entity.setHolidayWorkedDays(holidayWorked);
         entity.setWeekOffDays(weekOffs);
+        // TODO(G-53): the attendance engine will apply the "one week off per six working days" rule
+        // and reclassify any week-off day that does not qualify as LEAVE (which is paid). Until that
+        // lands, week_off_days_paid stays null and the salary engine falls back to week_off_days.
+        // Because week-off and paid leave carry the same 1x weight, the reclassification does not
+        // change pay - only the label and the leave ledger.
+        entity.setWeekOffDaysPaid(null);
         entity.setOnDutyDays(onDuty.setScale(2, RoundingMode.HALF_UP));
         entity.setHalfDayCount(halfDays);
         entity.setTotalWorkHours(totalHours.setScale(2, RoundingMode.HALF_UP));
@@ -144,8 +166,10 @@ public class MonthlyAttendanceConsolidationService {
         if (entity.getStatus() == null) entity.setStatus("DRAFT");
 
         EmpAttendMonthlySummary saved = monthlySummaryRepository.save(entity);
-        log.info("Consolidated monthly attendance for emp={} {}-{}: workingDays={}, lop={}, status={}",
-                empNo, year, month, totalWorkingDays, lop, saved.getStatus());
+        log.info("Consolidated monthly attendance for emp={} {}-{}: present={}, weekOff={}, holiday={}, "
+                 + "holidayWorked={}, leave={}, absent={}, lop={}, status={}",
+                empNo, year, month, present, weekOffs, holidays, holidayWorked, leave, absent, lop,
+                saved.getStatus());
         return saved;
     }
 
@@ -296,16 +320,42 @@ public class MonthlyAttendanceConsolidationService {
     // ══════════════════════════════════════════════════════════════════════
 
     /**
-     * Load finalized monthly attendance summaries for a batch of employees in one DB round-trip.
+     * The FINALIZED monthly summaries for these employees, <b>without throwing</b> when some are
+     * missing.
      *
-     * <p>This is the <b>only</b> method the salary calculation engine should call.
-     * It uses a {@code JOIN FETCH} query to avoid N+1 on employee/branch.
+     * <p>Use this to <em>ask</em> whether payroll can run;
+     * {@link #getMonthlyAttendanceSummaryForPayroll} is the gate that enforces it.</p>
      *
-     * @param empNos   employee numbers to look up.
-     * @param year     pay year.
-     * @param month    pay month.
-     * @return map keyed by empNo for O(1) lookup inside the salary loop.
-     * @throws ValidationException listing all employees whose attendance is not yet FINALIZED.
+     * <p>The distinction matters more than it looks: throwing inside a {@code @Transactional}
+     * read-only method marks the transaction rollback-only, so the caller then fails on commit with
+     * an {@code UnexpectedRollbackException} even though it handled the exception. Probing must
+     * therefore be exception-free.</p>
+     */
+    @Transactional(readOnly = true)
+    public Map<String, EmpAttendMonthlySummary> findFinalizedForPayroll(
+            List<String> empNos, int year, int month) {
+        if (empNos == null || empNos.isEmpty()) return new java.util.HashMap<>();
+        return monthlySummaryRepository
+                .findFinalizedByEmployeeEmpNoInAndYearAndMonth(empNos, year, month)
+                .stream()
+                .collect(Collectors.toMap(m -> m.getEmployee().getEmpNo(), m -> m, (a, b) -> a));
+    }
+
+    /**
+     * <b>THE PAYROLL GATE.</b> Load FINALIZED monthly attendance for a batch of employees, and
+     * refuse if any of them is not finalized.
+     *
+     * <p>This is the only method a <em>production</em> payroll run should call. One
+     * {@code JOIN FETCH} query, no N+1 on employee or branch, and an O(1) map for the salary loop.</p>
+     *
+     * <p><b>Callers must not swallow the exception.</b> It used to be caught in
+     * {@code SalaryCalculationService.buildContext}, which then silently loaded DRAFT daily records
+     * for the <em>entire</em> run — so one unfinalized employee moved a whole month onto unapproved
+     * attendance with no signal. To ask the question without enforcing it, use
+     * {@link #findFinalizedForPayroll} instead.</p>
+     *
+     * @throws ValidationException naming every employee whose attendance is not yet FINALIZED, so
+     *         the message is actionable rather than merely a refusal
      */
     @Transactional(readOnly = true)
     public Map<String, EmpAttendMonthlySummary> getMonthlyAttendanceSummaryForPayroll(
@@ -373,6 +423,7 @@ public class MonthlyAttendanceConsolidationService {
                 .absentDays(m.getAbsentDays())
                 .leaveDays(m.getLeaveDays())
                 .holidayDays(m.getHolidayDays())
+                .holidayWorkedDays(m.getHolidayWorkedDays())
                 .weekOffDays(m.getWeekOffDays())
                 .onDutyDays(m.getOnDutyDays())
                 .halfDayCount(m.getHalfDayCount())

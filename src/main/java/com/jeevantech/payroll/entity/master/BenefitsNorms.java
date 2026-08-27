@@ -19,13 +19,19 @@ import java.time.LocalDate;
  * - updated_by, updated_date_time (auto-updated on save)
  */
 @Entity
+// NOTE: the old UNIQUE(benefit_name) constraint has been DROPPED in V2_075.
+// It permitted only one PF row ever, which made effective_from decorative and effective-dated
+// norms impossible. The real reference data proves this was broken TODAY, not merely after some
+// future rate change: ESI is w.e.f. 01/07/2019 and PF w.e.f. 01/08/2020, so a single
+// "latest active" lookup could never serve both correctly. Uniqueness is now
+// (benefit_name, effective_from), enforced by the index uq_bn_benefit_effective_from.
 @Table(name = "master_benefits_norms",
         indexes = {
                 @Index(name = "idx_bn_benefit_name", columnList = "benefit_name"),
                 @Index(name = "idx_bn_effective_from", columnList = "effective_from"),
-                @Index(name = "idx_bn_status", columnList = "status")
-        },
-        uniqueConstraints = @UniqueConstraint(name = "uk_bn_benefit_name", columnNames = "benefit_name"))
+                @Index(name = "idx_bn_status", columnList = "status"),
+                @Index(name = "idx_bn_name_eff", columnList = "benefit_name, effective_from")
+        })
 @Getter
 @Setter
 @NoArgsConstructor
@@ -112,6 +118,13 @@ public class BenefitsNorms extends BaseAuditEntity {
      */
     @Column(name = "effective_from", nullable = false)
     private LocalDate effectiveFrom;
+
+    /**
+     * Optional end date. Norms selection picks the latest {@link #effectiveFrom} on or before the
+     * pay month, so this column is informational — it does not participate in the lookup.
+     */
+    @Column(name = "effective_to")
+    private LocalDate effectiveTo;
 
     /**
      * Status: 1 = Active, 0 = Inactive

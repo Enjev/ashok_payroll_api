@@ -56,10 +56,23 @@ spring:
       # live tables to match the entities, which is what masked migrations never running.
       # 'validate' instead fails fast at boot if the entities and schema disagree.
       ddl-auto: validate
-    show-sql: true
+    # show-sql was TRUE in production. A payroll run issues tens of thousands of statements, and
+    # every one of them was SQL-formatted and written to the log - which dominated the wall clock of
+    # a run far more than the queries themselves. Override per-environment when debugging.
+    show-sql: ${SPRING_JPA_SHOW_SQL:false}
     properties:
       hibernate:
-        format_sql: true
+        format_sql: ${SPRING_JPA_FORMAT_SQL:false}
+        jdbc:
+          # Without a batch size, saveAll() issues ONE INSERT per row - and payroll writes one row
+          # per entry PLUS one per payslip line, so a 5,000-employee run was ~45,000 individual
+          # round trips. Batching collapses that to a few hundred statements.
+          batch_size: 100
+        # Batching only actually batches when same-table statements are adjacent, which requires
+        # Hibernate to sort them first.
+        order_inserts: true
+        order_updates: true
+        batch_versioned_data: true
 
   # ── Caffeine In-Memory Cache ───────────────────────────────────────────────
   cache:
@@ -70,6 +83,17 @@ spring:
       spec: maximumSize=5000,expireAfterWrite=30s
   # ──────────────────────────────────────────────────────────────────────────
 
+
+# ── Payroll run behaviour ──────────────────────────────────────────────────────
+payroll:
+  run:
+    # How long after publishing a run may still be recalled without a privileged override.
+    # Previously hard-coded to 24 hours with no way past it, so once expired the only remedy was
+    # manual SQL against live payroll data.
+    revert-window-hours: ${PAYROLL_REVERT_WINDOW_HOURS:24}
+    # Employees per transaction chunk. Keeps the transaction short and the Hibernate session small
+    # on a 5,000-employee run.
+    chunk-size: ${PAYROLL_RUN_CHUNK_SIZE:500}
 
 # JWT Secret and Storage
 app:

@@ -74,6 +74,21 @@ public interface EmpAttendMonthlySummaryRepository extends JpaRepository<EmpAtte
      * Bulk fetch only FINALIZED records for a specific set of employees.
      * Used by the payroll engine to load the salary context in a single round-trip.
      */
+    /**
+     * Employee numbers whose attendance for the month IS finalized — a projection.
+     *
+     * <p>The eligibility check only needs to know <em>who</em> is ready, not their summaries, and
+     * materialising the summary graph (each row JOIN FETCHes employee and branch) for hundreds of
+     * employees is what made that check unusably slow.</p>
+     */
+    @Query("SELECT m.employee.empNo FROM EmpAttendMonthlySummary m "
+         + "WHERE m.employee.empNo IN :empNos "
+         + "  AND m.summaryYear = :year AND m.summaryMonth = :month "
+         + "  AND m.status = 'FINALIZED'")
+    List<String> findFinalizedEmpNos(@Param("empNos") List<String> empNos,
+                                     @Param("year") int year,
+                                     @Param("month") int month);
+
     @Query("""
             SELECT m FROM EmpAttendMonthlySummary m
             JOIN FETCH m.employee e

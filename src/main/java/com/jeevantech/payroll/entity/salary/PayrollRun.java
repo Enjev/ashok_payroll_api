@@ -35,6 +35,27 @@ public class PayrollRun extends BaseAuditEntity {
     @Column(name = "pay_month", nullable = false, length = 7)
     private String payMonth;
 
+    /**
+     * Attempt number for this {@code (payMonth, runType)}. A rerun is a NEW attempt — nothing is
+     * ever deleted, so the numbers a previous attempt produced stay inspectable and an
+     * attempt-to-attempt diff is possible.
+     */
+    @Column(name = "attempt_no", nullable = false)
+    @Builder.Default
+    private Integer attemptNo = 1;
+
+    /**
+     * Exactly one ACTIVE run per {@code (payMonth, runType)} — enforced by the partial unique index
+     * {@code uq_payroll_run_active_month}, not merely by application code.
+     *
+     * <p>Reverting, discarding or superseding a run sets this to {@code false} and cascades the flag
+     * to its entries and payslips. The replacement attempt becomes the single active record for the
+     * month. This is what makes "never two active records for one month" a database guarantee.</p>
+     */
+    @Column(name = "is_active", nullable = false)
+    @Builder.Default
+    private Boolean isActive = true;
+
     @Column(name = "run_type", nullable = false, length = 20)
     @Builder.Default
     private String runType = "FULL_RUN";
