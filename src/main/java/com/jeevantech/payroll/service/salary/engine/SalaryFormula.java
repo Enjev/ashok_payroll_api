@@ -1,0 +1,203 @@
+package com.jeevantech.payroll.service.salary.engine;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * <h1>The salary formula — the single place the arithmetic lives</h1>
+ *
+ * <p>Pure, static, deterministic. No I/O, no clock, no Spring, no JPA. Give it a
+ * {@link SalaryComputationInput}, get a {@link SalaryComputationResult} carrying every intermediate.
+ * The same input always yields the same output, which is what makes the business team's spreadsheet
+ * usable as a regression test.</p>
+ *
+ * <p>Read {@code package-info.java} in this package first — it contains the full eleven-step formula
+ * with worked examples. This class is that document expressed as code, in the same order, with the
+ * step numbers in the comments so the two can be checked against each other.</p>
+ *
+ * <h2>The golden examples this must reproduce exactly</h2>
+ * <pre>
+ *   STAFF / MONTHLY  20,000  worked 25, week-off 4, absent 2, incentive 1,650, deduction 1,800
+ *     gross 18,709.68 · PF base 12,161.29 · ESI base 19,424.19
+ *     PF 1,459 / EPS 1,013 / EPF 446 · ESI 146 / employer 632 · NET 16,955
+ *
+ *   WORKER / DAILY    500/day  worked 25, incentive 1,000, deduction 1,800
+ *     gross 12,500.00 · PF base 8,125.00 · ESI base 12,875.00
+ *     PF 975 / EPS 677 / EPF 298 · ESI 97 / employer 419 · NET 10,628
+ * </pre>
+ *
+ * @see SalaryComputationInput
+ * @see SalaryComputationResult
+ * @see StatutoryCalculator
+ */
+public final class SalaryFormula {
+
+    private SalaryFormula() { }
+
+    private static final BigDecimal ONE = BigDecimal.ONE;
+
+    /**
+     * Compute one employee's salary for one pay period.
+     *
+     * @throws IllegalArgumentException if the input is structurally invalid — no salary type, no day
+     *         buckets, or day buckets that do not reconcile to the calendar. These are data faults
+     *         and must surface as errors, never as a quietly wrong payslip.
+     */
+    public static SalaryComputationResult compute(SalaryComputationInput in) {
+        validate(in);
+
+        final SalaryType      salaryType      = in.getSalaryType();
+        final CalculationType calculationType = in.getCalculationType();
+        final AttendanceDays  days            = in.getDays();
+        final List<String>    notes           = new ArrayList<>();
+
+        // ── STEPS 2 & 4 — denominator, paid weight, proration factor ─────────
+        // The strategy encapsulates the MONTHLY-vs-DAILY difference. Note that `factor` means two
+        // different things: a ratio (P/D) for MONTHLY, a day count (P) for DAILY.
+        final ProrationStrategy strategy = ProrationStrategy.forType(salaryType);
+        final int        denominatorDays = strategy.denominatorDays(days, calculationType);
+        final BigDecimal paidWeight      = days.paidWeight(salaryType);
+        final BigDecimal factor          = strategy.factor(days, calculationType);
+
+        // A factor above 1.0 is legitimate: it means holiday-work premiums outweighed unpaid days.
+        // Surfaced as a note rather than clamped, because clamping would delete the 2x entitlement.
+        if (salaryType == SalaryType.MONTHLY && factor.compareTo(ONE) > 0) {
+            notes.add("Proration factor " + factor + " exceeds 1.0 because "
+                    + days.holidayWorked() + " holiday day(s) were worked at double wages.");
+        }
+        if (days.absent().signum() > 0) {
+            notes.add(days.absent() + " day(s) unpaid (absent / LOP).");
+        }
+
+        // ── STEP 5 — prorate each component individually, full precision ─────
+        final List<EarnedComponent> earned = strategy.proratedComponents(in.getComponents(), days, calculationType);
+        final BigDecimal grossEarned = earned.stream()
+                .map(EarnedComponent::earnedAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        // ── STEP 6 — statutory bases from FLAGGED components, then flat caps ──
+        final BigDecimal pfBaseUncapped  = StatutoryCalculator.pfBaseUncapped(earned);
+        final BigDecimal pfBase          = StatutoryCalculator.applyCeiling(pfBaseUncapped, in.getPfNorms());
+        final boolean    pfCapApplied    = pfBase.compareTo(pfBaseUncapped) < 0;
+
+        final BigDecimal esiBaseUncapped = StatutoryCalculator.esiBaseUncapped(
+                earned, in.getIncentiveTotal(), in.isIncentiveEsiApplicable());
+        final BigDecimal esiBase         = StatutoryCalculator.applyCeiling(esiBaseUncapped, in.getEsiNorms());
+        final boolean    esiCapApplied   = esiBase.compareTo(esiBaseUncapped) < 0;
+
+        if (pfCapApplied) {
+            notes.add("PF base capped at the ceiling " + in.getPfNorms().ceilingLimit()
+                    + " (earned base was " + RoundingPolicy.money(pfBaseUncapped) + ").");
+        }
+        if (esiCapApplied) {
+            notes.add("ESI base capped at the ceiling " + in.getEsiNorms().ceilingLimit()
+                    + " (earned base was " + RoundingPolicy.money(esiBaseUncapped) + ").");
+        }
+        if (!in.isPfEligible())  notes.add("No PF deducted — employee is not PF-eligible (emp_benefit_detail.is_pf = false).");
+        if (!in.isEsiEligible()) notes.add("No ESI deducted — employee is not ESI-eligible (emp_benefit_detail.is_esi = false).");
+
+        // ── STEP 7 — employee deductions (whole rupees, two rounding modes) ──
+        final BigDecimal pfEmployee  = StatutoryCalculator.employeePf(pfBase,  in.getPfNorms(),  in.isPfEligible());
+        final BigDecimal esiEmployee = StatutoryCalculator.employeeEsi(esiBase, in.getEsiNorms(), in.isEsiEligible());
+
+        // ── STEP 8 — employer contributions (never deducted from the employee) ──
+        final StatutoryCalculator.EmployerPf employerPf =
+                StatutoryCalculator.employerPf(pfBase, in.getPfNorms(), in.isPfEligible());
+        final BigDecimal esiEmployer =
+                StatutoryCalculator.employerEsi(esiBase, in.getEsiNorms(), in.isEsiEligible());
+
+        // ── STEPS 9–11 — other lines, net (rounded ONCE), reporting figures ──
+        final BigDecimal incentiveTotal      = nz(in.getIncentiveTotal());
+        final BigDecimal otherDeductionTotal = nz(in.getOtherDeductionTotal());
+
+        final BigDecimal totalEarnings   = grossEarned.add(incentiveTotal);
+        final BigDecimal totalDeductions = pfEmployee.add(esiEmployee).add(otherDeductionTotal);
+
+        // Everything is summed at full precision first, then rounded exactly once. PF and ESI are
+        // already whole rupees at their own line because those figures go on the statutory challan.
+        final BigDecimal netPay = RoundingPolicy.net(totalEarnings.subtract(totalDeductions));
+
+        if (netPay.signum() < 0) {
+            notes.add("NET PAY IS NEGATIVE (" + netPay + ") — deductions exceed earnings. "
+                    + "This must be reviewed before disbursement.");
+        }
+
+        final BigDecimal ctcForMonth = totalEarnings
+                .add(employerPf.getTotalCost())
+                .add(esiEmployer);
+
+        return SalaryComputationResult.builder()
+                .empNo(in.getEmpNo())
+                .salaryType(salaryType)
+                .calculationType(calculationType)
+                .days(days)
+                .paidWeight(paidWeight)
+                .denominatorDays(denominatorDays)
+                .prorationFactor(factor)
+                .earnedComponents(earned)
+                .grossEarned(grossEarned)
+                .pfBaseUncapped(pfBaseUncapped)
+                .pfBase(pfBase)
+                .pfCapApplied(pfCapApplied)
+                .esiBaseUncapped(esiBaseUncapped)
+                .esiBase(esiBase)
+                .esiCapApplied(esiCapApplied)
+                .pfEmployee(pfEmployee)
+                .esiEmployee(esiEmployee)
+                .pfEmployerTotal12(employerPf.getTotal12())
+                .pfEps(employerPf.getEps())
+                .pfEpf(employerPf.getEpf())
+                .pfEdli(employerPf.getEdli())
+                .pfAdmin(employerPf.getAdmin())
+                .pfEmployerCost(employerPf.getTotalCost())
+                .esiEmployer(esiEmployer)
+                .incentiveTotal(incentiveTotal)
+                .otherDeductionTotal(otherDeductionTotal)
+                .totalEarnings(totalEarnings)
+                .totalDeductions(totalDeductions)
+                .netPay(netPay)
+                .ctcForMonth(ctcForMonth)
+                .notes(notes)
+                .build();
+    }
+
+    /**
+     * Structural validation. Deliberately strict: a wrong payslip is far more expensive than a
+     * failed run, and every condition here is a data fault rather than a business scenario.
+     *
+     * <p>Note that a <em>mid-month joiner</em> is explicitly NOT an error — it is an ordinary case,
+     * handled by the caller narrowing the active window in STEP 0 and reflected in
+     * {@code calendarDaysInPeriod}.</p>
+     */
+    private static void validate(SalaryComputationInput in) {
+        if (in == null) {
+            throw new IllegalArgumentException("SalaryComputationInput is null.");
+        }
+        if (in.getSalaryType() == null) {
+            throw new IllegalArgumentException(
+                    "Salary type is required for employee " + in.getEmpNo()
+                    + ". Refusing to guess between MONTHLY and DAILY — they are different formulas.");
+        }
+        if (in.getDays() == null) {
+            throw new IllegalArgumentException(
+                    "Attendance day buckets are required for employee " + in.getEmpNo() + ".");
+        }
+        if (in.getComponents() == null || in.getComponents().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "No salary components for employee " + in.getEmpNo()
+                    + ". A salary assignment with at least one earning component is required.");
+        }
+        if (in.getDays().absent().signum() < 0) {
+            // Belt and braces: AttendanceDays.reconcile() already rejects this, but an
+            // AttendanceDays built through the canonical constructor could bypass it.
+            throw new IllegalArgumentException(
+                    "Negative absent days for employee " + in.getEmpNo()
+                    + " — attendance buckets exceed the calendar days in the period.");
+        }
+    }
+
+    private static BigDecimal nz(BigDecimal v) {
+        return v == null ? BigDecimal.ZERO : v;
+    }
+}
