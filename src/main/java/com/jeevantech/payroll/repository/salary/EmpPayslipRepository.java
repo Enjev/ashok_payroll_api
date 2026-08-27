@@ -45,5 +45,150 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
     /** Active payslips for a month — what an employee would actually be paid. */
     @Query("SELECT p FROM EmpPayslip p WHERE p.payMonth = :payMonth AND p.isActive = true")
     List<EmpPayslip> findActiveByPayMonth(@Param("payMonth") String payMonth);
-}
 
+    // ── Salary abstract aggregation ───────────────────────────────────────────────────────────────
+    //
+    // The abstract is a GROUP BY report over a whole month, so it is aggregated in the DATABASE
+    // rather than by loading payslips into memory. At 2-5k employees a month, streaming every
+    // payslip plus its lines back just to sum them would be slow and pointless.
+    //
+    // Two queries, deliberately:
+    //   1. Statutory / total columns, which live on emp_payslip itself.
+    //   2. Component columns (Basic, DA, HRA, WA, incentives, ...), which live on emp_payslip_line
+    //      and so need their own grouping by variable name.
+    // The service stitches them together. This cannot be one query with fixed columns, because the
+    // component set is CONFIGURATION (master_variable rows), not schema.
+    //
+    // The grouping dimension is selected by the service from a closed enum and passed here as a
+    // resolved key, so no user-supplied text ever reaches JPQL.
+
+    /** Header totals grouped by department. */
+    @Query("""
+            SELECT COALESCE(jd.department.lookupValue, 'Unassigned'),
+                   COUNT(p),
+                   COALESCE(SUM(p.grossEarnings), 0),
+                   COALESCE(SUM(p.totalDeductions), 0),
+                   COALESCE(SUM(p.netPay), 0),
+                   COALESCE(SUM(p.pfEmployee), 0),
+                   COALESCE(SUM(p.esiEmployee), 0),
+                   COALESCE(SUM(p.pfEmployer), 0),
+                   COALESCE(SUM(p.esiEmployer), 0),
+                   COALESCE(SUM(p.pfEdli), 0),
+                   COALESCE(SUM(p.pfAdmin), 0)
+            FROM EmpPayslip p
+              JOIN p.employee e
+              LEFT JOIN e.jobDetail jd
+            WHERE p.payMonth = :payMonth AND p.isActive = true
+            GROUP BY COALESCE(jd.department.lookupValue, 'Unassigned')
+            ORDER BY COALESCE(jd.department.lookupValue, 'Unassigned')
+            """)
+    List<Object[]> abstractHeaderByDepartment(@Param("payMonth") String payMonth);
+
+    /** Header totals grouped by division — the grouping the business's own abstract uses. */
+    @Query("""
+            SELECT COALESCE(jd.division.lookupValue, 'Unassigned'),
+                   COUNT(p),
+                   COALESCE(SUM(p.grossEarnings), 0),
+                   COALESCE(SUM(p.totalDeductions), 0),
+                   COALESCE(SUM(p.netPay), 0),
+                   COALESCE(SUM(p.pfEmployee), 0),
+                   COALESCE(SUM(p.esiEmployee), 0),
+                   COALESCE(SUM(p.pfEmployer), 0),
+                   COALESCE(SUM(p.esiEmployer), 0),
+                   COALESCE(SUM(p.pfEdli), 0),
+                   COALESCE(SUM(p.pfAdmin), 0)
+            FROM EmpPayslip p
+              JOIN p.employee e
+              LEFT JOIN e.jobDetail jd
+            WHERE p.payMonth = :payMonth AND p.isActive = true
+            GROUP BY COALESCE(jd.division.lookupValue, 'Unassigned')
+            ORDER BY COALESCE(jd.division.lookupValue, 'Unassigned')
+            """)
+    List<Object[]> abstractHeaderByDivision(@Param("payMonth") String payMonth);
+
+    /** Header totals grouped by branch. */
+    @Query("""
+            SELECT COALESCE(jd.branch.branchName, 'Unassigned'),
+                   COUNT(p),
+                   COALESCE(SUM(p.grossEarnings), 0),
+                   COALESCE(SUM(p.totalDeductions), 0),
+                   COALESCE(SUM(p.netPay), 0),
+                   COALESCE(SUM(p.pfEmployee), 0),
+                   COALESCE(SUM(p.esiEmployee), 0),
+                   COALESCE(SUM(p.pfEmployer), 0),
+                   COALESCE(SUM(p.esiEmployer), 0),
+                   COALESCE(SUM(p.pfEdli), 0),
+                   COALESCE(SUM(p.pfAdmin), 0)
+            FROM EmpPayslip p
+              JOIN p.employee e
+              LEFT JOIN e.jobDetail jd
+            WHERE p.payMonth = :payMonth AND p.isActive = true
+            GROUP BY COALESCE(jd.branch.branchName, 'Unassigned')
+            ORDER BY COALESCE(jd.branch.branchName, 'Unassigned')
+            """)
+    List<Object[]> abstractHeaderByBranch(@Param("payMonth") String payMonth);
+
+    /** Header totals grouped by salary category (STAFF / WORKER / ...). */
+    @Query("""
+            SELECT COALESCE(jd.salaryCategory.categoryName, 'Unassigned'),
+                   COUNT(p),
+                   COALESCE(SUM(p.grossEarnings), 0),
+                   COALESCE(SUM(p.totalDeductions), 0),
+                   COALESCE(SUM(p.netPay), 0),
+                   COALESCE(SUM(p.pfEmployee), 0),
+                   COALESCE(SUM(p.esiEmployee), 0),
+                   COALESCE(SUM(p.pfEmployer), 0),
+                   COALESCE(SUM(p.esiEmployer), 0),
+                   COALESCE(SUM(p.pfEdli), 0),
+                   COALESCE(SUM(p.pfAdmin), 0)
+            FROM EmpPayslip p
+              JOIN p.employee e
+              LEFT JOIN e.jobDetail jd
+            WHERE p.payMonth = :payMonth AND p.isActive = true
+            GROUP BY COALESCE(jd.salaryCategory.categoryName, 'Unassigned')
+            ORDER BY COALESCE(jd.salaryCategory.categoryName, 'Unassigned')
+            """)
+    List<Object[]> abstractHeaderByCategory(@Param("payMonth") String payMonth);
+
+    /** Component sums per group, for each of the four grouping dimensions. */
+    @Query("""
+            SELECT COALESCE(jd.department.lookupValue, 'Unassigned'), l.lineType, l.variableName,
+                   COALESCE(SUM(l.amount), 0)
+            FROM EmpPayslipLine l
+              JOIN l.payslip p JOIN p.employee e LEFT JOIN e.jobDetail jd
+            WHERE p.payMonth = :payMonth AND p.isActive = true
+            GROUP BY COALESCE(jd.department.lookupValue, 'Unassigned'), l.lineType, l.variableName
+            """)
+    List<Object[]> abstractLinesByDepartment(@Param("payMonth") String payMonth);
+
+    @Query("""
+            SELECT COALESCE(jd.division.lookupValue, 'Unassigned'), l.lineType, l.variableName,
+                   COALESCE(SUM(l.amount), 0)
+            FROM EmpPayslipLine l
+              JOIN l.payslip p JOIN p.employee e LEFT JOIN e.jobDetail jd
+            WHERE p.payMonth = :payMonth AND p.isActive = true
+            GROUP BY COALESCE(jd.division.lookupValue, 'Unassigned'), l.lineType, l.variableName
+            """)
+    List<Object[]> abstractLinesByDivision(@Param("payMonth") String payMonth);
+
+    @Query("""
+            SELECT COALESCE(jd.branch.branchName, 'Unassigned'), l.lineType, l.variableName,
+                   COALESCE(SUM(l.amount), 0)
+            FROM EmpPayslipLine l
+              JOIN l.payslip p JOIN p.employee e LEFT JOIN e.jobDetail jd
+            WHERE p.payMonth = :payMonth AND p.isActive = true
+            GROUP BY COALESCE(jd.branch.branchName, 'Unassigned'), l.lineType, l.variableName
+            """)
+    List<Object[]> abstractLinesByBranch(@Param("payMonth") String payMonth);
+
+    @Query("""
+            SELECT COALESCE(jd.salaryCategory.categoryName, 'Unassigned'), l.lineType, l.variableName,
+                   COALESCE(SUM(l.amount), 0)
+            FROM EmpPayslipLine l
+              JOIN l.payslip p JOIN p.employee e LEFT JOIN e.jobDetail jd
+            WHERE p.payMonth = :payMonth AND p.isActive = true
+            GROUP BY COALESCE(jd.salaryCategory.categoryName, 'Unassigned'), l.lineType, l.variableName
+            """)
+    List<Object[]> abstractLinesByCategory(@Param("payMonth") String payMonth);
+
+}
