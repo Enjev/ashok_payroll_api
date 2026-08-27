@@ -1218,7 +1218,16 @@ public class EmployeeService {
         return response;
     }
 
-    private EmployeeSummaryResponse buildEmployeeSummary(EmpMaster employee, com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment grade) {
+    /** Recommendation name for a single employee. Only used on single-employee view paths. */
+    private String resolveRecommendationName(Integer recommendationId) {
+        if (recommendationId == null) return null;
+        return recommendationRepository.findById(recommendationId)
+                .map(com.jeevantech.payroll.entity.master.MasterRecommendation::getName)
+                .orElse(null);
+    }
+
+    private EmployeeSummaryResponse buildEmployeeSummary(EmpMaster employee,
+            com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment grade) {
         EmployeeSummaryResponse.EmployeeSummaryResponseBuilder builder = EmployeeSummaryResponse.builder()
                 .empNo(employee.getEmpNo())
                 .empName(employee.getEmpName())
@@ -1298,8 +1307,7 @@ public class EmployeeService {
                 .maritalStatusId(null) // Not stored in entity as ID
                 .nationalityId(employee.getNationality() != null ? employee.getNationality().getLookupId() : null)
                 .recommendationId(employee.getRecommendationId())
-                .recommendation(employee.getRecommendationId() != null ? 
-                    recommendationRepository.findById(employee.getRecommendationId()).map(com.jeevantech.payroll.entity.master.MasterRecommendation::getName).orElse(null) : null)
+                .recommendation(resolveRecommendationName(employee.getRecommendationId()))
                 .motherTongueId(employee.getMotherTongue() != null ? employee.getMotherTongue().getLookupId() : null)
                 .religionId(employee.getReligionLookup() != null ? employee.getReligionLookup().getLookupId() : null)
                 .religion(employee.getReligionLookup() != null ? employee.getReligionLookup().getLookupValue() : null)

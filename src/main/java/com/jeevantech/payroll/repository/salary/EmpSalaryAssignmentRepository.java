@@ -20,6 +20,40 @@ public interface EmpSalaryAssignmentRepository
 
     List<EmpSalaryAssignment> findByEmployee_EmpNoInAndStatusAndEffectiveToIsNull(List<String> empNos, String status);
 
+    /**
+     * Bulk-load active assignments for a payroll run, <b>fully hydrated</b>.
+     *
+     * <p>{@code JOIN FETCH}es everything the salary engine reads: the employee, the salary category
+     * (for its salary-type lookup), and each assignment variable with its master variable (for the
+     * {@code pf} / {@code esi} flags that build the statutory bases).</p>
+     *
+     * <p><b>Why hydration matters here.</b> Those associations are {@code FetchType.LAZY}, so
+     * touching them later requires an open Hibernate session. That makes the pre-fetched
+     * {@code SalaryCalculationContext} a half-truth: it looks self-contained but silently issues a
+     * query per employee for the category and per variable for the flags — reintroducing exactly the
+     * N+1 the context exists to remove — and throws {@code LazyInitializationException} the moment
+     * it is used outside a transaction. Fetching once, here, makes the context genuinely complete.</p>
+     *
+     * <p>{@code DISTINCT} is required because the collection joins multiply rows.</p>
+     */
+    /**
+     * Employee numbers that HAVE an active assignment — a projection, for the eligibility check.
+     * Avoids materialising the assignment graph just to count who is missing one.
+     */
+    @Query("SELECT a.employee.empNo FROM EmpSalaryAssignment a "
+         + "WHERE a.employee.empNo IN :empNos AND a.status = :status AND a.effectiveTo IS NULL")
+    List<String> findEmpNosWithActiveAssignment(@Param("empNos") List<String> empNos,
+                                                @Param("status") String status);
+
+    @Query("SELECT DISTINCT a FROM EmpSalaryAssignment a "
+         + "JOIN FETCH a.employee e "
+         + "LEFT JOIN FETCH a.salaryCategory c "
+         + "LEFT JOIN FETCH a.variables v "
+         + "LEFT JOIN FETCH v.variable mv "
+         + "WHERE e.empNo IN :empNos AND a.status = :status AND a.effectiveTo IS NULL")
+    List<EmpSalaryAssignment> findActiveForPayroll(@Param("empNos") List<String> empNos,
+                                                   @Param("status") String status);
+
     List<EmpSalaryAssignment> findByEmployee_EmpNoOrderByEffectiveDateDesc(String empNo);
 
     /**

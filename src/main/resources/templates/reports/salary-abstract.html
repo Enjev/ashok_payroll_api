@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<!--
+  Salary abstract — the month's wage bill grouped by department / division / branch / category.
+
+  Landscape A4, because the column count is driven by however many pay components the company has
+  configured. Component columns are rendered from a list supplied by the service rather than being
+  named here, so a newly configured allowance shows up without a template change.
+-->
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8"/>
+  <title th:text="'Salary Abstract - ' + ${a.payMonthLabel}">Salary Abstract</title>
+  <style>
+    @page { size: A4 landscape; margin: 10mm; }
+
+    body {
+      font-family: "Liberation Sans", Arial, Helvetica, sans-serif;
+      font-size: 7.5pt;
+      color: #000;
+      margin: 0;
+    }
+
+    h1 { font-size: 12pt; margin: 0 0 2pt 0; }
+    h2 { font-size: 9pt; margin: 0 0 8pt 0; font-weight: bold; }
+
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 0.6pt solid #000; padding: 2.5pt 3pt; }
+    th { font-weight: bold; text-align: center; vertical-align: middle; }
+    td.n { text-align: right; }        /* numbers */
+    td.t { text-align: left; }         /* text */
+    tr.total td { font-weight: bold; }
+
+    /* A thicker rule where employee-side columns end and employer cost begins, so the two are not
+       misread as one running total. */
+    .sep-l { border-left: 1.2pt solid #000; }
+
+    .warn {
+      border: 1pt solid #000;
+      padding: 4pt 6pt;
+      margin-bottom: 6pt;
+      font-size: 8pt;
+      font-weight: bold;
+    }
+
+    .foot { margin-top: 10pt; font-size: 7pt; }
+  </style>
+</head>
+<body>
+
+<h1 th:text="${a.companyName}">ASHOK TEXTILE MILLS (P) LTD</h1>
+<h2>
+  Salary Abstract —
+  <span th:text="${#strings.capitalize(#strings.toLowerCase(a.groupBy))}">Department</span>-Wise
+  for the month of <span th:text="${a.payMonthLabel}">August-2026</span>
+</h2>
+
+<!-- Shown only when payslip headers and payslip lines disagree. A report that silently presents two
+     different grosses as one number is worse than a report that admits the discrepancy. -->
+<div class="warn" th:if="${a.hasLineTotalMismatch}">
+  NOTE: in at least one group the sum of payslip component lines does not equal the payslip gross.
+  Both figures are shown below (Gross, and Earnings-from-lines) so the difference is visible.
+</div>
+
+<table>
+  <thead>
+  <tr>
+    <th rowspan="2" style="width:2.5%">S.No.</th>
+    <th rowspan="2" style="width:11%">Name</th>
+    <th rowspan="2" style="width:4%">No. of Persons</th>
+    <th th:if="${!#lists.isEmpty(a.earningColumns)}"
+        th:attr="colspan=${#lists.size(a.earningColumns)}">Earnings</th>
+    <th rowspan="2">Gross Salary</th>
+    <th th:if="${!#lists.isEmpty(a.deductionColumns)}"
+        th:attr="colspan=${#lists.size(a.deductionColumns)}">Deductions</th>
+    <th rowspan="2">Total Dedn.</th>
+    <th rowspan="2">Net Paid</th>
+    <th class="sep-l" colspan="4">Employer Contribution (not deducted from employee)</th>
+    <th rowspan="2" class="sep-l">Cost To Company</th>
+  </tr>
+  <tr>
+    <th th:each="c : ${a.earningColumns}" th:text="${c}">Basic</th>
+    <th th:each="c : ${a.deductionColumns}" th:text="${c}">PF</th>
+    <th class="sep-l">PF</th>
+    <th>ESI</th>
+    <th>EDLI</th>
+    <th>PF Admin</th>
+  </tr>
+  </thead>
+  <tbody>
+  <tr th:each="row, it : ${a.rows}">
+    <td class="n" th:text="${it.count}">1</td>
+    <td class="t" th:text="${row.groupName}">SPINNING</td>
+    <td class="n" th:text="${row.employeeCount}">343</td>
+    <td class="n" th:each="c : ${a.earningColumns}"
+        th:text="${#numbers.formatDecimal(row.earnings.get(c), 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(row.gross, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:each="c : ${a.deductionColumns}"
+        th:text="${#numbers.formatDecimal(row.deductions.get(c), 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(row.totalDeductions, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(row.netPaid, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n sep-l" th:text="${#numbers.formatDecimal(row.pfEmployer, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(row.esiEmployer, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(row.pfEdli, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(row.pfAdmin, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n sep-l" th:text="${#numbers.formatDecimal(row.costToCompany, 1, 'COMMA', 0, 'POINT')}">0</td>
+  </tr>
+
+  <tr class="total" th:with="row=${a.grandTotal}">
+    <td></td>
+    <td class="t">Total</td>
+    <td class="n" th:text="${row.employeeCount}">604</td>
+    <td class="n" th:each="c : ${a.earningColumns}"
+        th:text="${#numbers.formatDecimal(row.earnings.get(c), 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(row.gross, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:each="c : ${a.deductionColumns}"
+        th:text="${#numbers.formatDecimal(row.deductions.get(c), 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(row.totalDeductions, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(row.netPaid, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n sep-l" th:text="${#numbers.formatDecimal(row.pfEmployer, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(row.esiEmployer, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(row.pfEdli, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(row.pfAdmin, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n sep-l" th:text="${#numbers.formatDecimal(row.costToCompany, 1, 'COMMA', 0, 'POINT')}">0</td>
+  </tr>
+  </tbody>
+</table>
+
+<div class="foot">
+  Cost to Company = Gross Salary + employer PF + employer ESI + EDLI + PF admin charges.
+  Employee PF and ESI are already contained within Gross Salary and are not added again.
+  Figures are summed from published payslip snapshots for
+  <span th:text="${a.payMonthLabel}">August-2026</span>.
+</div>
+
+</body>
+</html>

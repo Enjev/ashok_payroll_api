@@ -1,9 +1,11 @@
 package com.jeevantech.payroll.controller.salary;
 
+import com.jeevantech.payroll.dto.request.salary.PayrollRunActionRequest;
 import com.jeevantech.payroll.dto.request.salary.PayrollRunRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.salary.PayrollRunEntryResponse;
 import com.jeevantech.payroll.dto.response.salary.PayrollRunResponse;
+import com.jeevantech.payroll.entity.salary.PayrollRunAudit;
 import com.jeevantech.payroll.service.salary.PayrollRunService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -105,19 +107,102 @@ public class PayrollRunController {
                 .build());
     }
 
+    /**
+     * Recall a published run.
+     *
+     * <p>Payslips are <b>deactivated, not deleted</b>, so the figures employees were actually paid
+     * stay inspectable and the month can be rerun as a new attempt. A reason is mandatory.</p>
+     */
     @PostMapping("/{id}/revert")
     @PreAuthorize("hasAuthority('PROCESS_PAYROLL')")
     public ResponseEntity<ApiResponse<PayrollRunResponse>> revertRun(
             @PathVariable Long id,
+            @Valid @RequestBody PayrollRunActionRequest request,
             Authentication authentication) {
 
         String currentUser = authentication != null ? authentication.getName() : "SYSTEM";
-        PayrollRunResponse runResponse = payrollRunService.revertRun(id, currentUser);
-        
+        PayrollRunResponse runResponse = payrollRunService.revertRun(
+                id, currentUser, request.getReason(), request.isOverrideWindow());
+
         return ResponseEntity.ok(ApiResponse.<PayrollRunResponse>builder()
                 .status("success")
-                .message("Payroll run reverted and payslips deleted successfully")
+                .message("Payroll run recalled. Payslips were deactivated and retained for audit — "
+                       + "the month can now be rerun as a new attempt.")
                 .data(runResponse)
+                .build());
+    }
+
+    /**
+     * Abandon a DRAFT or COMPUTED run, freeing the month for a new attempt.
+     *
+     * <p>Entries are deactivated rather than deleted. Previously there was no way to discard a bad
+     * COMPUTED run at all: it was stuck, and it blocked its own replacement.</p>
+     */
+    @PostMapping("/{id}/discard")
+    @PreAuthorize("hasAuthority('PROCESS_PAYROLL')")
+    public ResponseEntity<ApiResponse<PayrollRunResponse>> discardRun(
+            @PathVariable Long id,
+            @Valid @RequestBody PayrollRunActionRequest request,
+            Authentication authentication) {
+
+        String currentUser = authentication != null ? authentication.getName() : "SYSTEM";
+        PayrollRunResponse runResponse = payrollRunService.discardRun(id, currentUser, request.getReason());
+
+        return ResponseEntity.ok(ApiResponse.<PayrollRunResponse>builder()
+                .status("success")
+                .message("Payroll run discarded. The month is free for a new attempt.")
+                .data(runResponse)
+                .build());
+    }
+
+    /** Withdraw approval, returning an APPROVED run to COMPUTED so it can be corrected. */
+    @PostMapping("/{id}/unapprove")
+    @PreAuthorize("hasAuthority('APPROVE_PAYROLL')")
+    public ResponseEntity<ApiResponse<PayrollRunResponse>> unapproveRun(
+            @PathVariable Long id,
+            @Valid @RequestBody PayrollRunActionRequest request,
+            Authentication authentication) {
+
+        String currentUser = authentication != null ? authentication.getName() : "SYSTEM";
+        PayrollRunResponse runResponse = payrollRunService.unapproveRun(id, currentUser, request.getReason());
+
+        return ResponseEntity.ok(ApiResponse.<PayrollRunResponse>builder()
+                .status("success")
+                .message("Approval withdrawn. The run is back to COMPUTED.")
+                .data(runResponse)
+                .build());
+    }
+
+    /**
+     * The audit trail for one run — every transition with its actor, timestamp, reason and totals.
+     *
+     * <p>Replaces reading run detail out of the free-text {@code remarks} column.</p>
+     */
+    @GetMapping("/{id}/audit")
+    @PreAuthorize("hasAnyAuthority('PROCESS_PAYROLL', 'HR_OVERVIEW:VIEW_ALL')")
+    public ResponseEntity<ApiResponse<List<PayrollRunAudit>>> getRunAudit(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.<List<PayrollRunAudit>>builder()
+                .status("success")
+                .message("Fetched payroll run audit trail")
+                .data(payrollRunService.getRunAudit(id))
+                .build());
+    }
+
+    /**
+     * Every attempt for a month, newest first — the run history.
+     *
+     * <p>A month may be run many times; only one attempt is active. This is what lets the UI show
+     * "attempt 3 of 3, previous attempts recalled by X on date Y".</p>
+     */
+    @GetMapping("/attempts")
+    @PreAuthorize("hasAnyAuthority('PROCESS_PAYROLL', 'HR_OVERVIEW:VIEW_ALL')")
+    public ResponseEntity<ApiResponse<List<PayrollRunResponse>>> getAttempts(
+            @RequestParam String payMonth,
+            @RequestParam(defaultValue = "FULL_RUN") String runType) {
+        return ResponseEntity.ok(ApiResponse.<List<PayrollRunResponse>>builder()
+                .status("success")
+                .message("Fetched payroll run attempts for " + payMonth)
+                .data(payrollRunService.getAttempts(payMonth, runType))
                 .build());
     }
 }
