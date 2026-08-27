@@ -6,6 +6,13 @@
   table rather than modern CSS: this is a statutory form that gets printed, photocopied and signed,
   so it needs hard rules, predictable column widths and no reliance on colour.
 
+  FONT: the reference is set in Arial. This was originally built in Times New Roman on the
+  assumption that a statutory form would be serif — wrong, and it made the slip look cramped and
+  visibly unlike the reference. Confirmed by reading the embedded font objects out of both PDFs
+  (reference: "Arial,Bold" + "Arial"; ours had been "LiberationSerif"). Liberation Sans is listed
+  first because it is metric-compatible with Arial and is what the Gotenberg container actually
+  ships; Arial is named so a local browser preview matches.
+
   The template performs NO arithmetic and NO lookups — every value arrives pre-formatted on
   PayslipReportData. Layout can therefore be changed without any risk to the calculation.
 -->
@@ -18,7 +25,7 @@
 
     /* Serif throughout, matching the reference and normal practice for statutory forms. */
     body {
-      font-family: "Times New Roman", Times, serif;
+      font-family: "Liberation Sans", Arial, Helvetica, sans-serif;
       font-size: 10pt;
       color: #000;
       margin: 0;
@@ -27,7 +34,7 @@
     table { border-collapse: collapse; width: 100%; }
     .outer { border: 1.2pt solid #000; }
 
-    td, th { padding: 3pt 5pt; vertical-align: top; }
+    td, th { padding: 3.6pt 6pt; vertical-align: top; }
     .b  { font-weight: bold; }
     .c  { text-align: center; }
     .r  { text-align: right; }
@@ -69,11 +76,23 @@
 <table class="outer">
 
   <!-- ── Header ─────────────────────────────────────────────────────────── -->
+  <!-- The company name must be centred on the PAGE, not on the space left over beside the
+       employee code. It previously sat in a colspan="3" cell (76% of the width, because the
+       identity columns below are 26/24/26/24), so it centred at 38% and read as off-centre.
+       A nested 3-column table with EQUAL outer widths makes the centre truly central and keeps
+       the code hard right, without depending on float behaviour inside a table cell. -->
   <tr>
-    <td colspan="3" class="c">
-      <div class="title" th:text="${p.companyName}">ASHOK TEXTILE MILLS (P) LTD</div>
+    <td colspan="4" style="padding:0">
+      <table>
+        <tr>
+          <td style="width:22%; border:0"></td>
+          <td class="c" style="border:0">
+            <div class="title" th:text="${p.companyName}">ASHOK TEXTILE MILLS (P) LTD</div>
+          </td>
+          <td class="r code" style="width:22%; border:0" th:text="${p.employeeCode}">NKL00898</td>
+        </tr>
+      </table>
     </td>
-    <td class="c code" th:text="${p.employeeCode}">NKL00898</td>
   </tr>
   <tr>
     <td colspan="4" class="c">
@@ -180,7 +199,12 @@
   <tr>
     <td colspan="3" class="b" style="border-top:1.2pt solid #000"
         th:text="${p.netPayInWords}">Rupees Sixteen Thousand Eight Hundred Eighteen Only</td>
-    <td class="b c" style="border-top:1.2pt solid #000">Received Amount &amp; Slip</td>
+    <!-- nowrap: this heading is a fixed statutory label, and the column is only ~24% of the width,
+         so without it "Received Amount & Slip" breaks across two lines and pushes the signature
+         block down. Shrinking it slightly is preferable to letting a fixed label reflow. -->
+    <td class="b c" style="border-top:1.2pt solid #000; white-space:nowrap; font-size:9pt">
+      Received Amount &amp; Slip
+    </td>
   </tr>
   <tr>
     <td class="sign">Paid Rs. <span class="b" th:text="${p.netPay}">16818</span></td>
