@@ -30,6 +30,13 @@ public class PayrollEligibilityResponse {
     /** Total employees in scope. */
     private int employeeCount;
 
+    // ── Counts are authoritative; the lists below are a capped SAMPLE for display only.
+    //    Returning 595 employee numbers on every page load is wasted bandwidth, and the UI only
+    //    ever shows a count plus a few examples.
+    private int attendanceNotFinalizedCount;
+    private int missingSalaryAssignmentCount;
+    private int missingBenefitDetailCount;
+
     /**
      * Employees whose monthly attendance is not {@code FINALIZED}.
      *

@@ -22,6 +22,10 @@ public interface EmpBenefitDetailRepository extends JpaRepository<EmpBenefitDeta
      * <b>no row at all</b> must be treated as a configuration error by the caller, never silently as
      * "not eligible" — otherwise PF quietly stops for people who should have it.</p>
      */
+    /** Employee numbers that HAVE a benefit-detail row — a projection, for the eligibility check. */
+    @Query("SELECT b.employee.empNo FROM EmpBenefitDetail b WHERE b.employee.empNo IN :empNos")
+    List<String> findEmpNosWithBenefitDetail(@Param("empNos") List<String> empNos);
+
     @Query("SELECT b FROM EmpBenefitDetail b JOIN FETCH b.employee e WHERE e.empNo IN :empNos")
     List<EmpBenefitDetail> findByEmployee_EmpNoIn(@Param("empNos") List<String> empNos);
 

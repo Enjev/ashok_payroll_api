@@ -36,6 +36,15 @@ public interface EmpSalaryAssignmentRepository
      *
      * <p>{@code DISTINCT} is required because the collection joins multiply rows.</p>
      */
+    /**
+     * Employee numbers that HAVE an active assignment — a projection, for the eligibility check.
+     * Avoids materialising the assignment graph just to count who is missing one.
+     */
+    @Query("SELECT a.employee.empNo FROM EmpSalaryAssignment a "
+         + "WHERE a.employee.empNo IN :empNos AND a.status = :status AND a.effectiveTo IS NULL")
+    List<String> findEmpNosWithActiveAssignment(@Param("empNos") List<String> empNos,
+                                                @Param("status") String status);
+
     @Query("SELECT DISTINCT a FROM EmpSalaryAssignment a "
          + "JOIN FETCH a.employee e "
          + "LEFT JOIN FETCH a.salaryCategory c "

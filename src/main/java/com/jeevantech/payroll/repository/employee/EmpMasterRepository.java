@@ -185,6 +185,18 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
         @Query("SELECT COUNT(e) > 0 FROM EmpMaster e WHERE e.empNo = :empNo")
         boolean existsByEmpNo(@Param("empNo") String empNo);
 
+        /**
+         * Just the employee numbers with a given status — <b>no entity loading</b>.
+         *
+         * <p>Use this wherever only the identities are needed. {@code EmpMaster} declares three
+         * {@code @OneToOne} associations with no explicit fetch type, and JPA defaults
+         * {@code @OneToOne} to EAGER — so loading N employees as entities fires roughly 3N extra
+         * selects. On 595 active employees that turned a should-be-instant eligibility check into a
+         * 90-second request that starved the rest of the page.</p>
+         */
+        @Query("SELECT e.empNo FROM EmpMaster e WHERE e.status = :status")
+        List<String> findEmpNosByStatus(@Param("status") String status);
+
         @Query("SELECT e.empNo FROM EmpMaster e WHERE e.empNo IN :empNos")
         java.util.Set<String> findExistingEmpNos(@Param("empNos") java.util.Set<String> empNos);
 

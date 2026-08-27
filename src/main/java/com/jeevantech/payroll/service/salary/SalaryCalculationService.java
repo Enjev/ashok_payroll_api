@@ -114,6 +114,7 @@ public class SalaryCalculationService {
     private final MasterSalaryCalculationSettingRepository calcSettingRepository;
     private final com.jeevantech.payroll.repository.master.MasterCommonLookupRepository lookupRepository;
     private final BenefitNormsResolver benefitNormsResolver;
+    private final com.jeevantech.payroll.repository.tams.EmpAttendMonthlySummaryRepository monthlySummaryRepository;
 
     // Lazy to avoid a potential circular dependency via the ApplicationContext chain.
     @Lazy
@@ -738,6 +739,27 @@ public class SalaryCalculationService {
      * skips rather than run blockers, but they are reported so HR can fix them before the run rather
      * than discovering a short payroll afterwards.</p>
      */
+    /**
+     * Check every prerequisite for running payroll, and report exactly what is missing.
+     *
+     * <p>The hard block is <b>attendance finalization</b>: payroll may not run on attendance nobody
+     * has signed off. The others (missing salary assignment, missing benefit detail) are per-employee
+     * skips rather than run blockers, but they are reported so HR can fix them before the run rather
+     * than discovering a short payroll afterwards.</p>
+     *
+     * <h2>This method must stay fast — it runs on page load</h2>
+     * <p>It deliberately uses <b>projection queries only</b> and never materialises an entity.
+     * {@code EmpMaster} declares three {@code @OneToOne} associations with no explicit fetch type,
+     * and JPA defaults {@code @OneToOne} to EAGER, so loading 595 employees as entities fires
+     * roughly 1,800 extra selects. An earlier version of this method did exactly that and took
+     * <b>83–92 seconds</b>, which also starved the employee-list request on the same page. Four
+     * cheap projections replace it.</p>
+     *
+     * <p>Also note: it must never call a method that throws to <em>probe</em> a condition. Throwing
+     * inside a {@code @Transactional} read-only method marks the transaction rollback-only, and the
+     * caller then fails on commit with {@code UnexpectedRollbackException} even though it handled
+     * the exception — which is how this endpoint started returning 500s.</p>
+     */
     @Transactional(readOnly = true)
     public com.jeevantech.payroll.dto.response.salary.PayrollEligibilityResponse checkEligibility(
             String payMonth, List<String> empIds, String runType) {
@@ -745,59 +767,70 @@ public class SalaryCalculationService {
         YearMonth yearMonth = YearMonth.parse(payMonth, DateTimeFormatter.ofPattern("yyyy-MM"));
         LocalDate payMonthStart = yearMonth.atDay(1);
 
-        // Default to every active employee when the caller does not narrow the scope.
+        // Scope: the caller's selection, or every active employee. Projection only — no entities.
         List<String> scope = (empIds == null || empIds.isEmpty())
-                ? empMasterRepository.findByStatus("ACTIVE", org.springframework.data.domain.Pageable.unpaged())
-                        .getContent().stream().map(EmpMaster::getEmpNo).toList()
+                ? empMasterRepository.findEmpNosByStatus("ACTIVE")
                 : empIds;
 
-        List<String> notFinalized  = new ArrayList<>();
-        List<String> noAssignment  = new ArrayList<>();
-        List<String> noBenefit     = new ArrayList<>();
+        if (scope.isEmpty()) {
+            return com.jeevantech.payroll.dto.response.salary.PayrollEligibilityResponse.builder()
+                    .payMonth(payMonth).canRun(false)
+                    .blockingReason("No active employees in scope.")
+                    .employeeCount(0)
+                    .attendanceNotFinalized(List.of())
+                    .missingSalaryAssignment(List.of())
+                    .missingBenefitDetail(List.of())
+                    .benefitNormsConfigured(false)
+                    .build();
+        }
 
-        // ── Attendance: the hard prerequisite ──
-        // Probe with the NON-THROWING lookup. Calling the gate method here and catching its
-        // ValidationException would mark this read-only transaction rollback-only, and the caller
-        // would then fail on commit with UnexpectedRollbackException despite handling the exception.
-        Map<String, EmpAttendMonthlySummary> finalized = consolidationService
-                .findFinalizedForPayroll(scope, yearMonth.getYear(), yearMonth.getMonthValue());
-        notFinalized.addAll(scope.stream().filter(e -> !finalized.containsKey(e)).toList());
+        // ── Four projection queries, each returning only employee numbers ──
+        java.util.Set<String> finalized = new java.util.HashSet<>(
+                monthlySummaryRepository.findFinalizedEmpNos(
+                        scope, yearMonth.getYear(), yearMonth.getMonthValue()));
+        java.util.Set<String> haveAssignment = new java.util.HashSet<>(
+                salaryAssignmentRepository.findEmpNosWithActiveAssignment(scope, "ACTIVE"));
+        java.util.Set<String> haveBenefit = new java.util.HashSet<>(
+                benefitDetailRepository.findEmpNosWithBenefitDetail(scope));
 
-        // ── Salary assignments ──
-        List<EmpSalaryAssignment> assignments = salaryAssignmentRepository
-                .findActiveForPayroll(scope, "ACTIVE");
-        java.util.Set<String> haveAssignment = assignments.stream()
-                .map(a -> a.getEmployee().getEmpNo()).collect(Collectors.toSet());
-        noAssignment.addAll(scope.stream().filter(e -> !haveAssignment.contains(e)).toList());
+        List<String> notFinalized = scope.stream().filter(e -> !finalized.contains(e)).toList();
+        List<String> noAssignment = scope.stream().filter(e -> !haveAssignment.contains(e)).toList();
+        List<String> noBenefit    = scope.stream().filter(e -> !haveBenefit.contains(e)).toList();
 
-        // ── PF/ESI eligibility records ──
-        java.util.Set<String> haveBenefit = benefitDetailRepository.findByEmployee_EmpNoIn(scope).stream()
-                .map(b -> b.getEmployee().getEmpNo()).collect(Collectors.toSet());
-        noBenefit.addAll(scope.stream().filter(e -> !haveBenefit.contains(e)).toList());
-
-        // ── Statutory norms ──
+        // ── Statutory norms, effective as of the pay month ──
         Optional<BenefitNormsSnapshot> pf  = benefitNormsResolver.pf(payMonthStart);
         Optional<BenefitNormsSnapshot> esi = benefitNormsResolver.esi(payMonthStart);
         boolean normsOk = pf.isPresent() && esi.isPresent();
 
         String blocking = null;
         if (!notFinalized.isEmpty()) {
-            blocking = "Attendance is not finalized for " + notFinalized.size() + " employee(s). "
-                     + "Finalize the month in Attendance > Monthly Summary before running payroll.";
+            blocking = "Attendance is not finalized for " + notFinalized.size() + " of "
+                     + scope.size() + " employee(s). Finalize the month in "
+                     + "Attendance > Monthly Summary before running payroll.";
         } else if (!normsOk) {
             String missing = (pf.isEmpty() ? "PF " : "") + (esi.isEmpty() ? "ESI" : "");
             blocking = "No active " + missing.trim() + " benefit norms effective on or before "
                      + payMonthStart + ". Configure them in Payroll Settings > Benefits Norms.";
+        } else if (noAssignment.size() == scope.size()) {
+            blocking = "None of the " + scope.size() + " employee(s) in scope has an active salary "
+                     + "assignment, so the run would produce nothing.";
         }
+
+        // Cap the returned lists: the UI shows counts and a sample, and a 595-element array on
+        // every page load is wasted bandwidth.
+        final int SAMPLE = 25;
 
         return com.jeevantech.payroll.dto.response.salary.PayrollEligibilityResponse.builder()
                 .payMonth(payMonth)
                 .canRun(blocking == null)
                 .blockingReason(blocking)
                 .employeeCount(scope.size())
-                .attendanceNotFinalized(notFinalized)
-                .missingSalaryAssignment(noAssignment)
-                .missingBenefitDetail(noBenefit)
+                .attendanceNotFinalizedCount(notFinalized.size())
+                .missingSalaryAssignmentCount(noAssignment.size())
+                .missingBenefitDetailCount(noBenefit.size())
+                .attendanceNotFinalized(notFinalized.stream().limit(SAMPLE).toList())
+                .missingSalaryAssignment(noAssignment.stream().limit(SAMPLE).toList())
+                .missingBenefitDetail(noBenefit.stream().limit(SAMPLE).toList())
                 .benefitNormsConfigured(normsOk)
                 .pfNormsEffectiveFrom(pf.map(n -> String.valueOf(n.effectiveFrom())).orElse(null))
                 .esiNormsEffectiveFrom(esi.map(n -> String.valueOf(n.effectiveFrom())).orElse(null))
