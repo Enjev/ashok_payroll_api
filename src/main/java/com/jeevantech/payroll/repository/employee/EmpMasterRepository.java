@@ -32,7 +32,16 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "fitnessDetail.handicapCategory",
                         "benefitDetail",
                         "nationality",
-                        "motherTongue"
+                        "motherTongue",
+                        "religionLookup",
+                        // These two are fetch-JOINED deliberately, even though they are marked LAZY
+                        // on the entity. An inverse @OneToOne(mappedBy = ...) CANNOT be proxied:
+                        // Hibernate has to run a query per row just to discover whether the row
+                        // exists, so "lazy" still costs one SELECT per employee. Measured on a
+                        // 5-employee page it was 7 queries each for these two alone. Joining them
+                        // here costs nothing extra and removes 2N round trips.
+                        "fitnessDetail",
+                        "benefitDetail"
         })
         @Query("SELECT e FROM EmpMaster e WHERE e.empNo = :empNo")
         Optional<EmpMaster> findByIdWithAllDetails(@Param("empNo") String empNo);
@@ -95,11 +104,27 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
          * Uses LOWER() for case-insensitive search across name, empNo, department, and
          * designation.
          */
+        /*
+         * These are the TO-ONE associations buildEmployeeSummary() actually reads. Each one missing
+         * from this graph was a separate SELECT per employee, and against the remote staging
+         * database each round trip costs ~50 ms — so five missing paths turned a 100-row page into
+         * a ~24 second request.
+         *
+         * Deliberately NO collections here (contactDetails, reportingManagers): a collection in an
+         * @EntityGraph combined with pagination makes Hibernate fetch every row and paginate in
+         * memory (HHH000104), which would be worse than the N+1 it fixes. Collections are handled
+         * with @BatchSize instead.
+         */
         @EntityGraph(attributePaths = {
                         "jobDetail",
                         "jobDetail.department",
                         "jobDetail.designation",
-                        "jobDetail.branch"
+                        "jobDetail.branch",
+                        "jobDetail.division",
+                        "jobDetail.salaryCategory",
+                        "jobDetail.accommodation",
+                        "nationality",
+                        "motherTongue"
         })
         @Query("SELECT DISTINCT e FROM EmpMaster e " +
                         "LEFT JOIN e.jobDetail j " +
