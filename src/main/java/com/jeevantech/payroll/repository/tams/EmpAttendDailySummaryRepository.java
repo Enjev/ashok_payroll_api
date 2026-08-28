@@ -88,5 +88,18 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate,
             @Param("statuses") List<String> statuses);
+
+    @Query("SELECT s.employee.empNo, s.attendDate, s.status, s.firstInTime, s.lastOutTime, s.totalWorkHours, s.overtimeMins, s.permissionMins, s.onDutyMins " +
+           "FROM EmpAttendDailySummary s WHERE s.attendDate BETWEEN :startDate AND :endDate")
+    List<Object[]> findRegisterCellsForAll(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+
+    @Query("SELECT s.employee.empNo, s.attendDate, s.status, s.firstInTime, s.lastOutTime, s.totalWorkHours, s.overtimeMins, s.permissionMins, s.onDutyMins " +
+           "FROM EmpAttendDailySummary s WHERE s.employee.empNo IN :empNos AND s.attendDate BETWEEN :startDate AND :endDate")
+    List<Object[]> findRegisterCellsForEmployees(
+            @Param("empNos") List<String> empNos,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
 }
 
