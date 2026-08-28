@@ -202,10 +202,12 @@ public class WorkValidationService {
             builder.allocatedMachines(machineNames);
             builder.performance(nonEmpty(assignment.getPerformance()));
             builder.efficiencyText(nonEmpty(assignment.getEfficiencyText()));
+            builder.loggedHours(nonEmpty(assignment.getWorkHours()));
         } else {
             builder.allocatedMachines("-");
             builder.performance("-");
             builder.efficiencyText("-");
+            builder.loggedHours("-");
         }
 
         // ── Derived cross-check status ─────────────────────────────────────────

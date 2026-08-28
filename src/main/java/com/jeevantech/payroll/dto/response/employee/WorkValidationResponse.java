@@ -41,6 +41,7 @@ public class WorkValidationResponse {
     private String allocatedMachines;
     private String performance;
     private String efficiencyText;
+    private String loggedHours;
 
     // ── Cross-Check Status ─────────────────────────────────────────────────────
     /**
