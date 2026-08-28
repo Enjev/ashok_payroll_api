@@ -229,10 +229,11 @@ public class WorkValidationService {
 
     private void extractJobDetails(WorkValidationResponse.WorkValidationResponseBuilder builder, EmpJobDetail jd) {
         if (jd == null) {
-            builder.division("-").department("-").categoryName("-").branchId(null).branchName("-");
+            builder.division("-").divisionId(null).department("-").categoryName("-").branchId(null).branchName("-");
             return;
         }
         builder.division(jd.getDivision() != null ? jd.getDivision().getLookupValue() : "-");
+        builder.divisionId(jd.getDivision() != null ? jd.getDivision().getLookupId() : null);
         builder.department(jd.getDepartment() != null ? jd.getDepartment().getLookupValue() : "-");
         builder.departmentId(jd.getDepartment() != null ? jd.getDepartment().getLookupId() : null);
         builder.categoryName(jd.getSalaryCategory() != null ? jd.getSalaryCategory().getCategoryName() : "-");
