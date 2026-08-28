@@ -73,38 +73,20 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
 
-    // ── Attendance register report ────────────────────────────────────────────────────────────────
-    //
-    // The register is a month × employee grid. For the whole company that is ~595 employees × 31
-    // days ≈ 18,000 rows. Loading EmpAttendDailySummary ENTITIES for that would drag the lazy
-    // employee association behind every row, and at ~49ms round-trip latency to staging the
-    // per-row queries alone would take minutes.
-    //
-    // These are flat projections instead: exactly the columns the report prints, one query, no
-    // entities, no lazy loading. Ordering is done in SQL so the service can group by employee in a
-    // single pass without sorting 18,000 rows in memory.
-
-    /** Register cells for named employees. Columns: empNo, date, status, firstIn, lastOut, hours, otMins, permMins, onDutyMins. */
-    @Query("""
-            SELECT e.empNo, s.attendDate, s.status, s.firstInTime, s.lastOutTime,
-                   s.totalWorkHours, s.overtimeMins, s.permissionMins, s.onDutyMins
-            FROM EmpAttendDailySummary s JOIN s.employee e
-            WHERE e.empNo IN :empNos AND s.attendDate BETWEEN :fromDate AND :toDate
-            ORDER BY e.empNo, s.attendDate
-            """)
-    List<Object[]> findRegisterCellsForEmployees(@Param("empNos") List<String> empNos,
-                                                 @Param("fromDate") LocalDate fromDate,
-                                                 @Param("toDate") LocalDate toDate);
-
-    /** Register cells for every employee with attendance in the window. Same column order. */
-    @Query("""
-            SELECT e.empNo, s.attendDate, s.status, s.firstInTime, s.lastOutTime,
-                   s.totalWorkHours, s.overtimeMins, s.permissionMins, s.onDutyMins
-            FROM EmpAttendDailySummary s JOIN s.employee e
-            WHERE s.attendDate BETWEEN :fromDate AND :toDate
-            ORDER BY e.empNo, s.attendDate
-            """)
-    List<Object[]> findRegisterCellsForAll(@Param("fromDate") LocalDate fromDate,
-                                           @Param("toDate") LocalDate toDate);
-
+    /**
+     * Work Validation Report — All attendance records within a date range.
+     * Fetches PRESENT and HALF_DAY employees (active workers) with their shift.
+     * ABSENT employees are excluded by default; filtered in service if needed.
+     */
+    @EntityGraph(attributePaths = {"employee", "employee.jobDetail",
+            "employee.jobDetail.division", "employee.jobDetail.department",
+            "employee.jobDetail.salaryCategory", "employee.jobDetail.branch",
+            "shift"})
+    @Query("SELECT s FROM EmpAttendDailySummary s WHERE s.attendDate BETWEEN :startDate AND :endDate " +
+           "AND s.status IN :statuses ORDER BY s.employee.empNo ASC, s.attendDate ASC")
+    List<EmpAttendDailySummary> findByDateRangeAndStatuses(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            @Param("statuses") List<String> statuses);
 }
+
