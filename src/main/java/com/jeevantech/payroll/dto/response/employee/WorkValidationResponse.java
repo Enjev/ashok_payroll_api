@@ -51,6 +51,7 @@ public class WorkValidationResponse {
 
     // ── Employee Profile (for grouping & filtering) ────────────────────────────
     private String division;
+    private Integer divisionId;
     private String department;
     private Integer departmentId;
     private String categoryName;
