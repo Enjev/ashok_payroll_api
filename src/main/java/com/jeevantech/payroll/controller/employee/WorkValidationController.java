@@ -28,16 +28,19 @@ public class WorkValidationController {
 
     @GetMapping("/data")
     @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
-    public ResponseEntity<List<WorkValidationResponse>> getWorkValidationData(
+    public ResponseEntity<List<WorkValidationResponse>> getWorkValidationReport(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
             @RequestParam(required = false, defaultValue = "false") boolean includeAbsent,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer divisionId,
             @RequestParam(required = false) Integer departmentId,
             @RequestParam(required = false) Integer shiftId,
-            @RequestParam(required = false) String categoryName) {
+            @RequestParam(required = false) String categoryName,
+            @RequestParam(required = false) String status) {
 
         List<WorkValidationResponse> data = workValidationService.getWorkValidationReport(
-                startDate, endDate, includeAbsent, departmentId, shiftId, categoryName);
+                startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId, categoryName, status);
 
         return ResponseEntity.ok(data);
     }

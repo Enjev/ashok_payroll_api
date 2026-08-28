@@ -50,9 +50,12 @@ public class WorkValidationService {
             LocalDate startDate,
             LocalDate endDate,
             boolean includeAbsent,
+            Integer branchId,
+            Integer divisionId,
             Integer departmentId,
             Integer shiftId,
-            String categoryName) {
+            String categoryName,
+            String status) {
 
         // ── 1. Fetch attendance records based on what statuses we want ─────────
         List<String> statusFilter = new ArrayList<>(PRESENT_STATUSES);
@@ -119,10 +122,14 @@ public class WorkValidationService {
             WorkValidationResponse row = buildRow(key, attend, assignment, machineNameMap);
 
             // ── 8. Apply optional filters ──────────────────────────────────────
+            if (branchId != null && !branchId.equals(row.getBranchId())) continue;
+            if (divisionId != null && !divisionId.equals(row.getDivisionId())) continue;
             if (departmentId != null && !departmentId.equals(row.getDepartmentId())) continue;
             if (shiftId != null && !shiftId.equals(row.getShiftId())) continue;
             if (categoryName != null && !categoryName.isEmpty()
                     && !categoryName.equalsIgnoreCase(row.getCategoryName())) continue;
+            if (status != null && !status.isEmpty()
+                    && !status.equalsIgnoreCase(row.getAssignmentStatus())) continue;
 
             responses.add(row);
         }
