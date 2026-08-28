@@ -72,5 +72,21 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
             @Param("empNo") String empNo,
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
+
+    /**
+     * Work Validation Report — All attendance records within a date range.
+     * Fetches PRESENT and HALF_DAY employees (active workers) with their shift.
+     * ABSENT employees are excluded by default; filtered in service if needed.
+     */
+    @EntityGraph(attributePaths = {"employee", "employee.jobDetail",
+            "employee.jobDetail.division", "employee.jobDetail.department",
+            "employee.jobDetail.salaryCategory", "employee.jobDetail.branch",
+            "shift"})
+    @Query("SELECT s FROM EmpAttendDailySummary s WHERE s.attendDate BETWEEN :startDate AND :endDate " +
+           "AND s.status IN :statuses ORDER BY s.employee.empNo ASC, s.attendDate ASC")
+    List<EmpAttendDailySummary> findByDateRangeAndStatuses(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            @Param("statuses") List<String> statuses);
 }
 
