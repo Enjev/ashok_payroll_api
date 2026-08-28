@@ -51,6 +51,16 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
     @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.performance IS NOT NULL AND ema.performance != '' AND ema.effectiveFrom >= :startDate AND ema.effectiveFrom <= :endDate")
     List<EmpMachineAssignment> findCompletedAssignmentsBetween(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
 
+    /**
+     * Work Validation Report — ALL assignments (pending + completed) between two dates.
+     * Used to detect employees who were assigned but never punched in.
+     */
+    @EntityGraph(attributePaths = {"machineIds", "employee", "employee.jobDetail",
+            "employee.jobDetail.division", "employee.jobDetail.department",
+            "employee.jobDetail.salaryCategory", "employee.jobDetail.branch", "shift"})
+    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.effectiveFrom >= :startDate AND ema.effectiveFrom <= :endDate")
+    List<EmpMachineAssignment> findAllAssignmentsBetween(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
     @Query(value = "SELECT e.emp_no as empNo, " +
             "CONCAT(e.first_name, ' ', e.last_name) as empName, " +
             "d_emp.lookup_value as department, " +

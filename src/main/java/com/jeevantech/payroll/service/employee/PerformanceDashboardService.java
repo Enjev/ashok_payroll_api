@@ -168,6 +168,7 @@ public class PerformanceDashboardService {
     private MachineAssignmentResponse mapToResponse(EmpMachineAssignment assignment) {
         String division = "-";
         String department = "-";
+        String categoryName = "-";
         Integer branchId = null;
         String branchName = null;
         Integer designationId = null;
@@ -191,6 +192,9 @@ public class PerformanceDashboardService {
                 designationId = jd.getDesignation().getLookupId();
                 designationName = jd.getDesignation().getLookupValue();
             }
+            if (jd.getSalaryCategory() != null) {
+                categoryName = jd.getSalaryCategory().getCategoryName();
+            }
         }
         
         return MachineAssignmentResponse.builder()
@@ -199,6 +203,7 @@ public class PerformanceDashboardService {
                 .empName(assignment.getEmployee() != null ? assignment.getEmployee().getFirstName() + " " + assignment.getEmployee().getLastName() : "-")
                 .division(division)
                 .department(department)
+                .categoryName(categoryName)
                 .machineIds(assignment.getMachineIds())
                 .machineNo("-")
                 .shiftId(assignment.getShiftId())

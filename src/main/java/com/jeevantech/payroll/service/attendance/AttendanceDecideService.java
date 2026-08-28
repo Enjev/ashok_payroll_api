@@ -52,11 +52,11 @@ public class AttendanceDecideService {
         if (summary == null) return;
 
         List<String> flagsToCreate = detectFlags(summary);
+        List<EmpAttendDecideStaging> existing = stagingRepository.findByDailySummarySummaryId(summary.getSummaryId());
 
         if (flagsToCreate.isEmpty()) {
             // No flags — remove any stale pending staging records for this summary
             // (e.g., punch was corrected and anomaly is resolved)
-            List<EmpAttendDecideStaging> existing = stagingRepository.findByDailySummarySummaryId(summary.getSummaryId());
             existing.stream()
                     .filter(s -> "PENDING".equals(s.getDecision()))
                     .forEach(stagingRepository::delete);
@@ -76,24 +76,60 @@ public class AttendanceDecideService {
             summary.setRequiresAction(false);
             summary.setIsResolved(true);
             summary.setActionType(null);
+            
+            // Reapply any approved edits that might have been wiped out by re-calculation
+            reapplyApprovedEdits(summary, existing);
+            
             dailySummaryRepository.save(summary);
 
             log.debug("No flags for summary {}, cleared any stale pending staging records", summary.getSummaryId());
             return;
         }
 
-        // Gateway lock: Anomalies found, lock the summary until HR decides
-        summary.setRequiresAction(true);
-        summary.setIsResolved(false);
-        summary.setActionType(flagsToCreate.get(0)); // Store primary flag
-        dailySummaryRepository.save(summary);
+        // We have flags. Check if ALL flags are already decided (APPROVED/REJECTED)
+        boolean hasPending = false;
+        for (String flag : flagsToCreate) {
+            Optional<EmpAttendDecideStaging> match = existing.stream().filter(r -> flag.equals(r.getFlagType())).findFirst();
+            if (match.isEmpty() || "PENDING".equals(match.get().getDecision()) || "EDITED".equals(match.get().getDecision())) {
+                hasPending = true;
+            }
+        }
+
+        if (hasPending) {
+            // Gateway lock: Anomalies found, lock the summary until HR decides
+            summary.setRequiresAction(true);
+            summary.setIsResolved(false);
+            summary.setActionType(flagsToCreate.get(0)); // Store primary flag
+            dailySummaryRepository.save(summary);
+        } else {
+            // All flags are already APPROVED or REJECTED. The summary is resolved.
+            summary.setRequiresAction(false);
+            summary.setIsResolved(true);
+            summary.setActionType(null);
+            
+            // Reapply any approved edits that might have been wiped out by re-calculation
+            reapplyApprovedEdits(summary, existing);
+            dailySummaryRepository.save(summary);
+        }
 
         for (String flag : flagsToCreate) {
-            upsertStagingRecord(summary, flag);
+            upsertStagingRecord(summary, flag, existing);
         }
 
         log.info("Synced {} staging flag(s) for emp={} date={}", flagsToCreate.size(),
                 summary.getEmployee().getEmpNo(), summary.getAttendDate());
+    }
+
+    private void reapplyApprovedEdits(EmpAttendDailySummary summary, List<EmpAttendDecideStaging> existingRecords) {
+        for (EmpAttendDecideStaging record : existingRecords) {
+            if ("APPROVED".equals(record.getDecision())) {
+                if (record.getDecidedInTime() != null) summary.setFirstInTime(record.getDecidedInTime());
+                if (record.getDecidedOutTime() != null) summary.setLastOutTime(record.getDecidedOutTime());
+                if (record.getDecidedOtMins() != null) summary.setOvertimeMins(record.getDecidedOtMins());
+                if (record.getDecidedWorkHours() != null) summary.setTotalWorkHours(record.getDecidedWorkHours());
+                if (record.getDecidedStatus() != null) summary.setStatus(record.getDecidedStatus());
+            }
+        }
     }
 
     /**
@@ -143,7 +179,11 @@ public class AttendanceDecideService {
             } else if (summary.getFirstInTime() == null && summary.getLastOutTime() != null) {
                 flags.add("MISSED_IN");
             } else {
-                flags.add("ANOMALY");
+                if (summary.getActionType() != null && !summary.getActionType().isEmpty()) {
+                    flags.add(summary.getActionType());
+                } else {
+                    flags.add("ANOMALY");
+                }
             }
             return flags; // Anomaly records — return early, no further flags needed
         }
@@ -197,9 +237,10 @@ public class AttendanceDecideService {
     }
 
     /** Upsert a staging record: if one already exists and is PENDING, refresh it. If APPROVED/EDITED/REJECTED, leave it alone. */
-    private void upsertStagingRecord(EmpAttendDailySummary summary, String flagType) {
-        Optional<EmpAttendDecideStaging> existing =
-                stagingRepository.findByDailySummarySummaryIdAndFlagType(summary.getSummaryId(), flagType);
+    private void upsertStagingRecord(EmpAttendDailySummary summary, String flagType, List<EmpAttendDecideStaging> existingRecords) {
+        Optional<EmpAttendDecideStaging> existing = existingRecords.stream()
+                .filter(r -> flagType.equals(r.getFlagType()))
+                .findFirst();
 
         if (existing.isPresent()) {
             EmpAttendDecideStaging record = existing.get();
@@ -537,6 +578,8 @@ public class AttendanceDecideService {
 
         if (pendingOther == 0) {
             managed.setIsResolved(true);
+            managed.setRequiresAction(false);
+            managed.setActionType(null);
             managed.setResolvedBy(record.getDecidedBy());
             managed.setResolvedAt(record.getDecidedAt());
         }
@@ -560,6 +603,8 @@ public class AttendanceDecideService {
         if (pendingOther == 0) {
             // All sibling flags resolved — mark summary as resolved
             managed.setIsResolved(true);
+            managed.setRequiresAction(false);
+            managed.setActionType(null);
             managed.setResolvedBy(currentUser());
             managed.setResolvedAt(LocalDateTime.now());
         }

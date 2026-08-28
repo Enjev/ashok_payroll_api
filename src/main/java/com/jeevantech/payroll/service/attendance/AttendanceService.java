@@ -231,6 +231,8 @@ public class AttendanceService {
             LocalDateTime shiftExpectedEnd   = dateYesterday.atTime(yesterdayShift.getEndTime());
             if (Boolean.TRUE.equals(yesterdayShift.getIsNextDay())) {
                 shiftExpectedEnd = shiftExpectedEnd.plusDays(1);
+            } else if (shiftExpectedEnd.toLocalTime().isBefore(shiftExpectedStart.toLocalTime())) {
+                shiftExpectedEnd = shiftExpectedEnd.plusDays(1); // legacy guard
             }
 
             LocalDateTime maxValidTime = shiftExpectedEnd.plusMinutes(lateOutMins);
@@ -657,6 +659,7 @@ public class AttendanceService {
             } else if (ratio >= 1.0) {
                 summary.setStatus(totalOdMins > 0 ? "ON_DUTY" : "PRESENT");
                 long otMins = effectiveMins > expectedWorkMins ? (effectiveMins - expectedWorkMins) : 0;
+                otMins = (otMins >= 60) ? otMins : 0;
                 summary.setOvertimeMins((int) otMins);
             } else if (ratio >= 0.5) {
                 if (leaveOpt.isPresent() && !fullDayLeave) {
@@ -668,10 +671,22 @@ public class AttendanceService {
                 } else {
                     summary.setStatus("HALF_DAY");
                 }
-                long otMins = effectiveMins > expectedWorkMins ? (effectiveMins - expectedWorkMins) : 0;
+                
+                long otMins = 0;
+                if ("HALF_DAY".equals(summary.getStatus())) {
+                    long halfExpected = expectedWorkMins / 2;
+                    if (effectiveMins > halfExpected) {
+                        otMins = effectiveMins - halfExpected;
+                    }
+                } else {
+                    otMins = effectiveMins > expectedWorkMins ? (effectiveMins - expectedWorkMins) : 0;
+                }
+                otMins = (otMins >= 60) ? otMins : 0;
                 summary.setOvertimeMins((int) otMins);
             } else {
-                summary.setStatus("ABSENT");
+                summary.setStatus("ANOMALY");
+                summary.setRequiresAction(true);
+                summary.setActionType("INSUFFICIENT_HOURS");
                 summary.setOvertimeMins(0); // Employee worked less than half-shift, do not award overtime
             }
         } else if (summary.getFirstInTime() != null) {
@@ -915,6 +930,7 @@ public class AttendanceService {
     @Transactional(readOnly = true)
     public List<AttendanceSummaryResponse> getMonthlyAttendance(String empNo, Integer year, Integer month) {
         return dailySummaryRepository.findByEmployeeAndMonth(empNo, year, month).stream()
+                .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }
@@ -922,6 +938,7 @@ public class AttendanceService {
     @Transactional(readOnly = true)
     public List<AttendanceSummaryResponse> getAttendanceByDateRange(String empNo, LocalDate startDate, LocalDate endDate) {
         return dailySummaryRepository.findByEmployeeAndDateRange(empNo, startDate, endDate).stream()
+                .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }
@@ -929,6 +946,7 @@ public class AttendanceService {
     @Transactional(readOnly = true)
     public List<AttendanceSummaryResponse> getAllEmployeeAttendanceByDateRange(LocalDate startDate, LocalDate endDate) {
         return dailySummaryRepository.findAllByDateRange(startDate, endDate).stream()
+                .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }
@@ -944,6 +962,7 @@ public class AttendanceService {
         reportingEmpNos.add(managerEmpNo);
 
         return dailySummaryRepository.findByEmployeeInAndDateRange(reportingEmpNos, startDate, endDate).stream()
+                .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }
@@ -952,6 +971,7 @@ public class AttendanceService {
     public List<AttendanceSummaryResponse> getAttendanceForEmployeesByDateRange(List<String> empNos, LocalDate startDate, LocalDate endDate) {
         if (empNos == null || empNos.isEmpty()) return List.of();
         return dailySummaryRepository.findByEmployeeInAndDateRange(empNos, startDate, endDate).stream()
+                .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }
@@ -969,6 +989,7 @@ public class AttendanceService {
             Integer departmentId, Integer designationId, Integer categoryId, Integer branchId, Integer divisionId) {
         return dailySummaryRepository.findAllByDateRange(startDate, endDate).stream()
                 .filter(summary -> matchesAttendanceFilters(summary, departmentId, designationId, categoryId, branchId, divisionId))
+                .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }
@@ -991,6 +1012,7 @@ public class AttendanceService {
 
         return dailySummaryRepository.findByEmployeeInAndDateRange(reportingEmpNos, startDate, endDate).stream()
                 .filter(summary -> matchesAttendanceFilters(summary, departmentId, designationId, categoryId, branchId, divisionId))
+                .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }
@@ -1033,6 +1055,21 @@ public class AttendanceService {
     }
 
     // ==================== Helper Methods ====================
+
+    private boolean isReadyForRegister(EmpAttendDailySummary summary) {
+        // Do not return records that still require HR action (unresolved anomalies)
+        if (Boolean.TRUE.equals(summary.getRequiresAction()) && !Boolean.TRUE.equals(summary.getIsResolved())) {
+            return false;
+        }
+
+        // The register should only show finalized dates (yesterday and prior).
+        // Today's records are still ongoing and haven't been finalized by the cron job.
+        if (!summary.getAttendDate().isBefore(LocalDate.now())) {
+            return false;
+        }
+
+        return true;
+    }
 
     private ShiftRosterResponse mapToShiftRosterResponse(EmpShiftRoster roster) {
         return ShiftRosterResponse.builder()
@@ -1086,6 +1123,9 @@ public class AttendanceService {
                 .permissionMins(summary.getPermissionMins())
                 .onDutyMins(summary.getOnDutyMins())
                 .onDutyLocation(summary.getOnDutyLocation())
+                .requiresAction(summary.getRequiresAction())
+                .actionType(summary.getActionType())
+                .isResolved(summary.getIsResolved())
                 .punches(punchRecords)
                 .updatedDateTime(summary.getUpdatedDateTime())
                 .build();
