@@ -3,6 +3,7 @@ package com.jeevantech.payroll.service.attendance;
 import com.jeevantech.payroll.dto.request.tams.ConfirmPunchRequest;
 import com.jeevantech.payroll.dto.request.tams.PunchRequest;
 import com.jeevantech.payroll.dto.request.tams.ShiftRosterRequest;
+import com.jeevantech.payroll.dto.request.tams.ManualAttendanceRequest;
 import com.jeevantech.payroll.dto.response.tams.AttendanceSummaryResponse;
 import com.jeevantech.payroll.dto.response.tams.PunchValidationResponse;
 import com.jeevantech.payroll.dto.response.tams.ShiftRosterResponse;
@@ -420,6 +421,97 @@ public class AttendanceService {
         return summary;
     }
 
+    @Transactional
+    public AttendanceSummaryResponse recordManualAttendance(ManualAttendanceRequest request) {
+        EmpMaster employee = empMasterRepository.findById(request.getEmpNo())
+                .orElseThrow(() -> new ResourceNotFoundException("Employee", "empNo", request.getEmpNo()));
+
+        MasterBranch branch;
+        if (request.getBranchId() != null) {
+            branch = branchRepository.findById(request.getBranchId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Branch", "branchId", request.getBranchId()));
+        } else {
+            EmpJobDetail job = employee.getJobDetail();
+            branch = job != null ? job.getBranch() : null;
+            if (branch == null) {
+                throw new ResourceNotFoundException("Branch", "empNo", request.getEmpNo());
+            }
+        }
+
+        EmpAttendDailySummary summary = dailySummaryRepository
+                .findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), request.getAttendDate())
+                .orElseGet(() -> createDailySummary(employee, branch, request.getAttendDate(), null, null));
+
+        summary.setIsManualOverride(true);
+        summary.setStatus(request.getStatus());
+
+        if (request.getOvertimeMins() != null && request.getOvertimeMins() >= 60) {
+            summary.setOvertimeMins(request.getOvertimeMins());
+        } else {
+            summary.setOvertimeMins(0);
+        }
+
+        if (request.getPermissionMins() != null) {
+            summary.setPermissionMins(request.getPermissionMins());
+        }
+        if (request.getOnDutyMins() != null) {
+            summary.setOnDutyMins(request.getOnDutyMins());
+        }
+
+        summary = dailySummaryRepository.save(summary);
+        
+        // Handle IN punch if provided
+        if (request.getInTime() != null) {
+            PunchRequest inPunch = PunchRequest.builder()
+                .empNo(request.getEmpNo())
+                .branchId(branch.getBranchId())
+                .punchDirection("IN")
+                .punchTime(request.getAttendDate().atTime(request.getInTime()))
+                .punchLocation(request.getRemarks())
+                .build();
+            recordPunch(inPunch);
+        }
+        
+        // Handle OUT punch if provided
+        if (request.getOutTime() != null) {
+            PunchRequest outPunch = PunchRequest.builder()
+                .empNo(request.getEmpNo())
+                .branchId(branch.getBranchId())
+                .punchDirection("OUT")
+                .punchTime(request.getAttendDate().atTime(request.getOutTime()))
+                .punchLocation(request.getRemarks())
+                .build();
+            recordPunch(outPunch);
+        }
+        
+        // Refresh summary after punches
+        summary = dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), request.getAttendDate())
+                .orElseThrow(() -> new ResourceNotFoundException("Summary", "empNo", request.getEmpNo()));
+                
+        // Ensure manual overrides persist after recordPunch triggers updateDailySummary
+        summary.setIsManualOverride(true);
+        summary.setStatus(request.getStatus());
+        if (request.getOvertimeMins() != null && request.getOvertimeMins() >= 60) {
+            summary.setOvertimeMins(request.getOvertimeMins());
+        }
+        if (request.getPermissionMins() != null) {
+            summary.setPermissionMins(request.getPermissionMins());
+        }
+        if (request.getOnDutyMins() != null) {
+            summary.setOnDutyMins(request.getOnDutyMins());
+        }
+        
+        summary = dailySummaryRepository.save(summary);
+
+        try {
+            attendanceDecideService.syncStagingForSummary(summary);
+        } catch (Exception ex) {
+            log.warn("Non-critical: failed to sync decide staging for emp={} date={}: {}",
+                    request.getEmpNo(), request.getAttendDate(), ex.getMessage());
+        }
+
+        return mapToAttendanceSummaryResponse(summary);
+    }
 
     private EmpAttendDailySummary createDailySummary(EmpMaster employee, MasterBranch branch, LocalDate date, LocalDateTime punchTime, String punchDirection) {
         MasterShift shift = null;
@@ -521,6 +613,11 @@ public class AttendanceService {
     }
 
     private void updateDailySummary(EmpAttendDailySummary summary) {
+        if (Boolean.TRUE.equals(summary.getIsManualOverride())) {
+            // Bypass automatic status and hours recalculation for manually overridden records
+            return;
+        }
+
         List<EmpPermission> approvedRequests = refreshPermissionAndOdFields(summary);
         List<EmpAttendRawPunch> punches = summary.getPunches();
 

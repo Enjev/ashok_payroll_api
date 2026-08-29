@@ -3,6 +3,7 @@ package com.jeevantech.payroll.controller.attendance;
 import com.jeevantech.payroll.dto.request.tams.PunchRequest;
 import com.jeevantech.payroll.dto.request.tams.ShiftRosterRequest;
 import com.jeevantech.payroll.dto.request.tams.ConfirmPunchRequest;
+import com.jeevantech.payroll.dto.request.tams.ManualAttendanceRequest;
 import com.jeevantech.payroll.dto.request.tams.PunchValidationRequest;
 import com.jeevantech.payroll.dto.request.tams.FacePunchRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
@@ -107,6 +108,16 @@ public class AttendanceController {
     }
 
     // ==================== Attendance Summary APIs ====================
+
+    @PostMapping("/summary/manual-entry")
+    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @Operation(summary = "Manual attendance entry", description = "Override or enter manual attendance record")
+    public ResponseEntity<ApiResponse<AttendanceSummaryResponse>> recordManualAttendance(
+            @Valid @RequestBody ManualAttendanceRequest request) {
+        AttendanceSummaryResponse summary = attendanceService.recordManualAttendance(request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Manual attendance recorded successfully", summary));
+    }
 
     @GetMapping("/summary/{empNo}")
     @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_OWN', 'ATTENDANCE:VIEW_ALL')")
