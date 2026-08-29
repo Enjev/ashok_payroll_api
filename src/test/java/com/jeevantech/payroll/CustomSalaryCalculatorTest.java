@@ -27,7 +27,10 @@ import java.time.YearMonth;
 import java.util.List;
 import java.util.Optional;
 
+import org.springframework.test.context.ActiveProfiles;
+
 @SpringBootTest
+@ActiveProfiles("dev")
 public class CustomSalaryCalculatorTest {
 
     @Autowired
