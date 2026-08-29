@@ -206,6 +206,18 @@ public class AttendanceService {
     }
 
     /**
+     * Helper to get the applicable shift for an employee on a given date.
+     * Checks the roster first, and falls back to the dynamically assigned shift on the daily summary.
+     */
+    private MasterShift getApplicableShift(String empNo, LocalDate date) {
+        return shiftRosterRepository.findCurrentRosterByEmployee(empNo, date)
+                .map(EmpShiftRoster::getShift)
+                .orElseGet(() -> dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(empNo, date)
+                        .map(EmpAttendDailySummary::getShift)
+                        .orElse(null));
+    }
+
+    /**
      * Resolves the actual logical date for a punch based on the Rostered Shift.
      * Searches today's and yesterday's roster to find the shift window the punch falls into.
      */
@@ -214,9 +226,8 @@ public class AttendanceService {
         LocalDate dateYesterday = dateToday.minusDays(1);
 
         // 1. Check Yesterday's Roster (in case it's a Next-Day shift or late punch out)
-        Optional<EmpShiftRoster> yesterdayRosterOpt = shiftRosterRepository.findCurrentRosterByEmployee(empNo, dateYesterday);
-        if (yesterdayRosterOpt.isPresent()) {
-            MasterShift yesterdayShift = yesterdayRosterOpt.get().getShift();
+        MasterShift yesterdayShift = getApplicableShift(empNo, dateYesterday);
+        if (yesterdayShift != null) {
             int lateOutMins = yesterdayShift.getLateOutMins() != null ? yesterdayShift.getLateOutMins() : 360; // default 6h buffer
 
             // A-11: Only 1 calendar day of look-back is supported. If lateOutMins is configured
@@ -242,16 +253,34 @@ public class AttendanceService {
             // E.g., Next-Day shift ends at 6 AM today + 2 hours late out = 8 AM today. A 7 AM punch belongs to yesterday.
             if (!punchTime.isAfter(maxValidTime)) {
                 // Ensure it's not actually the start of today's shift (if today's shift exists and punch is closer to today's start)
-                Optional<EmpShiftRoster> todayRosterOpt = shiftRosterRepository.findCurrentRosterByEmployee(empNo, dateToday);
-                if (todayRosterOpt.isPresent()) {
-                    MasterShift todayShift = todayRosterOpt.get().getShift();
-                    int earlyInMins = todayShift.getEarlyInMins() != null ? todayShift.getEarlyInMins() : 120;
+                MasterShift todayShift = getApplicableShift(empNo, dateToday);
+                if (todayShift != null) {
+                    int earlyInMins = todayShift.getEarlyInMins() != null ? todayShift.getEarlyInMins() : 180;
                     LocalDateTime todayExpectedStart = dateToday.atTime(todayShift.getStartTime());
                     if (punchTime.isAfter(todayExpectedStart.minusMinutes(earlyInMins)) && "IN".equalsIgnoreCase(punchDirection)) {
                         return dateToday; // It's an early IN for today's shift, not a late OUT for yesterday's
                     }
                 }
                 return dateYesterday;
+            }
+        }
+        
+        // 2. Fallback for unrostered night-shift workers whose FIRST punch happens after midnight
+        if (yesterdayShift == null) {
+            List<MasterShift> activeShifts = shiftRepository.findByIsActiveTrue();
+            for (MasterShift s : activeShifts) {
+                if (Boolean.TRUE.equals(s.getIsNextDay())) {
+                    LocalDateTime shiftExpectedStart = dateYesterday.atTime(s.getStartTime());
+                    int earlyIn = s.getEarlyInMins() != null ? s.getEarlyInMins() : 180;
+                    int halfDuration = s.getWorkDurationMins() != null ? (s.getWorkDurationMins() / 2) : 240;
+                    
+                    LocalDateTime windowStart = shiftExpectedStart.minusMinutes(earlyIn);
+                    LocalDateTime windowEnd = shiftExpectedStart.plusMinutes(halfDuration);
+                    
+                    if (!punchTime.isBefore(windowStart) && !punchTime.isAfter(windowEnd)) {
+                        return dateYesterday;
+                    }
+                }
             }
         }
 
@@ -273,9 +302,9 @@ public class AttendanceService {
         Integer branchId = job != null && job.getBranch() != null ? job.getBranch().getBranchId() : null;
 
         // 1. Validate Shift Constraints (Early In / Late Out / No Shift)
-        Optional<EmpShiftRoster> rosterOpt = shiftRosterRepository.findCurrentRosterByEmployee(empNo, punchDate);
+        MasterShift shift = getApplicableShift(empNo, punchDate);
         
-        if (rosterOpt.isEmpty()) {
+        if (shift == null) {
             return PunchValidationResponse.builder()
                     .valid(true)
                     .conflictType("NO_SHIFT")
@@ -285,7 +314,7 @@ public class AttendanceService {
                     .build();
         }
 
-        MasterShift shift = rosterOpt.get().getShift();
+
         LocalDateTime shiftStart = punchDate.atTime(shift.getStartTime());
         LocalDateTime shiftEnd = punchDate.atTime(shift.getEndTime());
         if (Boolean.TRUE.equals(shift.getIsNextDay())) {
@@ -293,7 +322,7 @@ public class AttendanceService {
         }
 
         if ("IN".equalsIgnoreCase(punchDirection)) {
-            int earlyInMins = shift.getEarlyInMins() != null ? shift.getEarlyInMins() : 120;
+            int earlyInMins = shift.getEarlyInMins() != null ? shift.getEarlyInMins() : 180;
             if (punchTime.isBefore(shiftStart.minusMinutes(earlyInMins))) {
                 return PunchValidationResponse.builder()
                         .valid(true)
@@ -523,7 +552,7 @@ public class AttendanceService {
             long minDiff = Long.MAX_VALUE;
 
             for (MasterShift s : activeShifts) {
-                int earlyIn = s.getEarlyInMins() != null ? s.getEarlyInMins() : 120;
+                int earlyIn = s.getEarlyInMins() != null ? s.getEarlyInMins() : 180;
                 int halfDuration = s.getWorkDurationMins() != null ? (s.getWorkDurationMins() / 2) : 240;
                 
                 LocalDateTime windowStart = date.atTime(s.getStartTime()).minusMinutes(earlyIn);
@@ -1133,8 +1162,12 @@ public class AttendanceService {
         if (designationId != null && (job.getDesignation() == null || !designationId.equals(job.getDesignation().getLookupId()))) {
             return false;
         }
-        if (categoryId != null && (job.getCategory() == null || !categoryId.equals(job.getCategory().getLookupId()))) {
-            return false;
+        if (categoryId != null) {
+            boolean matchesSalaryCategory = job.getSalaryCategory() != null && categoryId.equals(job.getSalaryCategory().getId());
+            boolean matchesCommonCategory = job.getCategory() != null && categoryId.equals(job.getCategory().getLookupId());
+            if (!matchesSalaryCategory && !matchesCommonCategory) {
+                return false;
+            }
         }
         return true;
     }

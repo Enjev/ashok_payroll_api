@@ -35,7 +35,7 @@ public class OvertimeController {
     private final OvertimeService overtimeService;
 
     @PostMapping
-    // @PreAuthorize("hasAuthority('OVERTIME:APPLY')") //
+    @PreAuthorize("hasAuthority('OVERTIME:APPLY')")
     @Operation(summary = "Create OT request", description = "Create a new overtime request")
     public ResponseEntity<ApiResponse<OvertimeResponse>> createOvertimeRequest(
             @Valid @RequestBody OvertimeRequest request) {

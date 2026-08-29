@@ -55,12 +55,16 @@ public class WorkValidationService {
             Integer departmentId,
             Integer shiftId,
             String categoryName,
-            String status) {
+            String status,
+            String attendanceStatus) {
 
         // ── 1. Fetch attendance records based on what statuses we want ─────────
         List<String> statusFilter = new ArrayList<>(PRESENT_STATUSES);
         if (includeAbsent) {
             statusFilter.addAll(ALL_NON_PRESENT_STATUSES);
+        }
+        if (attendanceStatus != null && !attendanceStatus.isEmpty()) {
+            statusFilter = List.of(attendanceStatus);
         }
         List<EmpAttendDailySummary> attendanceRecords =
                 attendSummaryRepository.findByDateRangeAndStatuses(startDate, endDate, statusFilter);
