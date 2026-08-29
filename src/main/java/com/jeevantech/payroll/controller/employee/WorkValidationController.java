@@ -37,10 +37,11 @@ public class WorkValidationController {
             @RequestParam(required = false) Integer departmentId,
             @RequestParam(required = false) Integer shiftId,
             @RequestParam(required = false) String categoryName,
-            @RequestParam(required = false) String status) {
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String attendanceStatus) {
 
         List<WorkValidationResponse> data = workValidationService.getWorkValidationReport(
-                startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId, categoryName, status);
+                startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId, categoryName, status, attendanceStatus);
 
         return ResponseEntity.ok(data);
     }

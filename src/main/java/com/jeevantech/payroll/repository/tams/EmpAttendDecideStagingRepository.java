@@ -28,7 +28,7 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
            "AND (:divisionId IS NULL OR (j IS NOT NULL AND j.division IS NOT NULL AND j.division.lookupId = :divisionId)) " +
            "AND (:departmentId IS NULL OR (j IS NOT NULL AND j.department IS NOT NULL AND j.department.lookupId = :departmentId)) " +
            "AND (:designationId IS NULL OR (j IS NOT NULL AND j.designation IS NOT NULL AND j.designation.lookupId = :designationId)) " +
-           "AND (:categoryId IS NULL OR (j IS NOT NULL AND j.category IS NOT NULL AND j.category.lookupId = :categoryId)) " +
+           "AND (:categoryId IS NULL OR (j IS NOT NULL AND ((j.salaryCategory IS NOT NULL AND j.salaryCategory.id = :categoryId) OR (j.category IS NOT NULL AND j.category.lookupId = :categoryId)))) " +
            "AND (:search IS NULL OR :search = '' OR LOWER(e.empNo) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(d.empName) LIKE LOWER(CONCAT('%', :search, '%'))) " +
            "ORDER BY d.attendDate ASC, e.empNo ASC")
     List<EmpAttendDecideStaging> findPendingByFilters(
@@ -80,7 +80,7 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
            "AND (:divisionId IS NULL OR (j IS NOT NULL AND j.division IS NOT NULL AND j.division.lookupId = :divisionId)) " +
            "AND (:departmentId IS NULL OR (j IS NOT NULL AND j.department IS NOT NULL AND j.department.lookupId = :departmentId)) " +
            "AND (:designationId IS NULL OR (j IS NOT NULL AND j.designation IS NOT NULL AND j.designation.lookupId = :designationId)) " +
-           "AND (:categoryId IS NULL OR (j IS NOT NULL AND j.category IS NOT NULL AND j.category.lookupId = :categoryId)) " +
+           "AND (:categoryId IS NULL OR (j IS NOT NULL AND ((j.salaryCategory IS NOT NULL AND j.salaryCategory.id = :categoryId) OR (j.category IS NOT NULL AND j.category.lookupId = :categoryId)))) " +
            "AND (:search IS NULL OR :search = '' OR LOWER(e.empNo) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(d.empName) LIKE LOWER(CONCAT('%', :search, '%'))) " +
            "ORDER BY d.attendDate DESC, e.empNo ASC")
     List<EmpAttendDecideStaging> findAllByFilters(
