@@ -188,8 +188,11 @@ public class AttendanceDecideService {
             return flags; // Anomaly records — return early, no further flags needed
         }
 
-        // Holiday punch (punched on a holiday)
-        if ("HOLIDAY".equals(status) && hasPunches(summary)) {
+        // Holiday punch (punched on a holiday). HOLIDAY_WORKED is included deliberately: that status
+        // is what earns the 2x premium, so the day has to stay locked until a human has agreed the
+        // work happened. Without this the promoted day would carry no flag, resolve itself, and pay
+        // double with nobody having looked at it.
+        if (("HOLIDAY".equals(status) || "HOLIDAY_WORKED".equals(status)) && hasPunches(summary)) {
             flags.add("HOLIDAY_PUNCH");
         }
 

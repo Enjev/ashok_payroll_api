@@ -39,6 +39,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class PermissionService {
 
+    /** Permission is capped at two hours a day; mirrors AttendanceService.MAX_PERMISSION_MINS_PER_DAY. */
+    public static final int MAX_PERMISSION_MINS_PER_DAY = 120;
+
     private final EmpMasterRepository empMasterRepository;
     private final EmpPermissionRepository permissionRepository;
     private final EmpJobDetailRepository jobDetailRepository;
@@ -68,6 +71,23 @@ public class PermissionService {
         }
 
         if ("PERMISSION".equals(request.getReqType())) {
+            // Per-day ceiling. Only monthly slot and hour limits were enforced, so a single request
+            // could sanction most of a shift — and the attendance engine credited every minute of it.
+            if (durationMins > MAX_PERMISSION_MINS_PER_DAY) {
+                throw new ValidationException("A permission cannot exceed "
+                        + (MAX_PERMISSION_MINS_PER_DAY / 60) + " hours in a day. Requested: "
+                        + durationMins + " mins.");
+            }
+            Integer sameDayMins = permissionRepository.sumApprovedAndPendingPermissionMinutesForDate(
+                    request.getEmpNo(), request.getReqDate());
+            int alreadyOnDay = sameDayMins != null ? sameDayMins : 0;
+            if (alreadyOnDay + durationMins > MAX_PERMISSION_MINS_PER_DAY) {
+                throw new ValidationException("Permission on " + request.getReqDate() + " would total "
+                        + (alreadyOnDay + durationMins) + " mins, over the "
+                        + MAX_PERMISSION_MINS_PER_DAY + "-minute daily limit ("
+                        + alreadyOnDay + " mins already approved or pending).");
+            }
+
             EmpSalaryAssignment salaryAssignment = empSalaryAssignmentRepository
                     .findFirstByEmployee_EmpNoAndStatusAndEffectiveToIsNull(request.getEmpNo(), "APPROVED")
                     .orElseThrow(() -> new ValidationException("Employee does not have an active approved salary assignment. Cannot apply for permission."));

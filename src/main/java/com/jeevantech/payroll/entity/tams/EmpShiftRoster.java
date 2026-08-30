@@ -49,7 +49,10 @@ public class EmpShiftRoster extends BaseAuditEntity {
 
     /**
      * MANUAL when HR assigned this row, ROTATION when the shift rotation job wrote it.
-     * The job only ever supersedes its own rows, so a manual assignment always wins.
+     * Provenance only — it does not exempt a row from rotation. Rotation moves every unlocked
+     * employee whose shift is in the loop regardless of how the row got there, which is what lets a
+     * new joiner placed on a shift by hand join the rotation instead of being frozen on it forever.
+     * {@link #isLocked} is the way to pin an assignment.
      */
     @Column(name = "source", nullable = false, length = 16)
     @Builder.Default

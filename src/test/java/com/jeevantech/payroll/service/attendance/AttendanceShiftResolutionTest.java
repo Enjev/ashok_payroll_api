@@ -66,6 +66,9 @@ class AttendanceShiftResolutionTest {
     @Mock private EmpLeaveRequestRepository leaveRequestRepository;
     @Mock private EmpJobDetailRepository jobDetailRepository;
     @Mock private AttendanceDecideService attendanceDecideService;
+    @Mock private com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository attendanceDeviceRepository;
+    @Mock private PunchDirectionResolver punchDirectionResolver;
+    @Mock private AttendanceDayResolver attendanceDayResolver;
 
     @InjectMocks private AttendanceService attendanceService;
 
@@ -81,6 +84,8 @@ class AttendanceShiftResolutionTest {
 
     @BeforeEach
     void setUp() {
+        AttendanceTestWiring.useRealResolvers(punchDirectionResolver, attendanceDayResolver,
+                attendanceDeviceRepository, shiftRosterRepository);
         // The mill's real configuration, including the early-in windows that make the matching
         // windows overlap between 08:00 and 10:00.
         shift1   = shift(1, "ds", "Shift-1",   LocalTime.of(6, 0),  LocalTime.of(14, 0), LocalTime.of(6, 5),  480, 45);
