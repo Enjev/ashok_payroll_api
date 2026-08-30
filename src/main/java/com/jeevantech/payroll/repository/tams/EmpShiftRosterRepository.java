@@ -37,14 +37,41 @@ public interface EmpShiftRosterRepository extends JpaRepository<EmpShiftRoster, 
               "LOWER(s.shiftName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
               "LOWER(b.branchName) LIKE LOWER(CONCAT('%', :searchTerm, '%'))) " +
               "AND (:branchId IS NULL OR b.branchId = :branchId) " +
+              "AND (:shiftId IS NULL OR s.shiftId = :shiftId) " +
               "AND (:deptId IS NULL OR e.jobDetail.department.lookupId = :deptId) " +
               "AND (:designationId IS NULL OR e.jobDetail.designation.lookupId = :designationId)")
        org.springframework.data.domain.Page<EmpShiftRoster> searchRosters(
               @Param("searchTerm") String searchTerm,
               @Param("branchId") Integer branchId,
+              @Param("shiftId") Integer shiftId,
               @Param("deptId") Integer deptId,
               @Param("designationId") Integer designationId,
               org.springframework.data.domain.Pageable pageable);
+
+       /**
+        * Every roster row live on {@code date} whose shift is part of the rotation loop.
+        * This is the rotation job's one read: it drives the whole run, so employee, shift and
+        * branch are fetched eagerly rather than lazily per row.
+        */
+       @Query("SELECT r FROM EmpShiftRoster r " +
+              "JOIN FETCH r.employee e JOIN FETCH r.shift s JOIN FETCH r.branch " +
+              "WHERE s.isRotational = true AND s.isActive = true " +
+              "AND r.effectiveFrom <= :date AND (r.effectiveTo IS NULL OR r.effectiveTo >= :date) " +
+              "ORDER BY e.empNo")
+       List<EmpShiftRoster> findRotationalRostersLiveOn(@Param("date") LocalDate date);
+
+       /**
+        * True once the rotation job has already written this employee's row for {@code date}.
+        * This is what makes a re-run a no-op instead of advancing everybody a second step.
+        */
+       @Query("SELECT COUNT(r) > 0 FROM EmpShiftRoster r WHERE r.employee.empNo = :empNo " +
+              "AND r.effectiveFrom = :date AND r.source = 'ROTATION'")
+       boolean existsRotationRowFor(@Param("empNo") String empNo, @Param("date") LocalDate date);
+
+       /** Headcount per shift for the rotation status screen. */
+       @Query("SELECT COUNT(r) FROM EmpShiftRoster r WHERE r.shift.shiftId = :shiftId " +
+              "AND r.effectiveFrom <= :date AND (r.effectiveTo IS NULL OR r.effectiveTo >= :date)")
+       long countEmployeesOnShiftOn(@Param("shiftId") Integer shiftId, @Param("date") LocalDate date);
 
        @Query("SELECT COUNT(r) > 0 FROM EmpShiftRoster r WHERE r.employee.empNo = :empNo AND " +
               "r.effectiveFrom <= :newTo AND (r.effectiveTo IS NULL OR r.effectiveTo >= :newFrom) " +

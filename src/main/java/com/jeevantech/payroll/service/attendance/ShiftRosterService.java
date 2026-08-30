@@ -35,9 +35,10 @@ public class ShiftRosterService {
     }
 
     @Transactional(readOnly = true)
-    public Page<ShiftRosterResponse> searchRosters(String searchTerm, Integer branchId, Integer deptId, Integer designationId, Pageable pageable) {
+    public Page<ShiftRosterResponse> searchRosters(String searchTerm, Integer branchId, Integer shiftId,
+                                                   Integer deptId, Integer designationId, Pageable pageable) {
         String normalizedSearchTerm = (searchTerm != null && !searchTerm.trim().isEmpty()) ? searchTerm.trim() : null;
-        return rosterRepository.searchRosters(normalizedSearchTerm, branchId, deptId, designationId, pageable)
+        return rosterRepository.searchRosters(normalizedSearchTerm, branchId, shiftId, deptId, designationId, pageable)
                 .map(this::mapToResponse);
     }
 
@@ -116,6 +117,22 @@ public class ShiftRosterService {
         }
     }
 
+    /**
+     * Pin or release an employee's current shift assignment.
+     *
+     * <p>A locked row is skipped by the rotation job, which is how a supervisor stays on days
+     * while the rest of their team keeps rotating. It does not stop HR reassigning them by hand.
+     */
+    @Transactional
+    public ShiftRosterResponse setLocked(Integer id, boolean locked) {
+        EmpShiftRoster roster = rosterRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Shift Roster", "id", id));
+        roster.setIsLocked(locked);
+        log.info("Shift roster {} for emp={} is now {}", id, roster.getEmployee().getEmpNo(),
+                locked ? "LOCKED (rotation will skip)" : "unlocked (rotation will apply)");
+        return mapToResponse(rosterRepository.save(roster));
+    }
+
     @Transactional
     public void deleteRoster(Integer id) {
         if (!rosterRepository.existsById(id)) {
@@ -141,6 +158,9 @@ public class ShiftRosterService {
                 .createdDateTime(roster.getCreatedDateTime())
                 .updatedDateTime(roster.getUpdatedDateTime())
                 .mobileNo(roster.getEmployee().getPrimaryContact() != null ? roster.getEmployee().getPrimaryContact().getMobileNo() : null)
+                .source(roster.getSource())
+                .isLocked(roster.getIsLocked())
+                .shiftIsRotational(roster.getShift().getIsRotational())
                 .build();
     }
 }
