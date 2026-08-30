@@ -222,6 +222,12 @@ public class AttendanceRegisterService {
         return switch (s) {
             case "PRESENT"        -> onDuty ? "OD" : "P";
             case "HALF_DAY"       -> "HD";
+            // The HD prefix keeps the four half-day codes readable as one family in a ~74px cell.
+            // These used to fall through to the default branch and print the raw status name, which
+            // overflowed the column.
+            case "HALF_DAY_LEAVE"       -> "HDL";
+            case "HALF_DAY_ON_DUTY"     -> "HDO";
+            case "HALF_DAY_PERMISSION"  -> "HDP";
             case "ABSENT"         -> "A";
             case "WEEK_OFF"       -> "WO";
             case "HOLIDAY"        -> "NH";
