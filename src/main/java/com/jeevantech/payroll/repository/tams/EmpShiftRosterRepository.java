@@ -17,10 +17,24 @@ public interface EmpShiftRosterRepository extends JpaRepository<EmpShiftRoster, 
 
        List<EmpShiftRoster> findByBranchBranchId(Integer branchId);
 
+       /**
+        * The roster rows live on {@code date}, newest assignment first.
+        *
+        * <p>Ordered and returned as a list on purpose. Overlapping rows should not exist, but when
+        * they did this query returned {@code Optional} and Spring Data threw on the second row —
+        * which aborted punch recording entirely for that employee. Taking the most recent assignment
+        * instead degrades a data problem into a defensible answer.
+        */
        @Query("SELECT r FROM EmpShiftRoster r WHERE r.employee.empNo = :empNo AND " +
-                     "(r.effectiveTo IS NULL OR r.effectiveTo >= :date) AND r.effectiveFrom <= :date")
-       Optional<EmpShiftRoster> findCurrentRosterByEmployee(@Param("empNo") String empNo,
+                     "(r.effectiveTo IS NULL OR r.effectiveTo >= :date) AND r.effectiveFrom <= :date " +
+                     "ORDER BY r.effectiveFrom DESC, r.rosterId DESC")
+       List<EmpShiftRoster> findRostersLiveOn(@Param("empNo") String empNo,
                      @Param("date") LocalDate date);
+
+       default Optional<EmpShiftRoster> findCurrentRosterByEmployee(String empNo, LocalDate date) {
+              List<EmpShiftRoster> live = findRostersLiveOn(empNo, date);
+              return live.isEmpty() ? Optional.empty() : Optional.of(live.get(0));
+       }
 
        @Query("SELECT r FROM EmpShiftRoster r WHERE r.branch.branchId = :branchId AND " +
                      "(r.effectiveTo IS NULL OR r.effectiveTo >= :date) AND r.effectiveFrom <= :date")

@@ -38,5 +38,12 @@ public class ShiftRosterRequest {
 
     @Schema(description = "Effective to date (null for current)", example = "2024-12-31")
     private LocalDate effectiveTo;
+
+    /**
+     * Pins the assignment so the shift-rotation job leaves it alone. Rotation moves every unlocked
+     * employee whose shift is part of the loop, however the row got there, so a deliberate placement
+     * has to say so.
+     */
+    private Boolean isLocked;
 }
 

@@ -54,6 +54,9 @@ class AttendanceServiceTest {
     @Mock private EmpPermissionRepository permissionRepository;
     @Mock private EmpLeaveRequestRepository leaveRequestRepository;
     @Mock private EmpJobDetailRepository jobDetailRepository;
+    @Mock private com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository attendanceDeviceRepository;
+    @Mock private PunchDirectionResolver punchDirectionResolver;
+    @Mock private AttendanceDayResolver attendanceDayResolver;
 
     @InjectMocks
     private AttendanceService attendanceService;
@@ -65,6 +68,9 @@ class AttendanceServiceTest {
 
     @BeforeEach
     void setup() {
+        AttendanceTestWiring.useRealResolvers(punchDirectionResolver, attendanceDayResolver,
+                attendanceDeviceRepository, shiftRosterRepository);
+
         employee = EmpMaster.builder()
                 .empNo("EMP123")
                 .status("ACTIVE") // Fix: required by recordPunch validation
