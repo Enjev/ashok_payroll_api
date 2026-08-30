@@ -4,6 +4,7 @@ import com.jeevantech.payroll.entity.BaseAuditEntity;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.time.DayOfWeek;
 import java.time.LocalTime;
 
 @Entity
@@ -90,5 +91,34 @@ public class MasterShift extends BaseAuditEntity {
     @Column(name = "is_next_day", nullable = false)
     @Builder.Default
     private Boolean isNextDay = false;
+
+    // ==================== Rotation ====================
+
+    /**
+     * True if employees on this shift move to another shift on {@link #rotationWeekday}.
+     * False means a fixed shift (the General shifts) whose people never move.
+     */
+    @Column(name = "is_rotational", nullable = false)
+    @Builder.Default
+    private Boolean isRotational = false;
+
+    /**
+     * The weekday the handover runs on. Every rotational shift must carry the same value —
+     * staggered handovers would land two crews on one shift and leave another unstaffed.
+     * Null when {@link #isRotational} is false.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "rotation_weekday", length = 9)
+    private DayOfWeek rotationWeekday;
+
+    /**
+     * The shift an employee on this shift moves to on the rotation weekday.
+     * <p>Held as a raw id rather than a {@code @ManyToOne} self-reference on purpose: the
+     * rotation loop is walked in full on every validation, and a lazy self-association would
+     * turn that walk into a chain of proxy loads (plus a cycle for Jackson to trip over).
+     * <p>Null while the loop is still being built — rotation simply does not run until it closes.
+     */
+    @Column(name = "passes_on_to_shift_id")
+    private Integer passesOnToShiftId;
 
 }
