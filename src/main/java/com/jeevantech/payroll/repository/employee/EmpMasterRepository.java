@@ -32,7 +32,16 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "fitnessDetail.handicapCategory",
                         "benefitDetail",
                         "nationality",
-                        "motherTongue"
+                        "motherTongue",
+                        "religionLookup",
+                        // These two are fetch-JOINED deliberately, even though they are marked LAZY
+                        // on the entity. An inverse @OneToOne(mappedBy = ...) CANNOT be proxied:
+                        // Hibernate has to run a query per row just to discover whether the row
+                        // exists, so "lazy" still costs one SELECT per employee. Measured on a
+                        // 5-employee page it was 7 queries each for these two alone. Joining them
+                        // here costs nothing extra and removes 2N round trips.
+                        "fitnessDetail",
+                        "benefitDetail"
         })
         @Query("SELECT e FROM EmpMaster e WHERE e.empNo = :empNo")
         Optional<EmpMaster> findByIdWithAllDetails(@Param("empNo") String empNo);
@@ -95,11 +104,27 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
          * Uses LOWER() for case-insensitive search across name, empNo, department, and
          * designation.
          */
+        /*
+         * These are the TO-ONE associations buildEmployeeSummary() actually reads. Each one missing
+         * from this graph was a separate SELECT per employee, and against the remote staging
+         * database each round trip costs ~50 ms — so five missing paths turned a 100-row page into
+         * a ~24 second request.
+         *
+         * Deliberately NO collections here (contactDetails, reportingManagers): a collection in an
+         * @EntityGraph combined with pagination makes Hibernate fetch every row and paginate in
+         * memory (HHH000104), which would be worse than the N+1 it fixes. Collections are handled
+         * with @BatchSize instead.
+         */
         @EntityGraph(attributePaths = {
                         "jobDetail",
                         "jobDetail.department",
                         "jobDetail.designation",
-                        "jobDetail.branch"
+                        "jobDetail.branch",
+                        "jobDetail.division",
+                        "jobDetail.salaryCategory",
+                        "jobDetail.accommodation",
+                        "nationality",
+                        "motherTongue"
         })
         @Query("SELECT DISTINCT e FROM EmpMaster e " +
                         "LEFT JOIN e.jobDetail j " +
@@ -134,7 +159,7 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) "
                         +
                         "AND (:assignedSalaryOnly IS NULL OR :assignedSalaryOnly = false OR EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status = 'ACTIVE' AND sa.effectiveTo IS NULL)) " +
-                        "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status = 'ACTIVE'))")
+                        "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status IN ('ACTIVE', 'PENDING_APPROVAL'))) ")
         Page<EmpMaster> searchEmployees(
                         @Param("searchTerm") String searchTerm,
                         @Param("departmentId") Integer departmentId,
@@ -185,6 +210,18 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
         @Query("SELECT COUNT(e) > 0 FROM EmpMaster e WHERE e.empNo = :empNo")
         boolean existsByEmpNo(@Param("empNo") String empNo);
 
+        /**
+         * Just the employee numbers with a given status — <b>no entity loading</b>.
+         *
+         * <p>Use this wherever only the identities are needed. {@code EmpMaster} declares three
+         * {@code @OneToOne} associations with no explicit fetch type, and JPA defaults
+         * {@code @OneToOne} to EAGER — so loading N employees as entities fires roughly 3N extra
+         * selects. On 595 active employees that turned a should-be-instant eligibility check into a
+         * 90-second request that starved the rest of the page.</p>
+         */
+        @Query("SELECT e.empNo FROM EmpMaster e WHERE e.status = :status")
+        List<String> findEmpNosByStatus(@Param("status") String status);
+
         @Query("SELECT e.empNo FROM EmpMaster e WHERE e.empNo IN :empNos")
         java.util.Set<String> findExistingEmpNos(@Param("empNos") java.util.Set<String> empNos);
 
@@ -219,4 +256,30 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
 
         org.springframework.data.domain.Page<EmpMaster> findByStatus(String status,
                         org.springframework.data.domain.Pageable pageable);
+
+        /**
+         * Flat identity rows for report headers: empNo, first, middle, last, department, designation.
+         *
+         * <p>A projection rather than entities on purpose. A full-company attendance register needs
+         * the name and department of ~600 employees, and loading EmpMaster for that pulls its EAGER
+         * to-one associations with it — the exact N+1 that made the employee search take 23 seconds.
+         * Here nothing but these six columns crosses the wire.</p>
+         */
+        @Query("""
+                SELECT e.empNo, e.firstName, e.middleName, e.lastName,
+                       jd.department.lookupValue, jd.designation.lookupValue
+                FROM EmpMaster e LEFT JOIN e.jobDetail jd
+                WHERE e.empNo IN :empNos
+                """)
+        List<Object[]> findIdentityRowsByEmpNos(@Param("empNos") List<String> empNos);
+
+        /** Same projection for every employee in a status, for "export all" report runs. */
+        @Query("""
+                SELECT e.empNo, e.firstName, e.middleName, e.lastName,
+                       jd.department.lookupValue, jd.designation.lookupValue
+                FROM EmpMaster e LEFT JOIN e.jobDetail jd
+                WHERE e.status = :status
+                """)
+        List<Object[]> findIdentityRowsByStatus(@Param("status") String status);
+
 }

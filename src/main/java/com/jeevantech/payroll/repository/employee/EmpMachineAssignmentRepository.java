@@ -13,21 +13,53 @@ import java.util.List;
 @Repository
 public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachineAssignment, Long> {
 
+    /**
+     * Active assignments for a date (any shift).
+     * Includes BOTH pending-performance and completed, so that assigned employees
+     * are excluded from Tab 1 (unassigned list).
+     */
     @EntityGraph(attributePaths = {"machineIds"})
-    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.effectiveFrom <= :date AND (ema.effectiveTo IS NULL OR ema.effectiveTo >= :date)")
+    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.effectiveFrom = :date")
     List<EmpMachineAssignment> findActiveAssignmentsForDate(@Param("date") LocalDate date);
 
+    /**
+     * Active assignments for a specific date AND shift.
+     * Used for machine availability checks and unassigned-employee filtering.
+     */
     @EntityGraph(attributePaths = {"machineIds"})
-    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE (ema.performance IS NULL OR ema.performance = '')")
-    List<EmpMachineAssignment> findAllPendingPerformanceAssignments();
+    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.effectiveFrom = :date AND ema.shiftId = :shiftId")
+    List<EmpMachineAssignment> findActiveAssignmentsForDateAndShift(@Param("date") LocalDate date, @Param("shiftId") Integer shiftId);
 
+    /**
+     * Tab 2 — Pending performance: assigned today but performance not yet logged.
+     */
     @EntityGraph(attributePaths = {"machineIds"})
-    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.performance IS NOT NULL AND ema.performance != '' AND ema.updatedDateTime >= :cutoffTime")
-    List<EmpMachineAssignment> findCompletedAssignmentsSince(@Param("cutoffTime") java.time.LocalDateTime cutoffTime);
+    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.effectiveFrom = :date AND (ema.performance IS NULL OR ema.performance = '')")
+    List<EmpMachineAssignment> findPendingPerformanceAssignmentsForDate(@Param("date") LocalDate date);
 
+    /**
+     * Tab 3 — Completed shifts: assigned on the given date AND performance is logged.
+     */
+    @EntityGraph(attributePaths = {"machineIds"})
+    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.effectiveFrom = :date AND ema.performance IS NOT NULL AND ema.performance != ''")
+    List<EmpMachineAssignment> findCompletedAssignmentsForDate(@Param("date") LocalDate date);
+
+    /**
+     * Report range query — completed assignments between two dates.
+     */
     @EntityGraph(attributePaths = {"machineIds"})
     @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.performance IS NOT NULL AND ema.performance != '' AND ema.effectiveFrom >= :startDate AND ema.effectiveFrom <= :endDate")
     List<EmpMachineAssignment> findCompletedAssignmentsBetween(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    /**
+     * Work Validation Report — ALL assignments (pending + completed) between two dates.
+     * Used to detect employees who were assigned but never punched in.
+     */
+    @EntityGraph(attributePaths = {"machineIds", "employee", "employee.jobDetail",
+            "employee.jobDetail.division", "employee.jobDetail.department",
+            "employee.jobDetail.salaryCategory", "employee.jobDetail.branch", "shift"})
+    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.effectiveFrom >= :startDate AND ema.effectiveFrom <= :endDate")
+    List<EmpMachineAssignment> findAllAssignmentsBetween(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
 
     @Query(value = "SELECT e.emp_no as empNo, " +
             "CONCAT(e.first_name, ' ', e.last_name) as empName, " +
@@ -51,7 +83,6 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
             "JOIN emp_attend_daily_summary att ON att.emp_no = e.emp_no AND att.attend_date = CAST(:date AS date) AND att.first_in_time IS NOT NULL " +
             "LEFT JOIN emp_grade_assignment wga ON wga.emp_no = e.emp_no AND wga.effective_date <= CAST(:date AS date) AND wga.status = 'ACTIVE' " +
             "LEFT JOIN master_work_grade wg ON wg.work_grade_id = wga.work_grade_id " +
-
             "LEFT JOIN master_work_grade_capacity wgc ON wgc.work_grade_id = wg.work_grade_id " +
             "LEFT JOIN master_work_capacity wc ON wc.capacity_id = wgc.capacity_id " +
             "LEFT JOIN master_work_grade_job_detail wgjd ON wgjd.work_grade_id = wg.work_grade_id " +

@@ -16,13 +16,38 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
     // ── Find by summary + flag (for upsert logic) ──
     Optional<EmpAttendDecideStaging> findByDailySummarySummaryIdAndFlagType(Long summaryId, String flagType);
 
+    // ── Pending records by date range (with optional filters) ──
+    @Query("SELECT d FROM EmpAttendDecideStaging d " +
+           "LEFT JOIN FETCH d.employee e " +
+           "LEFT JOIN FETCH e.jobDetail j " +
+           "LEFT JOIN FETCH d.branch b " +
+           "LEFT JOIN FETCH d.dailySummary s " +
+           "WHERE d.decision IN ('PENDING', 'EDITED') " +
+           "AND d.attendDate BETWEEN :startDate AND :endDate " +
+           "AND (:branchId IS NULL OR b.branchId = :branchId) " +
+           "AND (:divisionId IS NULL OR (j IS NOT NULL AND j.division IS NOT NULL AND j.division.lookupId = :divisionId)) " +
+           "AND (:departmentId IS NULL OR (j IS NOT NULL AND j.department IS NOT NULL AND j.department.lookupId = :departmentId)) " +
+           "AND (:designationId IS NULL OR (j IS NOT NULL AND j.designation IS NOT NULL AND j.designation.lookupId = :designationId)) " +
+           "AND (:categoryId IS NULL OR (j IS NOT NULL AND ((j.salaryCategory IS NOT NULL AND j.salaryCategory.id = :categoryId) OR (j.category IS NOT NULL AND j.category.lookupId = :categoryId)))) " +
+           "AND (:search IS NULL OR :search = '' OR LOWER(e.empNo) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(d.empName) LIKE LOWER(CONCAT('%', :search, '%'))) " +
+           "ORDER BY d.attendDate ASC, e.empNo ASC")
+    List<EmpAttendDecideStaging> findPendingByFilters(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            @Param("branchId") Integer branchId,
+            @Param("divisionId") Integer divisionId,
+            @Param("departmentId") Integer departmentId,
+            @Param("designationId") Integer designationId,
+            @Param("categoryId") Integer categoryId,
+            @Param("search") String search);
+
     // ── Pending records by date range ──
     @Query("SELECT d FROM EmpAttendDecideStaging d " +
            "LEFT JOIN FETCH d.employee e " +
            "LEFT JOIN FETCH e.jobDetail j " +
            "LEFT JOIN FETCH d.branch b " +
            "LEFT JOIN FETCH d.dailySummary s " +
-           "WHERE d.decision = 'PENDING' " +
+           "WHERE d.decision IN ('PENDING', 'EDITED') " +
            "AND d.attendDate BETWEEN :startDate AND :endDate " +
            "ORDER BY d.attendDate ASC, e.empNo ASC")
     List<EmpAttendDecideStaging> findPendingByDateRange(
@@ -35,7 +60,7 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
            "LEFT JOIN FETCH e.jobDetail j " +
            "LEFT JOIN FETCH d.branch b " +
            "LEFT JOIN FETCH d.dailySummary s " +
-           "WHERE d.decision = 'PENDING' " +
+           "WHERE d.decision IN ('PENDING', 'EDITED') " +
            "AND d.attendDate BETWEEN :startDate AND :endDate " +
            "AND b.branchId = :branchId " +
            "ORDER BY d.attendDate ASC, e.empNo ASC")
@@ -43,6 +68,30 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate,
             @Param("branchId") Integer branchId);
+
+    // ── All records (any decision) with optional filters for history ──
+    @Query("SELECT d FROM EmpAttendDecideStaging d " +
+           "LEFT JOIN FETCH d.employee e " +
+           "LEFT JOIN FETCH e.jobDetail j " +
+           "LEFT JOIN FETCH d.branch b " +
+           "LEFT JOIN FETCH d.dailySummary s " +
+           "WHERE d.attendDate BETWEEN :startDate AND :endDate " +
+           "AND (:branchId IS NULL OR b.branchId = :branchId) " +
+           "AND (:divisionId IS NULL OR (j IS NOT NULL AND j.division IS NOT NULL AND j.division.lookupId = :divisionId)) " +
+           "AND (:departmentId IS NULL OR (j IS NOT NULL AND j.department IS NOT NULL AND j.department.lookupId = :departmentId)) " +
+           "AND (:designationId IS NULL OR (j IS NOT NULL AND j.designation IS NOT NULL AND j.designation.lookupId = :designationId)) " +
+           "AND (:categoryId IS NULL OR (j IS NOT NULL AND ((j.salaryCategory IS NOT NULL AND j.salaryCategory.id = :categoryId) OR (j.category IS NOT NULL AND j.category.lookupId = :categoryId)))) " +
+           "AND (:search IS NULL OR :search = '' OR LOWER(e.empNo) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(d.empName) LIKE LOWER(CONCAT('%', :search, '%'))) " +
+           "ORDER BY d.attendDate DESC, e.empNo ASC")
+    List<EmpAttendDecideStaging> findAllByFilters(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            @Param("branchId") Integer branchId,
+            @Param("divisionId") Integer divisionId,
+            @Param("departmentId") Integer departmentId,
+            @Param("designationId") Integer designationId,
+            @Param("categoryId") Integer categoryId,
+            @Param("search") String search);
 
     // ── All records (any decision) by date range for history ──
     @Query("SELECT d FROM EmpAttendDecideStaging d " +
@@ -90,7 +139,7 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
            "LEFT JOIN FETCH e.jobDetail j " +
            "LEFT JOIN FETCH d.branch b " +
            "LEFT JOIN FETCH d.dailySummary s " +
-           "WHERE d.decision = 'PENDING' " +
+           "WHERE d.decision IN ('PENDING', 'EDITED') " +
            "AND e.empNo IN :empNos " +
            "AND d.attendDate BETWEEN :startDate AND :endDate " +
            "ORDER BY d.attendDate ASC, e.empNo ASC")
@@ -100,12 +149,12 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
             @Param("endDate") LocalDate endDate);
 
     // ── Count pending records ──
-    @Query("SELECT COUNT(d) FROM EmpAttendDecideStaging d WHERE d.decision = 'PENDING'")
+    @Query("SELECT COUNT(d) FROM EmpAttendDecideStaging d WHERE d.decision IN ('PENDING', 'EDITED')")
     Long countPending();
 
     // ── Count pending by date range ──
     @Query("SELECT COUNT(d) FROM EmpAttendDecideStaging d " +
-           "WHERE d.decision = 'PENDING' " +
+           "WHERE d.decision IN ('PENDING', 'EDITED') " +
            "AND d.attendDate BETWEEN :startDate AND :endDate")
     Long countPendingByDateRange(
             @Param("startDate") LocalDate startDate,
@@ -120,7 +169,7 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
            "LEFT JOIN FETCH e.jobDetail j " +
            "LEFT JOIN FETCH d.branch b " +
            "LEFT JOIN FETCH d.dailySummary s " +
-           "WHERE d.decision = 'PENDING' " +
+           "WHERE d.decision IN ('PENDING', 'EDITED') " +
            "AND d.flagType = :flagType " +
            "AND d.attendDate BETWEEN :startDate AND :endDate " +
            "ORDER BY d.attendDate ASC")

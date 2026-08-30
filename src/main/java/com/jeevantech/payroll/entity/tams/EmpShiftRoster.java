@@ -46,5 +46,27 @@ public class EmpShiftRoster extends BaseAuditEntity {
 
     @Column(name = "effective_to")
     private LocalDate effectiveTo;
+
+    /**
+     * MANUAL when HR assigned this row, ROTATION when the shift rotation job wrote it.
+     * Provenance only — it does not exempt a row from rotation. Rotation moves every unlocked
+     * employee whose shift is in the loop regardless of how the row got there, which is what lets a
+     * new joiner placed on a shift by hand join the rotation instead of being frozen on it forever.
+     * {@link #isLocked} is the way to pin an assignment.
+     */
+    @Column(name = "source", nullable = false, length = 16)
+    @Builder.Default
+    private String source = SOURCE_MANUAL;
+
+    /**
+     * Pins the employee to this shift. The rotation job skips a locked row, which is how a
+     * supervisor stays on days while the rest of their team keeps rotating.
+     */
+    @Column(name = "is_locked", nullable = false)
+    @Builder.Default
+    private Boolean isLocked = false;
+
+    public static final String SOURCE_MANUAL   = "MANUAL";
+    public static final String SOURCE_ROTATION = "ROTATION";
 }
 

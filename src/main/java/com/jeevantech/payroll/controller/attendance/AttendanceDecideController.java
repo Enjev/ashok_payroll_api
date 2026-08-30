@@ -40,12 +40,13 @@ public class AttendanceDecideController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
             @Parameter(description = "Search term for empName or empNo") @RequestParam(required = false) String search,
             @Parameter(description = "Branch ID filter") @RequestParam(required = false) Integer branchId,
+            @Parameter(description = "Division ID filter") @RequestParam(required = false) Integer divisionId,
             @Parameter(description = "Department ID filter") @RequestParam(required = false) Integer departmentId,
             @Parameter(description = "Designation ID filter") @RequestParam(required = false) Integer designationId,
             @Parameter(description = "Category ID filter") @RequestParam(required = false) Integer categoryId) {
 
         List<AttendanceDecideResponse> records = decideService.getPendingRecords(
-                startDate, endDate, search, branchId, departmentId, designationId, categoryId);
+                startDate, endDate, search, branchId, divisionId, departmentId, designationId, categoryId);
         return ResponseEntity.ok(ApiResponse.success(
                 "Fetched " + records.size() + " pending record(s)", records));
     }
@@ -63,12 +64,13 @@ public class AttendanceDecideController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
             @Parameter(description = "Search term for empName or empNo") @RequestParam(required = false) String search,
             @Parameter(description = "Branch ID filter") @RequestParam(required = false) Integer branchId,
+            @Parameter(description = "Division ID filter") @RequestParam(required = false) Integer divisionId,
             @Parameter(description = "Department ID filter") @RequestParam(required = false) Integer departmentId,
             @Parameter(description = "Designation ID filter") @RequestParam(required = false) Integer designationId,
             @Parameter(description = "Category ID filter") @RequestParam(required = false) Integer categoryId) {
 
         List<AttendanceDecideResponse> records = decideService.getHistoryRecords(
-                startDate, endDate, search, branchId, departmentId, designationId, categoryId);
+                startDate, endDate, search, branchId, divisionId, departmentId, designationId, categoryId);
         return ResponseEntity.ok(ApiResponse.success(
                 "Fetched " + records.size() + " historical record(s)", records));
     }
@@ -76,7 +78,7 @@ public class AttendanceDecideController {
     // ── PUT: Approve single record ──
 
     @PutMapping("/{decideId}/approve")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
     @Operation(summary = "Approve a decide record",
                description = "Approve the flagged record as-is; original values are pushed to the attendance register")
     public ResponseEntity<ApiResponse<AttendanceDecideResponse>> approve(
@@ -87,19 +89,19 @@ public class AttendanceDecideController {
         return ResponseEntity.ok(ApiResponse.success("Record approved successfully", result));
     }
 
-    // ── PUT: Edit & approve single record ──
+    // ── PUT: Edit single record ──
 
     @PutMapping("/{decideId}/edit")
     @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
-    @Operation(summary = "Edit and approve a decide record",
-               description = "Admin overrides punch times, overtime, or status; edited values replace the originals in the register")
+    @Operation(summary = "Edit a decide record",
+               description = "Override punch times, overtime, or status. The record moves to EDITED state and awaits admin approval.")
     public ResponseEntity<ApiResponse<AttendanceDecideResponse>> edit(
             @Parameter(description = "Decide record ID") @PathVariable Long decideId,
             @RequestBody AttendanceDecideRequest request) {
 
         request.setDecideId(decideId);
         AttendanceDecideResponse result = decideService.edit(decideId, request);
-        return ResponseEntity.ok(ApiResponse.success("Record edited and approved successfully", result));
+        return ResponseEntity.ok(ApiResponse.success("Record edited successfully — awaiting approval", result));
     }
 
     // ── PUT: Reject single record ──
@@ -119,7 +121,7 @@ public class AttendanceDecideController {
     // ── PUT: Bulk approve ──
 
     @PutMapping("/bulk-approve")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
     @Operation(summary = "Bulk approve decide records",
                description = "Approve multiple flagged records at once; original values pushed to register for each")
     public ResponseEntity<ApiResponse<List<AttendanceDecideResponse>>> bulkApprove(

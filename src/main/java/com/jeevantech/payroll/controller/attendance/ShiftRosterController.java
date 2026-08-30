@@ -5,6 +5,7 @@ import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.tams.ShiftRosterResponse;
 import com.jeevantech.payroll.service.attendance.ShiftRosterService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -48,6 +49,8 @@ public class ShiftRosterController {
     public ResponseEntity<ApiResponse<Page<ShiftRosterResponse>>> searchRosters(
             @RequestParam(name = "searchTerm", required = false) String searchTerm,
             @RequestParam(name = "branchId", required = false) Integer branchId,
+            @Parameter(description = "Only rosters on this shift")
+            @RequestParam(name = "shiftId", required = false) Integer shiftId,
             @RequestParam(name = "deptId", required = false) Integer deptId,
             @RequestParam(name = "designationId", required = false) Integer designationId,
             @RequestParam(name = "page", defaultValue = "0") int page,
@@ -58,7 +61,8 @@ public class ShiftRosterController {
         Sort sort = sortDir.equalsIgnoreCase("desc") ? Sort.by(sortBy).descending() : Sort.by(sortBy).ascending();
         Pageable pageable = PageRequest.of(page, size, sort);
 
-        return ResponseEntity.ok(ApiResponse.success(shiftRosterService.searchRosters(searchTerm, branchId, deptId, designationId, pageable)));
+        return ResponseEntity.ok(ApiResponse.success(
+                shiftRosterService.searchRosters(searchTerm, branchId, shiftId, deptId, designationId, pageable)));
     }
 
     @GetMapping("/{id}")
@@ -85,6 +89,22 @@ public class ShiftRosterController {
             @Valid @RequestBody ShiftRosterRequest request) {
         return ResponseEntity.ok(ApiResponse.success("Shift assignment updated successfully",
                 shiftRosterService.updateRoster(id, request)));
+    }
+
+    @PatchMapping("/{id}/lock")
+    @PreAuthorize("hasAuthority('SHIFT:UPDATE')")
+    @Operation(summary = "Pin or release a shift assignment",
+               description = "A locked assignment is skipped by the shift rotation job, so the employee "
+                           + "stays on this shift while their team rotates.")
+    public ResponseEntity<ApiResponse<ShiftRosterResponse>> setLocked(
+            @PathVariable(name = "id") Integer id,
+            @RequestParam(name = "locked") Boolean locked) {
+        ShiftRosterResponse roster = shiftRosterService.setLocked(id, Boolean.TRUE.equals(locked));
+        return ResponseEntity.ok(ApiResponse.success(
+                Boolean.TRUE.equals(locked)
+                        ? "Employee pinned to this shift; rotation will skip them"
+                        : "Employee released; rotation will apply from the next rotation day",
+                roster));
     }
 
     @DeleteMapping("/{id}")

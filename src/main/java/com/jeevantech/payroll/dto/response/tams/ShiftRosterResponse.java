@@ -61,5 +61,14 @@ public class ShiftRosterResponse {
 
     @Schema(description = "Employee mobile number", example = "9876543210")
     private String mobileNo;
+
+    @Schema(description = "MANUAL if HR assigned this row, ROTATION if the rotation job wrote it", example = "ROTATION")
+    private String source;
+
+    @Schema(description = "True if this employee is pinned to the shift and skipped by the rotation job", example = "false")
+    private Boolean isLocked;
+
+    @Schema(description = "True if the assigned shift is part of the rotation loop", example = "true")
+    private Boolean shiftIsRotational;
 }
 

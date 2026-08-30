@@ -20,6 +20,9 @@ public class UserResponse {
     private Boolean canLogin;
     private LocalDateTime lastLoginAt;
     private Boolean forcePwChange;
+    private Boolean is2faEnabled;
+    private LocalDateTime otpLockoutUntil;
+    private Integer failedOtpAttempts;
     private String employeePhotoId;
     private List<String> roles;
 }

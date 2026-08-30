@@ -21,14 +21,21 @@ public class MachineAssignmentResponse {
     private String displayWorkCapacity;
     private String displayJobDesc;
     private String displayEfficiency;
+    private String categoryName;
     
     // Assigned values
     private String shiftName;
     private Integer shiftId;
+    private String attendDate;
     private String punchInTime;
+    private Integer expectedMachineCount;
+    private Integer actualMachineCount;
     private String assignedDepartment;
     private List<Integer> machineIds;
     private String machineNo;
+    private String machineDivision;
+    private String machineDepartment;
+    private String machineCompareStatus;
     
     // Performance values
     private String efficiencyText;

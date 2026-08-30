@@ -15,6 +15,7 @@ import com.jeevantech.payroll.repository.auth.AuthRoleRepository;
 import com.jeevantech.payroll.repository.auth.AuthUserRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.util.PasswordValidator;
+import com.jeevantech.payroll.security.SessionVersionCacheService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -36,8 +37,10 @@ public class UserManagementService {
     private final AuthUserRepository userRepository;
     private final AuthRoleRepository roleRepository;
     private final EmpMasterRepository empMasterRepository;
+    private final com.jeevantech.payroll.repository.auth.AuthOtpTokenRepository authOtpTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final PasswordValidator passwordValidator;
+    private final SessionVersionCacheService sessionVersionCacheService;
 
     @Transactional(readOnly = true)
     public boolean isUsernameAvailable(String username) {
@@ -147,6 +150,8 @@ public class UserManagementService {
         user.setForcePwChange(request.getForcePwChange() != null ? request.getForcePwChange() : true);
 
         userRepository.save(user);
+        userRepository.incrementSessionVersion(userId);
+        sessionVersionCacheService.evictForUser(userId);
         log.info("Password reset successfully by admin for user: {}", userId);
     }
 
@@ -202,6 +207,24 @@ public class UserManagementService {
         return permissionResponses;
     }
 
+    @Transactional
+    public void unlockOtp(Integer userId) {
+        log.info("Admin unlocking OTP lockout for user ID: {}", userId);
+
+        AuthUser user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+
+        user.setFailedOtpAttempts(0);
+        user.setOtpLockoutUntil(null);
+        userRepository.save(user);
+
+        if (authOtpTokenRepository != null) {
+            authOtpTokenRepository.invalidateAllUserTokens(userId, LocalDateTime.now());
+        }
+
+        log.info("OTP lockout successfully cleared for user: {} (userId: {})", user.getUsername(), userId);
+    }
+
     private UserResponse mapToUserResponse(AuthUser user) {
         List<String> roles = user.getRoles().stream()
                 .map(AuthRole::getRoleCode)
@@ -209,12 +232,15 @@ public class UserManagementService {
 
         return UserResponse.builder()
                 .userId(user.getUserId())
-                .empNo(user.getEmployee().getEmpNo())
+                .empNo(user.getEmployee() != null ? user.getEmployee().getEmpNo() : null)
                 .username(user.getUsername())
                 .isActive(user.getIsActive())
                 .canLogin(user.getCanLogin())
                 .lastLoginAt(user.getLastLoginAt())
                 .forcePwChange(user.getForcePwChange())
+                .is2faEnabled(user.getIs2faEnabled())
+                .otpLockoutUntil(user.getOtpLockoutUntil())
+                .failedOtpAttempts(user.getFailedOtpAttempts())
                 .roles(roles)
                 .build();
     }

@@ -5,19 +5,21 @@ import com.jeevantech.payroll.dto.response.salary.PayrollRunEntryResponse;
 import com.jeevantech.payroll.dto.response.salary.PayrollRunResponse;
 import com.jeevantech.payroll.entity.auth.AuthUser;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
-import com.jeevantech.payroll.entity.master.BenefitsNorms;
 import com.jeevantech.payroll.entity.salary.EmpPayslip;
 import com.jeevantech.payroll.entity.salary.EmpPayslipLine;
 import com.jeevantech.payroll.entity.salary.PayrollRun;
 import com.jeevantech.payroll.entity.salary.PayrollRunEntry;
+import com.jeevantech.payroll.entity.salary.PayrollRunAction;
+import com.jeevantech.payroll.entity.salary.PayrollRunAudit;
 import com.jeevantech.payroll.entity.salary.PayrollRunEntryLine;
 import com.jeevantech.payroll.exception.DuplicateResourceException;
 import com.jeevantech.payroll.exception.PayrollRunStateException;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.repository.auth.AuthUserRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
-import com.jeevantech.payroll.repository.master.BenefitsNormsRepository;
+import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.salary.EmpPayslipRepository;
+import com.jeevantech.payroll.repository.salary.PayrollRunAuditRepository;
 import com.jeevantech.payroll.repository.salary.PayrollRunEntryRepository;
 import com.jeevantech.payroll.repository.salary.PayrollRunRepository;
 import lombok.RequiredArgsConstructor;
@@ -26,13 +28,50 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
+/**
+ * <h1>Payroll run lifecycle — create, compute, approve, publish, recall</h1>
+ *
+ * <p>All arithmetic lives in {@code service.salary.engine}; this class owns the <em>lifecycle</em>.
+ * Read {@code service/salary/engine/package-info.java} for the formula.</p>
+ *
+ * <h2>The attempt model — nothing is ever deleted</h2>
+ * <p>A month may be run many times. Each run is an <b>attempt</b>, and exactly one attempt per
+ * {@code (payMonth, runType)} is ACTIVE at a time — enforced by the partial unique index
+ * {@code uq_payroll_run_active_month}, so the database itself refuses two live records rather than
+ * trusting this code. Recalling a published run <b>deactivates</b> its payslips instead of deleting
+ * them, so the figures people were actually paid stay inspectable and an attempt-to-attempt
+ * comparison remains possible.</p>
+ *
+ * <h2>The bug this replaced</h2>
+ * <p>{@code createRun} used to look up the existing run with
+ * {@code findByPayMonthAndRunType} returning {@link Optional} on a key that is not unique. After one
+ * revert plus one rerun there were two rows for the month, so the next attempt threw
+ * {@code IncorrectResultSizeDataAccessException} and surfaced as HTTP 500 — permanently. <b>A month
+ * could be rerun exactly once</b>, after which payroll for it was unrecoverable through the API.</p>
+ *
+ * <h2>The attendance finalization gate</h2>
+ * <p>A production run refuses to compute unless every employee's monthly attendance is
+ * {@code FINALIZED}. Previously that gate was thrown correctly by the consolidation service and then
+ * caught and swallowed, silently switching the whole run onto DRAFT records. See
+ * {@link SalaryCalculationService#buildContext(List, String, YearMonth, boolean)}.</p>
+ *
+ * <h2>Deliberately not wired</h2>
+ * <p>TDS, loan repayments, POI and IT declarations are not automated. Per the business they are
+ * entered manually into the deduction bucket for now; {@code TODO(B10)} marks each site.
+ * <b>Overtime is out of payroll scope entirely</b> — it is a separate manual cash flow, so the
+ * engine neither computes nor pays it.</p>
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -42,25 +81,40 @@ public class PayrollRunService {
     private final PayrollRunEntryRepository payrollRunEntryRepository;
     private final EmpMasterRepository empMasterRepository;
     private final AuthUserRepository authUserRepository;
-    private final BenefitsNormsRepository benefitsNormsRepository;
     private final SalaryCalculationService salaryCalculationService;
     private final EmpPayslipRepository payslipRepository;
+    private final PayrollRunAuditRepository auditRepository;
+
+    /**
+     * How long after publishing a run may still be recalled without a privileged override.
+     * Configurable — it used to be a hard-coded 24 hours with no way past it, so once expired the
+     * only remedy was manual SQL against live payroll data.
+     */
+    @org.springframework.beans.factory.annotation.Value("${payroll.run.revert-window-hours:24}")
+    private int revertWindowHours = 24;
 
     // ─────────────────────────────────────────────────────────────────────────
     // Prevent duplicate active runs
     // ─────────────────────────────────────────────────────────────────────────
     @Transactional
     public PayrollRunResponse createRun(PayrollRunRequest request, String currentUserEmpNo) {
-        // Prevent duplicate active runs for the same (pay_month, run_type)
-        Optional<PayrollRun> existing = payrollRunRepository.findByPayMonthAndRunType(
+        // Only ONE active run per (pay_month, run_type) may exist. Note this queries the ACTIVE run
+        // specifically: the old version used findByPayMonthAndRunType, which returns Optional on a
+        // non-unique key and threw IncorrectResultSizeDataAccessException (HTTP 500) as soon as a
+        // month had more than one attempt — so a month could be rerun exactly once, ever.
+        Optional<PayrollRun> active = payrollRunRepository.findActiveByPayMonthAndRunType(
                 request.getPayMonth(), request.getRunType());
-        if (existing.isPresent() && !"REVERTED".equals(existing.get().getStatus())) {
+        if (active.isPresent()) {
             throw new DuplicateResourceException(
-                    "A payroll run for month '" + request.getPayMonth()
+                    "An active payroll run for month '" + request.getPayMonth()
                     + "' and type '" + request.getRunType()
-                    + "' already exists with status: " + existing.get().getStatus()
-                    + ". Revert or complete the existing run first.");
+                    + "' already exists with status: " + active.get().getStatus()
+                    + ". Complete it, or recall/discard it before starting a new attempt.");
         }
+
+        // A rerun is a NEW attempt. Nothing from previous attempts is deleted.
+        Integer maxAttempt = payrollRunRepository.findMaxAttemptNo(request.getPayMonth(), request.getRunType());
+        int attemptNo = (maxAttempt == null ? 0 : maxAttempt) + 1;
 
         AuthUser user = authUserRepository.findByUsername(currentUserEmpNo)
                 .orElseThrow(() -> new ResourceNotFoundException("AuthUser", "username", currentUserEmpNo));
@@ -73,9 +127,13 @@ public class PayrollRunService {
                 .remarks(request.getRemarks())
                 .triggeredBy(triggeredBy)
                 .triggeredAt(LocalDateTime.now())
+                .attemptNo(attemptNo)
+                .isActive(true)
                 .build();
 
-        return mapToRunResponse(payrollRunRepository.save(run));
+        PayrollRun saved = payrollRunRepository.save(run);
+        audit(saved, PayrollRunAction.CREATE, null, "DRAFT", triggeredBy, null, null);
+        return mapToRunResponse(saved);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -84,7 +142,10 @@ public class PayrollRunService {
     @Async("payrollRunExecutor")
     @Transactional
     public void computeRunAsync(Long runId, List<String> empIds, String payMonth) {
-        log.info("Starting async compute for PayrollRun ID: {}", runId);
+        final long startedAt = System.currentTimeMillis();
+        log.info("Starting async compute for PayrollRun ID: {} ({} employee(s))", runId,
+                 empIds == null ? 0 : empIds.size());
+
         PayrollRun run;
         try {
             run = payrollRunRepository.findById(runId)
@@ -96,93 +157,134 @@ public class PayrollRunService {
 
         try {
             YearMonth yearMonth = YearMonth.parse(payMonth);
-            List<BenefitsNorms> allNorms = benefitsNormsRepository.findAllActive();
-            BenefitsNorms pfNorms  = allNorms.stream()
-                    .filter(n -> "PF".equalsIgnoreCase(n.getBenefitName())).findFirst().orElse(null);
-            BenefitsNorms esiNorms = allNorms.stream()
-                    .filter(n -> "ESI".equalsIgnoreCase(n.getBenefitName())).findFirst().orElse(null);
 
-            // Fail fast if required norms are absent — a silent zero-entry run is
-            // indistinguishable from a successful empty run and is always a misconfiguration.
-            if (pfNorms == null || esiNorms == null) {
-                String missing = (pfNorms == null ? "PF" : "") + (esiNorms == null ? " ESI" : "");
-                String errorMsg = "Payroll computation aborted: required benefit norms not found for ["
-                        + missing.trim() + "]. Configure active norms in Payroll Settings before running payroll.";
-                log.error("PayrollRun #{} failed — {}", runId, errorMsg);
-                run.setStatus("FAILED");
-                run.setRemarks((run.getRemarks() != null ? run.getRemarks() + "\n" : "") + "ERROR: " + errorMsg);
-                payrollRunRepository.save(run);
+            // ── Pre-fetch everything. productionMode = true, so the attendance finalization gate
+            //    is ENFORCED: if any employee is not FINALIZED this throws ValidationException and
+            //    the run fails loudly rather than silently computing on DRAFT attendance.
+            SalaryCalculationService.SalaryCalculationContext ctx =
+                    salaryCalculationService.buildContext(empIds, payMonth, yearMonth, true);
+
+            // ── Fail fast on missing statutory norms. A silent zero-entry run is
+            //    indistinguishable from a successful empty run and is always a misconfiguration.
+            if (ctx.pfNorms == null || ctx.esiNorms == null) {
+                String missing = (ctx.pfNorms == null ? "PF " : "") + (ctx.esiNorms == null ? "ESI" : "");
+                failRun(run, "Required benefit norms not found for [" + missing.trim()
+                        + "] effective on or before " + yearMonth.atDay(1)
+                        + ". Configure active norms in Payroll Settings > Benefits Norms "
+                        + "(with a correct 'effective from' date) before running payroll.");
                 return;
             }
 
-            // Pre-fetch all data to prevent N+1 queries
-            SalaryCalculationService.SalaryCalculationContext ctx = salaryCalculationService.buildContext(empIds, payMonth, yearMonth);
-
             List<PayrollRunEntry> entriesToSave = new ArrayList<>();
-            // Track per-employee outcomes for transparency in remarks
-            List<String> skippedEmpNos = new ArrayList<>();
-            List<String> failedEmpNos  = new ArrayList<>();
+            List<String> failedEmpNos = new ArrayList<>();
 
             for (String empNo : empIds) {
-                Optional<EmpMaster> empOpt = empMasterRepository.findById(empNo);
-                if (empOpt.isEmpty()) {
-                    log.warn("PayrollRun #{}: employee {} not found — skipping", runId, empNo);
-                    skippedEmpNos.add(empNo + " (not found)");
+                // Bulk-loaded in buildContext — this used to be a findById per employee.
+                EmpMaster emp = ctx.employeeByEmpNo.get(empNo);
+                if (emp == null) {
+                    ctx.skippedWithReason.put(empNo, "Employee not found");
                     continue;
                 }
-
-                // F21: server-side ACTIVE guard — skip terminated employees
-                EmpMaster emp = empOpt.get();
+                // Server-side ACTIVE guard: never pay a terminated employee because a cached
+                // frontend list still contained them.
                 if (!"ACTIVE".equals(emp.getStatus())) {
-                    log.warn("PayrollRun #{}: skipping employee {} — status is '{}', not ACTIVE",
-                            runId, empNo, emp.getStatus());
-                    skippedEmpNos.add(empNo + " (status=" + emp.getStatus() + ")");
+                    ctx.skippedWithReason.put(empNo, "Status is '" + emp.getStatus() + "', not ACTIVE");
                     continue;
                 }
-
                 try {
-                    PayrollRunEntry entry = salaryCalculationService.computeForEmployee(
-                            emp, payMonth, yearMonth, pfNorms, esiNorms, run, ctx);
-                    if (entry != null) {
-                        entriesToSave.add(entry);
-                    }
+                    PayrollRunEntry entry = salaryCalculationService
+                            .computeForEmployee(emp, payMonth, yearMonth, run, ctx);
+                    if (entry != null) entriesToSave.add(entry);
+                    // A null return is a skip with a recorded reason, never a silent drop.
                 } catch (Exception e) {
-                    log.error("PayrollRun #{}: failed to compute salary for employee {} — skipping", runId, empNo, e);
+                    log.error("PayrollRun #{}: failed to compute salary for employee {}", runId, empNo, e);
                     failedEmpNos.add(empNo + " (" + e.getMessage() + ")");
                 }
+            }
+
+            // Nothing computed is not a successful run — it is a misconfiguration, and leaving it
+            // COMPUTED would let someone approve and publish an empty month.
+            if (entriesToSave.isEmpty()) {
+                StringBuilder why = new StringBuilder(
+                        "No employee could be paid in this run. Skipped " + ctx.skippedWithReason.size()
+                        + ", failed " + failedEmpNos.size() + ".");
+                ctx.skippedWithReason.forEach((k, v) -> why.append("\n  ").append(k).append(" — ").append(v));
+                failRun(run, why.toString());
+                return;
             }
 
             payrollRunEntryRepository.saveAll(entriesToSave);
             run.setStatus("COMPUTED");
 
-            // Build a summary appended to remarks so HR can see the per-employee outcome
+            // ── Run totals, so Finance can reconcile without re-summing the entries ──
+            BigDecimal sumGross = sum(entriesToSave, PayrollRunEntry::getGrossEarnings);
+            BigDecimal sumDed   = sum(entriesToSave, PayrollRunEntry::getTotalDeductions);
+            BigDecimal sumNet   = sum(entriesToSave, PayrollRunEntry::getNetPay);
+
             StringBuilder summary = new StringBuilder();
             summary.append("Computed: ").append(entriesToSave.size())
-                   .append(" | Skipped: ").append(skippedEmpNos.size())
+                   .append(" | Skipped: ").append(ctx.skippedWithReason.size())
                    .append(" | Failed: ").append(failedEmpNos.size());
-            if (!skippedEmpNos.isEmpty()) {
-                summary.append("\nSkipped employees: ").append(String.join(", ", skippedEmpNos));
+            if (!ctx.skippedWithReason.isEmpty()) {
+                summary.append("\nSkipped employees:");
+                ctx.skippedWithReason.forEach((k, v) -> summary.append("\n  ").append(k).append(" — ").append(v));
             }
             if (!failedEmpNos.isEmpty()) {
                 summary.append("\nFailed employees: ").append(String.join(", ", failedEmpNos));
             }
             run.setRemarks((run.getRemarks() != null ? run.getRemarks() + "\n" : "") + summary);
-
             payrollRunRepository.save(run);
+
+            PayrollRunAudit a = baseAudit(run, PayrollRunAction.COMPUTE, "DRAFT", "COMPUTED",
+                                          run.getTriggeredBy(), null);
+            a.setEmployeeCount(entriesToSave.size());
+            a.setSkippedCount(ctx.skippedWithReason.size());
+            a.setFailedCount(failedEmpNos.size());
+            a.setSumGross(sumGross);
+            a.setSumDeductions(sumDed);
+            a.setSumNet(sumNet);
+            a.setScope(empIds == null ? "ALL" : String.valueOf(empIds.size()) + " employee(s)");
+            a.setPfNormsEffectiveFrom(ctx.pfNorms.effectiveFrom());
+            a.setEsiNormsEffectiveFrom(ctx.esiNorms.effectiveFrom());
+            // Should always be false for a production run — recorded in data so a violation is
+            // visible rather than only appearing in a log line nobody reads.
+            a.setUsedDraftAttendance(ctx.isPreviewMode);
+            a.setDurationMs(System.currentTimeMillis() - startedAt);
+            auditRepository.save(a);
+
             log.info("Finished async compute for PayrollRun ID: {} — {}", runId, summary);
 
+        } catch (ValidationException ve) {
+            // The attendance finalization gate, or another business-rule violation. This is the
+            // expected failure when HR has not finalized the month — the message names the
+            // employees, so it is actionable rather than mysterious.
+            log.warn("PayrollRun #{} blocked: {}", runId, ve.getMessage());
+            failRun(run, ve.getMessage());
         } catch (Exception e) {
-            // Catch any outer exception (DB failure, NPE, etc.) and set FAILED
-            // so the frontend polling loop can terminate and show an error.
             log.error("PayrollRun #{} failed during async compute: {}", runId, e.getMessage(), e);
-            try {
-                run.setStatus("FAILED");
-                run.setRemarks((run.getRemarks() != null ? run.getRemarks() + "\n" : "")
-                        + "ERROR: " + e.getMessage());
-                payrollRunRepository.save(run);
-            } catch (Exception saveEx) {
-                log.error("Could not persist FAILED status for PayrollRun #{}: {}", runId, saveEx.getMessage());
-            }
+            failRun(run, e.getMessage());
+        }
+    }
+
+    /**
+     * Mark a run FAILED with an actionable reason, and audit it.
+     *
+     * <p>A run must never be left in DRAFT after a failure: the frontend polls for a terminal state,
+     * and a run stuck in DRAFT both spins the UI forever and blocks creating a replacement attempt.</p>
+     */
+    private void failRun(PayrollRun run, String reason) {
+        try {
+            String previous = run.getStatus();
+            run.setStatus("FAILED");
+            run.setIsActive(false);   // free the month so a corrected attempt can be created
+            run.setRemarks((run.getRemarks() != null ? run.getRemarks() + "\n" : "") + "ERROR: " + reason);
+            payrollRunRepository.save(run);
+
+            PayrollRunAudit a = baseAudit(run, PayrollRunAction.FAIL, previous, "FAILED",
+                                          run.getTriggeredBy(), reason);
+            auditRepository.save(a);
+        } catch (Exception saveEx) {
+            log.error("Could not persist FAILED status for PayrollRun #{}: {}", run.getId(), saveEx.getMessage());
         }
     }
 
@@ -213,7 +315,80 @@ public class PayrollRunService {
         run.setApprovedBy(approver);
         run.setApprovedAt(LocalDateTime.now());
 
-        return mapToRunResponse(payrollRunRepository.save(run));
+        PayrollRun saved = payrollRunRepository.save(run);
+        auditRepository.save(baseAudit(saved, PayrollRunAction.APPROVE, "COMPUTED", "APPROVED", approver, null));
+        return mapToRunResponse(saved);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Unapprove — withdraw approval back to COMPUTED. Reason mandatory.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Return an APPROVED run to COMPUTED so it can be corrected or discarded.
+     *
+     * <p>Previously there was no path out of APPROVED except publishing: an approved-in-error run
+     * could be neither fixed nor replaced, because it also blocked creating a new run for the month.</p>
+     */
+    @Transactional
+    public PayrollRunResponse unapproveRun(Long runId, String actorUsername, String reason) {
+        PayrollRun run = payrollRunRepository.findById(runId)
+                .orElseThrow(() -> new ResourceNotFoundException("PayrollRun", "id", runId));
+        if (!"APPROVED".equals(run.getStatus())) {
+            throw new PayrollRunStateException(runId, run.getStatus(), "APPROVED");
+        }
+        requireReason(reason, "unapprove");
+        EmpMaster actor = resolveActor(actorUsername);
+
+        run.setStatus("COMPUTED");
+        run.setApprovedBy(null);
+        run.setApprovedAt(null);
+        PayrollRun saved = payrollRunRepository.save(run);
+
+        auditRepository.save(baseAudit(saved, PayrollRunAction.UNAPPROVE, "APPROVED", "COMPUTED", actor, reason));
+        log.info("PayrollRun #{} unapproved by {} — {}", runId, actorUsername, reason);
+        return mapToRunResponse(saved);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Discard — abandon a DRAFT or COMPUTED run. Reason mandatory.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Abandon a run that has not been published, freeing the month for a new attempt.
+     *
+     * <p>Entries are <b>deactivated, not deleted</b>, so what the abandoned attempt would have paid
+     * stays inspectable. Previously there was no way to discard a bad COMPUTED run at all — it was
+     * stuck, and it blocked its own replacement.</p>
+     */
+    @Transactional
+    public PayrollRunResponse discardRun(Long runId, String actorUsername, String reason) {
+        PayrollRun run = payrollRunRepository.findById(runId)
+                .orElseThrow(() -> new ResourceNotFoundException("PayrollRun", "id", runId));
+        if (!"DRAFT".equals(run.getStatus()) && !"COMPUTED".equals(run.getStatus())) {
+            throw new PayrollRunStateException(
+                    "PayrollRun #" + runId + " is " + run.getStatus()
+                    + ". Only DRAFT or COMPUTED runs can be discarded; a PUBLISHED run must be recalled.");
+        }
+        requireReason(reason, "discard");
+        EmpMaster actor = resolveActor(actorUsername);
+        String previous = run.getStatus();
+
+        List<PayrollRunEntry> entries = payrollRunEntryRepository.findByPayrollRun_Id(runId);
+        entries.forEach(e -> e.setIsActive(false));
+        payrollRunEntryRepository.saveAll(entries);
+
+        run.setStatus("DISCARDED");
+        run.setIsActive(false);
+        PayrollRun saved = payrollRunRepository.save(run);
+
+        PayrollRunAudit a = baseAudit(saved, PayrollRunAction.DISCARD, previous, "DISCARDED", actor, reason);
+        a.setEmployeeCount(entries.size());
+        auditRepository.save(a);
+
+        log.info("PayrollRun #{} discarded by {} ({} entries deactivated) — {}",
+                 runId, actorUsername, entries.size(), reason);
+        return mapToRunResponse(saved);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -234,6 +409,12 @@ public class PayrollRunService {
 
         List<PayrollRunEntry> entries = payrollRunEntryRepository.findByPayrollRun_Id(runId);
 
+        // ONE query for the whole run. This used to be an existence check per employee inside the
+        // loop below — 5,000 extra round trips on a 5,000-employee publish. Only ACTIVE payslips
+        // count: a recalled run's payslips are retained but deactivated and must not block
+        // republishing the month.
+        Set<String> alreadyPaid = new HashSet<>(payslipRepository.findActiveEmpNosByPayMonth(run.getPayMonth()));
+
         List<EmpPayslip> payslipsToSave = new ArrayList<>();
         LocalDateTime now = LocalDateTime.now();
 
@@ -244,13 +425,10 @@ public class PayrollRunService {
         int needsReviewCount = 0;
 
         for (PayrollRunEntry entry : entries) {
-            // Explicit existence check before creating a payslip.
-            // The DB also has a UNIQUE(emp_no, pay_month) constraint as a second line of defence.
-            Optional<EmpPayslip> existingPayslip = payslipRepository
-                    .findByEmployee_EmpNoAndPayMonth(entry.getEmployee().getEmpNo(), run.getPayMonth());
-            if (existingPayslip.isPresent()) {
-                log.warn("Skipping duplicate payslip for employee {} in month {} — payslip ID {} already exists.",
-                        entry.getEmployee().getEmpNo(), run.getPayMonth(), existingPayslip.get().getId());
+            // The partial unique index uq_payslip_emp_month_active is the second line of defence.
+            if (alreadyPaid.contains(entry.getEmployee().getEmpNo())) {
+                log.warn("Skipping duplicate payslip for employee {} in month {} — an ACTIVE payslip already exists.",
+                        entry.getEmployee().getEmpNo(), run.getPayMonth());
                 continue;
             }
 
@@ -280,6 +458,28 @@ public class PayrollRunService {
                     .pfEmployer(entry.getPfEmployer())
                     .esiEmployee(entry.getEsiEmployee())
                     .esiEmployer(entry.getEsiEmployer())
+                    // ── input provenance: a payslip is an immutable snapshot and must be able to
+                    //    explain itself without joining back to a run that may since have been
+                    //    superseded by a later attempt.
+                    .workedDays(entry.getWorkedDays())
+                    .weekOffDays(entry.getWeekOffDays())
+                    .holidayDays(entry.getHolidayDays())
+                    .holidayWorkedDays(entry.getHolidayWorkedDays())
+                    .paidLeaveDays(entry.getPaidLeaveDays())
+                    .absentDays(entry.getAbsentDays())
+                    .denominatorDays(entry.getDenominatorDays())
+                    .paidWeight(entry.getPaidWeight())
+                    .prorationFactor(entry.getProrationFactor())
+                    .pfBase(entry.getPfBase())
+                    .esiBase(entry.getEsiBase())
+                    .pfEps(entry.getPfEps())
+                    .pfEpf(entry.getPfEpf())
+                    .pfEdli(entry.getPfEdli())
+                    .pfAdmin(entry.getPfAdmin())
+                    .salaryType(entry.getSalaryType())
+                    .calculationType(entry.getCalculationType())
+                    .computationNotes(entry.getComputationNotes())
+                    .isActive(true)
                     .status(payslipStatus)
                     .generatedAt(run.getTriggeredAt())
                     .publishedBy(publisher)
@@ -318,8 +518,16 @@ public class PayrollRunService {
         run.setPublishedBy(publisher);
         run.setPublishedAt(now);
         run.setRemarks((run.getRemarks() != null ? run.getRemarks() + "\n" : "") + runSummary);
+        PayrollRun saved = payrollRunRepository.save(run);
 
-        return mapToRunResponse(payrollRunRepository.save(run));
+        PayrollRunAudit a = baseAudit(saved, PayrollRunAction.PUBLISH, "APPROVED", "PUBLISHED", publisher, null);
+        a.setEmployeeCount(payslipsToSave.size());
+        a.setSumGross(sumGross);
+        a.setSumDeductions(sumDeductions);
+        a.setSumNet(sumNet);
+        auditRepository.save(a);
+
+        return mapToRunResponse(saved);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -327,34 +535,72 @@ public class PayrollRunService {
     // ─────────────────────────────────────────────────────────────────────────
     @Transactional
     public PayrollRunResponse revertRun(Long runId, String reverterEmpNo) {
+        return revertRun(runId, reverterEmpNo, null, false);
+    }
+
+    /**
+     * Recall a published run: <b>deactivate</b> its payslips and free the month for a new attempt.
+     *
+     * <p><b>Nothing is deleted.</b> The previous implementation called
+     * {@code payslipRepository.deleteAll(...)}, which destroyed the record of what employees were
+     * actually paid. Payslips are now marked {@code is_active = false} and retained, so the figures
+     * stay inspectable and an attempt-to-attempt comparison remains possible. The partial unique
+     * index {@code uq_payslip_emp_month_active} is what makes keeping them alongside a new
+     * attempt's payslips possible at all — the old {@code UNIQUE(emp_no, pay_month)} constraint
+     * would have blocked the replacement.</p>
+     *
+     * @param reason   mandatory — an irreversible action without a recorded justification is not
+     *                 auditable
+     * @param override bypass the revert window. Intended for a privileged role, and fully audited.
+     *                 Previously the window was a hard 24 hours with no override at all, so past
+     *                 that point the only remedy was manual SQL against live payroll data.
+     */
+    @Transactional
+    public PayrollRunResponse revertRun(Long runId, String reverterEmpNo, String reason, boolean override) {
         PayrollRun run = payrollRunRepository.findById(runId)
                 .orElseThrow(() -> new ResourceNotFoundException("PayrollRun", "id", runId));
 
+        // State first: "this run is DRAFT, only PUBLISHED runs can be recalled" is a far more
+        // useful message than "a reason is mandatory" when the caller has the wrong run.
         if (!"PUBLISHED".equals(run.getStatus())) {
             throw new PayrollRunStateException(runId, run.getStatus(), "PUBLISHED");
         }
+        requireReason(reason, "recall");
 
-        // Enforce 24-hour revert window
-        if (run.getPublishedAt() != null && run.getPublishedAt().plusHours(24).isBefore(LocalDateTime.now())) {
+        boolean windowExpired = run.getPublishedAt() != null
+                && run.getPublishedAt().plusHours(revertWindowHours).isBefore(LocalDateTime.now());
+        if (windowExpired && !override) {
             throw new PayrollRunStateException(
-                    "Revert window has expired (24 hours after publish) for PayrollRun #" + runId
-                    + ". Please contact an administrator to perform a manual correction.");
+                    "The recall window of " + revertWindowHours + " hour(s) after publish has expired for "
+                    + "PayrollRun #" + runId + ". A privileged override with a recorded reason is required.");
         }
 
-        AuthUser user = authUserRepository.findByUsername(reverterEmpNo)
-                .orElseThrow(() -> new ResourceNotFoundException("AuthUser", "username", reverterEmpNo));
-        EmpMaster reverter = user.getEmployee();
+        EmpMaster reverter = resolveActor(reverterEmpNo);
 
-        // Delete ONLY the payslips produced by this specific run, NOT all payslips for the month.
+        // Deactivate — scoped to THIS run's payslips, never the whole month's.
         List<EmpPayslip> payslips = payslipRepository.findByPayrollRun(run);
-        log.info("Reverting PayrollRun #{}: deleting {} payslip(s) scoped to this run.", runId, payslips.size());
-        payslipRepository.deleteAll(payslips);
+        payslips.forEach(ps -> ps.setIsActive(false));
+        payslipRepository.saveAll(payslips);
+
+        List<PayrollRunEntry> entries = payrollRunEntryRepository.findByPayrollRun_Id(runId);
+        entries.forEach(e -> e.setIsActive(false));
+        payrollRunEntryRepository.saveAll(entries);
 
         run.setStatus("REVERTED");
+        run.setIsActive(false);        // frees the month, so the next attempt can be created
         run.setRevertedBy(reverter);
         run.setRevertedAt(LocalDateTime.now());
+        PayrollRun saved = payrollRunRepository.save(run);
 
-        return mapToRunResponse(payrollRunRepository.save(run));
+        PayrollRunAudit a = baseAudit(saved, PayrollRunAction.RECALL, "PUBLISHED", "REVERTED", reverter,
+                reason + (windowExpired ? " [WINDOW OVERRIDE]" : ""));
+        a.setEmployeeCount(payslips.size());
+        auditRepository.save(a);
+
+        log.info("PayrollRun #{} recalled by {}: {} payslip(s) and {} entry(ies) deactivated (not deleted){} — {}",
+                 runId, reverterEmpNo, payslips.size(), entries.size(),
+                 windowExpired ? " [window override]" : "", reason);
+        return mapToRunResponse(saved);
     }
 
     public List<PayrollRunResponse> getAllRuns() {
@@ -395,6 +641,79 @@ public class PayrollRunService {
         ).collect(Collectors.toList());
     }
 
+    // ═════════════════════════════════════════════════════════════════════════
+    //  Audit helpers
+    // ═════════════════════════════════════════════════════════════════════════
+
+    /**
+     * A pre-populated audit row for one transition. Callers fill in the counts and totals that only
+     * they know, then save.
+     */
+    private PayrollRunAudit baseAudit(PayrollRun run, PayrollRunAction action,
+                                      String fromStatus, String toStatus,
+                                      EmpMaster actor, String reason) {
+        return PayrollRunAudit.builder()
+                .runId(run.getId())
+                .attemptNo(run.getAttemptNo())
+                .payMonth(run.getPayMonth())
+                .action(action.name())
+                .fromStatus(fromStatus)
+                .toStatus(toStatus)
+                .actorEmpNo(actor != null ? actor.getEmpNo() : null)
+                .actionAt(LocalDateTime.now())
+                .reason(reason)
+                .engineVersion(SalaryCalculationService.ENGINE_VERSION)
+                .usedDraftAttendance(false)
+                .build();
+    }
+
+    private void audit(PayrollRun run, PayrollRunAction action, String from, String to,
+                       EmpMaster actor, String reason, Integer employeeCount) {
+        PayrollRunAudit a = baseAudit(run, action, from, to, actor, reason);
+        a.setEmployeeCount(employeeCount);
+        auditRepository.save(a);
+    }
+
+    /** The full audit trail for one run, oldest first. */
+    @Transactional(readOnly = true)
+    public List<PayrollRunAudit> getRunAudit(Long runId) {
+        return auditRepository.findByRunIdOrderByActionAtAsc(runId);
+    }
+
+    /** Every attempt for a month, newest first — the run history behind the UI's attempt list. */
+    @Transactional(readOnly = true)
+    public List<PayrollRunResponse> getAttempts(String payMonth, String runType) {
+        return payrollRunRepository.findAttempts(payMonth, runType).stream()
+                .map(this::mapToRunResponse)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * A recall, discard or unapprove without a recorded reason is not auditable, so it is refused.
+     */
+    private void requireReason(String reason, String action) {
+        if (reason == null || reason.isBlank()) {
+            throw new com.jeevantech.payroll.exception.ValidationException(
+                    "A reason is mandatory to " + action + " a payroll run. This is recorded in the "
+                    + "audit trail and shown to whoever reviews the month.");
+        }
+    }
+
+    private EmpMaster resolveActor(String username) {
+        AuthUser user = authUserRepository.findByUsername(username)
+                .orElseThrow(() -> new ResourceNotFoundException("AuthUser", "username", username));
+        return user.getEmployee();
+    }
+
+    private static BigDecimal sum(List<PayrollRunEntry> entries,
+                                  java.util.function.Function<PayrollRunEntry, BigDecimal> f) {
+        return entries.stream()
+                .map(f)
+                .filter(java.util.Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+    }
+
     private PayrollRunResponse mapToRunResponse(PayrollRun run) {
         return PayrollRunResponse.builder()
                 .id(run.getId())
@@ -410,11 +729,20 @@ public class PayrollRunService {
                 .publishedAt(run.getPublishedAt())
                 .revertedBy(run.getRevertedBy() != null ? run.getRevertedBy().getEmpNo() : null)
                 .revertedAt(run.getRevertedAt())
+                .attemptNo(run.getAttemptNo())
+                .isActive(run.getIsActive())
                 .build();
     }
 
+    /**
+     * Employees who already have a live payslip for the month.
+     *
+     * <p>Only ACTIVE payslips count. A recalled run's payslips are retained but deactivated, so
+     * without the active filter a reverted month would still report everyone as processed and the
+     * UI would show them as paid.</p>
+     */
     public List<String> getProcessedEmployees(String payMonth) {
-        return payslipRepository.findByPayMonth(payMonth)
+        return payslipRepository.findActiveByPayMonth(payMonth)
                 .stream()
                 .map(p -> p.getEmployee().getEmpNo())
                 .toList();

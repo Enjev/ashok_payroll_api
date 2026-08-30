@@ -31,6 +31,14 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.jeevantech.payroll.dto.request.auth.ResendOtpRequest;
+import com.jeevantech.payroll.dto.request.auth.VerifyOtpRequest;
+import com.jeevantech.payroll.entity.auth.AuthOtpToken;
+import com.jeevantech.payroll.repository.auth.AuthOtpTokenRepository;
+import com.jeevantech.payroll.repository.auth.PasswordResetTokenRepository;
+import com.jeevantech.payroll.security.CustomUserDetailsService;
+import com.jeevantech.payroll.security.SessionVersionCacheService;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.HashSet;
@@ -46,15 +54,15 @@ public class AuthService {
         private final AuthPasswordHistoryRepository passwordHistoryRepository;
         private final EmpMasterRepository empMasterRepository;
         private final EmpContactDetailRepository contactDetailRepository;
-        private final com.jeevantech.payroll.repository.auth.PasswordResetTokenRepository passwordResetTokenRepository;
-        private final com.jeevantech.payroll.repository.auth.AuthOtpTokenRepository authOtpTokenRepository;
+        private final PasswordResetTokenRepository passwordResetTokenRepository;
+        private final AuthOtpTokenRepository authOtpTokenRepository;
         private final AuthenticationManager authenticationManager;
         private final PasswordEncoder passwordEncoder;
         private final JwtTokenProvider tokenProvider;
         private final PasswordValidator passwordValidator;
-        private final com.jeevantech.payroll.security.CustomUserDetailsService userDetailsService;
+        private final CustomUserDetailsService userDetailsService;
         private final EmailService emailService;
-        private final com.jeevantech.payroll.security.SessionVersionCacheService sessionVersionCache;
+        private final SessionVersionCacheService sessionVersionCache;
         private final FileStorageService fileStorageService;
 
         @Value("${app.jwt.expiration-ms}")
@@ -175,12 +183,12 @@ public class AuthService {
                         }
 
                         // Generate 6-digit OTP
-                        String otp = String.format("%06d", new java.util.Random().nextInt(999999));
+                        String otp = String.format("%06d", new SecureRandom().nextInt(1_000_000));
                         
                         // Invalidate previous unused OTPs
                         authOtpTokenRepository.invalidateAllUserTokens(user.getUserId(), LocalDateTime.now());
 
-                        com.jeevantech.payroll.entity.auth.AuthOtpToken otpToken = com.jeevantech.payroll.entity.auth.AuthOtpToken.builder()
+                        AuthOtpToken otpToken = AuthOtpToken.builder()
                                 .user(user)
                                 .otpCode(otp)
                                 .expiresAt(LocalDateTime.now().plusMinutes(5)) // 5 minutes expiry
@@ -202,7 +210,7 @@ public class AuthService {
         }
 
         @Transactional
-        public LoginResponse verifyOtp(com.jeevantech.payroll.dto.request.auth.VerifyOtpRequest request) {
+        public LoginResponse verifyOtp(VerifyOtpRequest request) {
                 if (!tokenProvider.validateToken(request.getTempAuthToken()) || !tokenProvider.isPreAuthToken(request.getTempAuthToken())) {
                         throw new InvalidCredentialsException("Invalid or expired temporary authentication token");
                 }
@@ -250,6 +258,65 @@ public class AuthService {
                 SecurityContextHolder.getContext().setAuthentication(authentication);
 
                 return finalizeLogin(userPrincipal, user, authentication);
+        }
+
+        @Transactional
+        public LoginResponse resendOtp(ResendOtpRequest request) {
+                if (!tokenProvider.validateToken(request.getTempAuthToken()) || !tokenProvider.isPreAuthToken(request.getTempAuthToken())) {
+                        throw new InvalidCredentialsException("Invalid or expired temporary authentication token");
+                }
+
+                Long userId = tokenProvider.getUserIdFromToken(request.getTempAuthToken());
+                AuthUser user = userRepository.findById(Math.toIntExact(userId))
+                                .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+
+                if (user.getOtpLockoutUntil() != null) {
+                        if (LocalDateTime.now().isBefore(user.getOtpLockoutUntil())) {
+                                throw new InvalidCredentialsException("Account is temporarily locked due to too many failed OTP attempts. Please try again later.");
+                        } else {
+                                user.setFailedOtpAttempts(0);
+                                user.setOtpLockoutUntil(null);
+                        }
+                }
+
+                String otpEmail = contactDetailRepository
+                                .findFirstByEmployee_EmpNoOrderByIsPrimaryDesc(user.getEmployee().getEmpNo())
+                                .map(EmpContactDetail::getEmailId)
+                                .filter(email -> email != null && !email.isBlank())
+                                .orElse(null);
+
+                if (otpEmail == null && looksLikeEmailAddress(user.getUsername())) {
+                        otpEmail = user.getUsername().trim();
+                }
+
+                if (otpEmail == null) {
+                        throw new InvalidCredentialsException(
+                                        "Two-factor authentication is enabled for this account, but there is no "
+                                        + "email address on the employee record to send the code to.");
+                }
+
+                // Invalidate previous unused OTPs
+                authOtpTokenRepository.invalidateAllUserTokens(user.getUserId(), LocalDateTime.now());
+
+                // Generate new 6-digit OTP
+                String otp = String.format("%06d", new SecureRandom().nextInt(1_000_000));
+
+                AuthOtpToken otpToken = AuthOtpToken.builder()
+                        .user(user)
+                        .otpCode(otp)
+                        .expiresAt(LocalDateTime.now().plusMinutes(5)) // 5 minutes validity
+                        .used(false)
+                        .build();
+                authOtpTokenRepository.save(otpToken);
+
+                emailService.sendLoginOtpEmail(otpEmail, user.getUsername(), otp, 5);
+
+                String tempAuthToken = tokenProvider.generatePreAuthToken(user.getUsername(), user.getUserId().longValue());
+
+                return LoginResponse.builder()
+                        .requires2Fa(true)
+                        .tempAuthToken(tempAuthToken)
+                        .build();
         }
 
         private LoginResponse finalizeLogin(UserPrincipal userPrincipal, AuthUser user, Authentication authentication) {

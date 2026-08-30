@@ -71,6 +71,32 @@ public class EmpAttendMonthlySummary extends BaseAuditEntity {
     @Builder.Default
     private Integer weekOffDays = 0;
 
+    /**
+     * Holidays on which the employee actually WORKED — paid at <b>2x</b> (double wages) by the
+     * salary engine, with the premium counting towards both statutory bases.
+     *
+     * <p>Holiday working is already detected upstream: a punch on a holiday keeps the day's status
+     * as {@code HOLIDAY} but raises a {@code HOLIDAY_PUNCH} anomaly flag, which HR approves in the
+     * decide-staging queue. What was missing was propagation — consolidation mapped
+     * {@code HOLIDAY -> +1 holidayDays} regardless of whether the day was worked, so by the time
+     * payroll read the summary a worked holiday was indistinguishable from an unworked one and the
+     * 2x entitlement could not be paid. This column carries that distinction through.</p>
+     */
+    @Column(name = "holiday_worked_days")
+    @Builder.Default
+    private Integer holidayWorkedDays = 0;
+
+    /**
+     * Week-off days that qualified under the "one week off per six working days" rule.
+     *
+     * <p>{@code NULL} means the rule has not been applied yet — the attendance engine owns it and it
+     * is an upcoming feature. While it is null the salary engine falls back to {@link #weekOffDays}.
+     * When the rule lands, any week-off day that does not qualify is reclassified as {@code LEAVE}
+     * (which is paid), so the pay outcome is unchanged — only the label and the leave ledger move.</p>
+     */
+    @Column(name = "week_off_days_paid", precision = 6, scale = 2)
+    private BigDecimal weekOffDaysPaid;
+
     @Column(name = "on_duty_days", precision = 8, scale = 2)
     @Builder.Default
     private BigDecimal onDutyDays = BigDecimal.ZERO;

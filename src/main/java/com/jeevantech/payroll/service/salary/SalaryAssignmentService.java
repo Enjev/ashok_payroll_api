@@ -75,9 +75,27 @@ public class SalaryAssignmentService {
 
     @Transactional(readOnly = true)
     public Optional<SalaryAssignmentResponse> getCurrent(String empNo) {
-        return assignmentRepository
-                .findFirstByEmployee_EmpNoAndStatusAndEffectiveToIsNull(empNo, "ACTIVE")
-                .map(this::toResponse);
+        // 1. Return active assignment if present
+        Optional<EmpSalaryAssignment> active = assignmentRepository
+                .findFirstByEmployee_EmpNoAndStatusAndEffectiveToIsNull(empNo, "ACTIVE");
+        if (active.isPresent()) {
+            return active.map(this::toResponse);
+        }
+
+        // 2. Return pending assignment if awaiting approval
+        Optional<EmpSalaryAssignment> pending = assignmentRepository
+                .findFirstByEmployee_EmpNoAndStatusAndEffectiveToIsNull(empNo, "PENDING_APPROVAL");
+        if (pending.isPresent()) {
+            return pending.map(this::toResponse);
+        }
+
+        // 3. Fallback to most recent assignment of any status
+        List<EmpSalaryAssignment> history = assignmentRepository.findByEmployee_EmpNoOrderByEffectiveDateDesc(empNo);
+        if (!history.isEmpty()) {
+            return Optional.of(toResponse(history.get(0)));
+        }
+
+        return Optional.empty();
     }
 
     @Transactional(readOnly = true)

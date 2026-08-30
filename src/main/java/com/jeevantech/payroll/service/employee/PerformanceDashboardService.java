@@ -6,6 +6,8 @@ import com.jeevantech.payroll.entity.employee.EmpJobDetail;
 import com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment;
 import com.jeevantech.payroll.repository.employee.EmpMachineAssignmentRepository;
 import com.jeevantech.payroll.repository.employee.EmpWorkGradeAssignmentRepository;
+import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
+import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.stream.Collectors;
+import java.time.LocalTime;
 
 @Service
 @RequiredArgsConstructor
@@ -23,6 +26,7 @@ public class PerformanceDashboardService {
     private final EmpMachineAssignmentRepository assignmentRepository;
     private final EmpWorkGradeAssignmentRepository gradeAssignmentRepository;
     private final com.jeevantech.payroll.repository.master.MasterMachineRepository machineRepository;
+    private final EmpAttendDailySummaryRepository attendSummaryRepository;
 
     @Transactional(readOnly = true)
     public List<MachineAssignmentResponse> getDashboardDataByRange(
@@ -37,10 +41,14 @@ public class PerformanceDashboardService {
                 .distinct()
                 .collect(Collectors.toList());
 
+        if (empNos.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+
         // 3. Fetch active grade assignments for these employees
         List<EmpWorkGradeAssignment> gradeAssignments = gradeAssignmentRepository.findAllByEmployee_EmpNoInAndStatus(empNos, "ACTIVE");
 
-        // 4. Create a map of empNo -> grade string
+        // 4. Create maps for empNo -> grade string, and empNo -> expected machine count
         Map<String, String> empGradeMap = gradeAssignments.stream()
                 .filter(ga -> ga.getWorkGrade() != null)
                 .collect(Collectors.toMap(
@@ -49,16 +57,42 @@ public class PerformanceDashboardService {
                         (existing, replacement) -> existing // In case of duplicates, keep the first one
                 ));
 
+        Map<String, Integer> expectedMachineMap = gradeAssignments.stream()
+                .filter(ga -> ga.getWorkGrade() != null && ga.getWorkGrade().getWorkCapacities() != null)
+                .collect(Collectors.toMap(
+                        ga -> ga.getEmployee().getEmpNo(),
+                        ga -> ga.getWorkGrade().getWorkCapacities().stream()
+                                .mapToInt(cap -> cap.getMachineCount() != null ? cap.getMachineCount() : 0)
+                                .sum(),
+                        (existing, replacement) -> existing
+                ));
+
         // 5. Bulk load Machines
         List<Integer> machineIds = assignments.stream()
                 .filter(a -> a.getMachineIds() != null)
                 .flatMap(a -> a.getMachineIds().stream())
                 .distinct()
                 .collect(Collectors.toList());
-        Map<Integer, String> machineMap = new HashMap<>();
+        Map<Integer, String> machineNameMap = new HashMap<>();
+        Map<Integer, String> machineDivisionMap = new HashMap<>();
+        Map<Integer, String> machineDepartmentMap = new HashMap<>();
         if (!machineIds.isEmpty()) {
-            machineRepository.findAllById(machineIds).forEach(m -> machineMap.put(m.getMachineId(), m.getMachineName()));
+            machineRepository.findAllById(machineIds).forEach(m -> {
+                machineNameMap.put(m.getMachineId(), m.getMachineName());
+                if (m.getDivision() != null) machineDivisionMap.put(m.getMachineId(), m.getDivision().getLookupValue());
+                if (m.getDepartment() != null) machineDepartmentMap.put(m.getMachineId(), m.getDepartment().getLookupValue());
+            });
         }
+
+        // 5b. Fetch Attendance Daily Summaries for the exact employees and date range
+        List<EmpAttendDailySummary> summaries = attendSummaryRepository.findByEmployeeInAndDateRange(empNos, startDate, endDate);
+        Map<String, LocalTime> attendanceMap = summaries.stream()
+                .filter(s -> s.getFirstInTime() != null)
+                .collect(Collectors.toMap(
+                        s -> s.getEmployee().getEmpNo() + "_" + s.getAttendDate().toString(),
+                        EmpAttendDailySummary::getFirstInTime,
+                        (existing, replacement) -> existing
+                ));
 
         // 6. Map entities to response DTOs and set the explicit grade
         List<MachineAssignmentResponse> responses = assignments.stream()
@@ -68,10 +102,48 @@ public class PerformanceDashboardService {
                     
                     if (assignment.getMachineIds() != null && !assignment.getMachineIds().isEmpty()) {
                         String machineNames = assignment.getMachineIds().stream()
-                                .map(machineMap::get)
+                                .map(machineNameMap::get)
                                 .filter(java.util.Objects::nonNull)
+                                .distinct()
                                 .collect(Collectors.joining(", "));
                         response.setMachineNo(machineNames);
+                        
+                        String machineDivs = assignment.getMachineIds().stream()
+                                .map(machineDivisionMap::get)
+                                .filter(java.util.Objects::nonNull)
+                                .distinct()
+                                .collect(Collectors.joining(", "));
+                        response.setMachineDivision(machineDivs.isEmpty() ? "-" : machineDivs);
+                        
+                        String machineDepts = assignment.getMachineIds().stream()
+                                .map(machineDepartmentMap::get)
+                                .filter(java.util.Objects::nonNull)
+                                .distinct()
+                                .collect(Collectors.joining(", "));
+                        response.setMachineDepartment(machineDepts.isEmpty() ? "-" : machineDepts);
+                    } else {
+                        response.setMachineDivision("-");
+                        response.setMachineDepartment("-");
+                    }
+                    
+                    String attendDateStr = assignment.getEffectiveFrom() != null ? assignment.getEffectiveFrom().toString() : "-";
+                    response.setAttendDate(attendDateStr);
+                    
+                    String key = assignment.getEmpNo() + "_" + attendDateStr;
+                    LocalTime punchIn = attendanceMap.get(key);
+                    response.setPunchInTime(punchIn != null ? punchIn.toString() : "-");
+                    
+                    response.setExpectedMachineCount(expectedMachineMap.getOrDefault(assignment.getEmpNo(), 0));
+                    response.setActualMachineCount(assignment.getMachineIds() != null ? assignment.getMachineIds().size() : 0);
+                    
+                    int expected = response.getExpectedMachineCount() != null ? response.getExpectedMachineCount() : 0;
+                    int actual = response.getActualMachineCount() != null ? response.getActualMachineCount() : 0;
+                    if (actual < expected) {
+                        response.setMachineCompareStatus("Low");
+                    } else if (actual > expected) {
+                        response.setMachineCompareStatus("High");
+                    } else {
+                        response.setMachineCompareStatus("Equal");
                     }
                     
                     return response;
@@ -96,6 +168,7 @@ public class PerformanceDashboardService {
     private MachineAssignmentResponse mapToResponse(EmpMachineAssignment assignment) {
         String division = "-";
         String department = "-";
+        String categoryName = "-";
         Integer branchId = null;
         String branchName = null;
         Integer designationId = null;
@@ -119,6 +192,9 @@ public class PerformanceDashboardService {
                 designationId = jd.getDesignation().getLookupId();
                 designationName = jd.getDesignation().getLookupValue();
             }
+            if (jd.getSalaryCategory() != null) {
+                categoryName = jd.getSalaryCategory().getCategoryName();
+            }
         }
         
         return MachineAssignmentResponse.builder()
@@ -127,6 +203,7 @@ public class PerformanceDashboardService {
                 .empName(assignment.getEmployee() != null ? assignment.getEmployee().getFirstName() + " " + assignment.getEmployee().getLastName() : "-")
                 .division(division)
                 .department(department)
+                .categoryName(categoryName)
                 .machineIds(assignment.getMachineIds())
                 .machineNo("-")
                 .shiftId(assignment.getShiftId())
