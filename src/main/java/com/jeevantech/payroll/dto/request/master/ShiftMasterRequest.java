@@ -80,4 +80,18 @@ public class ShiftMasterRequest {
     @Schema(description = "True if the shift ends on the next day", example = "false")
     @Builder.Default
     private Boolean isNextDay = false;
+
+    @Schema(description = "True if employees on this shift rotate to another shift on the rotation weekday",
+            example = "true")
+    @Builder.Default
+    private Boolean isRotational = false;
+
+    @Schema(description = "Weekday the rotation runs on. All rotational shifts must share one value.",
+            example = "MONDAY",
+            allowableValues = {"MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"})
+    private String rotationWeekday;
+
+    @Schema(description = "Id of the shift an employee on this shift moves to on the rotation weekday",
+            example = "5")
+    private Integer passesOnToShiftId;
 }

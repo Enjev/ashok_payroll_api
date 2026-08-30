@@ -14,7 +14,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.DayOfWeek;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -23,6 +27,7 @@ import java.util.stream.Collectors;
 public class MasterShiftService {
 
     private final MasterShiftRepository masterShiftRepository;
+    private final ShiftRotationService shiftRotationService;
 
     @Transactional
     public ShiftMasterResponse createShift(ShiftMasterRequest request) {
@@ -76,8 +81,10 @@ public class MasterShiftService {
                 .isNextDay(request.getIsNextDay() != null ? request.getIsNextDay() : false)
                 .build();
 
+        applyRotationSettings(shift, request, null);
+
         shift = masterShiftRepository.save(shift);
-        log.info("Shift created successfully with ID: {}", shift.getShiftId());
+        log.info("Shift created successfully with ID: {} (rotational={})", shift.getShiftId(), shift.getIsRotational());
         return mapToResponse(shift);
     }
 
@@ -152,9 +159,12 @@ public class MasterShiftService {
             // Validate deactivation if status is changing to inactive
             if (Boolean.FALSE.equals(request.getIsActive()) && Boolean.TRUE.equals(shift.getIsActive())) {
                 validateDeactivation(shiftId, shift.getShiftName());
+                shiftRotationService.assertNotInRotationLoop(shift);
             }
             shift.setIsActive(request.getIsActive());
         }
+
+        applyRotationSettings(shift, request, shiftId);
 
         shift = masterShiftRepository.save(shift);
         log.info("Shift updated successfully with ID: {}", shift.getShiftId());
@@ -219,6 +229,7 @@ public class MasterShiftService {
         // Validate deactivation
         if (Boolean.FALSE.equals(isActive) && Boolean.TRUE.equals(shift.getIsActive())) {
             validateDeactivation(id, shift.getShiftName());
+            shiftRotationService.assertNotInRotationLoop(shift);
         }
         
         shift.setIsActive(isActive);
@@ -251,8 +262,121 @@ public class MasterShiftService {
         */
     }
 
+    /**
+     * Apply and validate the rotation settings on a shift.
+     *
+     * <p>The three fields are only ever meaningful together, so they are resolved in one place:
+     * a fixed shift is scrubbed of stale rotation data, and a rotational shift is checked against
+     * the rest of the loop. What is deliberately <em>not</em> enforced here is that the loop is
+     * complete — that would make it impossible to build a three-shift rotation, since the second
+     * shift cannot point at a third that does not exist yet. Incomplete loops are reported by
+     * {@code ShiftRotationService.getStatus()} and simply do not run.
+     *
+     * @param existingShiftId the shift's own id on update, null on create
+     */
+    private void applyRotationSettings(MasterShift shift, ShiftMasterRequest request, Integer existingShiftId) {
+        boolean rotational = Boolean.TRUE.equals(request.getIsRotational());
+
+        if (!rotational) {
+            // Scrub rather than keep: a stale weekday or pass-on target would silently come back
+            // to life the next time somebody flipped the toggle on.
+            shift.setIsRotational(false);
+            shift.setRotationWeekday(null);
+            shift.setPassesOnToShiftId(null);
+            return;
+        }
+
+        // Rotation moves an employee from one shift to another, so a second shift has to exist.
+        // On create the new shift is not yet counted, hence the differing thresholds.
+        long activeShifts = masterShiftRepository.countByIsActiveTrue();
+        long required = existingShiftId == null ? 1 : 2;
+        if (activeShifts < required) {
+            throw new ValidationException(
+                    "A shift cannot be rotational until at least two shifts exist — there is nothing "
+                    + "to pass employees on to. Create a second shift first.");
+        }
+
+        Integer target = request.getPassesOnToShiftId();
+        if (target != null) {
+            if (existingShiftId != null && target.equals(existingShiftId)) {
+                throw new ValidationException(
+                        "A shift cannot pass employees on to itself. Pick a different shift.");
+            }
+            MasterShift targetShift = masterShiftRepository.findById(target)
+                    .orElseThrow(() -> new ValidationException(
+                            "The pass-on shift (id " + target + ") does not exist."));
+            if (!Boolean.TRUE.equals(targetShift.getIsActive())) {
+                throw new ValidationException("'" + targetShift.getShiftName()
+                        + "' is inactive and cannot be a pass-on shift.");
+            }
+        }
+
+        DayOfWeek requested = parseWeekday(request.getRotationWeekday());
+
+        // Every rotational shift has to hand over on the same day. Staggered days would put two
+        // crews on one shift and leave another unstaffed, so the first day set wins and the rest
+        // inherit it — which is also what the form shows as read-only.
+        Set<DayOfWeek> established = masterShiftRepository.findActiveRotationalShifts().stream()
+                .filter(s -> existingShiftId == null || !existingShiftId.equals(s.getShiftId()))
+                .map(MasterShift::getRotationWeekday)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        DayOfWeek resolved;
+        if (established.isEmpty()) {
+            if (requested == null) {
+                throw new ValidationException(
+                        "Pick the weekday the rotation should happen on. This is the first rotational "
+                        + "shift, so the day you choose here applies to the whole rotation.");
+            }
+            resolved = requested;
+        } else {
+            DayOfWeek shared = established.iterator().next();
+            if (established.size() > 1) {
+                // Pre-existing disagreement (e.g. rows edited directly). Don't add to it.
+                throw new ValidationException(
+                        "The existing rotational shifts disagree on the rotation day. Fix them to share "
+                        + "one day before adding another rotational shift.");
+            }
+            if (requested != null && requested != shared) {
+                throw new ValidationException("The rotation day is already set to " + pretty(shared)
+                        + " by the other rotational shifts. Change it on all of them together, or leave "
+                        + "this one blank to inherit " + pretty(shared) + ".");
+            }
+            resolved = shared;
+        }
+
+        shift.setIsRotational(true);
+        shift.setRotationWeekday(resolved);
+        shift.setPassesOnToShiftId(target);
+    }
+
+    private DayOfWeek parseWeekday(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return DayOfWeek.valueOf(raw.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new ValidationException("'" + raw + "' is not a weekday. Use MONDAY through SUNDAY.");
+        }
+    }
+
+    private static String pretty(DayOfWeek d) {
+        if (d == null) return "-";
+        String n = d.name();
+        return n.charAt(0) + n.substring(1).toLowerCase();
+    }
+
     private void validateShiftTiming(java.time.LocalTime startTime, java.time.LocalTime endTime) {
         // Validation removed to allow Next Day shifts where startTime > endTime (e.g. 10 PM to 6 AM)
+    }
+
+    /**
+     * Resolve a display field off the pass-on shift. Held as a raw id on the entity, so the name
+     * shown in the list has to be looked up — cheap, and the shift table is tiny and cached.
+     */
+    private String passOnField(MasterShift shift, java.util.function.Function<MasterShift, String> field) {
+        if (shift.getPassesOnToShiftId() == null) return null;
+        return masterShiftRepository.findById(shift.getPassesOnToShiftId()).map(field).orElse(null);
     }
 
     private ShiftMasterResponse mapToResponse(MasterShift shift) {
@@ -271,6 +395,11 @@ public class MasterShiftService {
                 .status(shift.getStatus())
                 .isActive(shift.getIsActive())
                 .isNextDay(shift.getIsNextDay())
+                .isRotational(shift.getIsRotational())
+                .rotationWeekday(shift.getRotationWeekday() != null ? shift.getRotationWeekday().name() : null)
+                .passesOnToShiftId(shift.getPassesOnToShiftId())
+                .passesOnToShiftCode(passOnField(shift, MasterShift::getShiftCode))
+                .passesOnToShiftName(passOnField(shift, MasterShift::getShiftName))
                 .createdBy(shift.getCreatedBy())
                 .createdDateTime(shift.getCreatedDateTime())
                 .updatedBy(shift.getUpdatedBy())

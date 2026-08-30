@@ -46,5 +46,24 @@ public class EmpShiftRoster extends BaseAuditEntity {
 
     @Column(name = "effective_to")
     private LocalDate effectiveTo;
+
+    /**
+     * MANUAL when HR assigned this row, ROTATION when the shift rotation job wrote it.
+     * The job only ever supersedes its own rows, so a manual assignment always wins.
+     */
+    @Column(name = "source", nullable = false, length = 16)
+    @Builder.Default
+    private String source = SOURCE_MANUAL;
+
+    /**
+     * Pins the employee to this shift. The rotation job skips a locked row, which is how a
+     * supervisor stays on days while the rest of their team keeps rotating.
+     */
+    @Column(name = "is_locked", nullable = false)
+    @Builder.Default
+    private Boolean isLocked = false;
+
+    public static final String SOURCE_MANUAL   = "MANUAL";
+    public static final String SOURCE_ROTATION = "ROTATION";
 }
 
