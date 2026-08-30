@@ -21,6 +21,7 @@ public class MachineAssignmentResponse {
     private String displayWorkCapacity;
     private String displayJobDesc;
     private String displayEfficiency;
+    private String categoryName;
     
     // Assigned values
     private String shiftName;
@@ -32,6 +33,9 @@ public class MachineAssignmentResponse {
     private String assignedDepartment;
     private List<Integer> machineIds;
     private String machineNo;
+    private String machineDivision;
+    private String machineDepartment;
+    private String machineCompareStatus;
     
     // Performance values
     private String efficiencyText;

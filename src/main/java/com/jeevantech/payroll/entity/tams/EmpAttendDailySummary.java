@@ -88,6 +88,10 @@ public class EmpAttendDailySummary extends BaseAuditEntity {
     @Column(name = "on_duty_location", length = 255)
     private String onDutyLocation;
 
+    @Column(name = "is_manual_override", nullable = false)
+    @Builder.Default
+    private Boolean isManualOverride = false;
+
     // ==================== Action-Required Fields ====================
 
     /**
