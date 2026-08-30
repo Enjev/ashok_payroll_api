@@ -1,6 +1,8 @@
 package com.jeevantech.payroll.scheduler;
 
+import com.jeevantech.payroll.dto.response.tams.ShiftRotationRunResponse;
 import com.jeevantech.payroll.service.attendance.AttendanceProcessingService;
+import com.jeevantech.payroll.service.attendance.ShiftRotationService;
 import com.jeevantech.payroll.service.attendance.MonthlyAttendanceConsolidationService;
 import com.jeevantech.payroll.service.system.JobRunService;
 import com.jeevantech.payroll.entity.system.JobRun;
@@ -25,6 +27,7 @@ public class PayrollJobsScheduler {
 
     private final AttendanceProcessingService attendanceProcessingService;
     private final MonthlyAttendanceConsolidationService monthlyAttendanceConsolidationService;
+    private final ShiftRotationService shiftRotationService;
     private final JobRunService jobRunService;
 
     /**
@@ -42,6 +45,46 @@ public class PayrollJobsScheduler {
             attendanceProcessingService.processAllActiveEmployeesForDate(yesterday, run.getId());
         } catch (Exception e) {
             log.error("CRON: Failed to start scheduled daily attendance job: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * Shift Rotation:
+     * Runs every day at 00:30 and does nothing unless today is the weekday configured on the
+     * rotational shifts. A data-driven weekday cannot be expressed as a cron expression, and a
+     * daily tick means changing the rotation day from Monday to Wednesday is a form edit rather
+     * than a redeploy.
+     *
+     * <p>Deliberately before the day's first punch: the roster row an employee's attendance is
+     * resolved against has to already say the new shift.
+     */
+    @Scheduled(cron = "${payroll.scheduling.shift-rotation-cron:0 30 0 * * *}")
+    public void dailyShiftRotation() {
+        LocalDate today = LocalDate.now();
+
+        try {
+            // Cheap check first so a non-rotation day doesn't leave a JobRun row every night.
+            var status = shiftRotationService.getStatus();
+            if (!Boolean.TRUE.equals(status.getValid())) {
+                log.debug("CRON: shift rotation skipped for {} — {}", today, status.getMessage());
+                return;
+            }
+            if (!today.getDayOfWeek().name().equals(status.getRotationWeekday())) {
+                log.debug("CRON: shift rotation skipped — {} is not the rotation day ({})",
+                        today.getDayOfWeek(), status.getRotationWeekday());
+                return;
+            }
+
+            log.info("CRON: shift rotation started for {}", today);
+            JobRun run = jobRunService.startJobRun("SHIFT_ROTATION", today.toString(), "CRON", "SYSTEM");
+            ShiftRotationRunResponse result =
+                    shiftRotationService.runRotation(today, false, false, "SYSTEM");
+            int total = result.getMovedCount() + result.getSkippedCount();
+            jobRunService.finishJobRun(run.getId(), "COMPLETED", total,
+                    result.getMovedCount(), 0, result.getSkippedCount(), result.getMessage());
+            log.info("CRON: {}", result.getMessage());
+        } catch (Exception e) {
+            log.error("CRON: shift rotation failed for {}: {}", today, e.getMessage(), e);
         }
     }
 

@@ -153,6 +153,27 @@ public class AttendanceService {
                 .findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), punchDate)
                 .orElseGet(() -> createDailySummary(employee, branch, punchDate, punchTime, request.getPunchDirection()));
 
+        // A summary can predate the employee's roster (created by the nightly ABSENT sweep, or by
+        // a punch taken while they were unassigned) and then have no shift, which silently falls
+        // back to a hardcoded 8-hour day for every threshold. If a roster now covers the date,
+        // adopt it. Only the null case is healed — re-stamping a day that already resolved to a
+        // shift would rewrite settled attendance.
+        if (summary.getShift() == null) {
+            MasterShift rostered = shiftRosterRepository
+                    .findCurrentRosterByEmployee(request.getEmpNo(), punchDate)
+                    .map(EmpShiftRoster::getShift)
+                    .orElse(null);
+            if (rostered != null) {
+                log.info("Adopting rostered shift [{}] for emp={} on {} (summary had none)",
+                        rostered.getShiftCode(), request.getEmpNo(), punchDate);
+                summary.setShift(rostered);
+                if ("UNMATCHED_PUNCH".equals(summary.getActionType())) {
+                    summary.setRequiresAction(false);
+                    summary.setActionType(null);
+                }
+            }
+        }
+
         // Create punch record
         EmpAttendRawPunch punch = EmpAttendRawPunch.builder()
                 .employee(employee)
@@ -228,7 +249,7 @@ public class AttendanceService {
         // 1. Check Yesterday's Roster (in case it's a Next-Day shift or late punch out)
         MasterShift yesterdayShift = getApplicableShift(empNo, dateYesterday);
         if (yesterdayShift != null) {
-            int lateOutMins = yesterdayShift.getLateOutMins() != null ? yesterdayShift.getLateOutMins() : 360; // default 6h buffer
+            int lateOutMins = lateOutMinsOf(yesterdayShift);
 
             // A-11: Only 1 calendar day of look-back is supported. If lateOutMins is configured
             // beyond 12 hours, a punch could theoretically belong to 2 days ago — which this logic
@@ -255,7 +276,7 @@ public class AttendanceService {
                 // Ensure it's not actually the start of today's shift (if today's shift exists and punch is closer to today's start)
                 MasterShift todayShift = getApplicableShift(empNo, dateToday);
                 if (todayShift != null) {
-                    int earlyInMins = todayShift.getEarlyInMins() != null ? todayShift.getEarlyInMins() : 180;
+                    int earlyInMins = earlyInMinsOf(todayShift);
                     LocalDateTime todayExpectedStart = dateToday.atTime(todayShift.getStartTime());
                     if (punchTime.isAfter(todayExpectedStart.minusMinutes(earlyInMins)) && "IN".equalsIgnoreCase(punchDirection)) {
                         return dateToday; // It's an early IN for today's shift, not a late OUT for yesterday's
@@ -322,7 +343,7 @@ public class AttendanceService {
         }
 
         if ("IN".equalsIgnoreCase(punchDirection)) {
-            int earlyInMins = shift.getEarlyInMins() != null ? shift.getEarlyInMins() : 180;
+            int earlyInMins = earlyInMinsOf(shift);
             if (punchTime.isBefore(shiftStart.minusMinutes(earlyInMins))) {
                 return PunchValidationResponse.builder()
                         .valid(true)
@@ -333,7 +354,7 @@ public class AttendanceService {
                         .build();
             }
         } else if ("OUT".equalsIgnoreCase(punchDirection)) {
-            int lateOutMins = shift.getLateOutMins() != null ? shift.getLateOutMins() : 360;
+            int lateOutMins = lateOutMinsOf(shift);
             if (punchTime.isAfter(shiftEnd.plusMinutes(lateOutMins))) {
                 return PunchValidationResponse.builder()
                         .valid(true)
@@ -543,18 +564,37 @@ public class AttendanceService {
     }
 
     private EmpAttendDailySummary createDailySummary(EmpMaster employee, MasterBranch branch, LocalDate date, LocalDateTime punchTime, String punchDirection) {
-        MasterShift shift = null;
+        // The rostered shift is the source of truth for the day.
+        //
+        // This used to be the other way round: every active shift was matched against the punch
+        // and the roster was only a fallback. With one General shift that happened to give the
+        // right answer, but the matching windows (start - earlyIn .. start + workDuration/2)
+        // overlap heavily once several shifts exist, and the tie-break is "closest start time" —
+        // so an employee rostered on Shift-1 (06:00) who punched in at 08:35 matched General-1
+        // (08:30) instead. The day was then stamped General-1: 510 expected minutes instead of
+        // 480, and the late check ran against General-1's grace, recording a 2 h 35 m late
+        // arrival as on time. Every downstream rule (grace in/out, break, OT, half-day ratio)
+        // reads its thresholds off summary.shift, so picking the shift correctly here is what
+        // makes all of them shift-driven.
+        //
+        // Shift rotation depends on this ordering absolutely: rotation's only job is to write
+        // roster rows, which is worth nothing while the engine is free to ignore them.
+        MasterShift shift = shiftRosterRepository.findCurrentRosterByEmployee(employee.getEmpNo(), date)
+                .map(EmpShiftRoster::getShift)
+                .orElse(null);
 
-        // Dynamic Shift Matching for IN punches
-        if ("IN".equalsIgnoreCase(punchDirection) && punchTime != null) {
+        // Fallback only for employees with no roster at all: match the punch against the active
+        // shifts and take the closest start. This keeps punches usable for staff who have never
+        // been assigned a shift, instead of dropping them into UNMATCHED_PUNCH.
+        if (shift == null && "IN".equalsIgnoreCase(punchDirection) && punchTime != null) {
             List<MasterShift> activeShifts = shiftRepository.findByIsActiveTrue();
             MasterShift bestMatch = null;
             long minDiff = Long.MAX_VALUE;
 
             for (MasterShift s : activeShifts) {
-                int earlyIn = s.getEarlyInMins() != null ? s.getEarlyInMins() : 180;
+                int earlyIn = earlyInMinsOf(s);
                 int halfDuration = s.getWorkDurationMins() != null ? (s.getWorkDurationMins() / 2) : 240;
-                
+
                 LocalDateTime windowStart = date.atTime(s.getStartTime()).minusMinutes(earlyIn);
                 LocalDateTime windowEnd = date.atTime(s.getStartTime()).plusMinutes(halfDuration);
                 if (Boolean.TRUE.equals(s.getIsNextDay()) && windowEnd.toLocalTime().isBefore(s.getStartTime())) {
@@ -572,14 +612,9 @@ public class AttendanceService {
             }
             if (bestMatch != null) {
                 shift = bestMatch;
+                log.debug("No roster for emp={} on {}; matched shift [{}] dynamically from the punch at {}",
+                        employee.getEmpNo(), date, bestMatch.getShiftCode(), punchTime);
             }
-        }
-
-        // Fallback to roster
-        if (shift == null) {
-            shift = shiftRosterRepository.findCurrentRosterByEmployee(employee.getEmpNo(), date)
-                    .map(EmpShiftRoster::getShift)
-                    .orElse(null);
         }
 
         // Check for approved Permission or On Duty
@@ -727,26 +762,7 @@ public class AttendanceService {
                 // Anchor all thresholds to attendDate; add 1 day for the shift end when isNextDay=true.
                 LocalDate attendDate = summary.getAttendDate();
 
-                // --- Late Entry ---
-                LocalTime lateThresholdTime = shift.getGraceInTime() != null
-                        ? shift.getGraceInTime()
-                        : shift.getStartTime();
-                LocalDateTime lateThresholdDt = attendDate.atTime(lateThresholdTime);
-
-                // Extend the threshold if an approved Permission covers the late-arrival window
-                for (EmpPermission p : approvedRequests) {
-                    if ("PERMISSION".equals(p.getReqType())
-                            && p.getFromTime() != null && p.getToTime() != null) {
-                        LocalDateTime permFrom = attendDate.atTime(p.getFromTime());
-                        LocalDateTime permTo   = attendDate.atTime(p.getToTime());
-                        if (!permFrom.isAfter(lateThresholdDt) && permTo.isAfter(lateThresholdDt)) {
-                            lateThresholdDt = permTo;
-                        }
-                    }
-                }
-                if (firstInTime.isAfter(lateThresholdDt)) {
-                    summary.setIsLateEntry(true);
-                }
+                evaluateLateEntry(summary, firstInTime, approvedRequests);
 
                 // --- Early Exit ---
                 LocalTime earlyExitThresholdTime = shift.getGraceOutTime() != null
@@ -816,6 +832,12 @@ public class AttendanceService {
                 summary.setOvertimeMins(0); // Employee worked less than half-shift, do not award overtime
             }
         } else if (summary.getFirstInTime() != null) {
+            // Late arrival is knowable from the IN punch alone — it does not depend on the employee
+            // having punched out. This used to be evaluated only on the both-punches path, so for
+            // the whole of a working day (and permanently, on any day that ended up an anomaly)
+            // isLateEntry stayed false and the shift's grace-in time was never applied.
+            evaluateLateEntry(summary, firstInTime, approvedRequests);
+
             if (isShiftOngoing(summary)) {
                 // Shift is still ongoing, do not flag as an anomaly yet.
                 summary.setStatus("PRESENT");
@@ -904,6 +926,44 @@ public class AttendanceService {
         }
     }
 
+    /**
+     * Late-entry flag, from the shift's {@code graceInTime} (falling back to {@code startTime}).
+     *
+     * <p>An approved permission covering the arrival window pushes the threshold out to the end of
+     * the permission, so somebody with a sanctioned late start is not also marked late.
+     *
+     * <p>No shift means no threshold to compare against, so the flag is left alone rather than
+     * guessed at.
+     */
+    private void evaluateLateEntry(EmpAttendDailySummary summary,
+                                   LocalDateTime firstInTime,
+                                   List<EmpPermission> approvedRequests) {
+        MasterShift shift = summary.getShift();
+        if (shift == null || firstInTime == null) {
+            return;
+        }
+        LocalDate attendDate = summary.getAttendDate();
+
+        LocalTime lateThresholdTime = shift.getGraceInTime() != null
+                ? shift.getGraceInTime()
+                : shift.getStartTime();
+        LocalDateTime lateThresholdDt = attendDate.atTime(lateThresholdTime);
+
+        // Extend the threshold if an approved Permission covers the late-arrival window
+        for (EmpPermission p : approvedRequests) {
+            if ("PERMISSION".equals(p.getReqType())
+                    && p.getFromTime() != null && p.getToTime() != null) {
+                LocalDateTime permFrom = attendDate.atTime(p.getFromTime());
+                LocalDateTime permTo   = attendDate.atTime(p.getToTime());
+                if (!permFrom.isAfter(lateThresholdDt) && permTo.isAfter(lateThresholdDt)) {
+                    lateThresholdDt = permTo;
+                }
+            }
+        }
+
+        summary.setIsLateEntry(firstInTime.isAfter(lateThresholdDt));
+    }
+
     private boolean isShiftOngoing(EmpAttendDailySummary summary) {
         MasterShift shift = summary.getShift();
         if (shift == null) {
@@ -911,7 +971,7 @@ public class AttendanceService {
         }
 
         LocalDate attendDate = summary.getAttendDate();
-        int lateOutMins = shift.getLateOutMins() != null ? shift.getLateOutMins() : 360;
+        int lateOutMins = lateOutMinsOf(shift);
 
         LocalDateTime shiftEndDt = attendDate.atTime(shift.getEndTime());
         if (Boolean.TRUE.equals(shift.getIsNextDay())) {
@@ -976,13 +1036,49 @@ public class AttendanceService {
      * bug that occurs when {@code Duration.between(LocalTime, LocalTime)} is used directly for
      * shifts that span midnight.</p>
      */
+    // Fallbacks for the two punch-window thresholds, used ONLY when the shift leaves them unset.
+    // They live here as named constants rather than as repeated literals because they used to be
+    // spelled out at five call sites, where they read like deliberate rules instead of the "no
+    // value configured" backstop they actually are.
+    // 180, not 120: raised on deploy/staging so a night-shift punch-in up to three hours before
+    // the shift starts still resolves to that shift. Kept at the value staging chose — this
+    // constant only replaced the literal, it did not change the number.
+    private static final int DEFAULT_EARLY_IN_MINS  = 180;  // 3h before shift start
+    private static final int DEFAULT_LATE_OUT_MINS  = 360;  // 6h after shift end
+    private static final int DEFAULT_EXPECTED_WORK_MINS = 8 * 60;
+
+    /**
+     * How early before {@code startTime} a punch still belongs to this shift.
+     * Always the shift's own {@code earlyInMins} when set; the fallback is logged so a shift
+     * missing the value shows up instead of quietly behaving differently from its neighbours.
+     */
+    private static int earlyInMinsOf(MasterShift shift) {
+        if (shift.getEarlyInMins() != null) {
+            return shift.getEarlyInMins();
+        }
+        log.debug("Shift [{}] has no earlyInMins configured; falling back to {} min",
+                shift.getShiftCode(), DEFAULT_EARLY_IN_MINS);
+        return DEFAULT_EARLY_IN_MINS;
+    }
+
+    /** How late after {@code endTime} a punch still belongs to this shift. See {@link #earlyInMinsOf}. */
+    private static int lateOutMinsOf(MasterShift shift) {
+        if (shift.getLateOutMins() != null) {
+            return shift.getLateOutMins();
+        }
+        log.debug("Shift [{}] has no lateOutMins configured; falling back to {} min",
+                shift.getShiftCode(), DEFAULT_LATE_OUT_MINS);
+        return DEFAULT_LATE_OUT_MINS;
+    }
+
     private static int resolveExpectedWorkMins(MasterShift shift) {
         if (shift == null) {
             // A-4: Log a warning when no shift is assigned — defaulting to 8 hours
             // may skew late-entry and status ratio calculations.
             org.slf4j.LoggerFactory.getLogger(AttendanceService.class)
-                    .debug("No shift assigned for daily summary — defaulting expected work mins to 480 (8h)");
-            return 8 * 60;
+                    .debug("No shift assigned for daily summary — defaulting expected work mins to {} (8h)",
+                            DEFAULT_EXPECTED_WORK_MINS);
+            return DEFAULT_EXPECTED_WORK_MINS;
         }
         if (shift.getWorkDurationMins() != null && shift.getWorkDurationMins() > 0) {
             return shift.getWorkDurationMins();
@@ -1006,7 +1102,7 @@ public class AttendanceService {
         int gross = (int) Duration.between(startDt, endDt).toMinutes();
         int br    = shift.getBreakDurationMins() != null ? shift.getBreakDurationMins() : 0;
         int net   = gross - br;
-        return net > 0 ? net : 8 * 60;
+        return net > 0 ? net : DEFAULT_EXPECTED_WORK_MINS;
     }
 
     /**
@@ -1218,6 +1314,9 @@ public class AttendanceService {
                 .createdDateTime(roster.getCreatedDateTime())
                 .updatedDateTime(roster.getUpdatedDateTime())
                 .mobileNo(roster.getEmployee().getPrimaryContact() != null ? roster.getEmployee().getPrimaryContact().getMobileNo() : null)
+                .source(roster.getSource())
+                .isLocked(roster.getIsLocked())
+                .shiftIsRotational(roster.getShift().getIsRotational())
                 .build();
     }
 
