@@ -15,9 +15,12 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
+
+import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -30,6 +33,7 @@ import static org.mockito.Mockito.when;
 class AttendanceDayResolverTest {
 
     @Mock private EmpShiftRosterRepository rosterRepository;
+    @Mock private EmpAttendDailySummaryRepository dailySummaryRepository;
 
     private AttendanceDayResolver resolver;
 
@@ -63,8 +67,9 @@ class AttendanceDayResolverTest {
 
     @BeforeEach
     void setUp() {
-        resolver = new AttendanceDayResolver(rosterRepository);
+        resolver = new AttendanceDayResolver(rosterRepository, dailySummaryRepository);
         when(rosterRepository.findCurrentRosterByEmployee(anyString(), any())).thenReturn(Optional.empty());
+        when(dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(anyString(), any())).thenReturn(Optional.empty());
     }
 
     private void rosterOn(LocalDate date, MasterShift shift) {
@@ -233,6 +238,36 @@ class AttendanceDayResolverTest {
             // Two calendar days later, inside Monday's window. The old resolver looked back exactly
             // one day and silently attributed this to today.
             assertThat(resolver.resolve(EMP, MON.plusDays(2).atTime(1, 0), "OUT")).isEqualTo(MON);
+        }
+    }
+
+    @Nested
+    @DisplayName("Dynamic Shifts from Daily Summary (No Roster)")
+    class DynamicShifts {
+
+        @Test
+        @DisplayName("an early morning OUT punch pulls the dynamically assigned night shift from yesterday's summary")
+        void pullsShiftFromDailySummaryWhenRosterIsMissing() {
+            // No roster exists for the employee.
+            // But they punched IN at 22:00 yesterday, so the system dynamically assigned the NIGHT shift 
+            // and saved it to their daily summary.
+            com.jeevantech.payroll.entity.tams.EmpAttendDailySummary mondaySummary = 
+                com.jeevantech.payroll.entity.tams.EmpAttendDailySummary.builder()
+                    .attendDate(MON)
+                    .shift(NIGHT)
+                    .build();
+            
+            when(dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(EMP, MON))
+                .thenReturn(Optional.of(mondaySummary));
+
+            // The employee punches OUT at 06:30 on Tuesday (past the strict 06:00 boundary).
+            // Without the fix, this would fall to Tuesday. With the fix, it pulls the shift from the summary
+            // and uses the shift's lateOut window to claim the punch for Monday!
+            LocalDateTime outPunch = TUE.atTime(6, 30);
+            
+            LocalDate resolvedDay = resolver.resolve(EMP, outPunch, "OUT");
+            
+            assertThat(resolvedDay).isEqualTo(MON);
         }
     }
 }

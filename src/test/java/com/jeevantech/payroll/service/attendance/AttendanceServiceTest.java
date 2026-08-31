@@ -69,7 +69,7 @@ class AttendanceServiceTest {
     @BeforeEach
     void setup() {
         AttendanceTestWiring.useRealResolvers(punchDirectionResolver, attendanceDayResolver,
-                attendanceDeviceRepository, shiftRosterRepository);
+                attendanceDeviceRepository, shiftRosterRepository, dailySummaryRepository);
 
         employee = EmpMaster.builder()
                 .empNo("EMP123")

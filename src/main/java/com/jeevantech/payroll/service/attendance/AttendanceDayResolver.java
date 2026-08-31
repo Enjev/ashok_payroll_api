@@ -1,7 +1,9 @@
 package com.jeevantech.payroll.service.attendance;
 
 import com.jeevantech.payroll.entity.master.MasterShift;
+import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import com.jeevantech.payroll.entity.tams.EmpShiftRoster;
+import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 import com.jeevantech.payroll.repository.tams.EmpShiftRosterRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -56,6 +58,7 @@ public class AttendanceDayResolver {
     static final int DEFAULT_LATE_OUT_MINS = 360;
 
     private final EmpShiftRosterRepository rosterRepository;
+    private final EmpAttendDailySummaryRepository dailySummaryRepository;
 
     /**
      * The attendance day a timestamp falls in on the 06:00–06:00 rule alone, ignoring shifts.
@@ -115,12 +118,31 @@ public class AttendanceDayResolver {
     private List<Claim> claimsOn(String empNo, LocalDateTime punchTime, List<LocalDate> dates) {
         List<Claim> claims = new ArrayList<>(dates.size());
         for (LocalDate date : dates) {
+            MasterShift shift = null;
             Optional<EmpShiftRoster> roster = rosterRepository.findCurrentRosterByEmployee(empNo, date);
-            if (roster.isEmpty() || roster.get().getShift() == null) {
-                continue;
+            Optional<EmpAttendDailySummary> summary = dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(empNo, date);
+            if (roster.isPresent() && roster.get().getShift() != null) {
+                shift = roster.get().getShift();
+            } else {
+                if (summary.isPresent() && summary.get().getShift() != null) {
+                    shift = summary.get().getShift();
+                }
             }
-            MasterShift shift = roster.get().getShift();
-            if (shift.getStartTime() == null || shift.getEndTime() == null) {
+
+            if (shift == null || shift.getStartTime() == null || shift.getEndTime() == null) {
+                // Edge Case Fallback: If no shift is assigned (e.g. Week Off OT, Holiday OT),
+                // but there's an active summary with an IN punch, allow up to 16 hours to punch OUT.
+                if (summary != null && summary.isPresent() && summary.get().getFirstInTime() != null) {
+                    LocalDateTime firstIn = date.atTime(summary.get().getFirstInTime());
+                    // If the first IN punch was technically past midnight, adjust the date
+                    if (summary.get().getFirstInTime().isBefore(DAY_BOUNDARY)) {
+                        firstIn = firstIn.plusDays(1);
+                    }
+                    LocalDateTime maxOut = firstIn.plusHours(16);
+                    if (!punchTime.isBefore(firstIn) && !punchTime.isAfter(maxOut)) {
+                        claims.add(new Claim(date, firstIn, maxOut));
+                    }
+                }
                 continue;
             }
             LocalDateTime coreStart = date.atTime(shift.getStartTime());

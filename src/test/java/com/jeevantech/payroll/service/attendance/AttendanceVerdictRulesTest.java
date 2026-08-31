@@ -99,7 +99,7 @@ class AttendanceVerdictRulesTest {
     @BeforeEach
     void setUp() {
         AttendanceTestWiring.useRealResolvers(punchDirectionResolver, attendanceDayResolver,
-                attendanceDeviceRepository, shiftRosterRepository);
+                attendanceDeviceRepository, shiftRosterRepository, dailySummaryRepository);
 
         branch = MasterBranch.builder().branchId(1).build();
         employee = EmpMaster.builder().empNo(EMP).empName("Test").status("ACTIVE").build();
