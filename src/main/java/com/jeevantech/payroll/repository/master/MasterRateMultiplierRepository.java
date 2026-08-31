@@ -26,4 +26,7 @@ public interface MasterRateMultiplierRepository extends JpaRepository<MasterRate
             Pageable pageable);
 
     List<MasterRateMultiplier> findByStatus(Integer status);
+
+    List<MasterRateMultiplier> findBySalaryCategoryAndStatus(String salaryCategory, Integer status);
 }
+

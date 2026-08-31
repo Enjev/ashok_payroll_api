@@ -57,8 +57,8 @@ public final class SalaryFormula {
         // different things: a ratio (P/D) for MONTHLY, a day count (P) for DAILY.
         final ProrationStrategy strategy = ProrationStrategy.forType(salaryType);
         final int        denominatorDays = strategy.denominatorDays(days, calculationType);
-        final BigDecimal paidWeight      = days.paidWeight(salaryType);
-        final BigDecimal factor          = strategy.factor(days, calculationType);
+        final BigDecimal paidWeight      = days.paidWeight(salaryType, in.getHolidayMultiplier());
+        final BigDecimal factor          = strategy.factor(days, calculationType, in.getHolidayMultiplier());
 
         // A factor above 1.0 is legitimate: it means holiday-work premiums outweighed unpaid days.
         // Surfaced as a note rather than clamped, because clamping would delete the 2x entitlement.
@@ -71,7 +71,7 @@ public final class SalaryFormula {
         }
 
         // ── STEP 5 — prorate each component individually, full precision ─────
-        final List<EarnedComponent> earned = strategy.proratedComponents(in.getComponents(), days, calculationType);
+        final List<EarnedComponent> earned = strategy.proratedComponents(in.getComponents(), days, calculationType, in.getHolidayMultiplier());
         final BigDecimal grossEarned = earned.stream()
                 .map(EarnedComponent::earnedAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -201,3 +201,5 @@ public final class SalaryFormula {
         return v == null ? BigDecimal.ZERO : v;
     }
 }
+
+
