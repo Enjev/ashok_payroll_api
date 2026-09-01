@@ -134,12 +134,24 @@ public class SalaryAbstractService {
                     .build();
 
             row.setEarningsLineTotal(sum(row.getEarnings().values()));
-            // Employer-side contributions sit ON TOP of gross; employee PF/ESI are already inside it.
+
+            // Cost to company = gross + employer PF cost + employer ESI. Nothing else.
+            //
+            // DO NOT add pfEdli and pfAdmin here. The emp_payslip.pf_employer column does NOT hold
+            // the bare statutory 12% — SalaryCalculationService persists the engine's
+            // pfEmployerCost, which is ALREADY total12 + EDLI + admin (13.00% with the reference
+            // percentages). Adding EDLI and admin again double-counts them.
+            //
+            // This was a live defect. For employee 10063 / Aug 2026 it reported a cost of 9,334.16
+            // against a true 9,280.08 — overstated by 54.08, exactly twice the 27.04 EDLI plus
+            // 27.04 admin. The two columns are still exposed on the row for reporting, but they are
+            // a BREAKDOWN of pfEmployer, not additions to it.
+            //
+            // The engine agrees: SalaryComputationResult.ctcForMonth is
+            // totalEarnings + pfEmployerCost + esiEmployer, with no separate EDLI/admin term.
             row.setCostToCompany(row.getGross()
                     .add(row.getPfEmployer())
-                    .add(row.getEsiEmployer())
-                    .add(row.getPfEdli())
-                    .add(row.getPfAdmin()));
+                    .add(row.getEsiEmployer()));
             rows.add(row);
         }
 
