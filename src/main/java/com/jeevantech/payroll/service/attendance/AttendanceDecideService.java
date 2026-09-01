@@ -54,24 +54,24 @@ public class AttendanceDecideService {
         List<String> flagsToCreate = detectFlags(summary);
         List<EmpAttendDecideStaging> existing = stagingRepository.findByDailySummarySummaryId(summary.getSummaryId());
 
-        if (flagsToCreate.isEmpty()) {
-            // No flags — remove any stale pending staging records for this summary
-            // (e.g., punch was corrected and anomaly is resolved)
-            existing.stream()
-                    .filter(s -> "PENDING".equals(s.getDecision()))
-                    .forEach(stagingRepository::delete);
+        // ALWAYS clean up stale flags (flags that are no longer detected and haven't been finalized)
+        // regardless of whether there are new flags or not.
+        existing.stream()
+                .filter(s -> !flagsToCreate.contains(s.getFlagType()))
+                .filter(s -> "PENDING".equals(s.getDecision()))
+                .forEach(stagingRepository::delete);
 
-            // EDITED records: the anomaly resolved on its own (e.g., employee punched out).
-            // The edit is now stale. Log a warning and clean it up.
-            existing.stream()
-                    .filter(s -> "EDITED".equals(s.getDecision()))
-                    .forEach(s -> {
-                        log.warn("Anomaly self-resolved for emp={} date={} — discarding stale EDITED staging record (decideId={}). " +
-                                "Admin's edit was not applied since the employee's own punch resolved the anomaly.",
-                                summary.getEmployee().getEmpNo(), summary.getAttendDate(), s.getDecideId());
-                        stagingRepository.delete(s);
-                    });
-            
+        existing.stream()
+                .filter(s -> !flagsToCreate.contains(s.getFlagType()))
+                .filter(s -> "EDITED".equals(s.getDecision()))
+                .forEach(s -> {
+                    log.warn("Anomaly self-resolved for emp={} date={} (flag={}) — discarding stale EDITED staging record (decideId={}). " +
+                            "Admin's edit was not applied since the employee's own punch resolved the anomaly.",
+                            summary.getEmployee().getEmpNo(), summary.getAttendDate(), s.getFlagType(), s.getDecideId());
+                    stagingRepository.delete(s);
+                });
+
+        if (flagsToCreate.isEmpty()) {
             // Gateway unlock: Normal record, no action required
             summary.setRequiresAction(false);
             summary.setIsResolved(true);

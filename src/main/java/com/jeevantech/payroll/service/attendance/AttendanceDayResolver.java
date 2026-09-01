@@ -1,9 +1,11 @@
 package com.jeevantech.payroll.service.attendance;
 
 import com.jeevantech.payroll.entity.master.MasterShift;
+import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import com.jeevantech.payroll.entity.tams.EmpShiftRoster;
+import com.jeevantech.payroll.repository.master.MasterShiftRepository;
+import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 import com.jeevantech.payroll.repository.tams.EmpShiftRosterRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -23,26 +25,21 @@ import java.util.Optional;
  * Two rules resolve this, in order.
  *
  * <ol>
- *   <li><b>An open shift window claims the punch.</b> For each date the employee has a roster row,
- *       the window runs from {@code start − earlyInMins} to {@code end + lateOutMins} — so a rostered
- *       early arrival and a departure pushed out by overtime both land on the shift's own day. This
- *       is what makes the engine obey the roster, and therefore what makes shift rotation mean
- *       anything: rotation writes roster rows, and the roster decides the shift.</li>
+ *   <li><b>An open shift window claims the punch.</b> For each candidate date, the window runs
+ *       from {@code start − earlyInMins} to {@code end + lateOutMins}. Employee-specific rosters and
+ *       active daily summaries take priority; un-rostered workers evaluate all active company shifts.
+ *       So a rostered or un-rostered early arrival (e.g. 05:30 for a 06:00 shift) and a departure
+ *       pushed out by overtime both land on the shift's own day.</li>
  *   <li><b>Otherwise the attendance day runs 06:00 to 06:00.</b> Punches no shift window claims —
- *       employees with no roster, or taps well outside any window — are attributed to the
+ *       employees with no roster and taps well outside any shift window — are attributed to the
  *       06:00-based day, so a 02:00 tap belongs to the previous day rather than starting a new one
  *       at midnight.</li>
  * </ol>
  *
- * <p>When two windows overlap, an OUT closes the earlier shift and an IN opens the nearer one. That
- * is the case the old shift-only logic got wrong: a 06:30 tap sits inside both the night shift's
- * overtime tail and the morning shift's early-arrival window, and reading it as a morning arrival
- * left the night shift with no departure and the morning with no arrival — two anomalies and two
- * days of lost pay from one correct punch.
+ * <p>When two windows overlap, an OUT closes the earlier shift and an IN opens the nearer one.
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class AttendanceDayResolver {
 
     /**
@@ -56,6 +53,22 @@ public class AttendanceDayResolver {
     static final int DEFAULT_LATE_OUT_MINS = 360;
 
     private final EmpShiftRosterRepository rosterRepository;
+    private final EmpAttendDailySummaryRepository dailySummaryRepository;
+    private final MasterShiftRepository shiftRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AttendanceDayResolver(EmpShiftRosterRepository rosterRepository,
+                                 EmpAttendDailySummaryRepository dailySummaryRepository,
+                                 MasterShiftRepository shiftRepository) {
+        this.rosterRepository = rosterRepository;
+        this.dailySummaryRepository = dailySummaryRepository;
+        this.shiftRepository = shiftRepository;
+    }
+
+    public AttendanceDayResolver(EmpShiftRosterRepository rosterRepository,
+                                 EmpAttendDailySummaryRepository dailySummaryRepository) {
+        this(rosterRepository, dailySummaryRepository, null);
+    }
 
     /**
      * The attendance day a timestamp falls in on the 06:00–06:00 rule alone, ignoring shifts.
@@ -115,21 +128,57 @@ public class AttendanceDayResolver {
     private List<Claim> claimsOn(String empNo, LocalDateTime punchTime, List<LocalDate> dates) {
         List<Claim> claims = new ArrayList<>(dates.size());
         for (LocalDate date : dates) {
+            MasterShift shift = null;
             Optional<EmpShiftRoster> roster = rosterRepository.findCurrentRosterByEmployee(empNo, date);
-            if (roster.isEmpty() || roster.get().getShift() == null) {
-                continue;
+            Optional<EmpAttendDailySummary> summary = dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(empNo, date);
+            if (roster.isPresent() && roster.get().getShift() != null) {
+                shift = roster.get().getShift();
+            } else {
+                if (summary.isPresent() && summary.get().getShift() != null) {
+                    shift = summary.get().getShift();
+                }
             }
-            MasterShift shift = roster.get().getShift();
-            if (shift.getStartTime() == null || shift.getEndTime() == null) {
-                continue;
-            }
-            LocalDateTime coreStart = date.atTime(shift.getStartTime());
-            LocalDateTime coreEnd   = coreEnd(date, shift);
-            LocalDateTime windowStart = coreStart.minusMinutes(earlyInMinsOf(shift));
-            LocalDateTime windowEnd   = coreEnd.plusMinutes(lateOutMinsOf(shift));
 
-            if (!punchTime.isBefore(windowStart) && !punchTime.isAfter(windowEnd)) {
-                claims.add(new Claim(date, coreStart, coreEnd));
+            if (shift != null && shift.getStartTime() != null && shift.getEndTime() != null) {
+                LocalDateTime coreStart = date.atTime(shift.getStartTime());
+                LocalDateTime coreEnd   = coreEnd(date, shift);
+                LocalDateTime windowStart = coreStart.minusMinutes(earlyInMinsOf(shift));
+                LocalDateTime windowEnd   = coreEnd.plusMinutes(lateOutMinsOf(shift));
+
+                if (!punchTime.isBefore(windowStart) && !punchTime.isAfter(windowEnd)) {
+                    claims.add(new Claim(date, coreStart, coreEnd));
+                }
+            } else {
+                // Edge Case Fallback 1: If an existing summary has an IN punch (e.g. Week Off OT, Holiday OT),
+                // allow up to 16 hours to punch OUT.
+                if (summary != null && summary.isPresent() && summary.get().getFirstInTime() != null) {
+                    LocalDateTime firstIn = date.atTime(summary.get().getFirstInTime());
+                    if (summary.get().getFirstInTime().isBefore(DAY_BOUNDARY)) {
+                        firstIn = firstIn.plusDays(1);
+                    }
+                    LocalDateTime maxOut = firstIn.plusHours(16);
+                    if (!punchTime.isBefore(firstIn) && !punchTime.isAfter(maxOut)) {
+                        claims.add(new Claim(date, firstIn, maxOut));
+                    }
+                }
+
+                // Edge Case Fallback 2: For un-rostered employees, evaluate all active company shifts.
+                // This ensures early morning arrivals (e.g. 05:30 AM for a 06:00 AM shift) are claimed by
+                // the morning shift's start window rather than falling back to yesterday's 06:00-06:00 boundary.
+                if (shiftRepository != null) {
+                    List<MasterShift> activeShifts = shiftRepository.findByIsActiveTrue();
+                    for (MasterShift s : activeShifts) {
+                        if (s.getStartTime() == null || s.getEndTime() == null) continue;
+                        LocalDateTime coreStart = date.atTime(s.getStartTime());
+                        LocalDateTime coreEnd   = coreEnd(date, s);
+                        LocalDateTime windowStart = coreStart.minusMinutes(earlyInMinsOf(s));
+                        LocalDateTime windowEnd   = coreEnd.plusMinutes(lateOutMinsOf(s));
+
+                        if (!punchTime.isBefore(windowStart) && !punchTime.isAfter(windowEnd)) {
+                            claims.add(new Claim(date, coreStart, coreEnd));
+                        }
+                    }
+                }
             }
         }
         return claims;   // dates are supplied oldest-first, so claims stay in date order

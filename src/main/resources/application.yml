@@ -1,141 +1,122 @@
-server:
-  port: ${SERVER_PORT:8080}
-
 spring:
-  servlet:
-    multipart:
-      max-file-size: 5MB
-      max-request-size: 10MB
-
+  application:
+    name: jeevantech-payroll-system
+  
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://168.231.103.17:5433/ashok_payroll_prod}
-    username: ${SPRING_DATASOURCE_USERNAME:prod_admin}
-    password: ${SPRING_DATASOURCE_PASSWORD:}
+    url: ${DATABASE_URL:jdbc:postgresql://YOUR_HOST:5432/YOUR_DATABASE}
+    username: ${DATABASE_USERNAME:your_username}
+    password: ${DATABASE_PASSWORD:your_password}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: 50
-      minimum-idle: 2
+      maximum-pool-size: 10
+      minimum-idle: 5
       connection-timeout: 30000
-
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  
+  jpa:
+    hibernate:
+      ddl-auto: update
+    defer-datasource-initialization: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+        show_sql: false
+        jdbc:
+          batch_size: 20
+        order_inserts: true
+        order_updates: true
+    show-sql: false
+  
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+    validate-on-migrate: true
+    baseline-version: 0
+    baseline-description: "Initial baseline"
+    out-of-order: false
+  
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 10MB
+      max-request-size: 10MB
+  
   mail:
-    host: ${SPRING_MAIL_HOST:smtp.gmail.com}
-    port: ${SPRING_MAIL_PORT:587}
-    username: ${SPRING_MAIL_USERNAME:}
-    password: ${SPRING_MAIL_PASSWORD:}
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
     properties:
       mail:
         smtp:
           auth: true
-          # The encryption mode is NOT set here. It depends on the port and the two are not
-          # interchangeable: 587 wants STARTTLS (plain connect, then upgrade), 465 wants
-          # implicit SSL (TLS from the first byte). Staging runs on 465 while this file only
-          # ever enabled STARTTLS, so the handshake could never complete and no OTP mail has
-          # ever been delivered. MailConfiguration derives it from the port at startup, which
-          # cannot drift the way two independent settings can.
-          connectiontimeout: 5000
-          timeout: 5000
-          writetimeout: 5000
+          starttls:
+            enable: true
 
-  flyway:
-    enabled: true
-    locations: classpath:db/migration
-    # The existing environments were built before Flyway was actually wired up, so they
-    # have a fully populated schema and no history table. baseline-on-migrate lets Flyway
-    # adopt that schema instead of refusing to start; baseline-version stamps it as
-    # already at 2.067 (the last migration that predates Flyway working) so the 67
-    # historical scripts are never replayed against live data — only 2.068 onward run.
-    baseline-on-migrate: true
-    baseline-version: 2.067
-    out-of-order: false
-    validate-on-migrate: false
-    repair-on-migrate: true
-
-  jpa:
-    hibernate:
-      # Flyway owns the schema. Hibernate must never issue DDL: 'update' silently altered
-      # live tables to match the entities, which is what masked migrations never running.
-      # 'validate' instead fails fast at boot if the entities and schema disagree.
-      ddl-auto: validate
-    # show-sql was TRUE in production. A payroll run issues tens of thousands of statements, and
-    # every one of them was SQL-formatted and written to the log - which dominated the wall clock of
-    # a run far more than the queries themselves. Override per-environment when debugging.
-    show-sql: ${SPRING_JPA_SHOW_SQL:false}
-    properties:
-      hibernate:
-        format_sql: ${SPRING_JPA_FORMAT_SQL:false}
-        jdbc:
-          # Without a batch size, saveAll() issues ONE INSERT per row - and payroll writes one row
-          # per entry PLUS one per payslip line, so a 5,000-employee run was ~45,000 individual
-          # round trips. Batching collapses that to a few hundred statements.
-          batch_size: 100
-        # Batching only actually batches when same-table statements are adjacent, which requires
-        # Hibernate to sort them first.
-        order_inserts: true
-        order_updates: true
-        batch_versioned_data: true
-
-  # ── Caffeine In-Memory Cache ───────────────────────────────────────────────
-  cache:
-    type: caffeine
-    cache-names:
-      - session-versions
-    caffeine:
-      spec: maximumSize=5000,expireAfterWrite=30s
-  # ──────────────────────────────────────────────────────────────────────────
-
-
-# ── Payroll run behaviour ──────────────────────────────────────────────────────
-payroll:
-  run:
-    # How long after publishing a run may still be recalled without a privileged override.
-    # Previously hard-coded to 24 hours with no way past it, so once expired the only remedy was
-    # manual SQL against live payroll data.
-    revert-window-hours: ${PAYROLL_REVERT_WINDOW_HOURS:24}
-    # Employees per transaction chunk. Keeps the transaction short and the Hibernate session small
-    # on a 5,000-employee run.
-    chunk-size: ${PAYROLL_RUN_CHUNK_SIZE:500}
-
-# JWT Secret and Storage
+# Application Configuration
 app:
-  mail:
-    # Defaults to the SMTP account itself. The previous default was a gmail.com address
-    # while staging authenticates against Zoho, and a provider will not relay mail for a
-    # sender it does not own — so every send would have been rejected on the From address
-    # even once the port and password were right. Override only with an address the SMTP
-    # account is actually allowed to send as.
-    from: ${APP_MAIL_FROM:${SPRING_MAIL_USERNAME:}}
+  name: JeevanTech Payroll System
+  version: 1.0.0
+  
   jwt:
-    secret: ${APP_JWT_SECRET:}
-    expiration-ms: 86400000
-    refresh-expiration-ms: 604800000
-  storage:
-    endpoint: ${APP_STORAGE_ENDPOINT:http://s3-dimh04yx1tgaoa25d6lt8y8v.66.116.235.77.sslip.io}
-    access-key: ${APP_STORAGE_ACCESS_KEY:}
-    secret-key: ${APP_STORAGE_SECRET_KEY:}
-    bucket: ${APP_STORAGE_BUCKET:payrollbeta}
-    region: ${APP_STORAGE_REGION:us-east-1}
-    public-url-prefix: ${APP_STORAGE_PUBLIC_URL_PREFIX:http://s3-dimh04yx1tgaoa25d6lt8y8v.66.116.235.77.sslip.io/payrollbeta}
-    presigned-url-expiry-seconds: ${APP_STORAGE_PRESIGNED_URL_EXPIRY_SECONDS:900}
-  # Gotenberg sidecar (HTML -> PDF) for the personal-file report. Chromium under the
-  # hood, same rendering pipeline validated locally for Tamil/Devanagari shaping —
-  # not a separate engine with its own font behaviour to re-prove.
-  gotenberg:
-    url: ${GOTENBERG_URL:http://localhost:3000}
-    timeout-seconds: ${GOTENBERG_TIMEOUT_SECONDS:25}
+    secret: ${JWT_SECRET_KEY:CHANGE_THIS_TO_YOUR_OWN_SECRET_KEY}
+    expiration-ms: 86400000 # 24 hours
+    refresh-expiration-ms: 604800000 # 7 days
+  
+  gcs:
+    bucket-name: ${GCS_BUCKET_NAME:jeevantech-payroll-dev}
+    credentials-path: ${GCS_CREDENTIALS_PATH:}
+    signed-url-expiry-hours: 24
+  
   security:
-    two-factor:
-      # Environment kill switch for the login OTP step, on top of each account's
-      # is_2fa_enabled flag. Turned off in staging while OTP email delivery is
-      # unresolved; it must stay on in production. Defaults to true so an unset or
-      # mistyped value can never silently weaken authentication.
-      enabled: ${APP_SECURITY_TWO_FACTOR_ENABLED:true}
+    password:
+      min-length: 8
+      require-uppercase: true
+      require-lowercase: true
+      require-digit: true
+      require-special-char: true
+      history-count: 3
+      expiry-days: 90
+  
+  pagination:
+    default-page-size: 20
+    max-page-size: 100
 
-# eSSL Sync Agent — pre-shared secret used by the Windows sync agent
-sync:
-  agent:
-    api-key: ${SYNC_AGENT_API_KEY:}  # Set this env var in production; leave blank to disable sync endpoint
+# Swagger/OpenAPI Configuration
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+    enabled: true
+  swagger-ui:
+    path: /swagger-ui.html
+    enabled: true
+    operationsSorter: method
+    tagsSorter: alpha
+    disable-swagger-default-url: true
+  show-actuator: false
 
+# Logging Configuration
+logging:
+  level:
+    root: INFO
+    com.jeevantech.payroll: DEBUG
+    com.jeevantech.payroll.config.RequestLoggingInterceptor: INFO  # Request/Response logging
+    com.jeevantech.payroll.config.RequestResponseLoggingFilter: DEBUG  # Body logging (set to INFO to disable)
+    org.springframework.security: DEBUG
+    org.hibernate.SQL: DEBUG
+    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"
+    file: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+  file:
+    name: logs/payroll-application.log
+    max-size: 10MB
+    max-history: 30
 
+# Management/Actuator
 management:
   endpoints:
     web:
@@ -144,18 +125,4 @@ management:
   endpoint:
     health:
       show-details: when-authorized
-  health:
-    mail:
-      enabled: false
 
-security:
-  method:
-    enabled: true
-
-logging:
-  level:
-    root: WARN
-    com.jeevantech.payroll: INFO
-    org.springframework.security: WARN
-    org.springframework.web: WARN
-    org.hibernate.SQL: WARN
