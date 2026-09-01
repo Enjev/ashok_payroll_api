@@ -213,7 +213,7 @@ public class AttendanceService {
         // Get or create daily summary
         EmpAttendDailySummary summary = dailySummaryRepository
                 .findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), punchDate)
-                .orElseGet(() -> createDailySummary(employee, branch, punchDate, punchTime, request.getPunchDirection()));
+                .orElseGet(() -> createDailySummary(employee, branch, punchDate, punchTime, resolvedDirection));
 
         // A summary can predate the employee's roster (created by the nightly ABSENT sweep, or by
         // a punch taken while they were unassigned) and then have no shift, which silently falls

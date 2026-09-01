@@ -20,6 +20,8 @@ import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.employee.EmpBenefitDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpExitDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
+import com.jeevantech.payroll.repository.master.MasterRateMultiplierRepository;
+import com.jeevantech.payroll.entity.master.MasterRateMultiplier;
 import com.jeevantech.payroll.repository.master.MasterSalaryCalculationSettingRepository;
 import com.jeevantech.payroll.repository.salary.EmpAllowanceDeductionRepository;
 import com.jeevantech.payroll.repository.salary.EmpSalaryAssignmentRepository;
@@ -112,6 +114,8 @@ public class SalaryCalculationService {
     private final EmpExitDetailRepository exitDetailRepository;
     private final EmpBenefitDetailRepository benefitDetailRepository;
     private final MasterSalaryCalculationSettingRepository calcSettingRepository;
+    private final MasterRateMultiplierRepository rateMultiplierRepository;
+
     private final com.jeevantech.payroll.repository.master.MasterCommonLookupRepository lookupRepository;
     private final BenefitNormsResolver benefitNormsResolver;
     private final com.jeevantech.payroll.repository.tams.EmpAttendMonthlySummaryRepository monthlySummaryRepository;
@@ -152,6 +156,7 @@ public class SalaryCalculationService {
          * {@code master_salary_calculation_settings} row exists.</p>
          */
         public Map<Integer, String> salaryTypeLookup = new HashMap<>();
+        public Map<Integer, BigDecimal> holidayMultiplierByCategoryId = new HashMap<>();
         public Map<String, EmpMaster>                   employeeByEmpNo         = new HashMap<>();
 
         /** PF norms in force for the pay month, by effective date. */
@@ -307,6 +312,18 @@ public class SalaryCalculationService {
                 }
             }
         }
+        
+        for (MasterRateMultiplier m : rateMultiplierRepository.findBySalaryCategoryAndStatus("Holiday", 1)) {
+            if (m.getMasterSalaryCategory() != null && m.getMultiplier() != null) {
+                try {
+                    String clean = m.getMultiplier().replaceAll("[^0-9.]", "");
+                    ctx.holidayMultiplierByCategoryId.put(m.getMasterSalaryCategory().getId(), new BigDecimal(clean));
+                } catch (NumberFormatException e) {
+                    log.warn("Invalid Holiday multiplier: {}", m.getMultiplier());
+                }
+            }
+        }
+        
         return ctx;
     }
 
@@ -507,6 +524,10 @@ public class SalaryCalculationService {
                 .calculationType(calculationType)
                 .components(components)
                 .days(days)
+                .holidayMultiplier(
+                        assignment.getSalaryCategory() != null && ctx.holidayMultiplierByCategoryId.containsKey(assignment.getSalaryCategory().getId())
+                                ? ctx.holidayMultiplierByCategoryId.get(assignment.getSalaryCategory().getId())
+                                : BigDecimal.valueOf(2))
                 .pfEligible(Boolean.TRUE.equals(benefit.getIsPf()))
                 .esiEligible(Boolean.TRUE.equals(benefit.getIsEsi()))
                 .incentiveTotal(incentiveTotal)
@@ -931,3 +952,4 @@ public class SalaryCalculationService {
         public UnresolvedAnomalyException(String message) { super(message); }
     }
 }
+
