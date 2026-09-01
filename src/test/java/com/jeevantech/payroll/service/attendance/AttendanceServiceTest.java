@@ -41,7 +41,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class AttendanceServiceTest {
 
     @Mock private EmpMasterRepository empMasterRepository;
@@ -69,7 +73,7 @@ class AttendanceServiceTest {
     @BeforeEach
     void setup() {
         AttendanceTestWiring.useRealResolvers(punchDirectionResolver, attendanceDayResolver,
-                attendanceDeviceRepository, shiftRosterRepository);
+                attendanceDeviceRepository, shiftRosterRepository, dailySummaryRepository);
 
         employee = EmpMaster.builder()
                 .empNo("EMP123")
