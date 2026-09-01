@@ -3,6 +3,8 @@ package com.jeevantech.payroll.service.attendance;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.master.MasterShift;
 import com.jeevantech.payroll.entity.tams.EmpShiftRoster;
+import com.jeevantech.payroll.repository.master.MasterShiftRepository;
+import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 import com.jeevantech.payroll.repository.tams.EmpShiftRosterRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -20,8 +22,6 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 
-import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -34,6 +34,7 @@ class AttendanceDayResolverTest {
 
     @Mock private EmpShiftRosterRepository rosterRepository;
     @Mock private EmpAttendDailySummaryRepository dailySummaryRepository;
+    @Mock private MasterShiftRepository shiftRepository;
 
     private AttendanceDayResolver resolver;
 
@@ -67,9 +68,10 @@ class AttendanceDayResolverTest {
 
     @BeforeEach
     void setUp() {
-        resolver = new AttendanceDayResolver(rosterRepository, dailySummaryRepository);
+        resolver = new AttendanceDayResolver(rosterRepository, dailySummaryRepository, shiftRepository);
         when(rosterRepository.findCurrentRosterByEmployee(anyString(), any())).thenReturn(Optional.empty());
         when(dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(anyString(), any())).thenReturn(Optional.empty());
+        when(shiftRepository.findByIsActiveTrue()).thenReturn(List.of(NIGHT, MORNING, GENERAL));
     }
 
     private void rosterOn(LocalDate date, MasterShift shift) {
@@ -267,6 +269,31 @@ class AttendanceDayResolverTest {
             
             LocalDate resolvedDay = resolver.resolve(EMP, outPunch, "OUT");
             
+            assertThat(resolvedDay).isEqualTo(MON);
+        }
+
+        @Test
+        @DisplayName("an un-rostered employee arriving early for morning shift (05:30 AM) is claimed by today's shift window")
+        void unrosteredMorningArrivalClaimsToday() {
+            // Employee has NO roster and NO existing daily summary yet on Tuesday.
+            // Arrives at 05:35 AM for the 06:00 AM Morning Shift.
+            // Because 05:35 AM is inside the active Morning Shift window (04:00 - 16:00),
+            // it must resolve to Tuesday (today), NOT fall back to Monday's 06:00 boundary!
+            LocalDateTime inPunch = TUE.atTime(5, 35);
+            LocalDate resolvedDay = resolver.resolve(EMP, inPunch, "IN");
+
+            assertThat(resolvedDay).isEqualTo(TUE);
+        }
+
+        @Test
+        @DisplayName("an un-rostered employee leaving night shift at 05:35 AM is claimed by yesterday's shift window")
+        void unrosteredNightDepartureClaimsYesterday() {
+            // Employee punches OUT at 05:35 AM on Tuesday morning.
+            // Monday's active Night shift (22:00-06:00) window covers 20:00 Mon to 08:00 Tue.
+            // Because direction is OUT, it closes Monday's night shift.
+            LocalDateTime outPunch = TUE.atTime(5, 35);
+            LocalDate resolvedDay = resolver.resolve(EMP, outPunch, "OUT");
+
             assertThat(resolvedDay).isEqualTo(MON);
         }
     }
