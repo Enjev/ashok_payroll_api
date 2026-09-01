@@ -45,7 +45,8 @@ public class DailyRateProration implements ProrationStrategy {
     }
 
     @Override
-    public BigDecimal factor(AttendanceDays days, CalculationType calculationType) {
-        return days.paidWeight(SalaryType.DAILY);
+    public BigDecimal factor(AttendanceDays days, CalculationType calculationType, BigDecimal holidayMultiplier) {
+        return days.paidWeight(SalaryType.DAILY, holidayMultiplier);
     }
 }
+

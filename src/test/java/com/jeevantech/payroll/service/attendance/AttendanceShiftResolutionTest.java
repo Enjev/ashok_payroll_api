@@ -85,7 +85,7 @@ class AttendanceShiftResolutionTest {
     @BeforeEach
     void setUp() {
         AttendanceTestWiring.useRealResolvers(punchDirectionResolver, attendanceDayResolver,
-                attendanceDeviceRepository, shiftRosterRepository);
+                attendanceDeviceRepository, shiftRosterRepository, dailySummaryRepository);
         // The mill's real configuration, including the early-in windows that make the matching
         // windows overlap between 08:00 and 10:00.
         shift1   = shift(1, "ds", "Shift-1",   LocalTime.of(6, 0),  LocalTime.of(14, 0), LocalTime.of(6, 5),  480, 45);

@@ -38,7 +38,7 @@ public interface ProrationStrategy {
      * correct and intended — clamping it to 1.0 would silently destroy the double-wage
      * entitlement.</p>
      */
-    BigDecimal factor(AttendanceDays days, CalculationType calculationType);
+    BigDecimal factor(AttendanceDays days, CalculationType calculationType, BigDecimal holidayMultiplier);
 
     /**
      * Prorate each component individually at full precision.
@@ -47,10 +47,8 @@ public interface ProrationStrategy {
      * total emerge: the golden STAFF example needs BASIC at 6548.387096… and DA at 5612.903225…
      * summing to exactly 18,709.677419…, and a rounded-then-summed version drifts.</p>
      */
-    default List<EarnedComponent> proratedComponents(List<PayComponent> components,
-                                                     AttendanceDays days,
-                                                     CalculationType calculationType) {
-        BigDecimal f = factor(days, calculationType);
+    default List<EarnedComponent> proratedComponents(List<PayComponent> components, AttendanceDays days, CalculationType calculationType, BigDecimal holidayMultiplier) {
+        BigDecimal f = factor(days, calculationType, holidayMultiplier);
         return components.stream()
                 .map(c -> new EarnedComponent(c, c.contractedAmount().multiply(f)))
                 .toList();
@@ -67,3 +65,4 @@ public interface ProrationStrategy {
         };
     }
 }
+
