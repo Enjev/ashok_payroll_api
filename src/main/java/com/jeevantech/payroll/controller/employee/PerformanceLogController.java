@@ -1,0 +1,96 @@
+package com.jeevantech.payroll.controller.employee;
+
+import com.jeevantech.payroll.dto.employee.PerformanceLogDTO;
+import com.jeevantech.payroll.dto.response.ApiResponse;
+import com.jeevantech.payroll.entity.auth.AuthUser;
+import com.jeevantech.payroll.repository.auth.AuthUserRepository;
+import com.jeevantech.payroll.service.employee.PerformanceLogService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+import java.security.Principal;
+
+@Slf4j
+@RestController
+@RequestMapping("/api/v1/performance-logs")
+@RequiredArgsConstructor
+@Tag(name = "Employee Performance Log", description = "Endpoints for managers to log performance merits/demerits")
+public class PerformanceLogController {
+
+    private final PerformanceLogService performanceLogService;
+    private final AuthUserRepository authUserRepository;
+
+    private String getManagerEmpNo(Principal principal) {
+        AuthUser user = authUserRepository.findByUsername(principal.getName())
+                .orElseThrow(() -> new RuntimeException("User not found"));
+        return user.getEmployee().getEmpNo();
+    }
+
+    @PostMapping
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:CREATE', 'EMPLOYEE:UPDATE')")
+    @Operation(summary = "Create a performance log", description = "Create a new merit or demerit log for a subordinate")
+    public ResponseEntity<ApiResponse<PerformanceLogDTO>> createLog(
+            @RequestBody PerformanceLogDTO dto, 
+            Principal principal) {
+        String managerEmpNo = getManagerEmpNo(principal);
+        PerformanceLogDTO created = performanceLogService.createLog(dto, managerEmpNo);
+        return ResponseEntity.ok(ApiResponse.success(created));
+    }
+
+    @GetMapping
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_OWN')")
+    @Operation(summary = "Get performance logs", description = "Get performance logs created by the current manager or all logs if admin")
+    public ResponseEntity<ApiResponse<Page<PerformanceLogDTO>>> getLogs(
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            org.springframework.security.core.Authentication authentication) {
+        
+        boolean isViewAll = authentication.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("EMPLOYEE:VIEW_ALL"));
+                
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Page<PerformanceLogDTO> logs;
+        
+        if (isViewAll) {
+            logs = performanceLogService.getAllLogs(search, pageable);
+        } else {
+            String managerEmpNo = getManagerEmpNo(authentication);
+            logs = performanceLogService.getLogsForManager(managerEmpNo, search, pageable);
+        }
+        
+        return ResponseEntity.ok(ApiResponse.success(logs));
+    }
+
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:UPDATE')")
+    @Operation(summary = "Update a performance log")
+    public ResponseEntity<ApiResponse<PerformanceLogDTO>> updateLog(
+            @PathVariable Long id,
+            @RequestBody PerformanceLogDTO dto, 
+            Principal principal) {
+        String managerEmpNo = getManagerEmpNo(principal);
+        PerformanceLogDTO updated = performanceLogService.updateLog(id, dto, managerEmpNo);
+        return ResponseEntity.ok(ApiResponse.success(updated));
+    }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:DELETE')")
+    @Operation(summary = "Delete a performance log")
+    public ResponseEntity<ApiResponse<Void>> deleteLog(
+            @PathVariable Long id, 
+            Principal principal) {
+        String managerEmpNo = getManagerEmpNo(principal);
+        performanceLogService.deleteLog(id, managerEmpNo);
+        return ResponseEntity.ok(ApiResponse.success(null));
+    }
+}

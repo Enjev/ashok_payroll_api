@@ -56,6 +56,7 @@ public class FileUploadController {
             // file so the personal-file report can splice them in rather than regenerate them.
             case "epfForm2" -> "benefit-docs/epf-form2";
             case "esicPehchan" -> "benefit-docs/esic-pehchan";
+            case "performance" -> "performance-proofs";
             default -> "documents";
         };
 
