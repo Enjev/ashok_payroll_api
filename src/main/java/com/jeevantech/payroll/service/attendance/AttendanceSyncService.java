@@ -13,6 +13,7 @@ import com.jeevantech.payroll.repository.master.MasterBranchRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendRawPunchRepository;
+import com.jeevantech.payroll.repository.tams.EmpAttendUnregisteredPunchRepository;
 import com.jeevantech.payroll.repository.tams.EsslSyncRunLogRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,6 +30,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import com.jeevantech.payroll.entity.tams.EmpAttendRawPunch;
+import com.jeevantech.payroll.entity.tams.EmpAttendUnregisteredPunch;
 
 /**
  * Processes batches of raw punch events arriving from the eSSL Sync Agent.
@@ -54,6 +56,8 @@ public class AttendanceSyncService {
     private final EsslSyncRunLogRepository syncRunLogRepository;
     private final MasterBranchRepository branchRepository;
     private final AttendanceService attendanceService;
+    private final UnregisteredPunchService unregisteredPunchService;
+    private final EmpAttendUnregisteredPunchRepository unregisteredPunchRepository;
 
     // -------------------------------------------------------------------------
     // Sync batch processing
@@ -124,6 +128,17 @@ public class AttendanceSyncService {
                 .map(p -> p.getEmployee().getEmpNo() + "|" + p.getDeviceId() + "|" + p.getPunchTime().toString())
                 .collect(Collectors.toSet());
 
+        List<String> unregisteredCodes = empCodes.stream().filter(c -> !empMap.containsKey(c)).toList();
+        Set<String> existingStagedKeys = new java.util.HashSet<>();
+        if (!unregisteredCodes.isEmpty()) {
+            List<EmpAttendUnregisteredPunch> existingStaged = unregisteredPunchRepository.findByEmployeeCodeInAndPunchTimeBetween(unregisteredCodes, minTime, maxTime);
+            existingStagedKeys = existingStaged.stream()
+                    .map(p -> p.getEmployeeCode() + "|" + p.getDeviceSerial() + "|" + p.getPunchTime().toString())
+                    .collect(Collectors.toSet());
+        }
+
+        List<EmpAttendUnregisteredPunch> stagedToSave = new ArrayList<>();
+
         // 3. Process Punches In Memory
         for (EsslSyncRequest.EsslPunch punch : punches) {
             String punchUid = punch.getEmployeeCode() + "|" + punch.getDeviceSerial() + "|" + punch.getPunchTime().toString();
@@ -131,8 +146,31 @@ public class AttendanceSyncService {
                 // Resolve Employee
                 EmpMaster employee = empMap.get(punch.getEmployeeCode());
                 if (employee == null) {
-                    // Employee missing = ERROR, not duplicate! This forces HR to add them and agent to retry.
-                    throw new IllegalStateException("Employee '" + punch.getEmployeeCode() + "' not found in payroll system. Import them to record punches.");
+                    if (existingStagedKeys.contains(punchUid)) {
+                        log.debug("SYNC: Staged punch duplicate skipped — code={}, device={}, time={}", punch.getEmployeeCode(), punch.getDeviceSerial(), punch.getPunchTime());
+                        successfulPunchIds.add(punchUid);
+                        continue;
+                    }
+                    String rawDirection = ("OUT".equalsIgnoreCase(punch.getPunchType()) || "1".equals(punch.getPunchType())) ? "OUT" : "IN";
+                    EmpAttendUnregisteredPunch staged = EmpAttendUnregisteredPunch.builder()
+                            .employeeCode(punch.getEmployeeCode())
+                            .deviceSerial(punch.getDeviceSerial())
+                            .deviceId("eSSL-" + punch.getDeviceSerial())
+                            .punchTime(punch.getPunchTime())
+                            .punchDirection(rawDirection)
+                            .punchType(punch.getPunchType())
+                            .punchSource("ESSL_UNREGISTERED")
+                            .status("PENDING")
+                            .build();
+                    stagedToSave.add(staged);
+                    existingStagedKeys.add(punchUid);
+
+                    accepted++;
+                    successfulPunchIds.add(punchUid);
+                    if (latestPunchTime == null || punch.getPunchTime().isAfter(latestPunchTime)) {
+                        latestPunchTime = punch.getPunchTime();
+                    }
+                    continue;
                 }
 
                 // Duplicate Check
@@ -242,6 +280,10 @@ public class AttendanceSyncService {
                         .reason(e.getMessage())
                         .build());
             }
+        }
+
+        if (!stagedToSave.isEmpty()) {
+            unregisteredPunchService.stageBatch(stagedToSave);
         }
 
         int total = punches.size();

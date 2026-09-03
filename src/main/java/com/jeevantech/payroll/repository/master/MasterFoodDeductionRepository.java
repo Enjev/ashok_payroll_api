@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
+
 @Repository
 public interface MasterFoodDeductionRepository extends JpaRepository<MasterFoodDeduction, Integer> {
 
@@ -26,4 +28,11 @@ public interface MasterFoodDeductionRepository extends JpaRepository<MasterFoodD
            "LOWER(r.variable.variableName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
            "LOWER(r.salaryCategory.categoryName) LIKE LOWER(CONCAT('%', :searchTerm, '%')))")
     Page<MasterFoodDeduction> searchByTerm(@Param("searchTerm") String searchTerm, @Param("categoryId") Integer categoryId, Pageable pageable);
+
+    /**
+     * Bulk-fetch all active food deductions with salaryCategory JOIN FETCH to avoid N+1.
+     * Used by the payroll engine during buildContext().
+     */
+    @Query("SELECT f FROM MasterFoodDeduction f LEFT JOIN FETCH f.salaryCategory WHERE f.status = 1")
+    List<MasterFoodDeduction> findAllActive();
 }

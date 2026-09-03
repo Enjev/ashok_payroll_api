@@ -115,7 +115,8 @@ public class SalaryCalculationService {
     private final EmpBenefitDetailRepository benefitDetailRepository;
     private final MasterSalaryCalculationSettingRepository calcSettingRepository;
     private final MasterRateMultiplierRepository rateMultiplierRepository;
-
+    private final com.jeevantech.payroll.repository.master.MasterFoodDeductionRepository foodDeductionRepository;
+    private final com.jeevantech.payroll.repository.master.MasterAttendanceRewardRepository attendanceRewardRepository;
     private final com.jeevantech.payroll.repository.master.MasterCommonLookupRepository lookupRepository;
     private final BenefitNormsResolver benefitNormsResolver;
     private final com.jeevantech.payroll.repository.tams.EmpAttendMonthlySummaryRepository monthlySummaryRepository;
@@ -148,6 +149,8 @@ public class SalaryCalculationService {
         public Map<String, EmpBenefitDetail>            benefitDetailByEmp      = new HashMap<>();
         /** Salary type and denominator policy, by salary category id. */
         public Map<Integer, MasterSalaryCalculationSetting> calcSettingByCategory = new HashMap<>();
+        public Map<Integer, List<com.jeevantech.payroll.entity.master.MasterFoodDeduction>> foodDeductionsByCategoryId = new HashMap<>();
+        public Map<Integer, List<com.jeevantech.payroll.entity.master.MasterAttendanceReward>> attendanceRewardsByCategoryId = new HashMap<>();
         /**
          * {@code master_common_lookup} ids to labels for {@code SALARY_TYPE} — e.g. 26 -> "Daily".
          *
@@ -323,6 +326,17 @@ public class SalaryCalculationService {
                 }
             }
         }
+
+        // 8c. Food Deductions & Attendance Rewards — bulk-fetched with JOIN FETCH (no N+1)
+        foodDeductionRepository.findAllActive().stream()
+                .filter(f -> f.getSalaryCategory() != null)
+                .forEach(f -> ctx.foodDeductionsByCategoryId
+                        .computeIfAbsent(f.getSalaryCategory().getId(), k -> new ArrayList<>()).add(f));
+
+        attendanceRewardRepository.findByStatus(1).stream()
+                .filter(r -> r.getSalaryCategory() != null)
+                .forEach(r -> ctx.attendanceRewardsByCategoryId
+                        .computeIfAbsent(r.getSalaryCategory().getId(), k -> new ArrayList<>()).add(r));
         
         return ctx;
     }
@@ -517,6 +531,26 @@ public class SalaryCalculationService {
             return null;
         }
 
+        // ── STEP 9a: Food Deduction & Attendance Reward ──────────────────────
+        BigDecimal foodDeduction = BigDecimal.ZERO;
+        BigDecimal attendanceReward = BigDecimal.ZERO;
+        if (assignment.getSalaryCategory() != null) {
+            Integer catId = assignment.getSalaryCategory().getId();
+            for (com.jeevantech.payroll.entity.master.MasterFoodDeduction fd : ctx.foodDeductionsByCategoryId.getOrDefault(catId, List.of())) {
+                BigDecimal deductDays = days.worked().add(days.holidayWorked());
+                if (fd.getDeductOnLeave() != null && fd.getDeductOnLeave() == 1) deductDays = deductDays.add(days.paidLeave());
+                if (fd.getDeductOnAbsent() != null && fd.getDeductOnAbsent() == 1) deductDays = deductDays.add(days.absent());
+                foodDeduction = foodDeduction.add(fd.getDeductionAmountPerDay().multiply(deductDays));
+            }
+            
+            BigDecimal totalLeaves = days.paidLeave().add(days.absent());
+            for (com.jeevantech.payroll.entity.master.MasterAttendanceReward r : ctx.attendanceRewardsByCategoryId.getOrDefault(catId, List.of())) {
+                if (totalLeaves.compareTo(r.getMinLeaves()) >= 0 && totalLeaves.compareTo(r.getMaxLeaves()) <= 0) {
+                    attendanceReward = attendanceReward.add(r.getRewardAmount());
+                }
+            }
+        }
+
         // ── Delegate the entire calculation to the pure engine ───────────────
         SalaryComputationResult result = SalaryFormula.compute(SalaryComputationInput.builder()
                 .empNo(empNo)
@@ -531,6 +565,8 @@ public class SalaryCalculationService {
                 .pfEligible(Boolean.TRUE.equals(benefit.getIsPf()))
                 .esiEligible(Boolean.TRUE.equals(benefit.getIsEsi()))
                 .incentiveTotal(incentiveTotal)
+                .foodDeduction(foodDeduction)
+                .attendanceReward(attendanceReward)
                 .incentiveEsiApplicable(true)   // confirmed: ESI applies to the monthly incentive
                 .otherDeductionTotal(otherDeductionTotal)
                 .pfNorms(ctx.pfNorms)

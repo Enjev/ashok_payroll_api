@@ -110,9 +110,13 @@ public final class SalaryFormula {
         // ── STEPS 9–11 — other lines, net (rounded ONCE), reporting figures ──
         final BigDecimal incentiveTotal      = nz(in.getIncentiveTotal());
         final BigDecimal otherDeductionTotal = nz(in.getOtherDeductionTotal());
+        final BigDecimal foodDeduction       = nz(in.getFoodDeduction());
+        final BigDecimal attendanceReward    = nz(in.getAttendanceReward());
 
-        final BigDecimal totalEarnings   = grossEarned.add(incentiveTotal);
-        final BigDecimal totalDeductions = pfEmployee.add(esiEmployee).add(otherDeductionTotal);
+        // TODO: Wire MasterTravelDeduction based on distance
+
+        final BigDecimal totalEarnings   = grossEarned.add(incentiveTotal).add(attendanceReward);
+        final BigDecimal totalDeductions = pfEmployee.add(esiEmployee).add(otherDeductionTotal).add(foodDeduction);
 
         // Everything is summed at full precision first, then rounded exactly once. PF and ESI are
         // already whole rupees at their own line because those figures go on the statutory challan.
@@ -154,6 +158,8 @@ public final class SalaryFormula {
                 .esiEmployer(esiEmployer)
                 .incentiveTotal(incentiveTotal)
                 .otherDeductionTotal(otherDeductionTotal)
+                .foodDeduction(foodDeduction)
+                .attendanceReward(attendanceReward)
                 .totalEarnings(totalEarnings)
                 .totalDeductions(totalDeductions)
                 .netPay(netPay)
