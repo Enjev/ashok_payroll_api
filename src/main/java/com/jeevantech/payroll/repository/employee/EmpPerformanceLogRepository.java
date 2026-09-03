@@ -7,8 +7,11 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import org.springframework.stereotype.Repository;
+
 import java.time.LocalDate;
 
+@Repository
 public interface EmpPerformanceLogRepository extends JpaRepository<EmpPerformanceLog, Long> {
 
     @Query(value = "SELECT p FROM EmpPerformanceLog p " +
@@ -78,5 +81,16 @@ public interface EmpPerformanceLogRepository extends JpaRepository<EmpPerformanc
             @Param("departmentId") Integer departmentId,
             @Param("designationId") Integer designationId,
             @Param("categoryId") Integer categoryId,
+            Pageable pageable);
+
+    @Query(value = "SELECT p FROM EmpPerformanceLog p " +
+           "LEFT JOIN FETCH p.employee e " +
+           "LEFT JOIN e.jobDetail j " +
+           "WHERE e.empNo = :empNo",
+           countQuery = "SELECT count(p) FROM EmpPerformanceLog p " +
+           "JOIN p.employee e " +
+           "WHERE e.empNo = :empNo")
+    Page<EmpPerformanceLog> findByEmployeeEmpNo(
+            @Param("empNo") String empNo, 
             Pageable pageable);
 }

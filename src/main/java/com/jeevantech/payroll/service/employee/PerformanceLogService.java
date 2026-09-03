@@ -116,6 +116,12 @@ public class PerformanceLogService {
         performanceLogRepository.delete(logEntity);
     }
 
+    @Transactional(readOnly = true)
+    public Page<PerformanceLogDTO> getLogsByEmployee(String empNo, Pageable pageable) {
+        return performanceLogRepository.findByEmployeeEmpNo(empNo, pageable)
+                .map(this::mapToDTO);
+    }
+
     private PerformanceLogDTO mapToDTO(EmpPerformanceLog entity) {
         String empName = entity.getEmployee().getEmpName();
         if (empName == null || empName.isBlank()) {

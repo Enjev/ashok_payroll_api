@@ -83,6 +83,18 @@ public class PerformanceLogController {
         return ResponseEntity.ok(ApiResponse.success(logs));
     }
 
+    @GetMapping("/employee/{empNo}")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_OWN')")
+    @Operation(summary = "Get performance logs for a specific employee")
+    public ResponseEntity<ApiResponse<Page<PerformanceLogDTO>>> getLogsByEmployee(
+            @PathVariable String empNo,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "logDate", "createdAt"));
+        Page<PerformanceLogDTO> logs = performanceLogService.getLogsByEmployee(empNo, pageable);
+        return ResponseEntity.ok(ApiResponse.success(logs));
+    }
+
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyAuthority('EMPLOYEE:UPDATE')")
     @Operation(summary = "Update a performance log")
