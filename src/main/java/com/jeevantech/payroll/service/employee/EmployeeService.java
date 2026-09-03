@@ -245,18 +245,20 @@ public class EmployeeService {
     public Page<EmployeeSummaryResponse> searchEmployees(String searchTerm, Integer departmentId,
             Integer designationId, Integer branchId, Integer divisionId, Integer categoryId, String gender,
             String status, Integer countryId, Integer stateId, Integer districtId, Integer accommodationId,
-            Integer shiftId, Boolean unassignedSalaryOnly, Boolean assignedSalaryOnly, Boolean unassignedGradeOnly, Pageable pageable) {
+            Integer shiftId, Boolean unassignedSalaryOnly, Boolean assignedSalaryOnly, Boolean unassignedGradeOnly,
+            Integer unassignedTravelDeductionRuleId, Pageable pageable) {
         // Trim and normalize search term
         String normalizedSearchTerm = (searchTerm != null && !searchTerm.trim().isEmpty())
                 ? searchTerm.trim()
                 : null;
 
-        log.info("Searching employees with term: {}, dept: {}, desg: {}, branch: {}, div: {}, cat: {}, gender: {}, status: {}, country: {}, state: {}, district: {}, accommodation: {}, shift: {}", 
-                normalizedSearchTerm, departmentId, designationId, branchId, divisionId, categoryId, gender, status, countryId, stateId, districtId, accommodationId, shiftId);
+        log.info("Searching employees with term: {}, dept: {}, desg: {}, branch: {}, div: {}, cat: {}, gender: {}, status: {}, country: {}, state: {}, district: {}, accommodation: {}, shift: {}, unassignedTD: {}", 
+                normalizedSearchTerm, departmentId, designationId, branchId, divisionId, categoryId, gender, status, countryId, stateId, districtId, accommodationId, shiftId, unassignedTravelDeductionRuleId);
 
         Page<EmpMaster> employees = empMasterRepository.searchEmployees(normalizedSearchTerm, departmentId,
                 designationId, branchId, divisionId, categoryId, gender, status,
-                countryId, stateId, districtId, accommodationId, shiftId, unassignedSalaryOnly, assignedSalaryOnly, unassignedGradeOnly, pageable);
+                countryId, stateId, districtId, accommodationId, shiftId, unassignedSalaryOnly, assignedSalaryOnly, unassignedGradeOnly,
+                unassignedTravelDeductionRuleId, pageable);
 
         if (employees.isEmpty()) {
             return employees.map(emp -> buildEmployeeSummary(emp, null));

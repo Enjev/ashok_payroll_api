@@ -159,7 +159,8 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) "
                         +
                         "AND (:assignedSalaryOnly IS NULL OR :assignedSalaryOnly = false OR EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status = 'ACTIVE' AND sa.effectiveTo IS NULL)) " +
-                        "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status IN ('ACTIVE', 'PENDING_APPROVAL'))) ")
+                        "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status IN ('ACTIVE', 'PENDING_APPROVAL'))) " +
+                        "AND (:unassignedTravelDeductionRuleId IS NULL OR e.empNo NOT IN (SELECT tda.employee.empNo FROM EmpTravelDeductionAssignment tda WHERE tda.travelDeduction.id = :unassignedTravelDeductionRuleId AND tda.status = 'ACTIVE')) ")
         Page<EmpMaster> searchEmployees(
                         @Param("searchTerm") String searchTerm,
                         @Param("departmentId") Integer departmentId,
@@ -177,6 +178,7 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         @Param("unassignedSalaryOnly") Boolean unassignedSalaryOnly,
                         @Param("assignedSalaryOnly") Boolean assignedSalaryOnly,
                         @Param("unassignedGradeOnly") Boolean unassignedGradeOnly,
+                        @Param("unassignedTravelDeductionRuleId") Integer unassignedTravelDeductionRuleId,
                         Pageable pageable);
 
         @Query("SELECT new com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse(" +

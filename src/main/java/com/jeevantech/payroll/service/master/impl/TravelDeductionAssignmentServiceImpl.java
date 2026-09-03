@@ -91,9 +91,13 @@ public class TravelDeductionAssignmentServiceImpl implements TravelDeductionAssi
             String status,
             Pageable pageable) {
 
+        String searchPattern = StringUtils.hasText(searchTerm)
+                ? "%" + searchTerm.trim().toLowerCase() + "%"
+                : null;
+
         Page<EmpTravelDeductionAssignment> page = assignmentRepository.searchAssignments(
                 travelDeductionId,
-                StringUtils.hasText(searchTerm) ? searchTerm.trim() : null,
+                searchPattern,
                 departmentId,
                 branchId,
                 StringUtils.hasText(status) ? status.trim() : null,

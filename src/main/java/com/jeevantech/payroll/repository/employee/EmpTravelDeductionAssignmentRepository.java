@@ -22,13 +22,13 @@ public interface EmpTravelDeductionAssignmentRepository extends JpaRepository<Em
            "LEFT JOIN FETCH j.designation " +
            "LEFT JOIN FETCH j.accommodation " +
            "WHERE a.travelDeduction.id = :travelDeductionId " +
-           "AND (:searchTerm IS NULL OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR LOWER(e.empNo) LIKE LOWER(CONCAT('%', :searchTerm, '%'))) " +
+           "AND (:searchPattern IS NULL OR LOWER(e.empName) LIKE :searchPattern OR LOWER(e.empNo) LIKE :searchPattern) " +
            "AND (:departmentId IS NULL OR j.department.lookupId = :departmentId) " +
            "AND (:branchId IS NULL OR j.branch.branchId = :branchId) " +
            "AND (:status IS NULL OR a.status = :status)")
     Page<EmpTravelDeductionAssignment> searchAssignments(
             @Param("travelDeductionId") Integer travelDeductionId,
-            @Param("searchTerm") String searchTerm,
+            @Param("searchPattern") String searchPattern,
             @Param("departmentId") Integer departmentId,
             @Param("branchId") Integer branchId,
             @Param("status") String status,
