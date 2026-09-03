@@ -1,7 +1,10 @@
 package com.jeevantech.payroll.controller.master;
 
 import com.jeevantech.payroll.dto.master.TravelDeductionDTO;
+import com.jeevantech.payroll.dto.request.employee.TravelDeductionAssignmentRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
+import com.jeevantech.payroll.dto.response.employee.TravelDeductionAssignmentResponse;
+import com.jeevantech.payroll.service.master.TravelDeductionAssignmentService;
 import com.jeevantech.payroll.service.master.TravelDeductionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -17,15 +20,17 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/master/travel-deduction")
 @RequiredArgsConstructor
-@Tag(name = "Travel Deduction Master", description = "APIs for managing Travel Deduction Rules")
+@Tag(name = "Travel Deduction Master", description = "APIs for managing Travel Deduction Rules and Employee Assignments")
 public class TravelDeductionController {
 
     private final TravelDeductionService service;
+    private final TravelDeductionAssignmentService assignmentService;
 
     @PostMapping
     @Operation(summary = "Create Travel Deduction")
@@ -88,5 +93,64 @@ public class TravelDeductionController {
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable(name = "id") Integer id) {
         service.deleteTravelDeduction(id);
         return ResponseEntity.ok(ApiResponse.success("Travel deduction deleted successfully", null));
+    }
+
+    // ================= Employee Assignment Endpoints =================
+
+    @PostMapping("/{id}/assignments")
+    @Operation(summary = "Assign Multiple Employees to Travel Deduction")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_SETTINGS:CREATE', 'PAYROLL_SETTINGS:UPDATE')")
+    public ResponseEntity<ApiResponse<List<TravelDeductionAssignmentResponse>>> assignEmployees(
+            @PathVariable(name = "id") Integer id,
+            @Valid @RequestBody TravelDeductionAssignmentRequest request) {
+        List<TravelDeductionAssignmentResponse> responses = assignmentService.assignEmployees(id, request);
+        return ResponseEntity.ok(ApiResponse.success("Employees assigned to travel deduction successfully", responses));
+    }
+
+    @GetMapping("/{id}/assignments")
+    @Operation(summary = "Get Assigned Employees for Travel Deduction")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getAssignments(
+            @PathVariable(name = "id") Integer id,
+            @RequestParam(name = "searchTerm", required = false) String searchTerm,
+            @RequestParam(name = "departmentId", required = false) Integer departmentId,
+            @RequestParam(name = "branchId", required = false) Integer branchId,
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "10") int size,
+            @RequestParam(name = "sortBy", defaultValue = "id") String sortBy,
+            @RequestParam(name = "sortDir", defaultValue = "desc") String sortDir) {
+
+        Sort sort = sortDir.equalsIgnoreCase("desc") ? Sort.by(sortBy).descending() : Sort.by(sortBy).ascending();
+        Pageable pageable = PageRequest.of(page, Math.min(size, 200), sort);
+        Page<TravelDeductionAssignmentResponse> assignments = assignmentService.getAssignments(
+                id, searchTerm, departmentId, branchId, status, pageable);
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("content", assignments.getContent());
+        response.put("totalElements", assignments.getTotalElements());
+        response.put("totalPages", assignments.getTotalPages());
+        response.put("currentPage", assignments.getNumber());
+        response.put("pageSize", assignments.getSize());
+
+        return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    @DeleteMapping("/{id}/assignments/{assignmentId}")
+    @Operation(summary = "Remove Employee Assignment from Travel Deduction")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:DELETE')")
+    public ResponseEntity<ApiResponse<Void>> removeAssignment(
+            @PathVariable(name = "id") Integer id,
+            @PathVariable(name = "assignmentId") Long assignmentId) {
+        assignmentService.removeAssignment(id, assignmentId);
+        return ResponseEntity.ok(ApiResponse.success("Employee removed from travel deduction successfully", null));
+    }
+
+    @GetMapping("/{id}/assigned-emp-nos")
+    @Operation(summary = "Get List of Assigned Employee Numbers")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
+    public ResponseEntity<ApiResponse<List<String>>> getAssignedEmpNos(@PathVariable(name = "id") Integer id) {
+        List<String> empNos = assignmentService.getAssignedEmpNos(id);
+        return ResponseEntity.ok(ApiResponse.success(empNos));
     }
 }
