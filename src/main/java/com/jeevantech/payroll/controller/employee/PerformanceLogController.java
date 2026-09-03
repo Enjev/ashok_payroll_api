@@ -13,11 +13,13 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
+import java.time.LocalDate;
 
 @Slf4j
 @RestController
@@ -32,7 +34,10 @@ public class PerformanceLogController {
     private String getManagerEmpNo(Principal principal) {
         AuthUser user = authUserRepository.findByUsername(principal.getName())
                 .orElseThrow(() -> new RuntimeException("User not found"));
-        return user.getEmployee().getEmpNo();
+        if (user.getEmployee() != null) {
+            return user.getEmployee().getEmpNo();
+        }
+        return principal.getName();
     }
 
     @PostMapping
@@ -51,21 +56,28 @@ public class PerformanceLogController {
     @Operation(summary = "Get performance logs", description = "Get performance logs created by the current manager or all logs if admin")
     public ResponseEntity<ApiResponse<Page<PerformanceLogDTO>>> getLogs(
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer divisionId,
+            @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer categoryId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             org.springframework.security.core.Authentication authentication) {
         
         boolean isViewAll = authentication.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("EMPLOYEE:VIEW_ALL"));
+                .anyMatch(a -> a.getAuthority().equals("EMPLOYEE:VIEW_ALL") || a.getAuthority().equals("ROLE_ADMIN"));
                 
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
         Page<PerformanceLogDTO> logs;
         
         if (isViewAll) {
-            logs = performanceLogService.getAllLogs(search, pageable);
+            logs = performanceLogService.getAllLogs(search, startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, pageable);
         } else {
             String managerEmpNo = getManagerEmpNo(authentication);
-            logs = performanceLogService.getLogsForManager(managerEmpNo, search, pageable);
+            logs = performanceLogService.getLogsForManager(managerEmpNo, search, startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, pageable);
         }
         
         return ResponseEntity.ok(ApiResponse.success(logs));
@@ -77,9 +89,11 @@ public class PerformanceLogController {
     public ResponseEntity<ApiResponse<PerformanceLogDTO>> updateLog(
             @PathVariable Long id,
             @RequestBody PerformanceLogDTO dto, 
-            Principal principal) {
-        String managerEmpNo = getManagerEmpNo(principal);
-        PerformanceLogDTO updated = performanceLogService.updateLog(id, dto, managerEmpNo);
+            org.springframework.security.core.Authentication authentication) {
+        boolean isAdmin = authentication.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("EMPLOYEE:VIEW_ALL") || a.getAuthority().equals("ROLE_ADMIN"));
+        String managerEmpNo = getManagerEmpNo(authentication);
+        PerformanceLogDTO updated = performanceLogService.updateLog(id, dto, managerEmpNo, isAdmin);
         return ResponseEntity.ok(ApiResponse.success(updated));
     }
 
@@ -88,9 +102,11 @@ public class PerformanceLogController {
     @Operation(summary = "Delete a performance log")
     public ResponseEntity<ApiResponse<Void>> deleteLog(
             @PathVariable Long id, 
-            Principal principal) {
-        String managerEmpNo = getManagerEmpNo(principal);
-        performanceLogService.deleteLog(id, managerEmpNo);
+            org.springframework.security.core.Authentication authentication) {
+        boolean isAdmin = authentication.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("EMPLOYEE:VIEW_ALL") || a.getAuthority().equals("ROLE_ADMIN"));
+        String managerEmpNo = getManagerEmpNo(authentication);
+        performanceLogService.deleteLog(id, managerEmpNo, isAdmin);
         return ResponseEntity.ok(ApiResponse.success(null));
     }
 }
