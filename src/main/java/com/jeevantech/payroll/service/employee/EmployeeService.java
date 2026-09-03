@@ -24,6 +24,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import com.jeevantech.payroll.security.SessionVersionCacheService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import com.jeevantech.payroll.service.attendance.UnregisteredPunchService;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Limit;
@@ -83,6 +85,8 @@ public class EmployeeService {
 
     private final PasswordEncoder passwordEncoder;
     private final SessionVersionCacheService sessionVersionCacheService;
+    @Lazy
+    private final UnregisteredPunchService unregisteredPunchService;
 
     /**
      * Create or update a complete employee record.
@@ -187,6 +191,17 @@ public class EmployeeService {
         }
 
         log.info("Employee saved successfully: {}", employee.getEmpNo());
+
+        // Auto-reconcile any pending staged punches for this employee
+        try {
+            int reconciled = unregisteredPunchService.reconcilePunchesForEmployee(employee.getEmpNo(), "SYSTEM_AUTO_RECONCILE");
+            if (reconciled > 0) {
+                log.info("Auto-reconciled {} pending punches for employee {}", reconciled, employee.getEmpNo());
+            }
+        } catch (Exception e) {
+            log.error("Failed to auto-reconcile staged punches for employee {}: {}", employee.getEmpNo(), e.getMessage());
+        }
+
         return buildEmployeeResponse(employee);
     }
 
