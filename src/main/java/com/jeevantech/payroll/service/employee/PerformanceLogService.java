@@ -6,12 +6,15 @@ import com.jeevantech.payroll.entity.employee.EmpPerformanceLog;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.employee.EmpPerformanceLogRepository;
+import com.jeevantech.payroll.service.storage.FileStorageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
 
 @Slf4j
 @Service
@@ -20,6 +23,7 @@ public class PerformanceLogService {
 
     private final EmpPerformanceLogRepository performanceLogRepository;
     private final EmpMasterRepository empMasterRepository;
+    private final FileStorageService fileStorageService;
 
     @Transactional
     public PerformanceLogDTO createLog(PerformanceLogDTO dto, String managerEmpNo) {
@@ -42,23 +46,44 @@ public class PerformanceLogService {
         return mapToDTO(savedLog);
     }
 
-    public Page<PerformanceLogDTO> getLogsForManager(String managerEmpNo, String search, Pageable pageable) {
-        Page<EmpPerformanceLog> logsPage = performanceLogRepository.findByManagerEmpNoAndSearch(managerEmpNo, search, pageable);
+    public Page<PerformanceLogDTO> getLogsForManager(
+            String managerEmpNo, 
+            String search, 
+            LocalDate startDate, 
+            LocalDate endDate, 
+            Integer branchId, 
+            Integer divisionId, 
+            Integer departmentId,
+            Integer designationId,
+            Integer categoryId,
+            Pageable pageable) {
+        Page<EmpPerformanceLog> logsPage = performanceLogRepository.findByManagerEmpNoAndFilters(
+                managerEmpNo, search, startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, pageable);
         return logsPage.map(this::mapToDTO);
     }
 
-    public Page<PerformanceLogDTO> getAllLogs(String search, Pageable pageable) {
-        Page<EmpPerformanceLog> logsPage = performanceLogRepository.findAllWithSearch(search, pageable);
+    public Page<PerformanceLogDTO> getAllLogs(
+            String search, 
+            LocalDate startDate, 
+            LocalDate endDate, 
+            Integer branchId, 
+            Integer divisionId, 
+            Integer departmentId,
+            Integer designationId,
+            Integer categoryId,
+            Pageable pageable) {
+        Page<EmpPerformanceLog> logsPage = performanceLogRepository.findAllWithFilters(
+                search, startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, pageable);
         return logsPage.map(this::mapToDTO);
     }
 
     @Transactional
-    public PerformanceLogDTO updateLog(Long id, PerformanceLogDTO dto, String managerEmpNo) {
+    public PerformanceLogDTO updateLog(Long id, PerformanceLogDTO dto, String managerEmpNo, boolean isAdmin) {
         EmpPerformanceLog logEntity = performanceLogRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Performance Log not found with id: " + id));
 
-        // Ensure that the log belongs to the logged-in manager (or optionally allow HR/Admin bypass)
-        if (!logEntity.getManagerEmpNo().equals(managerEmpNo)) {
+        // Ensure that the log belongs to the logged-in manager (or allow HR/Admin bypass)
+        if (!isAdmin && logEntity.getManagerEmpNo() != null && !logEntity.getManagerEmpNo().equals(managerEmpNo)) {
             throw new IllegalArgumentException("You are not authorized to update this performance log");
         }
 
@@ -73,20 +98,18 @@ public class PerformanceLogService {
         logEntity.setTitle(dto.getTitle());
         logEntity.setDescription(dto.getDescription());
         logEntity.setLogDate(dto.getLogDate());
-        if (dto.getImageUrl() != null) {
-            logEntity.setImageUrl(dto.getImageUrl());
-        }
+        logEntity.setImageUrl(dto.getImageUrl());
 
         EmpPerformanceLog savedLog = performanceLogRepository.save(logEntity);
         return mapToDTO(savedLog);
     }
 
     @Transactional
-    public void deleteLog(Long id, String managerEmpNo) {
+    public void deleteLog(Long id, String managerEmpNo, boolean isAdmin) {
         EmpPerformanceLog logEntity = performanceLogRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Performance Log not found with id: " + id));
 
-        if (!logEntity.getManagerEmpNo().equals(managerEmpNo)) {
+        if (!isAdmin && logEntity.getManagerEmpNo() != null && !logEntity.getManagerEmpNo().equals(managerEmpNo)) {
             throw new IllegalArgumentException("You are not authorized to delete this performance log");
         }
 
@@ -94,16 +117,20 @@ public class PerformanceLogService {
     }
 
     private PerformanceLogDTO mapToDTO(EmpPerformanceLog entity) {
+        String empName = entity.getEmployee().getEmpName();
+        if (empName == null || empName.isBlank()) {
+            empName = entity.getEmployee().getFirstName() + (entity.getEmployee().getLastName() != null ? " " + entity.getEmployee().getLastName() : "");
+        }
         return PerformanceLogDTO.builder()
                 .id(entity.getId())
                 .empNo(entity.getEmployee().getEmpNo())
-                .empName(entity.getEmployee().getFirstName() + (entity.getEmployee().getLastName() != null ? " " + entity.getEmployee().getLastName() : ""))
+                .empName(empName)
                 .managerEmpNo(entity.getManagerEmpNo())
                 .logType(entity.getLogType())
                 .title(entity.getTitle())
                 .description(entity.getDescription())
                 .logDate(entity.getLogDate())
-                .imageUrl(entity.getImageUrl())
+                .imageUrl(fileStorageService.toPresignedUrl(entity.getImageUrl()))
                 .createdAt(entity.getCreatedAt())
                 .updatedAt(entity.getUpdatedAt())
                 .build();
