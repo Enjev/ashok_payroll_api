@@ -93,6 +93,12 @@ public class SalaryComputationInput {
     @Builder.Default
     private final BigDecimal otherDeductionTotal = BigDecimal.ZERO;
 
+    @Builder.Default
+    private final BigDecimal foodDeduction = BigDecimal.ZERO;
+
+    @Builder.Default
+    private final BigDecimal attendanceReward = BigDecimal.ZERO;
+
     /** PF norms in force for the pay month, selected by {@code effective_from}. */
     private final BenefitNormsSnapshot pfNorms;
 
