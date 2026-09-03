@@ -299,4 +299,11 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                 @Param("departmentId") Integer departmentId,
                 @Param("branchId") Integer branchId);
 
+        @EntityGraph(attributePaths = {
+                "jobDetail",
+                "jobDetail.category",
+                "jobDetail.salaryCategory"
+        })
+        @Query("SELECT e FROM EmpMaster e WHERE e.status = 'ACTIVE' OR e.status IS NULL")
+        List<EmpMaster> findAllActiveForEarnedLeave();
 }
