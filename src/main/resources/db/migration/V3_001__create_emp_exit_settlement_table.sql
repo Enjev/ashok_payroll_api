@@ -1,4 +1,4 @@
-CREATE TABLE emp_exit_settlement (
+CREATE TABLE IF NOT EXISTS emp_exit_settlement (
     id BIGSERIAL PRIMARY KEY,
     emp_no VARCHAR(10) NOT NULL REFERENCES emp_master(emp_no),
     exit_id INTEGER NOT NULL REFERENCES emp_exit_detail(id),
@@ -27,5 +27,5 @@ CREATE TABLE emp_exit_settlement (
     CONSTRAINT uq_emp_exit_settlement UNIQUE (emp_no, exit_id)
 );
 
-CREATE INDEX idx_emp_exit_settlement_emp_no ON emp_exit_settlement(emp_no);
-CREATE INDEX idx_emp_exit_settlement_status ON emp_exit_settlement(status);
+CREATE INDEX IF NOT EXISTS idx_emp_exit_settlement_emp_no ON emp_exit_settlement(emp_no);
+CREATE INDEX IF NOT EXISTS idx_emp_exit_settlement_status ON emp_exit_settlement(status);

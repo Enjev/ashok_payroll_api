@@ -29,5 +29,10 @@ public interface MasterAttendanceRewardRepository extends JpaRepository<MasterAt
            "LOWER(r.variable.variableName) LIKE LOWER(CONCAT('%', :searchTerm, '%')))")
     Page<MasterAttendanceReward> searchByTerm(@Param("searchTerm") String searchTerm, @Param("categoryId") Integer categoryId, Pageable pageable);
 
-    List<MasterAttendanceReward> findByStatus(Integer status);
+    /**
+     * Bulk-fetch all active attendance rewards with salaryCategory JOIN FETCH to avoid N+1.
+     * Used by the payroll engine during buildContext().
+     */
+    @Query("SELECT r FROM MasterAttendanceReward r LEFT JOIN FETCH r.salaryCategory WHERE r.status = :status")
+    List<MasterAttendanceReward> findByStatus(@Param("status") Integer status);
 }
