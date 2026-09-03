@@ -126,11 +126,17 @@ public class SalaryAbstractResponse {
         private BigDecimal pfAdmin;
 
         /**
-         * What the group truly costs the company: gross pay plus every employer-side contribution.
+         * What the group truly costs the company: {@code gross + pfEmployer + esiEmployer}.
          *
-         * <p>Deliberately NOT {@code netPaid + something}. Employee PF and ESI are part of the
-         * employee's own gross — the company already paid them, it just routed them to EPFO/ESIC
-         * instead of the bank account. Adding them again on top of gross would double-count.</p>
+         * <p>Employee PF and ESI are NOT added — they are part of the employee's own gross. The
+         * company already paid them; it just routed them to EPFO/ESIC instead of the bank account.
+         *
+         * <p><b>{@link #pfEdli} and {@link #pfAdmin} are NOT added either, and adding them is a
+         * bug.</b> {@link #pfEmployer} comes from {@code emp_payslip.pf_employer}, which stores the
+         * engine's {@code pfEmployerCost} — already {@code total12 + EDLI + admin} (13.00% with the
+         * reference percentages), not the bare 12%. EDLI and admin are exposed separately as a
+         * BREAKDOWN of that figure. An earlier version added them on top and overstated employee
+         * 10063's August 2026 cost by exactly twice the EDLI-plus-admin amount.</p>
          */
         private BigDecimal costToCompany;
     }

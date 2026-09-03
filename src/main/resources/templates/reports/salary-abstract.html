@@ -126,8 +126,9 @@
 </table>
 
 <div class="foot">
-  Cost to Company = Gross Salary + employer PF + employer ESI + EDLI + PF admin charges.
-  Employee PF and ESI are already contained within Gross Salary and are not added again.
+  Cost to Company = Gross Salary + Employer PF + Employer ESI. The Employer PF column already
+  includes EDLI and PF admin charges, so the EDLI and PF Admin columns are a breakdown of it and are
+  NOT added again. Employee PF and ESI are already contained within Gross Salary.
   Figures are summed from published payslip snapshots for
   <span th:text="${a.payMonthLabel}">August-2026</span>.
 </div>

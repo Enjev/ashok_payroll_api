@@ -208,10 +208,20 @@ class AttendanceRegisterServiceTest {
         List<AttendanceRegisterResponse.DayCell> anomalies = e.getCells().stream()
                 .filter(c -> "AN".equals(c.getCode()))
                 .toList();
-        assertEquals(2, anomalies.size(),
-                "ADMIN001 has two known ANOMALY days in August 2026");
-        assertEquals(0, new BigDecimal("2").compareTo(e.getAnomalyDays()),
-                "anomaly days must be counted in their own bucket");
+
+        // Asserted as "at least one", NOT an exact count.
+        //
+        // This originally asserted exactly 2, which was the number of anomaly days ADMIN001 had on
+        // staging the day the test was written. Attendance reprocessing by other work later moved it
+        // to 4 and the test went red without anything being broken. Pinning a mutable count from a
+        // SHARED database makes the test a tripwire for other people's data, not a check on this
+        // code. What this test actually needs to prove is that an anomaly is surfaced rather than
+        // swallowed, and the assertions below do that independently of how many there are.
+        assertFalse(anomalies.isEmpty(),
+                "ADMIN001 is expected to have at least one ANOMALY day in August 2026 "
+                + "(an IN punch with no OUT). If this fails, check the fixture employee's data.");
+        assertEquals(0, new BigDecimal(anomalies.size()).compareTo(e.getAnomalyDays()),
+                "every AN cell must be counted in the anomaly bucket, and nothing else");
 
         // Must be explained, and must NOT be mistaken for an ordinary absence.
         assertTrue(r.getLegend().containsKey("AN"), "AN must appear in the legend");
