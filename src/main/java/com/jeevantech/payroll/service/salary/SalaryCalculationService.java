@@ -770,6 +770,7 @@ public class SalaryCalculationService {
                 .pfEpf(r.getPfEpf())
                 .pfEdli(r.getPfEdli())
                 .pfAdmin(r.getPfAdmin())
+                .unrecoveredRecovery(RoundingPolicy.money(r.getCarriedForwardRecovery()))
                 .salaryType(r.getSalaryType() != null ? r.getSalaryType().name() : null)
                 .calculationType(r.getCalculationType() != null ? r.getCalculationType().name() : null)
                 .pfNormsEffectiveFrom(ctx.pfNorms != null ? ctx.pfNorms.effectiveFrom() : null)
@@ -787,6 +788,19 @@ public class SalaryCalculationService {
         }
         if (r.getEsiEmployee().signum() > 0) {
             entry.getLines().add(line(entry, "ESI", r.getEsiEmployee(), "DEDUCTION"));
+        }
+        // Itemise the engine-derived lines. Without these the employee sees a reduced net with no
+        // explanation on the payslip, which the Payment of Wages Act does not permit for a
+        // deduction. Amounts are the APPLIED figures, so a capped recovery shows what was
+        // actually taken.
+        if (r.getAttendanceReward() != null && r.getAttendanceReward().signum() > 0) {
+            entry.getLines().add(line(entry, "Attendance Reward", r.getAttendanceReward(), "EARNING"));
+        }
+        if (r.getFoodDeduction() != null && r.getFoodDeduction().signum() > 0) {
+            entry.getLines().add(line(entry, "Food Deduction", r.getFoodDeduction(), "DEDUCTION"));
+        }
+        if (r.getTravelDeduction() != null && r.getTravelDeduction().signum() > 0) {
+            entry.getLines().add(line(entry, "Travel Deduction", r.getTravelDeduction(), "DEDUCTION"));
         }
         for (EmpAllowanceDeduction e : adHoc) {
             entry.getLines().add(line(entry, e.getVariableName(), nz(e.getAmount()), e.getVariableType()));

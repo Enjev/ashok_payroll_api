@@ -13,6 +13,7 @@ import com.jeevantech.payroll.repository.employee.EmpJobDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.service.employee.HelperService;
 import com.jeevantech.payroll.service.storage.FileStorageService;
+import com.jeevantech.payroll.service.storage.FileValidationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -35,6 +36,7 @@ public class HelperServiceImpl implements HelperService {
     private final EmpJobDetailRepository empJobDetailRepository;
     private final EmpContactDetailRepository empContactDetailRepository;
     private final FileStorageService fileStorageService;
+    private final FileValidationService fileValidationService;
 
     @Override
     @Transactional(readOnly = true)
@@ -161,38 +163,7 @@ public class HelperServiceImpl implements HelperService {
 
     @Override
     public Map<String, String> uploadCertificateFile(MultipartFile file) {
-        if (file.isEmpty()) {
-            throw new IllegalArgumentException("File cannot be empty");
-        }
-
-        String originalFilename = file.getOriginalFilename();
-        if (originalFilename == null || !originalFilename.contains(".")) {
-            throw new IllegalArgumentException("Invalid file name.");
-        }
-        
-        String extension = originalFilename.substring(originalFilename.lastIndexOf(".")).toLowerCase();
-        if (!List.of(".jpg", ".jpeg", ".png", ".pdf").contains(extension)) {
-            throw new IllegalArgumentException("Invalid file extension. Only JPEG, PNG, and PDF are allowed.");
-        }
-
-        // Validate magic bytes to prevent spoofing
-        try (java.io.InputStream is = file.getInputStream()) {
-            byte[] header = new byte[4];
-            if (is.read(header) < 4) {
-                throw new IllegalArgumentException("File is too small to be valid.");
-            }
-            
-            boolean isJpeg = header[0] == (byte) 0xFF && header[1] == (byte) 0xD8 && header[2] == (byte) 0xFF;
-            boolean isPng = header[0] == (byte) 0x89 && header[1] == (byte) 0x50 && header[2] == (byte) 0x4E && header[3] == (byte) 0x47;
-            boolean isPdf = header[0] == (byte) 0x25 && header[1] == (byte) 0x50 && header[2] == (byte) 0x44 && header[3] == (byte) 0x46; // "%PDF"
-
-            if (!isJpeg && !isPng && !isPdf) {
-                throw new IllegalArgumentException("Invalid file content. Real format does not match allowed types.");
-            }
-        } catch (java.io.IOException e) {
-            log.error("Failed to read file for validation", e);
-            throw new RuntimeException("Could not validate file format", e);
-        }
+        fileValidationService.validate(file, FileValidationService.Profile.DOCUMENT);
 
         String objectKey = fileStorageService.uploadFile(file, "certificates");
         String presignedUrl = fileStorageService.toPresignedUrl(objectKey);

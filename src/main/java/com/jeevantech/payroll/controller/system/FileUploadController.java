@@ -2,6 +2,7 @@ package com.jeevantech.payroll.controller.system;
 
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.service.storage.FileStorageService;
+import com.jeevantech.payroll.service.storage.FileValidationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -23,6 +24,7 @@ import java.util.Map;
 public class FileUploadController {
 
     private final FileStorageService fileStorageService;
+    private final FileValidationService fileValidationService;
 
     @PostMapping("/upload")
     @PreAuthorize("hasAnyAuthority('EMPLOYEE:CREATE', 'EMPLOYEE:UPDATE')")
@@ -35,23 +37,7 @@ public class FileUploadController {
             return ResponseEntity.badRequest().body(ApiResponse.error("File is empty"));
         }
 
-        String contentType = file.getContentType();
-        if (contentType == null || (!contentType.equals("image/jpeg") && 
-            !contentType.equals("image/jpg") && 
-            !contentType.equals("image/png") && 
-            !contentType.equals("image/webp") && 
-            !contentType.equals("application/pdf"))) {
-            return ResponseEntity.badRequest().body(ApiResponse.error("Invalid file type. Only JPEG, PNG, WEBP, and PDF are allowed."));
-        }
-
-        String originalName = file.getOriginalFilename();
-        if (originalName == null || (!originalName.toLowerCase().endsWith(".jpg") && 
-            !originalName.toLowerCase().endsWith(".jpeg") && 
-            !originalName.toLowerCase().endsWith(".png") && 
-            !originalName.toLowerCase().endsWith(".webp") && 
-            !originalName.toLowerCase().endsWith(".pdf"))) {
-            return ResponseEntity.badRequest().body(ApiResponse.error("Invalid file extension."));
-        }
+        fileValidationService.validate(file, FileValidationService.Profile.IMAGE_OR_PDF);
 
         String folder;
         switch (type) {

@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.service.attendance;
 
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import com.jeevantech.payroll.dto.request.tams.PunchRequest;
 import com.jeevantech.payroll.dto.response.tams.AttendanceSummaryResponse;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
@@ -27,6 +28,10 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 
+// Manual investigation harness, not a unit test: needs a populated database. Gated on the
+// same variable as the other database-backed tests so a plain `mvn test` stays green.
+@EnabledIfEnvironmentVariable(named = "SPRING_DATASOURCE_PASSWORD", matches = ".+",
+        disabledReason = "needs a populated database; set SPRING_DATASOURCE_* to run")
 @SpringBootTest
 @ActiveProfiles("dev")
 public class ComprehensiveAttendanceTest {
