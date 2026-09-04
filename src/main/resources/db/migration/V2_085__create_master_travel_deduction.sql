@@ -1,4 +1,4 @@
-﻿CREATE TABLE IF NOT EXISTS master_travel_deduction (
+CREATE TABLE IF NOT EXISTS master_travel_deduction (
     id SERIAL PRIMARY KEY,
     salary_category_id INTEGER,
     variable_type INTEGER DEFAULT 2,

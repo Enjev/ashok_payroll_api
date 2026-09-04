@@ -2,10 +2,7 @@ package com.jeevantech.payroll.entity.employee;
 
 import com.jeevantech.payroll.entity.BaseAuditEntity;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -13,7 +10,10 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "emp_exit_settlement")
-@Data
+@Getter
+@Setter
+@ToString(exclude = {"employee", "exitDetail"})
+@EqualsAndHashCode(onlyExplicitlyIncluded = true, callSuper = false)
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
@@ -21,6 +21,7 @@ public class EmpExitSettlement extends BaseAuditEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @EqualsAndHashCode.Include
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -68,14 +69,23 @@ public class EmpExitSettlement extends BaseAuditEntity {
     @Column(name = "status", length = 20)
     private String status; // DRAFT, PENDING_APPROVAL, APPROVED, REJECTED, PAID
 
-    @Column(name = "approved_by", length = 10)
+    @Column(name = "approved_by", length = 100)
     private String approvedBy;
 
     @Column(name = "approved_at")
     private LocalDateTime approvedAt;
 
+    @Column(name = "notice_period_required_days")
+    private Integer noticePeriodRequiredDays;
+
+    @Column(name = "notice_period_served_days")
+    private Integer noticePeriodServedDays;
+
     @Column(name = "remarks", columnDefinition = "TEXT")
     private String remarks;
+
+    @Version
+    private Long version;
 
     @PrePersist
     public void prePersist() {

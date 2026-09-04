@@ -101,6 +101,10 @@ public class SalaryComputationResult {
     private final BigDecimal totalDeductions;
     /** The evaluated food deduction (already included in totalDeductions) */
     private final BigDecimal foodDeduction;
+    /** The evaluated travel deduction (already included in totalDeductions) */
+    private final BigDecimal travelDeduction;
+    /** Any recovery amount (food + travel + other) that could not be deducted this month due to zero/low net pay */
+    private final BigDecimal carriedForwardRecovery;
     /** The evaluated attendance reward (already included in totalEarnings) */
     private final BigDecimal attendanceReward;
     /** Net pay, {@code ROUND_HALF_UP} to whole rupees, rounded exactly once at the end. */

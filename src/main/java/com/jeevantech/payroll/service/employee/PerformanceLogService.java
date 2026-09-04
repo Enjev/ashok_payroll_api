@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,6 +47,7 @@ public class PerformanceLogService {
         return mapToDTO(savedLog);
     }
 
+    @Transactional(readOnly = true)
     public Page<PerformanceLogDTO> getLogsForManager(
             String managerEmpNo, 
             String search, 
@@ -62,6 +64,7 @@ public class PerformanceLogService {
         return logsPage.map(this::mapToDTO);
     }
 
+    @Transactional(readOnly = true)
     public Page<PerformanceLogDTO> getAllLogs(
             String search, 
             LocalDate startDate, 
@@ -84,7 +87,7 @@ public class PerformanceLogService {
 
         // Ensure that the log belongs to the logged-in manager (or allow HR/Admin bypass)
         if (!isAdmin && logEntity.getManagerEmpNo() != null && !logEntity.getManagerEmpNo().equals(managerEmpNo)) {
-            throw new IllegalArgumentException("You are not authorized to update this performance log");
+            throw new AccessDeniedException("You are not authorized to update this performance log");
         }
 
         // If employee changes (rare but possible)
@@ -110,7 +113,7 @@ public class PerformanceLogService {
                 .orElseThrow(() -> new ResourceNotFoundException("Performance Log not found with id: " + id));
 
         if (!isAdmin && logEntity.getManagerEmpNo() != null && !logEntity.getManagerEmpNo().equals(managerEmpNo)) {
-            throw new IllegalArgumentException("You are not authorized to delete this performance log");
+            throw new AccessDeniedException("You are not authorized to delete this performance log");
         }
 
         performanceLogRepository.delete(logEntity);

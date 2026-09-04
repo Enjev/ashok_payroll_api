@@ -35,4 +35,6 @@ public interface MasterFoodDeductionRepository extends JpaRepository<MasterFoodD
      */
     @Query("SELECT f FROM MasterFoodDeduction f LEFT JOIN FETCH f.salaryCategory WHERE f.status = 1")
     List<MasterFoodDeduction> findAllActive();
+
+    List<MasterFoodDeduction> findBySalaryCategoryIdAndStatus(Integer salaryCategoryId, Integer status);
 }

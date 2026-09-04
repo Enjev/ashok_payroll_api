@@ -38,4 +38,11 @@ public class SettlementPreviewResponse {
     
     // Breakdown Notes
     private String calculationNotes;
+
+    // Existing Settlement Status & Metadata (if already saved)
+    private Long settlementId;
+    private String status;
+    private Integer noticePeriodRequiredDays;
+    private Integer noticePeriodServedDays;
+    private String remarks;
 }

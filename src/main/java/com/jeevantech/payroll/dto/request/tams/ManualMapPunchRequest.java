@@ -12,6 +12,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class ManualMapPunchRequest {
 
+    private String sourceCode;
+
     @NotBlank(message = "Target employee number is required")
     private String targetEmpNo;
 

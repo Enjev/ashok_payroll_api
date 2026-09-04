@@ -53,17 +53,22 @@ public class FileUploadController {
             return ResponseEntity.badRequest().body(ApiResponse.error("Invalid file extension."));
         }
 
-        String folder = switch (type) {
-            case "employee" -> "employee-photos";
-            case "idProof" -> "id-proofs";
-            case "resignation" -> "resignations";
+        String folder;
+        switch (type) {
+            case "employee" -> folder = "employee-photos";
+            case "idProof" -> folder = "id-proofs";
+            case "bank" -> folder = "bank-proofs";
+            case "resignation" -> folder = "resignations";
             // Statutory benefit filings issued by the government portals (PDF), kept on
             // file so the personal-file report can splice them in rather than regenerate them.
-            case "epfForm2" -> "benefit-docs/epf-form2";
-            case "esicPehchan" -> "benefit-docs/esic-pehchan";
-            case "performance" -> "performance-proofs";
-            default -> "documents";
-        };
+            case "epfForm2" -> folder = "benefit-docs/epf-form2";
+            case "esicPehchan" -> folder = "benefit-docs/esic-pehchan";
+            case "performance" -> folder = "performance-proofs";
+            case "documents" -> folder = "documents";
+            default -> {
+                return ResponseEntity.badRequest().body(ApiResponse.error("Unsupported upload type: " + type));
+            }
+        }
 
         String objectKey = fileStorageService.uploadFile(file, folder);
         log.info("File uploaded type={}, size={}, key={}", type, file.getSize(), objectKey);

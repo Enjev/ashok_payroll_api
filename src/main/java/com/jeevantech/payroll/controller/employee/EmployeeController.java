@@ -312,8 +312,26 @@ public class EmployeeController {
                 : Sort.by(sortBy).ascending();
 
         Pageable pageable = PageRequest.of(page, size, sort);
-        Page<EmployeeSummaryResponse> employees =
-                employeeService.searchEmployees(searchTerm, departmentId, designationId, branchId, divisionId, categoryId, gender, status, countryId, stateId, districtId, accommodationId, shiftId, unassignedSalaryOnly, assignedSalaryOnly, unassignedGradeOnly, unassignedTravelDeductionRuleId, pageable);
+        EmployeeSearchCriteria criteria = EmployeeSearchCriteria.builder()
+                .searchTerm(searchTerm)
+                .departmentId(departmentId)
+                .designationId(designationId)
+                .branchId(branchId)
+                .divisionId(divisionId)
+                .categoryId(categoryId)
+                .gender(gender)
+                .status(status)
+                .countryId(countryId)
+                .stateId(stateId)
+                .districtId(districtId)
+                .accommodationId(accommodationId)
+                .shiftId(shiftId)
+                .unassignedSalaryOnly(unassignedSalaryOnly)
+                .assignedSalaryOnly(assignedSalaryOnly)
+                .unassignedGradeOnly(unassignedGradeOnly)
+                .unassignedTravelDeductionRuleId(unassignedTravelDeductionRuleId)
+                .build();
+        Page<EmployeeSummaryResponse> employees = employeeService.searchEmployees(criteria, pageable);
 
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(employees)));
     }

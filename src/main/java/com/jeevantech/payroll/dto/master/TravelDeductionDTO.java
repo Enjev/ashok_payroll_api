@@ -28,7 +28,7 @@ public class TravelDeductionDTO {
     private Integer accommodationProvided;
 
     @NotNull(message = "Deduction amount per day is required")
-    @DecimalMin(value = "0", message = "Deduction amount cannot be negative")
+    @DecimalMin(value = "0", inclusive = false, message = "Deduction amount must be greater than zero")
     private BigDecimal deductionAmountPerDay;
 
     private BigDecimal kmRangeFrom;
