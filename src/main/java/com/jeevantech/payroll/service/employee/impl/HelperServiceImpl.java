@@ -59,8 +59,28 @@ public class HelperServiceImpl implements HelperService {
                 branchId
         );
 
+        // H-10: Batch fetch contacts in a single query to eliminate N+1 queries
+        List<String> minorEmpNos = minors.stream().map(EmpMaster::getEmpNo).toList();
+        Map<String, EmpContactDetail> contactMap = new HashMap<>();
+        if (!minorEmpNos.isEmpty()) {
+            try {
+                List<EmpContactDetail> contacts = empContactDetailRepository.findByEmployee_EmpNoIn(minorEmpNos);
+                for (EmpContactDetail cd : contacts) {
+                    if (cd.getEmployee() != null) {
+                        String empNo = cd.getEmployee().getEmpNo();
+                        EmpContactDetail existing = contactMap.get(empNo);
+                        if (existing == null || (!Boolean.TRUE.equals(existing.getIsPrimary()) && Boolean.TRUE.equals(cd.getIsPrimary()))) {
+                            contactMap.put(empNo, cd);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Failed to batch fetch contact details for helpers: {}", e.getMessage());
+            }
+        }
+
         List<HelperSummaryResponse> responseList = minors.stream()
-                .map(this::mapToSummaryResponse)
+                .map(emp -> mapToSummaryResponse(emp, contactMap.get(emp.getEmpNo())))
                 .collect(Collectors.toList());
 
         // Filter by certificate status if specified
@@ -80,7 +100,11 @@ public class HelperServiceImpl implements HelperService {
         EmpMaster emp = empMasterRepository.findByIdWithAllDetails(empNo)
                 .orElseThrow(() -> new EmployeeNotFoundException("Employee not found with empNo: " + empNo));
 
-        return mapToSummaryResponse(emp);
+        EmpContactDetail contact = empContactDetailRepository
+                .findFirstByEmployee_EmpNoOrderByIsPrimaryDesc(empNo)
+                .orElse(null);
+
+        return mapToSummaryResponse(emp, contact);
     }
 
     @Override
@@ -183,7 +207,7 @@ public class HelperServiceImpl implements HelperService {
         return result;
     }
 
-    private HelperSummaryResponse mapToSummaryResponse(EmpMaster emp) {
+    private HelperSummaryResponse mapToSummaryResponse(EmpMaster emp, EmpContactDetail contact) {
         LocalDate today = LocalDate.now();
         Integer age = null;
         if (emp.getDob() != null) {
@@ -226,7 +250,9 @@ public class HelperServiceImpl implements HelperService {
             }
 
             certNumber = job.getCertificateNumber();
-            certUploadUrl = fileStorageService.toPresignedUrl(job.getCertificateUploadUrl());
+            if (StringUtils.hasText(job.getCertificateUploadUrl())) {
+                certUploadUrl = fileStorageService.toPresignedUrl(job.getCertificateUploadUrl());
+            }
             certDate = job.getCertificateDate();
             certValidityDays = job.getCertificateValidityDays();
             certExpiryDate = job.getCertificateExpiryDate();
@@ -237,16 +263,8 @@ public class HelperServiceImpl implements HelperService {
             }
         }
 
-        // Fetch primary mobile/email if available
-        String mobile = null;
-        String email = null;
-        try {
-            Optional<EmpContactDetail> contactOpt = empContactDetailRepository.findFirstByEmployee_EmpNoOrderByIsPrimaryDesc(emp.getEmpNo());
-            if (contactOpt.isPresent()) {
-                mobile = contactOpt.get().getMobileNo();
-                email = contactOpt.get().getEmailId();
-            }
-        } catch (Exception ignored) {}
+        String mobile = contact != null ? contact.getMobileNo() : null;
+        String email = contact != null ? contact.getEmailId() : null;
 
         return HelperSummaryResponse.builder()
                 .empNo(emp.getEmpNo())
@@ -257,7 +275,7 @@ public class HelperServiceImpl implements HelperService {
                 .age(age)
                 .department(deptName != null ? deptName : "-")
                 .departmentId(deptId)
-                .accommodation(accomName != null ? accomName : "Company Hostel")
+                .accommodation(accomName != null ? accomName : "-")
                 .accommodationId(accomId)
                 .branchName(branchName != null ? branchName : "-")
                 .branchId(branchId)

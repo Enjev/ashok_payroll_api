@@ -1,26 +1,26 @@
 package com.jeevantech.payroll.entity.employee;
 
+import com.jeevantech.payroll.entity.BaseAuditEntity;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-import org.hibernate.annotations.CreationTimestamp;
-import org.hibernate.annotations.UpdateTimestamp;
+import lombok.*;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "emp_performance_logs")
-@Data
+@Getter
+@Setter
+@ToString(exclude = {"employee"})
+@EqualsAndHashCode(onlyExplicitlyIncluded = true, callSuper = false)
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class EmpPerformanceLog {
+public class EmpPerformanceLog extends BaseAuditEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @EqualsAndHashCode.Include
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -45,11 +45,12 @@ public class EmpPerformanceLog {
     @Column(name = "image_url", length = 500)
     private String imageUrl;
 
-    @CreationTimestamp
-    @Column(name = "created_at", updatable = false)
-    private LocalDateTime createdAt;
+    public LocalDateTime getCreatedAt() {
+        return getCreatedDateTime();
+    }
 
-    @UpdateTimestamp
-    @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
+    public LocalDateTime getUpdatedAt() {
+        return getUpdatedDateTime();
+    }
 }
+

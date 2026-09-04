@@ -6,6 +6,7 @@ import com.jeevantech.payroll.dto.response.tams.ReconcileResultResponse;
 import com.jeevantech.payroll.dto.response.tams.UnregisteredEmployeeSummaryResponse;
 import com.jeevantech.payroll.dto.response.tams.UnregisteredPunchResponse;
 import com.jeevantech.payroll.service.attendance.UnregisteredPunchService;
+import com.jeevantech.payroll.exception.ValidationException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -82,13 +83,18 @@ public class UnregisteredPunchController {
     @PreAuthorize("hasAnyAuthority('ATTENDANCE:CREATE', 'ATTENDANCE:UPDATE', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')")
     @Operation(summary = "Map code to employee", description = "Maps all pending punches of a machine code to a target employee")
     public ResponseEntity<ApiResponse<ReconcileResultResponse>> mapCodeToEmployee(
-            @RequestParam String sourceCode,
+            @RequestParam(required = false) String sourceCode,
             @Valid @RequestBody ManualMapPunchRequest request) {
+        String effectiveSourceCode = (request.getSourceCode() != null && !request.getSourceCode().isBlank())
+                ? request.getSourceCode().trim() : (sourceCode != null ? sourceCode.trim() : null);
+        if (effectiveSourceCode == null || effectiveSourceCode.isBlank()) {
+            throw new ValidationException("Source code is required either in request body or query parameter");
+        }
         String currentUser = getCurrentUser();
         int reconciled = unregisteredPunchService.manualMapPunchesByCode(
-                sourceCode, request.getTargetEmpNo(), currentUser, request.getNotes());
+                effectiveSourceCode, request.getTargetEmpNo(), currentUser, request.getNotes());
         return ResponseEntity.ok(ApiResponse.success(
-                "Successfully mapped " + reconciled + " punches from code '" + sourceCode + "' to employee '" + request.getTargetEmpNo() + "'",
+                "Successfully mapped " + reconciled + " punches from code '" + effectiveSourceCode + "' to employee '" + request.getTargetEmpNo() + "'",
                 new ReconcileResultResponse(reconciled)));
     }
 

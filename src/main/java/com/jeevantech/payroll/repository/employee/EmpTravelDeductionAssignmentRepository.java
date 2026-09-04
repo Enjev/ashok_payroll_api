@@ -36,6 +36,8 @@ public interface EmpTravelDeductionAssignmentRepository extends JpaRepository<Em
 
     Optional<EmpTravelDeductionAssignment> findByTravelDeduction_IdAndEmployee_EmpNo(Integer travelDeductionId, String empNo);
 
+    List<EmpTravelDeductionAssignment> findByTravelDeduction_IdAndEmployee_EmpNoIn(Integer travelDeductionId, List<String> empNos);
+
     @Query("SELECT a.employee.empNo FROM EmpTravelDeductionAssignment a WHERE a.travelDeduction.id = :travelDeductionId")
     List<String> findAssignedEmpNos(@Param("travelDeductionId") Integer travelDeductionId);
 

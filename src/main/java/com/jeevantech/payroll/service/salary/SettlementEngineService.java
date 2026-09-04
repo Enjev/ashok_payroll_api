@@ -308,11 +308,11 @@ public class SettlementEngineService {
         settlement.setRemarks(request.getRemarks());
         settlement.setStatus("PENDING_APPROVAL");
 
-        if (settlement.getId() == null) {
-            settlement.setCreatedBy(currentUser);
-        } else {
+        if (currentUser != null) {
+            if (settlement.getId() == null && settlement.getCreatedBy() == null) {
+                settlement.setCreatedBy(currentUser);
+            }
             settlement.setUpdatedBy(currentUser);
-            settlement.setUpdatedDateTime(java.time.LocalDateTime.now());
         }
 
         exitSettlementRepository.save(settlement);

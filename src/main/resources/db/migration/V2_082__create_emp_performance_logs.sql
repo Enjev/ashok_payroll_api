@@ -7,8 +7,10 @@ CREATE TABLE emp_performance_logs (
     description VARCHAR(1000),
     log_date DATE,
     image_url VARCHAR(500),
-    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITHOUT TIME ZONE
+    created_by VARCHAR(100),
+    created_date_time TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_by VARCHAR(100),
+    updated_date_time TIMESTAMP WITHOUT TIME ZONE
 );
 
 CREATE INDEX idx_emp_perf_logs_emp_no ON emp_performance_logs(emp_no);

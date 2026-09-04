@@ -16,6 +16,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 @Service
 @RequiredArgsConstructor
 public class TravelDeductionServiceImpl implements TravelDeductionService {
@@ -83,6 +85,34 @@ public class TravelDeductionServiceImpl implements TravelDeductionService {
                 && dto.getKmRangeFrom().compareTo(dto.getKmRangeTo()) >= 0) {
             throw new ValidationException("KM Range 'From' value must be strictly less than 'To' value");
         }
+
+        // H-18: Validate against overlapping active rules for the same salary category, accommodation, and distance type
+        if (dto.getKmRangeFrom() != null && dto.getKmRangeTo() != null && dto.getSalaryCategoryId() != null) {
+            List<MasterTravelDeduction> existingRules = repository.findBySalaryCategoryIdAndStatus(dto.getSalaryCategoryId(), 1);
+            for (MasterTravelDeduction existing : existingRules) {
+                // Ignore self during updates
+                if (dto.getId() != null && dto.getId().equals(existing.getId())) {
+                    continue;
+                }
+
+                boolean accomMatch = java.util.Objects.equals(dto.getAccommodationProvided(), existing.getAccommodationProvided());
+                boolean distMatch = java.util.Objects.equals(dto.getDistanceType(), existing.getDistanceType());
+
+                if (accomMatch && distMatch && existing.getKmRangeFrom() != null && existing.getKmRangeTo() != null) {
+                    // Two ranges [A, B] and [C, D] overlap if max(A, C) < min(B, D)
+                    boolean overlap = dto.getKmRangeFrom().compareTo(existing.getKmRangeTo()) < 0
+                            && dto.getKmRangeTo().compareTo(existing.getKmRangeFrom()) > 0;
+                    if (overlap) {
+                        throw new ValidationException(String.format(
+                                "KM Range [%s - %s] overlaps with existing active rule [%s - %s] (Rule ID: %d)",
+                                dto.getKmRangeFrom(), dto.getKmRangeTo(),
+                                existing.getKmRangeFrom(), existing.getKmRangeTo(),
+                                existing.getId()
+                        ));
+                    }
+                }
+            }
+        }
     }
 
     @Override
@@ -101,9 +131,11 @@ public class TravelDeductionServiceImpl implements TravelDeductionService {
     @Override
     @Transactional
     public void deleteTravelDeduction(Integer id) {
-        repository.findById(id)
+        MasterTravelDeduction entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Travel deduction rule", "id", id));
-        repository.deleteById(id);
+        // H-19: Soft delete to preserve employee assignment history and avoid cascade data loss
+        entity.setStatus(0);
+        repository.save(entity);
     }
 
     private TravelDeductionDTO mapToDTO(MasterTravelDeduction entity) {

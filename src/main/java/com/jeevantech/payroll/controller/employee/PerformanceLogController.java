@@ -7,6 +7,7 @@ import com.jeevantech.payroll.repository.auth.AuthUserRepository;
 import com.jeevantech.payroll.service.employee.PerformanceLogService;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,6 +29,7 @@ import java.time.LocalDate;
 @RestController
 @RequestMapping("/api/v1/performance-logs")
 @RequiredArgsConstructor
+@SecurityRequirement(name = "Bearer Authentication")
 @Tag(name = "Employee Performance Log", description = "Endpoints for managers to log performance merits/demerits")
 public class PerformanceLogController {
 
@@ -73,7 +75,7 @@ public class PerformanceLogController {
         boolean isViewAll = authentication.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().equals("EMPLOYEE:VIEW_ALL") || a.getAuthority().equals("ROLE_ADMIN"));
                 
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdDateTime"));
         Page<PerformanceLogDTO> logs;
         
         if (isViewAll) {
@@ -93,7 +95,7 @@ public class PerformanceLogController {
             @PathVariable String empNo,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "logDate", "createdAt"));
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "logDate", "createdDateTime"));
         Page<PerformanceLogDTO> logs = performanceLogService.getLogsByEmployee(empNo, pageable);
         return ResponseEntity.ok(ApiResponse.success(logs));
     }

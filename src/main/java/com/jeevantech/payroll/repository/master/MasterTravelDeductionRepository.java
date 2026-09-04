@@ -15,6 +15,8 @@ public interface MasterTravelDeductionRepository extends JpaRepository<MasterTra
     @Query("SELECT r FROM MasterTravelDeduction r LEFT JOIN FETCH r.salaryCategory WHERE r.status = 1")
     List<MasterTravelDeduction> findAllActive();
 
+    List<MasterTravelDeduction> findBySalaryCategoryIdAndStatus(Integer salaryCategoryId, Integer status);
+
     @Query(value = "SELECT r FROM MasterTravelDeduction r " +
            "LEFT JOIN FETCH r.salaryCategory " +
            "LEFT JOIN FETCH r.variable " +

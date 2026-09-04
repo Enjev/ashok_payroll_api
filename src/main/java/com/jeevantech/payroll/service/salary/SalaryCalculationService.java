@@ -550,6 +550,7 @@ public class SalaryCalculationService {
                 BigDecimal deductDays = days.worked().add(days.holidayWorked());
                 if (fd.getDeductOnLeave() != null && fd.getDeductOnLeave() == 1) deductDays = deductDays.add(days.paidLeave());
                 if (fd.getDeductOnAbsent() != null && fd.getDeductOnAbsent() == 1) deductDays = deductDays.add(days.absent());
+                deductDays = deductDays.min(BigDecimal.valueOf(calendarDaysInPeriod));
                 foodDeduction = foodDeduction.add(fd.getDeductionAmountPerDay().multiply(deductDays));
             }
             
