@@ -5,6 +5,7 @@ import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.entity.auth.AuthUser;
 import com.jeevantech.payroll.repository.auth.AuthUserRepository;
 import com.jeevantech.payroll.service.employee.PerformanceLogService;
+import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -35,7 +36,7 @@ public class PerformanceLogController {
 
     private String getManagerEmpNo(Principal principal) {
         AuthUser user = authUserRepository.findByUsername(principal.getName())
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("AuthUser", "username", principal.getName()));
         if (user.getEmployee() != null) {
             return user.getEmployee().getEmpNo();
         }
