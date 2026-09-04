@@ -195,6 +195,27 @@ class SettlementEngineServiceTest {
     }
 
     @Test
+    @DisplayName("Gratuity Calculation: 4y 7m is ineligible — the s.4(2) round-up must not create eligibility")
+    void gratuity_fourYearsSevenMonths_isNotMadeEligibleByRoundUp() {
+        // s.4(2) rounds a part-year of more than six months up to a full year when computing the
+        // AMOUNT. s.4(1) eligibility is a separate test on COMPLETED years of continuous service.
+        // Applying the round-up to eligibility would pay this employee for five years.
+        jobDetail.setDateOfJoining(LocalDate.of(2020, 1, 1));
+        exitDetail.setLastWorkingDay(LocalDate.of(2024, 8, 15)); // 4 years, 7 months, 14 days
+
+        when(exitDetailRepository.findById(100)).thenReturn(Optional.of(exitDetail));
+        when(salaryAssignmentRepository.findActiveForPayroll(List.of("EMP001"), "ACTIVE"))
+                .thenReturn(Collections.emptyList());
+
+        SettlementPreviewResponse preview = settlementEngineService.previewSettlement("EMP001", 100);
+
+        assertEquals(BigDecimal.ZERO, preview.getGratuityAmount(),
+                "4y7m has only 4 completed years — not eligible for gratuity");
+        assertEquals(4, preview.getTenureYears());
+        assertEquals(7, preview.getTenureMonths());
+    }
+
+    @Test
     @DisplayName("Gratuity Calculation: 5y 7m rounds up to 6 gratuity years")
     void gratuity_fiveYearsSevenMonths_roundsUpToSixYears() {
         jobDetail.setDateOfJoining(LocalDate.of(2018, 1, 1));

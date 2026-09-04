@@ -112,14 +112,19 @@ public final class SalaryFormula {
         final BigDecimal attendanceReward    = nz(in.getAttendanceReward());
 
         final BigDecimal totalEarnings       = grossEarned.add(incentiveTotal).add(attendanceReward);
-        
-        // Statutory deductions have priority; recoveries are capped at what remains to prevent negative net pay
-        final BigDecimal statutory           = pfEmployee.add(esiEmployee);
-        BigDecimal remaining = totalEarnings.subtract(statutory).max(BigDecimal.ZERO);
 
-        final BigDecimal requestedOther      = nz(in.getOtherDeductionTotal());
-        final BigDecimal appliedOther        = requestedOther.min(remaining);
-        remaining = remaining.subtract(appliedOther);
+        // Deduction priority. Statutory first, then contractual obligations, then recoveries.
+        //
+        // otherDeductionTotal is deliberately NOT capped. It carries loan EMIs, salary
+        // advances and court attachments — obligations tracked by their own ledgers, which
+        // book a full instalment regardless. Silently under-deducting here would desynchronise
+        // payroll from those ledgers, so an over-deduction must stay visible as a negative net
+        // and be resolved by a human. Only the employer-side recoveries below are capped.
+        final BigDecimal statutory           = pfEmployee.add(esiEmployee);
+        final BigDecimal otherDeductionTotal = nz(in.getOtherDeductionTotal());
+
+        BigDecimal remaining = totalEarnings.subtract(statutory).subtract(otherDeductionTotal)
+                                            .max(BigDecimal.ZERO);
 
         final BigDecimal requestedTravel     = nz(in.getTravelDeduction());
         final BigDecimal appliedTravel       = requestedTravel.min(remaining);
@@ -127,21 +132,25 @@ public final class SalaryFormula {
 
         final BigDecimal requestedFood       = nz(in.getFoodDeduction());
         final BigDecimal appliedFood         = requestedFood.min(remaining);
-        remaining = remaining.subtract(appliedFood);
 
-        final BigDecimal totalDeductions     = statutory.add(appliedOther).add(appliedTravel).add(appliedFood);
-        
-        final BigDecimal carriedForward      = requestedOther.subtract(appliedOther)
-                                                .add(requestedTravel.subtract(appliedTravel))
+        final BigDecimal totalDeductions     = statutory.add(otherDeductionTotal)
+                                                        .add(appliedTravel).add(appliedFood);
+
+        final BigDecimal carriedForward      = requestedTravel.subtract(appliedTravel)
                                                 .add(requestedFood.subtract(appliedFood));
 
         if (carriedForward.signum() > 0) {
-            notes.add("Recoveries capped to prevent negative net pay. Carried forward: " + carriedForward);
+            notes.add("Recoveries capped to protect net pay. Carried forward: " + carriedForward);
         }
 
         // Everything is summed at full precision first, then rounded exactly once. PF and ESI are
         // already whole rupees at their own line because those figures go on the statutory challan.
         final BigDecimal netPay = RoundingPolicy.net(totalEarnings.subtract(totalDeductions));
+
+        if (netPay.signum() < 0) {
+            notes.add("NET PAY IS NEGATIVE (" + netPay + ") — deductions exceed earnings. "
+                    + "This must be reviewed before disbursement.");
+        }
 
         final BigDecimal ctcForMonth = totalEarnings
                 .add(employerPf.getTotalCost())
@@ -173,7 +182,7 @@ public final class SalaryFormula {
                 .pfEmployerCost(employerPf.getTotalCost())
                 .esiEmployer(esiEmployer)
                 .incentiveTotal(incentiveTotal)
-                .otherDeductionTotal(appliedOther)
+                .otherDeductionTotal(otherDeductionTotal)
                 .foodDeduction(appliedFood)
                 .travelDeduction(appliedTravel)
                 .carriedForwardRecovery(carriedForward)

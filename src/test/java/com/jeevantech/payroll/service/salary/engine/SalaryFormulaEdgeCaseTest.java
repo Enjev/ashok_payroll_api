@@ -427,4 +427,50 @@ class SalaryFormulaEdgeCaseTest {
         assertEquals(0, baseline.getTotalDeductions().add(foodAmount).compareTo(combined.getTotalDeductions()));
         assertEquals(0, baseline.getNetPay().add(rewardAmount).subtract(foodAmount).compareTo(combined.getNetPay()));
     }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    //  Recovery capping — which deductions may be reduced, and which may not
+    // ═════════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("food and travel recoveries are capped so they can never drive net pay negative")
+    void recoveriesAreCappedAtAvailableEarnings() {
+        AttendanceDays days = AttendanceDays.reconcile(bd("5"), bd("1"), bd("0"), bd("0"), bd("0"), 31);
+
+        // Recoveries far larger than anything the employee earned this month.
+        SalaryComputationResult r = SalaryFormula.compute(base()
+                .empNo("CAP")
+                .days(days)
+                .foodDeduction(bd("40000"))
+                .travelDeduction(bd("40000"))
+                .build());
+
+        assertTrue(r.getNetPay().signum() >= 0,
+                "employer-side recoveries must never push net pay below zero");
+        assertTrue(r.getFoodDeduction().compareTo(bd("40000")) < 0,
+                "the applied food deduction must be the capped amount, not the requested one");
+        assertTrue(r.getCarriedForwardRecovery().signum() > 0,
+                "the unrecovered balance must be surfaced, not silently dropped");
+        assertTrue(r.getNotes().stream().anyMatch(n -> n.contains("Carried forward")),
+                "capping must be explained on the payslip notes");
+    }
+
+    @Test
+    @DisplayName("otherDeductionTotal is NOT capped — loan EMIs and attachments must stay visible as negative net")
+    void contractualDeductionsAreNotCapped() {
+        // otherDeductionTotal carries loan EMIs, advances and court attachments. Those ledgers
+        // book a full instalment regardless, so silently under-deducting here would desynchronise
+        // payroll from them. An over-deduction must remain visible for a human to resolve.
+        AttendanceDays days = AttendanceDays.reconcile(bd("5"), bd("1"), bd("0"), bd("0"), bd("0"), 31);
+
+        SalaryComputationResult r = SalaryFormula.compute(base()
+                .empNo("LOAN").days(days).otherDeductionTotal(bd("50000")).build());
+
+        assertTrue(r.getNetPay().signum() < 0, "the real figure must survive, so it can be reviewed");
+        assertTrue(r.getNotes().stream().anyMatch(n -> n.contains("NEGATIVE")));
+        assertEquals(0, bd("50000").compareTo(r.getOtherDeductionTotal()),
+                "the full contractual deduction must be reported, not a capped one");
+        assertEquals(0, BigDecimal.ZERO.compareTo(r.getCarriedForwardRecovery()),
+                "contractual deductions never carry forward — only recoveries do");
+    }
 }

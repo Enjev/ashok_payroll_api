@@ -37,6 +37,20 @@ public class PerformanceLogController {
     private final PerformanceLogService performanceLogService;
     private final AuthUserRepository authUserRepository;
 
+    /**
+     * Whether the caller may act on a performance log they did not author.
+     *
+     * <p>Deliberately does NOT accept {@code EMPLOYEE:VIEW_ALL}. That is a read grant held by
+     * every HR viewer and by the Employee List, Helper List and Settlement screens — treating it
+     * as an admin override let anyone who could see the employee directory edit or delete
+     * another manager's disciplinary record, defeating the ownership check in the service.</p>
+     */
+    private boolean canAdministerLogs(Authentication authentication) {
+        return authentication.getAuthorities().stream()
+                .anyMatch(a -> "PERFORMANCE_LOG:ADMIN".equals(a.getAuthority())
+                            || "ROLE_SUPER_ADMIN".equals(a.getAuthority()));
+    }
+
     private String getManagerEmpNo(Principal principal) {
         AuthUser user = authUserRepository.findByUsername(principal.getName())
                 .orElseThrow(() -> new ResourceNotFoundException("AuthUser", "username", principal.getName()));
@@ -108,10 +122,7 @@ public class PerformanceLogController {
             @PathVariable Long id,
             @Valid @RequestBody PerformanceLogDTO dto, 
             Authentication authentication) {
-        // TODO: [C-3] Refactor privilege escalation: EMPLOYEE:VIEW_ALL is a read permission and should not act as admin override.
-        // Introduce a dedicated authority (e.g. PERFORMANCE_LOG:ADMIN or ROLE_SUPER_ADMIN) later.
-        boolean isAdmin = authentication.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("EMPLOYEE:VIEW_ALL") || a.getAuthority().equals("ROLE_ADMIN"));
+        boolean isAdmin = canAdministerLogs(authentication);
         String managerEmpNo = getManagerEmpNo(authentication);
         PerformanceLogDTO updated = performanceLogService.updateLog(id, dto, managerEmpNo, isAdmin);
         return ResponseEntity.ok(ApiResponse.success(updated));
@@ -123,10 +134,7 @@ public class PerformanceLogController {
     public ResponseEntity<ApiResponse<Void>> deleteLog(
             @PathVariable Long id, 
             Authentication authentication) {
-        // TODO: [C-3] Refactor privilege escalation: EMPLOYEE:VIEW_ALL is a read permission and should not act as admin override.
-        // Introduce a dedicated authority (e.g. PERFORMANCE_LOG:ADMIN or ROLE_SUPER_ADMIN) later.
-        boolean isAdmin = authentication.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("EMPLOYEE:VIEW_ALL") || a.getAuthority().equals("ROLE_ADMIN"));
+        boolean isAdmin = canAdministerLogs(authentication);
         String managerEmpNo = getManagerEmpNo(authentication);
         performanceLogService.deleteLog(id, managerEmpNo, isAdmin);
         return ResponseEntity.ok(ApiResponse.success(null));

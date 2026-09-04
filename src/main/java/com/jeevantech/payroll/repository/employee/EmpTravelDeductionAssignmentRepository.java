@@ -43,6 +43,25 @@ public interface EmpTravelDeductionAssignmentRepository extends JpaRepository<Em
 
     void deleteByTravelDeduction_IdAndId(Integer travelDeductionId, Long id);
 
-    @Query("SELECT a FROM EmpTravelDeductionAssignment a JOIN FETCH a.travelDeduction td WHERE a.employee.empNo IN :empNos AND a.status = :status")
-    List<EmpTravelDeductionAssignment> findByEmployee_EmpNoInAndStatus(@Param("empNos") List<String> empNos, @Param("status") String status);
+    /**
+     * Assignments that are actually chargeable for a pay period.
+     *
+     * <p>Filters on the parent rule's status as well as the assignment's own. A rule that has
+     * been soft-deleted ({@code td.status = 0}) must stop deducting immediately — without this
+     * predicate an administrator "deletes" a rule, the UI confirms, and every assigned
+     * employee keeps being charged.</p>
+     *
+     * <p>Also honours the effective window, so an expired assignment stops charging on its own.</p>
+     */
+    @Query("SELECT a FROM EmpTravelDeductionAssignment a JOIN FETCH a.travelDeduction td "
+         + "WHERE a.employee.empNo IN :empNos "
+         + "AND a.status = :status "
+         + "AND td.status = 1 "
+         + "AND (a.effectiveFrom IS NULL OR a.effectiveFrom <= :periodEnd) "
+         + "AND (a.effectiveTo IS NULL OR a.effectiveTo >= :periodStart)")
+    List<EmpTravelDeductionAssignment> findChargeableForPeriod(
+            @Param("empNos") List<String> empNos,
+            @Param("status") String status,
+            @Param("periodStart") java.time.LocalDate periodStart,
+            @Param("periodEnd") java.time.LocalDate periodEnd);
 }

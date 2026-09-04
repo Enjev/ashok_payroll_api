@@ -77,6 +77,10 @@ public class SettlementEngineService {
             Period p = Period.between(doj, lwd);
             tenureYears = p.getYears();
             tenureMonths = p.getMonths();
+            // Payment of Gratuity Act 1972 s.4(2): a part-year of MORE than six months counts as
+            // a full year when computing the amount. s.4(1) eligibility is a separate test on
+            // COMPLETED years of continuous service, so the round-up must not feed into it —
+            // otherwise an employee at 4y7m qualifies and is paid for five.
             gratuityYears = p.getYears() + (p.getMonths() > 6 ? 1 : 0);
             notes.add("Tenure: " + tenureYears + " years, " + tenureMonths + " months, " + p.getDays() + " days.");
         }
@@ -128,7 +132,7 @@ public class SettlementEngineService {
 
         // 3. Gratuity (Eligible after completed 5 years)
         BigDecimal gratuityAmount = BigDecimal.ZERO;
-        if (gratuityYears >= 5 && optAssignment.isPresent()) {
+        if (tenureYears >= 5 && optAssignment.isPresent()) {
             BigDecimal gratuityWageBase = BigDecimal.ZERO;
             for (SalaryAssignmentVariable v : optAssignment.get().getVariables()) {
                 MasterVariable mv = v.getVariable();
@@ -146,7 +150,7 @@ public class SettlementEngineService {
                         .min(maxCap);
                 notes.add("Gratuity: Eligible. Base = " + gratuityWageBase + ". Formula: (Base * 15 * " + gratuityYears + ") / 26 = " + gratuityAmount);
             }
-        } else if (gratuityYears > 0) {
+        } else if (tenureYears > 0) {
             notes.add("Gratuity: Not eligible (less than 5 years of service).");
         }
 

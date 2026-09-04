@@ -298,8 +298,11 @@ public class SalaryCalculationService {
         ctx.benefitDetailByEmp = benefits.stream()
                 .collect(Collectors.toMap(b -> b.getEmployee().getEmpNo(), b -> b, (a, b) -> a));
 
-        // 7b. Travel deductions for this employee.
-        List<EmpTravelDeductionAssignment> travelAssignments = travelDeductionAssignmentRepository.findByEmployee_EmpNoInAndStatus(empNos, "ACTIVE");
+        // 7b. Travel deductions chargeable for this pay period. Excludes soft-deleted rules
+        //     (td.status = 0) and assignments whose effective window has closed.
+        List<EmpTravelDeductionAssignment> travelAssignments =
+                travelDeductionAssignmentRepository.findChargeableForPeriod(
+                        empNos, "ACTIVE", yearMonth.atDay(1), yearMonth.atEndOfMonth());
         ctx.travelDeductionsByEmp = travelAssignments.stream()
                 .collect(Collectors.groupingBy(a -> a.getEmployee().getEmpNo()));
 

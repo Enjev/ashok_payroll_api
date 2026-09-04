@@ -39,6 +39,9 @@ public class UnregisteredPunchService {
     private final EmpMasterRepository empMasterRepository;
     private final AttendanceService attendanceService;
 
+    /** Proxy-aware self reference so {@code @Transactional} still applies on internal calls. */
+    private final org.springframework.beans.factory.ObjectProvider<UnregisteredPunchService> self;
+
     /**
      * Safely stages an unregistered punch so data is never lost.
      */
@@ -193,6 +196,14 @@ public class UnregisteredPunchService {
     /**
      * Batch reconciles all pending punches where the employee code now exists in emp_master.
      * Chunks into batches to prevent long transaction locking.
+     *
+     * <p>Deliberately NOT {@code @Transactional}: each employee is reconciled in its own
+     * transaction so a single bad punch cannot roll back the whole batch, and progress is
+     * durable. The per-employee call goes through {@code self} rather than {@code this} — a
+     * direct call would bypass the Spring proxy and silently run
+     * {@link #reconcilePunchesForEmployee} with no transaction at all, leaving
+     * {@code recordPunch} and the PENDING→RESOLVED update non-atomic and re-importing the
+     * same punches on the next run.</p>
      */
     public int reconcileAllPending(String resolvedBy) {
         List<String> distinctCodes = unregisteredPunchRepository.findDistinctPendingEmployeeCodes();
@@ -208,7 +219,8 @@ public class UnregisteredPunchService {
             for (EmpMaster emp : activeEmployees) {
                 if ("ACTIVE".equalsIgnoreCase(emp.getStatus())) {
                     try {
-                        totalReconciled += reconcilePunchesForEmployee(emp.getEmpNo(), resolvedBy);
+                        totalReconciled += self.getObject()
+                                .reconcilePunchesForEmployee(emp.getEmpNo(), resolvedBy);
                     } catch (Exception e) {
                         log.error("Error reconciling punches for employee {}: {}", emp.getEmpNo(), e.getMessage());
                     }
