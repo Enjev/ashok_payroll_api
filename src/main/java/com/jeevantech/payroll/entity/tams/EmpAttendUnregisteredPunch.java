@@ -72,15 +72,16 @@ public class EmpAttendUnregisteredPunch {
     @Column(name = "notes", length = 255)
     private String notes;
 
+    @org.hibernate.annotations.CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
+    @org.hibernate.annotations.UpdateTimestamp
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = LocalDateTime.now();
         if (this.status == null) {
             this.status = "PENDING";
         }
@@ -90,10 +91,5 @@ public class EmpAttendUnregisteredPunch {
         if (this.deviceId == null || this.deviceId.isBlank()) {
             this.deviceId = "eSSL-" + this.deviceSerial;
         }
-    }
-
-    @PreUpdate
-    protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
     }
 }

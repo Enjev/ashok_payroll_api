@@ -72,13 +72,14 @@ public class AttendanceSyncService {
         List<EsslSyncResult.SyncError> errors = new ArrayList<>();
         List<String> successfulPunchIds = new ArrayList<>();
         int accepted = 0;
+        int stagedCount = 0;
         int duplicatesSkipped = 0;
         LocalDateTime latestPunchTime = null;
 
         List<EsslSyncRequest.EsslPunch> punches = request.getPunches();
         if (punches == null || punches.isEmpty()) {
             return EsslSyncResult.builder()
-                    .totalReceived(0).accepted(0).duplicatesSkipped(0).errors(0)
+                    .totalReceived(0).accepted(0).stagedCount(0).duplicatesSkipped(0).errors(0)
                     .processedAt(LocalDateTime.now())
                     .build();
         }
@@ -166,6 +167,7 @@ public class AttendanceSyncService {
                     existingStagedKeys.add(punchUid);
 
                     accepted++;
+                    stagedCount++;
                     successfulPunchIds.add(punchUid);
                     if (latestPunchTime == null || punch.getPunchTime().isAfter(latestPunchTime)) {
                         latestPunchTime = punch.getPunchTime();
@@ -287,8 +289,8 @@ public class AttendanceSyncService {
         }
 
         int total = punches.size();
-        log.info("SYNC: Batch complete — total={}, accepted={}, duplicates={}, errors={}",
-                total, accepted, duplicatesSkipped, errors.size());
+        log.info("SYNC: Batch complete — total={}, accepted={}, staged={}, duplicates={}, errors={}",
+                total, accepted, stagedCount, duplicatesSkipped, errors.size());
 
         String batchStatus = resolveBatchStatus(accepted, duplicatesSkipped, errors.size(), total);
 
@@ -298,6 +300,7 @@ public class AttendanceSyncService {
         return EsslSyncResult.builder()
                 .totalReceived(total)
                 .accepted(accepted)
+                .stagedCount(stagedCount)
                 .duplicatesSkipped(duplicatesSkipped)
                 .errors(errors.size())
                 .processedAt(LocalDateTime.now())

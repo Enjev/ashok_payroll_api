@@ -46,7 +46,10 @@ public class EmployeeSettlementController {
             @Valid @RequestBody SettlementSaveRequest request) {
         
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        String currentUser = auth != null ? auth.getName() : "SYSTEM";
+        if (auth == null || !auth.isAuthenticated() || auth.getName() == null || auth.getName().isBlank()) {
+            throw new org.springframework.security.access.AccessDeniedException("No authenticated principal found");
+        }
+        String currentUser = auth.getName();
         
         settlementEngineService.saveSettlement(empNo, exitId, request, currentUser);
         return ResponseEntity.ok(ApiResponse.success("Settlement saved successfully and pending approval", null));
@@ -60,7 +63,10 @@ public class EmployeeSettlementController {
             @PathVariable Integer exitId) {
         
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        String approver = auth != null ? auth.getName() : "SYSTEM";
+        if (auth == null || !auth.isAuthenticated() || auth.getName() == null || auth.getName().isBlank()) {
+            throw new org.springframework.security.access.AccessDeniedException("No authenticated principal found");
+        }
+        String approver = auth.getName();
         
         settlementEngineService.approveSettlement(empNo, exitId, approver);
         return ResponseEntity.ok(ApiResponse.success("Settlement approved successfully", null));

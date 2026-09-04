@@ -47,6 +47,7 @@ public class PerformanceLogService {
         return mapToDTO(savedLog);
     }
 
+    @Transactional(readOnly = true)
     public Page<PerformanceLogDTO> getLogsForManager(
             String managerEmpNo, 
             String search, 
@@ -63,6 +64,7 @@ public class PerformanceLogService {
         return logsPage.map(this::mapToDTO);
     }
 
+    @Transactional(readOnly = true)
     public Page<PerformanceLogDTO> getAllLogs(
             String search, 
             LocalDate startDate, 

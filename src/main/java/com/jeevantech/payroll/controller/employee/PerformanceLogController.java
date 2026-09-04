@@ -2,6 +2,7 @@ package com.jeevantech.payroll.controller.employee;
 
 import com.jeevantech.payroll.dto.employee.PerformanceLogDTO;
 import com.jeevantech.payroll.dto.response.ApiResponse;
+import com.jeevantech.payroll.dto.response.PagedResponse;
 import com.jeevantech.payroll.entity.auth.AuthUser;
 import com.jeevantech.payroll.repository.auth.AuthUserRepository;
 import com.jeevantech.payroll.service.employee.PerformanceLogService;
@@ -59,7 +60,7 @@ public class PerformanceLogController {
     @GetMapping
     @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_OWN')")
     @Operation(summary = "Get performance logs", description = "Get performance logs created by the current manager or all logs if admin")
-    public ResponseEntity<ApiResponse<Page<PerformanceLogDTO>>> getLogs(
+    public ResponseEntity<ApiResponse<PagedResponse<PerformanceLogDTO>>> getLogs(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
@@ -85,19 +86,19 @@ public class PerformanceLogController {
             logs = performanceLogService.getLogsForManager(managerEmpNo, search, startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, pageable);
         }
         
-        return ResponseEntity.ok(ApiResponse.success(logs));
+        return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(logs)));
     }
 
     @GetMapping("/employee/{empNo}")
     @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL')")
     @Operation(summary = "Get performance logs for a specific employee")
-    public ResponseEntity<ApiResponse<Page<PerformanceLogDTO>>> getLogsByEmployee(
+    public ResponseEntity<ApiResponse<PagedResponse<PerformanceLogDTO>>> getLogsByEmployee(
             @PathVariable String empNo,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "logDate", "createdDateTime"));
         Page<PerformanceLogDTO> logs = performanceLogService.getLogsByEmployee(empNo, pageable);
-        return ResponseEntity.ok(ApiResponse.success(logs));
+        return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(logs)));
     }
 
     @PutMapping("/{id}")
