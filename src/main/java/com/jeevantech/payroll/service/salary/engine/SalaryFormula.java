@@ -109,23 +109,39 @@ public final class SalaryFormula {
 
         // ── STEPS 9–11 — other lines, net (rounded ONCE), reporting figures ──
         final BigDecimal incentiveTotal      = nz(in.getIncentiveTotal());
-        final BigDecimal otherDeductionTotal = nz(in.getOtherDeductionTotal());
-        final BigDecimal foodDeduction       = nz(in.getFoodDeduction());
         final BigDecimal attendanceReward    = nz(in.getAttendanceReward());
 
-        // TODO: Wire MasterTravelDeduction based on distance
+        final BigDecimal totalEarnings       = grossEarned.add(incentiveTotal).add(attendanceReward);
+        
+        // Statutory deductions have priority; recoveries are capped at what remains to prevent negative net pay
+        final BigDecimal statutory           = pfEmployee.add(esiEmployee);
+        BigDecimal remaining = totalEarnings.subtract(statutory).max(BigDecimal.ZERO);
 
-        final BigDecimal totalEarnings   = grossEarned.add(incentiveTotal).add(attendanceReward);
-        final BigDecimal totalDeductions = pfEmployee.add(esiEmployee).add(otherDeductionTotal).add(foodDeduction);
+        final BigDecimal requestedOther      = nz(in.getOtherDeductionTotal());
+        final BigDecimal appliedOther        = requestedOther.min(remaining);
+        remaining = remaining.subtract(appliedOther);
+
+        final BigDecimal requestedTravel     = nz(in.getTravelDeduction());
+        final BigDecimal appliedTravel       = requestedTravel.min(remaining);
+        remaining = remaining.subtract(appliedTravel);
+
+        final BigDecimal requestedFood       = nz(in.getFoodDeduction());
+        final BigDecimal appliedFood         = requestedFood.min(remaining);
+        remaining = remaining.subtract(appliedFood);
+
+        final BigDecimal totalDeductions     = statutory.add(appliedOther).add(appliedTravel).add(appliedFood);
+        
+        final BigDecimal carriedForward      = requestedOther.subtract(appliedOther)
+                                                .add(requestedTravel.subtract(appliedTravel))
+                                                .add(requestedFood.subtract(appliedFood));
+
+        if (carriedForward.signum() > 0) {
+            notes.add("Recoveries capped to prevent negative net pay. Carried forward: " + carriedForward);
+        }
 
         // Everything is summed at full precision first, then rounded exactly once. PF and ESI are
         // already whole rupees at their own line because those figures go on the statutory challan.
         final BigDecimal netPay = RoundingPolicy.net(totalEarnings.subtract(totalDeductions));
-
-        if (netPay.signum() < 0) {
-            notes.add("NET PAY IS NEGATIVE (" + netPay + ") — deductions exceed earnings. "
-                    + "This must be reviewed before disbursement.");
-        }
 
         final BigDecimal ctcForMonth = totalEarnings
                 .add(employerPf.getTotalCost())
@@ -157,8 +173,10 @@ public final class SalaryFormula {
                 .pfEmployerCost(employerPf.getTotalCost())
                 .esiEmployer(esiEmployer)
                 .incentiveTotal(incentiveTotal)
-                .otherDeductionTotal(otherDeductionTotal)
-                .foodDeduction(foodDeduction)
+                .otherDeductionTotal(appliedOther)
+                .foodDeduction(appliedFood)
+                .travelDeduction(appliedTravel)
+                .carriedForwardRecovery(carriedForward)
                 .attendanceReward(attendanceReward)
                 .totalEarnings(totalEarnings)
                 .totalDeductions(totalDeductions)

@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.Period;
 import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -66,13 +67,15 @@ public class SettlementEngineService {
         // 1. Calculate Tenure
         int tenureYears = 0;
         int tenureMonths = 0;
+        int gratuityYears = 0;
         if (doj != null && lwd != null) {
-            long totalDays = ChronoUnit.DAYS.between(doj, lwd);
-            tenureYears = (int) (totalDays / 365);
-            tenureMonths = (int) ((totalDays % 365) / 30);
+            Period p = Period.between(doj, lwd);
+            tenureYears = p.getYears();
+            tenureMonths = p.getMonths();
+            gratuityYears = p.getYears() + (p.getMonths() > 6 ? 1 : 0);
             response.setTenureYears(tenureYears);
             response.setTenureMonths(tenureMonths);
-            notes.add("Tenure: " + tenureYears + " years, " + tenureMonths + " months.");
+            notes.add("Tenure: " + tenureYears + " years, " + tenureMonths + " months, " + p.getDays() + " days.");
         }
 
         // Fetch active salary assignment — uses the fully JOIN-FETCHed query so that
@@ -129,7 +132,7 @@ public class SettlementEngineService {
 
         // 3. Gratuity (Completed 5 years)
         BigDecimal gratuityAmount = BigDecimal.ZERO;
-        if (tenureYears >= 5 && optAssignment.isPresent()) {
+        if (gratuityYears >= 5 && optAssignment.isPresent()) {
             BigDecimal gratuityWageBase = BigDecimal.ZERO;
             for (SalaryAssignmentVariable v : optAssignment.get().getVariables()) {
                 MasterVariable mv = v.getVariable();
@@ -139,12 +142,16 @@ public class SettlementEngineService {
             }
             
             if (gratuityWageBase.compareTo(BigDecimal.ZERO) > 0) {
-                // Gratuity formula: (Last Drawn Salary * 15 / 26) * Years of Service
-                BigDecimal fifteenBy26 = new BigDecimal("15").divide(new BigDecimal("26"), 4, RoundingMode.HALF_UP);
-                gratuityAmount = gratuityWageBase.multiply(fifteenBy26).multiply(new BigDecimal(tenureYears)).setScale(0, RoundingMode.HALF_UP);
-                notes.add("Gratuity: Eligible. Base = " + gratuityWageBase + ". Formula: (Base * 15 / 26) * " + tenureYears + " = " + gratuityAmount);
+                // Gratuity formula: (Last Drawn Salary * 15 * Years of Service) / 26
+                BigDecimal maxCap = new BigDecimal("2000000");
+                gratuityAmount = gratuityWageBase
+                        .multiply(BigDecimal.valueOf(15))
+                        .multiply(BigDecimal.valueOf(gratuityYears))
+                        .divide(BigDecimal.valueOf(26), 0, RoundingMode.HALF_UP)
+                        .min(maxCap);
+                notes.add("Gratuity: Eligible. Base = " + gratuityWageBase + ". Formula: (Base * 15 * " + gratuityYears + ") / 26 = " + gratuityAmount);
             }
-        } else if (tenureYears > 0) {
+        } else if (gratuityYears > 0) {
             notes.add("Gratuity: Not eligible (less than 5 years of service).");
         }
         response.setGratuityAmount(gratuityAmount);
@@ -288,9 +295,10 @@ public class SettlementEngineService {
         LocalDate doj = emp.getJobDetail() != null ? emp.getJobDetail().getDateOfJoining() : null;
 
         // Tenure
-        int tenureYears = 0;
+        int gratuityYears = 0;
         if (doj != null && lwd != null) {
-            tenureYears = (int) (ChronoUnit.DAYS.between(doj, lwd) / 365);
+            Period p = Period.between(doj, lwd);
+            gratuityYears = p.getYears() + (p.getMonths() > 6 ? 1 : 0);
         }
 
         // Salary assignment — fully hydrated, no N+1
@@ -333,7 +341,7 @@ public class SettlementEngineService {
 
         // Gratuity
         BigDecimal gratuityAmount = BigDecimal.ZERO;
-        if (tenureYears >= 5 && optAssignment.isPresent()) {
+        if (gratuityYears >= 5 && optAssignment.isPresent()) {
             BigDecimal gratuityBase = BigDecimal.ZERO;
             for (SalaryAssignmentVariable v : optAssignment.get().getVariables()) {
                 MasterVariable mv = v.getVariable();
@@ -342,9 +350,12 @@ public class SettlementEngineService {
                 }
             }
             if (gratuityBase.signum() > 0) {
-                BigDecimal fifteenBy26 = new BigDecimal("15").divide(new BigDecimal("26"), 4, RoundingMode.HALF_UP);
-                gratuityAmount = gratuityBase.multiply(fifteenBy26)
-                        .multiply(new BigDecimal(tenureYears)).setScale(0, RoundingMode.HALF_UP);
+                BigDecimal maxCap = new BigDecimal("2000000");
+                gratuityAmount = gratuityBase
+                        .multiply(BigDecimal.valueOf(15))
+                        .multiply(BigDecimal.valueOf(gratuityYears))
+                        .divide(BigDecimal.valueOf(26), 0, RoundingMode.HALF_UP)
+                        .min(maxCap);
             }
         }
         settlement.setGratuityAmount(gratuityAmount);

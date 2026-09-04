@@ -16,6 +16,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+import com.jeevantech.payroll.service.employee.EmployeeRegisteredEvent;
 
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
@@ -71,6 +75,22 @@ public class UnregisteredPunchService {
         unregisteredPunchRepository.save(staged);
         log.info("STAGED UNREGISTERED PUNCH: code={}, device={}, time={}, dir={}",
                 cleanCode, deviceSerial, punchTime, punchDirection);
+    }
+
+    /**
+     * Listens for employee registration events and triggers punch reconciliation.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onEmployeeRegistered(EmployeeRegisteredEvent event) {
+        try {
+            int reconciled = reconcilePunchesForEmployee(event.empNo(), "SYSTEM_AUTO_RECONCILE");
+            if (reconciled > 0) {
+                log.info("Auto-reconciled {} pending punches for employee {}", reconciled, event.empNo());
+            }
+        } catch (Exception e) {
+            log.error("Failed to auto-reconcile staged punches for employee {}: {}", event.empNo(), e.getMessage());
+        }
     }
 
     /**

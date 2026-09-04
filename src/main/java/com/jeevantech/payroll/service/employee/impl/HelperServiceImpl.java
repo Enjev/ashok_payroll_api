@@ -141,9 +141,33 @@ public class HelperServiceImpl implements HelperService {
             throw new IllegalArgumentException("File cannot be empty");
         }
 
-        String contentType = file.getContentType();
-        if (contentType == null || (!contentType.equals("image/jpeg") && !contentType.equals("image/png") && !contentType.equals("application/pdf"))) {
-            throw new IllegalArgumentException("Invalid file type. Only JPEG, PNG, and PDF are allowed.");
+        String originalFilename = file.getOriginalFilename();
+        if (originalFilename == null || !originalFilename.contains(".")) {
+            throw new IllegalArgumentException("Invalid file name.");
+        }
+        
+        String extension = originalFilename.substring(originalFilename.lastIndexOf(".")).toLowerCase();
+        if (!List.of(".jpg", ".jpeg", ".png", ".pdf").contains(extension)) {
+            throw new IllegalArgumentException("Invalid file extension. Only JPEG, PNG, and PDF are allowed.");
+        }
+
+        // Validate magic bytes to prevent spoofing
+        try (java.io.InputStream is = file.getInputStream()) {
+            byte[] header = new byte[4];
+            if (is.read(header) < 4) {
+                throw new IllegalArgumentException("File is too small to be valid.");
+            }
+            
+            boolean isJpeg = header[0] == (byte) 0xFF && header[1] == (byte) 0xD8 && header[2] == (byte) 0xFF;
+            boolean isPng = header[0] == (byte) 0x89 && header[1] == (byte) 0x50 && header[2] == (byte) 0x4E && header[3] == (byte) 0x47;
+            boolean isPdf = header[0] == (byte) 0x25 && header[1] == (byte) 0x50 && header[2] == (byte) 0x44 && header[3] == (byte) 0x46; // "%PDF"
+
+            if (!isJpeg && !isPng && !isPdf) {
+                throw new IllegalArgumentException("Invalid file content. Real format does not match allowed types.");
+            }
+        } catch (java.io.IOException e) {
+            log.error("Failed to read file for validation", e);
+            throw new RuntimeException("Could not validate file format", e);
         }
 
         String objectKey = fileStorageService.uploadFile(file, "certificates");

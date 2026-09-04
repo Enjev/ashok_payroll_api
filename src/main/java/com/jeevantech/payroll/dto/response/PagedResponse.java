@@ -29,6 +29,20 @@ public class PagedResponse<T> {
     private boolean hasPrevious;
 
     /**
+     * Backward-compatibility alias for currentPage (0-based page index)
+     */
+    public int getCurrentPage() {
+        return page;
+    }
+
+    /**
+     * Backward-compatibility alias for pageSize
+     */
+    public int getPageSize() {
+        return size;
+    }
+
+    /**
      * Create a PagedResponse from a Spring Data Page.
      */
     public static <T> PagedResponse<T> from(Page<T> page) {

@@ -20,6 +20,8 @@ import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.employee.EmpBenefitDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpExitDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
+import com.jeevantech.payroll.repository.employee.EmpTravelDeductionAssignmentRepository;
+import com.jeevantech.payroll.entity.employee.EmpTravelDeductionAssignment;
 import com.jeevantech.payroll.repository.master.MasterRateMultiplierRepository;
 import com.jeevantech.payroll.entity.master.MasterRateMultiplier;
 import com.jeevantech.payroll.repository.master.MasterSalaryCalculationSettingRepository;
@@ -113,6 +115,7 @@ public class SalaryCalculationService {
     private final EmpAllowanceDeductionRepository allowanceDeductionRepository;
     private final EmpExitDetailRepository exitDetailRepository;
     private final EmpBenefitDetailRepository benefitDetailRepository;
+    private final EmpTravelDeductionAssignmentRepository travelDeductionAssignmentRepository;
     private final MasterSalaryCalculationSettingRepository calcSettingRepository;
     private final MasterRateMultiplierRepository rateMultiplierRepository;
     private final com.jeevantech.payroll.repository.master.MasterFoodDeductionRepository foodDeductionRepository;
@@ -147,6 +150,7 @@ public class SalaryCalculationService {
         public Map<String, List<EmpAllowanceDeduction>> customDeductionsByEmp   = new HashMap<>();
         /** {@code is_pf} / {@code is_esi} — the only gates on the statutory deductions. */
         public Map<String, EmpBenefitDetail>            benefitDetailByEmp      = new HashMap<>();
+        public Map<String, List<EmpTravelDeductionAssignment>> travelDeductionsByEmp = new HashMap<>();
         /** Salary type and denominator policy, by salary category id. */
         public Map<Integer, MasterSalaryCalculationSetting> calcSettingByCategory = new HashMap<>();
         public Map<Integer, List<com.jeevantech.payroll.entity.master.MasterFoodDeduction>> foodDeductionsByCategoryId = new HashMap<>();
@@ -293,6 +297,11 @@ public class SalaryCalculationService {
         List<EmpBenefitDetail> benefits = benefitDetailRepository.findByEmployee_EmpNoIn(empNos);
         ctx.benefitDetailByEmp = benefits.stream()
                 .collect(Collectors.toMap(b -> b.getEmployee().getEmpNo(), b -> b, (a, b) -> a));
+
+        // 7b. Travel deductions for this employee.
+        List<EmpTravelDeductionAssignment> travelAssignments = travelDeductionAssignmentRepository.findByEmployee_EmpNoInAndStatus(empNos, "ACTIVE");
+        ctx.travelDeductionsByEmp = travelAssignments.stream()
+                .collect(Collectors.groupingBy(a -> a.getEmployee().getEmpNo()));
 
         // 8a. SALARY_TYPE lookup labels. master_salary_category.salary_type is an FK to this, and
         //     it is the authoritative fallback when no calculation-settings row exists.
@@ -534,6 +543,7 @@ public class SalaryCalculationService {
         // ── STEP 9a: Food Deduction & Attendance Reward ──────────────────────
         BigDecimal foodDeduction = BigDecimal.ZERO;
         BigDecimal attendanceReward = BigDecimal.ZERO;
+        BigDecimal travelDeduction = BigDecimal.ZERO;
         if (assignment.getSalaryCategory() != null) {
             Integer catId = assignment.getSalaryCategory().getId();
             for (com.jeevantech.payroll.entity.master.MasterFoodDeduction fd : ctx.foodDeductionsByCategoryId.getOrDefault(catId, List.of())) {
@@ -548,6 +558,18 @@ public class SalaryCalculationService {
                 if (totalLeaves.compareTo(r.getMinLeaves()) >= 0 && totalLeaves.compareTo(r.getMaxLeaves()) <= 0) {
                     attendanceReward = attendanceReward.add(r.getRewardAmount());
                 }
+            }
+        }
+
+        // ── STEP 9b: Travel Deduction ─────────────────────────────────────────
+        List<EmpTravelDeductionAssignment> travelAssignmentsForEmp = ctx.travelDeductionsByEmp.getOrDefault(empNo, List.of());
+        for (EmpTravelDeductionAssignment ta : travelAssignmentsForEmp) {
+            if (ta.getTravelDeduction() != null && ta.getTravelDeduction().getDeductionAmountPerDay() != null) {
+                // Determine payable days
+                BigDecimal deductDays = days.worked().add(days.holidayWorked());
+                // For travel deduction we don't have deductOnLeave/deductOnAbsent flags in the master,
+                // so we just deduct for worked days as standard practice for travel allowance/deductions.
+                travelDeduction = travelDeduction.add(ta.getTravelDeduction().getDeductionAmountPerDay().multiply(deductDays));
             }
         }
 
@@ -566,6 +588,7 @@ public class SalaryCalculationService {
                 .esiEligible(Boolean.TRUE.equals(benefit.getIsEsi()))
                 .incentiveTotal(incentiveTotal)
                 .foodDeduction(foodDeduction)
+                .travelDeduction(travelDeduction)
                 .attendanceReward(attendanceReward)
                 .incentiveEsiApplicable(true)   // confirmed: ESI applies to the monthly incentive
                 .otherDeductionTotal(otherDeductionTotal)

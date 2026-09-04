@@ -15,13 +15,12 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import com.jeevantech.payroll.dto.response.PagedResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/master/travel-deduction")
@@ -61,7 +60,7 @@ public class TravelDeductionController {
     @GetMapping("/search")
     @Operation(summary = "Search Travel Deductions", description = "Search and filter travel deductions with pagination")
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> search(
+    public ResponseEntity<ApiResponse<PagedResponse<TravelDeductionDTO>>> search(
             @Parameter(description = "Search term") @RequestParam(name = "searchTerm", required = false) String searchTerm,
             @Parameter(description = "Category ID") @RequestParam(name = "categoryId", required = false) Integer categoryId,
             @Parameter(description = "Page number (0-based)") @RequestParam(name = "page", defaultValue = "0") int page,
@@ -77,14 +76,7 @@ public class TravelDeductionController {
         Pageable pageable = PageRequest.of(page, cappedSize, sort);
         Page<TravelDeductionDTO> deductions = service.searchTravelDeductions(searchTerm, categoryId, pageable);
 
-        Map<String, Object> response = new HashMap<>();
-        response.put("content", deductions.getContent());
-        response.put("totalElements", deductions.getTotalElements());
-        response.put("totalPages", deductions.getTotalPages());
-        response.put("currentPage", deductions.getNumber());
-        response.put("pageSize", deductions.getSize());
-
-        return ResponseEntity.ok(ApiResponse.success(response));
+        return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(deductions)));
     }
 
     @DeleteMapping("/{id}")
@@ -110,7 +102,7 @@ public class TravelDeductionController {
     @GetMapping("/{id}/assignments")
     @Operation(summary = "Get Assigned Employees for Travel Deduction")
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> getAssignments(
+    public ResponseEntity<ApiResponse<PagedResponse<TravelDeductionAssignmentResponse>>> getAssignments(
             @PathVariable(name = "id") Integer id,
             @RequestParam(name = "searchTerm", required = false) String searchTerm,
             @RequestParam(name = "departmentId", required = false) Integer departmentId,
@@ -126,14 +118,7 @@ public class TravelDeductionController {
         Page<TravelDeductionAssignmentResponse> assignments = assignmentService.getAssignments(
                 id, searchTerm, departmentId, branchId, status, pageable);
 
-        Map<String, Object> response = new HashMap<>();
-        response.put("content", assignments.getContent());
-        response.put("totalElements", assignments.getTotalElements());
-        response.put("totalPages", assignments.getTotalPages());
-        response.put("currentPage", assignments.getNumber());
-        response.put("pageSize", assignments.getSize());
-
-        return ResponseEntity.ok(ApiResponse.success(response));
+        return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(assignments)));
     }
 
     @DeleteMapping("/{id}/assignments/{assignmentId}")

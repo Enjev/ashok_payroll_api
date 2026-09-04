@@ -2,6 +2,7 @@ package com.jeevantech.payroll.controller.attendance;
 
 import com.jeevantech.payroll.dto.request.tams.ManualMapPunchRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
+import com.jeevantech.payroll.dto.response.tams.ReconcileResultResponse;
 import com.jeevantech.payroll.dto.response.tams.UnregisteredEmployeeSummaryResponse;
 import com.jeevantech.payroll.dto.response.tams.UnregisteredPunchResponse;
 import com.jeevantech.payroll.service.attendance.UnregisteredPunchService;
@@ -22,7 +23,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 
 @Slf4j
 @RestController
@@ -57,31 +57,31 @@ public class UnregisteredPunchController {
     @PostMapping("/reconcile")
     @PreAuthorize("hasAnyAuthority('ATTENDANCE:CREATE', 'ATTENDANCE:UPDATE', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')")
     @Operation(summary = "Reconcile all pending punches", description = "Scans all pending staged punches and auto-processes any whose employee code now exists in payroll")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> reconcileAll() {
+    public ResponseEntity<ApiResponse<ReconcileResultResponse>> reconcileAll() {
         String currentUser = getCurrentUser();
         int reconciled = unregisteredPunchService.reconcileAllPending(currentUser);
         return ResponseEntity.ok(ApiResponse.success(
                 reconciled > 0
                         ? "Successfully reconciled " + reconciled + " pending punches into attendance records"
                         : "No new matching punches found to reconcile",
-                Map.of("reconciledCount", reconciled)));
+                new ReconcileResultResponse(reconciled)));
     }
 
     @PostMapping("/reconcile/{empNo}")
     @PreAuthorize("hasAnyAuthority('ATTENDANCE:CREATE', 'ATTENDANCE:UPDATE', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')")
     @Operation(summary = "Reconcile punches for employee", description = "Reconciles pending staged punches for a specific employee number")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> reconcileForEmployee(@PathVariable String empNo) {
+    public ResponseEntity<ApiResponse<ReconcileResultResponse>> reconcileForEmployee(@PathVariable String empNo) {
         String currentUser = getCurrentUser();
         int reconciled = unregisteredPunchService.reconcilePunchesForEmployee(empNo, currentUser);
         return ResponseEntity.ok(ApiResponse.success(
                 "Processed " + reconciled + " punches for employee " + empNo,
-                Map.of("reconciledCount", reconciled)));
+                new ReconcileResultResponse(reconciled)));
     }
 
     @PostMapping("/map-code")
     @PreAuthorize("hasAnyAuthority('ATTENDANCE:CREATE', 'ATTENDANCE:UPDATE', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')")
     @Operation(summary = "Map code to employee", description = "Maps all pending punches of a machine code to a target employee")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> mapCodeToEmployee(
+    public ResponseEntity<ApiResponse<ReconcileResultResponse>> mapCodeToEmployee(
             @RequestParam String sourceCode,
             @Valid @RequestBody ManualMapPunchRequest request) {
         String currentUser = getCurrentUser();
@@ -89,7 +89,7 @@ public class UnregisteredPunchController {
                 sourceCode, request.getTargetEmpNo(), currentUser, request.getNotes());
         return ResponseEntity.ok(ApiResponse.success(
                 "Successfully mapped " + reconciled + " punches from code '" + sourceCode + "' to employee '" + request.getTargetEmpNo() + "'",
-                Map.of("reconciledCount", reconciled)));
+                new ReconcileResultResponse(reconciled)));
     }
 
     @PostMapping("/{id}/map")
