@@ -8,6 +8,15 @@
 -- This adds a dedicated authority and grants it only to SUPER_ADMIN and HR_ADMIN.
 -- Managers keep authoring and editing their own logs via the ownership check.
 
+-- auth_permission.perm_id is a SERIAL, but earlier seed migrations inserted rows without
+-- advancing the sequence. On staging max(perm_id) was 19 while the sequence was still at 15,
+-- so ANY insert here failed with a duplicate-key error on auth_permission_pkey. Resync first;
+-- this is idempotent and also unblocks every future permission insert.
+SELECT setval(
+    pg_get_serial_sequence('auth_permission', 'perm_id'),
+    GREATEST(COALESCE((SELECT MAX(perm_id) FROM auth_permission), 0), 1),
+    true);
+
 INSERT INTO auth_permission (perm_code, perm_group, description) VALUES
     ('PERFORMANCE_LOG:ADMIN', 'EMPLOYEE',
      'Edit or delete performance logs authored by another manager')
