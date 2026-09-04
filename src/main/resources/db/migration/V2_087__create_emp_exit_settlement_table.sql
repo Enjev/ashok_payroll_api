@@ -17,9 +17,12 @@ CREATE TABLE IF NOT EXISTS emp_exit_settlement (
     net_settlement_amount NUMERIC(12,2) NOT NULL,
     -- Audit & Approval
     status VARCHAR(20) DEFAULT 'DRAFT',
-    approved_by VARCHAR(10),
+    approved_by VARCHAR(100),
     approved_at TIMESTAMP,
+    notice_period_required_days INT DEFAULT 0,
+    notice_period_served_days INT DEFAULT 0,
     remarks TEXT,
+    version BIGINT DEFAULT 0,
     created_by VARCHAR(100),
     created_date_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_by VARCHAR(100),

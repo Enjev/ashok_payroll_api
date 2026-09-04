@@ -16,6 +16,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+import com.jeevantech.payroll.service.employee.EmployeeRegisteredEvent;
 
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
@@ -48,21 +52,24 @@ public class UnregisteredPunchService {
         }
 
         String cleanCode = employeeCode.trim();
+        String cleanSerial = (deviceSerial != null && !deviceSerial.isBlank()) ? deviceSerial.trim() : "UNKNOWN";
         boolean exists = unregisteredPunchRepository.existsByEmployeeCodeAndDeviceSerialAndPunchTime(
-                cleanCode, deviceSerial, punchTime);
+                cleanCode, cleanSerial, punchTime);
 
         if (exists) {
             log.debug("Unregistered punch already staged: code={}, device={}, time={}",
-                    cleanCode, deviceSerial, punchTime);
+                    cleanCode, cleanSerial, punchTime);
             return;
         }
 
+        String rawDirection = ("OUT".equalsIgnoreCase(punchType) || "1".equals(punchType) || "OUT".equalsIgnoreCase(punchDirection)) ? "OUT" : "IN";
+
         EmpAttendUnregisteredPunch staged = EmpAttendUnregisteredPunch.builder()
                 .employeeCode(cleanCode)
-                .deviceSerial(deviceSerial)
-                .deviceId(deviceId != null ? deviceId : "eSSL-" + deviceSerial)
+                .deviceSerial(cleanSerial)
+                .deviceId(deviceId != null ? deviceId : "eSSL-" + cleanSerial)
                 .punchTime(punchTime)
-                .punchDirection(punchDirection != null ? punchDirection.toUpperCase() : "IN")
+                .punchDirection(rawDirection)
                 .punchType(punchType)
                 .punchSource(punchSource != null ? punchSource : "ESSL_UNREGISTERED")
                 .status("PENDING")
@@ -71,6 +78,22 @@ public class UnregisteredPunchService {
         unregisteredPunchRepository.save(staged);
         log.info("STAGED UNREGISTERED PUNCH: code={}, device={}, time={}, dir={}",
                 cleanCode, deviceSerial, punchTime, punchDirection);
+    }
+
+    /**
+     * Listens for employee registration events and triggers punch reconciliation.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onEmployeeRegistered(EmployeeRegisteredEvent event) {
+        try {
+            int reconciled = reconcilePunchesForEmployee(event.empNo(), "SYSTEM_AUTO_RECONCILE");
+            if (reconciled > 0) {
+                log.info("Auto-reconciled {} pending punches for employee {}", reconciled, event.empNo());
+            }
+        } catch (Exception e) {
+            log.error("Failed to auto-reconcile staged punches for employee {}: {}", event.empNo(), e.getMessage());
+        }
     }
 
     /**
@@ -116,7 +139,7 @@ public class UnregisteredPunchService {
         LocalDateTime maxTime = pendingList.get(pendingList.size() - 1).getPunchTime();
         List<com.jeevantech.payroll.entity.tams.EmpAttendRawPunch> existingRaw = rawPunchRepository.findByEmployeeEmpNoInAndPunchTimeBetween(List.of(cleanEmpNo), minTime, maxTime);
         java.util.Set<String> existingRawKeys = existingRaw.stream()
-                .map(p -> p.getDeviceId() + "|" + p.getPunchTime().toString())
+                .map(p -> (p.getEmployee() != null ? p.getEmployee().getEmpNo() : cleanEmpNo) + "|" + (p.getDeviceId() != null ? p.getDeviceId() : "") + "|" + p.getPunchTime().toString())
                 .collect(Collectors.toSet());
 
         log.info("Reconciling {} pending punches for employee {}", pendingList.size(), cleanEmpNo);
@@ -124,7 +147,9 @@ public class UnregisteredPunchService {
 
         for (EmpAttendUnregisteredPunch staged : pendingList) {
             try {
-                String checkKey = staged.getDeviceId() + "|" + staged.getPunchTime().toString();
+                String esslDeviceId = staged.getDeviceId() != null ? staged.getDeviceId()
+                        : ("eSSL-" + (staged.getDeviceSerial() != null ? staged.getDeviceSerial() : "UNKNOWN"));
+                String checkKey = employee.getEmpNo() + "|" + esslDeviceId + "|" + staged.getPunchTime().toString();
                 if (existingRawKeys.contains(checkKey)) {
                     staged.setStatus("RESOLVED");
                     staged.setResolvedEmployee(employee);
@@ -141,8 +166,8 @@ public class UnregisteredPunchService {
                                 ? employee.getJobDetail().getBranch().getBranchId() : null)
                         .punchTime(staged.getPunchTime())
                         .punchDirection(staged.getPunchDirection())
-                        .deviceId(staged.getDeviceId())
-                        .punchLocation(staged.getDeviceId())
+                        .deviceId(esslDeviceId)
+                        .punchLocation(esslDeviceId)
                         .punchSource("ESSL_RECONCILED")
                         .build();
 
@@ -167,16 +192,27 @@ public class UnregisteredPunchService {
 
     /**
      * Batch reconciles all pending punches where the employee code now exists in emp_master.
+     * Chunks into batches to prevent long transaction locking.
      */
-    @Transactional
     public int reconcileAllPending(String resolvedBy) {
         List<String> distinctCodes = unregisteredPunchRepository.findDistinctPendingEmployeeCodes();
-        int totalReconciled = 0;
+        if (distinctCodes == null || distinctCodes.isEmpty()) {
+            return 0;
+        }
 
-        List<EmpMaster> activeEmployees = empMasterRepository.findAllById(distinctCodes);
-        for (EmpMaster emp : activeEmployees) {
-            if ("ACTIVE".equalsIgnoreCase(emp.getStatus())) {
-                totalReconciled += reconcilePunchesForEmployee(emp.getEmpNo(), resolvedBy);
+        int totalReconciled = 0;
+        int batchSize = 50;
+        for (int i = 0; i < distinctCodes.size(); i += batchSize) {
+            List<String> codeChunk = distinctCodes.subList(i, Math.min(i + batchSize, distinctCodes.size()));
+            List<EmpMaster> activeEmployees = empMasterRepository.findAllById(codeChunk);
+            for (EmpMaster emp : activeEmployees) {
+                if ("ACTIVE".equalsIgnoreCase(emp.getStatus())) {
+                    try {
+                        totalReconciled += reconcilePunchesForEmployee(emp.getEmpNo(), resolvedBy);
+                    } catch (Exception e) {
+                        log.error("Error reconciling punches for employee {}: {}", emp.getEmpNo(), e.getMessage());
+                    }
+                }
             }
         }
 
@@ -212,13 +248,15 @@ public class UnregisteredPunchService {
         LocalDateTime maxTime = pendingList.get(pendingList.size() - 1).getPunchTime();
         List<com.jeevantech.payroll.entity.tams.EmpAttendRawPunch> existingRaw = rawPunchRepository.findByEmployeeEmpNoInAndPunchTimeBetween(List.of(targetEmployee.getEmpNo()), minTime, maxTime);
         java.util.Set<String> existingRawKeys = existingRaw.stream()
-                .map(p -> p.getDeviceId() + "|" + p.getPunchTime().toString())
+                .map(p -> (p.getEmployee() != null ? p.getEmployee().getEmpNo() : targetEmployee.getEmpNo()) + "|" + (p.getDeviceId() != null ? p.getDeviceId() : "") + "|" + p.getPunchTime().toString())
                 .collect(Collectors.toSet());
 
         int successCount = 0;
         for (EmpAttendUnregisteredPunch staged : pendingList) {
             try {
-                String checkKey = staged.getDeviceId() + "|" + staged.getPunchTime().toString();
+                String esslDeviceId = staged.getDeviceId() != null ? staged.getDeviceId()
+                        : ("eSSL-" + (staged.getDeviceSerial() != null ? staged.getDeviceSerial() : "UNKNOWN"));
+                String checkKey = targetEmployee.getEmpNo() + "|" + esslDeviceId + "|" + staged.getPunchTime().toString();
                 if (existingRawKeys.contains(checkKey)) {
                     staged.setStatus("RESOLVED");
                     staged.setResolvedEmployee(targetEmployee);
@@ -235,8 +273,8 @@ public class UnregisteredPunchService {
                                 ? targetEmployee.getJobDetail().getBranch().getBranchId() : null)
                         .punchTime(staged.getPunchTime())
                         .punchDirection(staged.getPunchDirection())
-                        .deviceId(staged.getDeviceId())
-                        .punchLocation(staged.getDeviceId())
+                        .deviceId(esslDeviceId)
+                        .punchLocation(esslDeviceId)
                         .punchSource("MANUAL_MAPPED")
                         .build();
 
@@ -266,8 +304,8 @@ public class UnregisteredPunchService {
         EmpAttendUnregisteredPunch staged = unregisteredPunchRepository.findById(punchId)
                 .orElseThrow(() -> new ResourceNotFoundException("UnregisteredPunch", "id", punchId));
 
-        if ("RESOLVED".equals(staged.getStatus())) {
-            throw new ValidationException("Punch is already resolved");
+        if (!"PENDING".equalsIgnoreCase(staged.getStatus())) {
+            throw new ValidationException("Only pending punches can be mapped. Current status: " + staged.getStatus());
         }
 
         EmpMaster targetEmployee = empMasterRepository.findById(targetEmpNo)
@@ -277,24 +315,33 @@ public class UnregisteredPunchService {
             throw new ValidationException("Cannot map punches: target employee [" + targetEmpNo + "] is not active");
         }
 
-        PunchRequest punchRequest = PunchRequest.builder()
-                .empNo(targetEmployee.getEmpNo())
-                .branchId(targetEmployee.getJobDetail() != null && targetEmployee.getJobDetail().getBranch() != null
-                        ? targetEmployee.getJobDetail().getBranch().getBranchId() : null)
-                .punchTime(staged.getPunchTime())
-                .punchDirection(staged.getPunchDirection())
-                .deviceId(staged.getDeviceId())
-                .punchLocation(staged.getDeviceId())
-                .punchSource("MANUAL_MAPPED")
-                .build();
+        String esslDeviceId = staged.getDeviceId() != null ? staged.getDeviceId()
+                : ("eSSL-" + (staged.getDeviceSerial() != null ? staged.getDeviceSerial() : "UNKNOWN"));
 
-        attendanceService.recordPunch(punchRequest);
+        boolean alreadyInRaw = rawPunchRepository.findByEmployeeEmpNoInAndPunchTimeBetween(
+                List.of(targetEmployee.getEmpNo()), staged.getPunchTime(), staged.getPunchTime()).stream()
+                .anyMatch(p -> esslDeviceId.equals(p.getDeviceId()));
+
+        if (!alreadyInRaw) {
+            PunchRequest punchRequest = PunchRequest.builder()
+                    .empNo(targetEmployee.getEmpNo())
+                    .branchId(targetEmployee.getJobDetail() != null && targetEmployee.getJobDetail().getBranch() != null
+                            ? targetEmployee.getJobDetail().getBranch().getBranchId() : null)
+                    .punchTime(staged.getPunchTime())
+                    .punchDirection(staged.getPunchDirection())
+                    .deviceId(esslDeviceId)
+                    .punchLocation(esslDeviceId)
+                    .punchSource("MANUAL_MAPPED")
+                    .build();
+
+            attendanceService.recordPunch(punchRequest);
+        }
 
         staged.setStatus("RESOLVED");
         staged.setResolvedEmployee(targetEmployee);
         staged.setResolvedAt(LocalDateTime.now());
         staged.setResolvedBy(resolvedBy);
-        staged.setNotes(notes);
+        staged.setNotes(notes != null ? notes : "Manually mapped punch");
         unregisteredPunchRepository.save(staged);
     }
 
@@ -305,6 +352,10 @@ public class UnregisteredPunchService {
     public void ignorePunch(Long punchId, String reason, String ignoredBy) {
         EmpAttendUnregisteredPunch staged = unregisteredPunchRepository.findById(punchId)
                 .orElseThrow(() -> new ResourceNotFoundException("UnregisteredPunch", "id", punchId));
+
+        if (!"PENDING".equalsIgnoreCase(staged.getStatus())) {
+            throw new ValidationException("Only pending punches can be ignored. Current status: " + staged.getStatus());
+        }
 
         staged.setStatus("IGNORED");
         staged.setResolvedBy(ignoredBy);

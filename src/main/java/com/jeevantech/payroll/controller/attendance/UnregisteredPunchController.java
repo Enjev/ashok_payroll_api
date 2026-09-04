@@ -2,9 +2,12 @@ package com.jeevantech.payroll.controller.attendance;
 
 import com.jeevantech.payroll.dto.request.tams.ManualMapPunchRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
+import com.jeevantech.payroll.dto.response.PagedResponse;
+import com.jeevantech.payroll.dto.response.tams.ReconcileResultResponse;
 import com.jeevantech.payroll.dto.response.tams.UnregisteredEmployeeSummaryResponse;
 import com.jeevantech.payroll.dto.response.tams.UnregisteredPunchResponse;
 import com.jeevantech.payroll.service.attendance.UnregisteredPunchService;
+import com.jeevantech.payroll.exception.ValidationException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -22,7 +25,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 
 @Slf4j
 @RestController
@@ -37,13 +39,13 @@ public class UnregisteredPunchController {
     @GetMapping
     @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW', 'ATTENDANCE_DEVICE:VIEW', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')")
     @Operation(summary = "List staged unregistered punches", description = "Paginated list of staged punches with status and code filters")
-    public ResponseEntity<ApiResponse<Page<UnregisteredPunchResponse>>> getUnregisteredPunches(
+    public ResponseEntity<ApiResponse<PagedResponse<UnregisteredPunchResponse>>> getUnregisteredPunches(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String employeeCode,
-            @PageableDefault(size = 20, sort = "punchTime", direction = Sort.Direction.DESC) Pageable pageable) {
+            @PageableDefault(size = 20) Pageable pageable) {
 
         Page<UnregisteredPunchResponse> page = unregisteredPunchService.getUnregisteredPunches(status, employeeCode, pageable);
-        return ResponseEntity.ok(ApiResponse.success("Unregistered punches retrieved successfully", page));
+        return ResponseEntity.ok(ApiResponse.success("Unregistered punches retrieved successfully", PagedResponse.from(page)));
     }
 
     @GetMapping("/summary")
@@ -57,39 +59,44 @@ public class UnregisteredPunchController {
     @PostMapping("/reconcile")
     @PreAuthorize("hasAnyAuthority('ATTENDANCE:CREATE', 'ATTENDANCE:UPDATE', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')")
     @Operation(summary = "Reconcile all pending punches", description = "Scans all pending staged punches and auto-processes any whose employee code now exists in payroll")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> reconcileAll() {
+    public ResponseEntity<ApiResponse<ReconcileResultResponse>> reconcileAll() {
         String currentUser = getCurrentUser();
         int reconciled = unregisteredPunchService.reconcileAllPending(currentUser);
         return ResponseEntity.ok(ApiResponse.success(
                 reconciled > 0
                         ? "Successfully reconciled " + reconciled + " pending punches into attendance records"
                         : "No new matching punches found to reconcile",
-                Map.of("reconciledCount", reconciled)));
+                new ReconcileResultResponse(reconciled)));
     }
 
     @PostMapping("/reconcile/{empNo}")
     @PreAuthorize("hasAnyAuthority('ATTENDANCE:CREATE', 'ATTENDANCE:UPDATE', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')")
     @Operation(summary = "Reconcile punches for employee", description = "Reconciles pending staged punches for a specific employee number")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> reconcileForEmployee(@PathVariable String empNo) {
+    public ResponseEntity<ApiResponse<ReconcileResultResponse>> reconcileForEmployee(@PathVariable String empNo) {
         String currentUser = getCurrentUser();
         int reconciled = unregisteredPunchService.reconcilePunchesForEmployee(empNo, currentUser);
         return ResponseEntity.ok(ApiResponse.success(
                 "Processed " + reconciled + " punches for employee " + empNo,
-                Map.of("reconciledCount", reconciled)));
+                new ReconcileResultResponse(reconciled)));
     }
 
     @PostMapping("/map-code")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:CREATE', 'ATTENDANCE:UPDATE', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:CREATE', 'ATTENDANCE:UPDATE')")
     @Operation(summary = "Map code to employee", description = "Maps all pending punches of a machine code to a target employee")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> mapCodeToEmployee(
-            @RequestParam String sourceCode,
+    public ResponseEntity<ApiResponse<ReconcileResultResponse>> mapCodeToEmployee(
+            @RequestParam(required = false) String sourceCode,
             @Valid @RequestBody ManualMapPunchRequest request) {
+        String effectiveSourceCode = (request.getSourceCode() != null && !request.getSourceCode().isBlank())
+                ? request.getSourceCode().trim() : (sourceCode != null ? sourceCode.trim() : null);
+        if (effectiveSourceCode == null || effectiveSourceCode.isBlank()) {
+            throw new ValidationException("Source code is required either in request body or query parameter");
+        }
         String currentUser = getCurrentUser();
         int reconciled = unregisteredPunchService.manualMapPunchesByCode(
-                sourceCode, request.getTargetEmpNo(), currentUser, request.getNotes());
+                effectiveSourceCode, request.getTargetEmpNo(), currentUser, request.getNotes());
         return ResponseEntity.ok(ApiResponse.success(
-                "Successfully mapped " + reconciled + " punches from code '" + sourceCode + "' to employee '" + request.getTargetEmpNo() + "'",
-                Map.of("reconciledCount", reconciled)));
+                "Successfully mapped " + reconciled + " punches from code '" + effectiveSourceCode + "' to employee '" + request.getTargetEmpNo() + "'",
+                new ReconcileResultResponse(reconciled)));
     }
 
     @PostMapping("/{id}/map")
@@ -116,6 +123,9 @@ public class UnregisteredPunchController {
 
     private String getCurrentUser() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return (auth != null && auth.getName() != null) ? auth.getName() : "ADMIN";
+        if (auth == null || !auth.isAuthenticated() || auth.getName() == null || auth.getName().isBlank()) {
+            throw new org.springframework.security.access.AccessDeniedException("No authenticated principal found");
+        }
+        return auth.getName();
     }
 }

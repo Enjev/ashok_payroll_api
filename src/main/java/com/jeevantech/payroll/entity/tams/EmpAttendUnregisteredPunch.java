@@ -35,8 +35,9 @@ public class EmpAttendUnregisteredPunch {
     @Column(name = "employee_code", nullable = false, length = 50)
     private String employeeCode;
 
-    @Column(name = "device_serial", length = 100)
-    private String deviceSerial;
+    @Column(name = "device_serial", nullable = false, length = 100)
+    @Builder.Default
+    private String deviceSerial = "UNKNOWN";
 
     @Column(name = "device_id", length = 100)
     private String deviceId;
@@ -71,22 +72,24 @@ public class EmpAttendUnregisteredPunch {
     @Column(name = "notes", length = 255)
     private String notes;
 
+    @org.hibernate.annotations.CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
+    @org.hibernate.annotations.UpdateTimestamp
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = LocalDateTime.now();
         if (this.status == null) {
             this.status = "PENDING";
         }
-    }
-
-    @PreUpdate
-    protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        if (this.deviceSerial == null || this.deviceSerial.isBlank()) {
+            this.deviceSerial = "UNKNOWN";
+        }
+        if (this.deviceId == null || this.deviceId.isBlank()) {
+            this.deviceId = "eSSL-" + this.deviceSerial;
+        }
     }
 }

@@ -5,6 +5,7 @@ import com.jeevantech.payroll.entity.master.MasterFoodDeduction;
 import com.jeevantech.payroll.entity.master.MasterSalaryCategory;
 import com.jeevantech.payroll.entity.master.MasterVariable;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.master.MasterFoodDeductionRepository;
 import com.jeevantech.payroll.repository.master.MasterSalaryCategoryRepository;
 import com.jeevantech.payroll.repository.master.MasterVariableRepository;
@@ -14,6 +15,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -26,6 +30,7 @@ public class FoodDeductionServiceImpl implements FoodDeductionService {
     @Override
     @Transactional
     public FoodDeductionDTO createFoodDeduction(FoodDeductionDTO dto) {
+        validateNoOverlap(null, dto.getSalaryCategoryId(), dto.getAccommodationProvided(), dto.getStatus());
         MasterSalaryCategory category = categoryRepository.findById(dto.getSalaryCategoryId())
                 .orElseThrow(() -> new ResourceNotFoundException("Salary Category", "id", dto.getSalaryCategoryId()));
 
@@ -52,6 +57,8 @@ public class FoodDeductionServiceImpl implements FoodDeductionService {
         // H3 fix: use ResourceNotFoundException (→ HTTP 404) instead of RuntimeException (→ HTTP 500)
         MasterFoodDeduction entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Food deduction rule", "id", id));
+
+        validateNoOverlap(id, dto.getSalaryCategoryId(), dto.getAccommodationProvided(), dto.getStatus());
 
         MasterSalaryCategory category = categoryRepository.findById(dto.getSalaryCategoryId())
                 .orElseThrow(() -> new ResourceNotFoundException("Salary Category", "id", dto.getSalaryCategoryId()));
@@ -109,5 +116,18 @@ public class FoodDeductionServiceImpl implements FoodDeductionService {
                 .deductOnAbsent(entity.getDeductOnAbsent())
                 .status(entity.getStatus())
                 .build();
+    }
+
+    private void validateNoOverlap(Integer id, Integer categoryId, Integer accommodationProvided, Integer status) {
+        if (status == null || status != 1 || categoryId == null) {
+            return;
+        }
+        List<MasterFoodDeduction> existing = repository.findBySalaryCategoryIdAndStatus(categoryId, 1);
+        boolean duplicate = existing.stream().anyMatch(r ->
+                (id == null || !r.getId().equals(id)) &&
+                Objects.equals(r.getAccommodationProvided(), accommodationProvided));
+        if (duplicate) {
+            throw new ValidationException("An active food deduction rule already exists for this salary category and accommodation setting.");
+        }
     }
 }

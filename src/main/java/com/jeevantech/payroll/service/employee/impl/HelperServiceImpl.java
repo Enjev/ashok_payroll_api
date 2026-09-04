@@ -59,8 +59,28 @@ public class HelperServiceImpl implements HelperService {
                 branchId
         );
 
+        // H-10: Batch fetch contacts in a single query to eliminate N+1 queries
+        List<String> minorEmpNos = minors.stream().map(EmpMaster::getEmpNo).toList();
+        Map<String, EmpContactDetail> contactMap = new HashMap<>();
+        if (!minorEmpNos.isEmpty()) {
+            try {
+                List<EmpContactDetail> contacts = empContactDetailRepository.findByEmployee_EmpNoIn(minorEmpNos);
+                for (EmpContactDetail cd : contacts) {
+                    if (cd.getEmployee() != null) {
+                        String empNo = cd.getEmployee().getEmpNo();
+                        EmpContactDetail existing = contactMap.get(empNo);
+                        if (existing == null || (!Boolean.TRUE.equals(existing.getIsPrimary()) && Boolean.TRUE.equals(cd.getIsPrimary()))) {
+                            contactMap.put(empNo, cd);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Failed to batch fetch contact details for helpers: {}", e.getMessage());
+            }
+        }
+
         List<HelperSummaryResponse> responseList = minors.stream()
-                .map(this::mapToSummaryResponse)
+                .map(emp -> mapToSummaryResponse(emp, contactMap.get(emp.getEmpNo())))
                 .collect(Collectors.toList());
 
         // Filter by certificate status if specified
@@ -80,7 +100,11 @@ public class HelperServiceImpl implements HelperService {
         EmpMaster emp = empMasterRepository.findByIdWithAllDetails(empNo)
                 .orElseThrow(() -> new EmployeeNotFoundException("Employee not found with empNo: " + empNo));
 
-        return mapToSummaryResponse(emp);
+        EmpContactDetail contact = empContactDetailRepository
+                .findFirstByEmployee_EmpNoOrderByIsPrimaryDesc(empNo)
+                .orElse(null);
+
+        return mapToSummaryResponse(emp, contact);
     }
 
     @Override
@@ -141,9 +165,33 @@ public class HelperServiceImpl implements HelperService {
             throw new IllegalArgumentException("File cannot be empty");
         }
 
-        String contentType = file.getContentType();
-        if (contentType == null || (!contentType.equals("image/jpeg") && !contentType.equals("image/png") && !contentType.equals("application/pdf"))) {
-            throw new IllegalArgumentException("Invalid file type. Only JPEG, PNG, and PDF are allowed.");
+        String originalFilename = file.getOriginalFilename();
+        if (originalFilename == null || !originalFilename.contains(".")) {
+            throw new IllegalArgumentException("Invalid file name.");
+        }
+        
+        String extension = originalFilename.substring(originalFilename.lastIndexOf(".")).toLowerCase();
+        if (!List.of(".jpg", ".jpeg", ".png", ".pdf").contains(extension)) {
+            throw new IllegalArgumentException("Invalid file extension. Only JPEG, PNG, and PDF are allowed.");
+        }
+
+        // Validate magic bytes to prevent spoofing
+        try (java.io.InputStream is = file.getInputStream()) {
+            byte[] header = new byte[4];
+            if (is.read(header) < 4) {
+                throw new IllegalArgumentException("File is too small to be valid.");
+            }
+            
+            boolean isJpeg = header[0] == (byte) 0xFF && header[1] == (byte) 0xD8 && header[2] == (byte) 0xFF;
+            boolean isPng = header[0] == (byte) 0x89 && header[1] == (byte) 0x50 && header[2] == (byte) 0x4E && header[3] == (byte) 0x47;
+            boolean isPdf = header[0] == (byte) 0x25 && header[1] == (byte) 0x50 && header[2] == (byte) 0x44 && header[3] == (byte) 0x46; // "%PDF"
+
+            if (!isJpeg && !isPng && !isPdf) {
+                throw new IllegalArgumentException("Invalid file content. Real format does not match allowed types.");
+            }
+        } catch (java.io.IOException e) {
+            log.error("Failed to read file for validation", e);
+            throw new RuntimeException("Could not validate file format", e);
         }
 
         String objectKey = fileStorageService.uploadFile(file, "certificates");
@@ -159,7 +207,7 @@ public class HelperServiceImpl implements HelperService {
         return result;
     }
 
-    private HelperSummaryResponse mapToSummaryResponse(EmpMaster emp) {
+    private HelperSummaryResponse mapToSummaryResponse(EmpMaster emp, EmpContactDetail contact) {
         LocalDate today = LocalDate.now();
         Integer age = null;
         if (emp.getDob() != null) {
@@ -202,7 +250,9 @@ public class HelperServiceImpl implements HelperService {
             }
 
             certNumber = job.getCertificateNumber();
-            certUploadUrl = fileStorageService.toPresignedUrl(job.getCertificateUploadUrl());
+            if (StringUtils.hasText(job.getCertificateUploadUrl())) {
+                certUploadUrl = fileStorageService.toPresignedUrl(job.getCertificateUploadUrl());
+            }
             certDate = job.getCertificateDate();
             certValidityDays = job.getCertificateValidityDays();
             certExpiryDate = job.getCertificateExpiryDate();
@@ -213,16 +263,8 @@ public class HelperServiceImpl implements HelperService {
             }
         }
 
-        // Fetch primary mobile/email if available
-        String mobile = null;
-        String email = null;
-        try {
-            Optional<EmpContactDetail> contactOpt = empContactDetailRepository.findFirstByEmployee_EmpNoOrderByIsPrimaryDesc(emp.getEmpNo());
-            if (contactOpt.isPresent()) {
-                mobile = contactOpt.get().getMobileNo();
-                email = contactOpt.get().getEmailId();
-            }
-        } catch (Exception ignored) {}
+        String mobile = contact != null ? contact.getMobileNo() : null;
+        String email = contact != null ? contact.getEmailId() : null;
 
         return HelperSummaryResponse.builder()
                 .empNo(emp.getEmpNo())
@@ -233,7 +275,7 @@ public class HelperServiceImpl implements HelperService {
                 .age(age)
                 .department(deptName != null ? deptName : "-")
                 .departmentId(deptId)
-                .accommodation(accomName != null ? accomName : "Company Hostel")
+                .accommodation(accomName != null ? accomName : "-")
                 .accommodationId(accomId)
                 .branchName(branchName != null ? branchName : "-")
                 .branchId(branchId)

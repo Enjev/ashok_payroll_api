@@ -21,8 +21,11 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -43,23 +46,42 @@ public class TravelDeductionAssignmentServiceImpl implements TravelDeductionAssi
         MasterTravelDeduction tdRule = travelDeductionRepository.findById(travelDeductionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Travel deduction rule not found: " + travelDeductionId));
 
-        List<TravelDeductionAssignmentResponse> responses = new ArrayList<>();
+        if (request.getEmpNos() == null || request.getEmpNos().isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<String> trimmedEmpNos = request.getEmpNos().stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .distinct()
+                .toList();
+
+        if (trimmedEmpNos.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        // H-20: 1. Bulk fetch employees to eliminate N individual database queries
+        Map<String, EmpMaster> employeeMap = empMasterRepository.findAllById(trimmedEmpNos).stream()
+                .collect(Collectors.toMap(EmpMaster::getEmpNo, Function.identity()));
+
+        List<String> missing = trimmedEmpNos.stream().filter(n -> !employeeMap.containsKey(n)).toList();
+        if (!missing.isEmpty()) {
+            throw new ResourceNotFoundException("Employees not found: " + String.join(", ", missing));
+        }
+
+        // H-20: 2. Bulk fetch existing assignments for this rule to eliminate N individual lookups
+        Map<String, EmpTravelDeductionAssignment> existingMap = assignmentRepository
+                .findByTravelDeduction_IdAndEmployee_EmpNoIn(travelDeductionId, trimmedEmpNos).stream()
+                .collect(Collectors.toMap(a -> a.getEmployee().getEmpNo(), Function.identity()));
+
         LocalDate effectiveFrom = request.getEffectiveFrom() != null ? request.getEffectiveFrom() : LocalDate.now();
         String status = StringUtils.hasText(request.getStatus()) ? request.getStatus() : "ACTIVE";
 
-        for (String empNo : request.getEmpNos()) {
-            if (!StringUtils.hasText(empNo)) continue;
-            String trimmedEmpNo = empNo.trim();
-
-            EmpMaster emp = empMasterRepository.findById(trimmedEmpNo)
-                    .orElseThrow(() -> new ResourceNotFoundException("Employee not found: " + trimmedEmpNo));
-
-            Optional<EmpTravelDeductionAssignment> existingOpt = assignmentRepository
-                    .findByTravelDeduction_IdAndEmployee_EmpNo(travelDeductionId, trimmedEmpNo);
-
-            EmpTravelDeductionAssignment assignment;
-            if (existingOpt.isPresent()) {
-                assignment = existingOpt.get();
+        List<EmpTravelDeductionAssignment> toSave = new ArrayList<>();
+        for (String empNo : trimmedEmpNos) {
+            EmpMaster emp = employeeMap.get(empNo);
+            EmpTravelDeductionAssignment assignment = existingMap.get(empNo);
+            if (assignment != null) {
                 assignment.setEffectiveFrom(effectiveFrom);
                 assignment.setEffectiveTo(request.getEffectiveTo());
                 assignment.setStatus(status);
@@ -72,13 +94,13 @@ public class TravelDeductionAssignmentServiceImpl implements TravelDeductionAssi
                         .status(status)
                         .build();
             }
-
-            EmpTravelDeductionAssignment saved = assignmentRepository.save(assignment);
-            responses.add(mapToResponse(saved));
+            toSave.add(assignment);
         }
 
-        log.info("Assigned {} employees to travel deduction rule {}", responses.size(), travelDeductionId);
-        return responses;
+        // H-20: 3. Batch persist in a single bulk operation
+        List<EmpTravelDeductionAssignment> savedAssignments = assignmentRepository.saveAll(toSave);
+        log.info("Assigned {} employees to travel deduction rule {}", savedAssignments.size(), travelDeductionId);
+        return savedAssignments.stream().map(this::mapToResponse).toList();
     }
 
     @Override
