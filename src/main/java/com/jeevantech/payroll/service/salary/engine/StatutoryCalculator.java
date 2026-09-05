@@ -120,9 +120,17 @@ public final class StatutoryCalculator {
      *
      * <p>Rounds <b>up</b>, even for one paise. On the golden STAFF example the raw figure is
      * 145.681451… which becomes <b>146</b>; {@code HALF_UP} would give 145 and under-report.</p>
+     *
+     * <p><b>Option B (Minimum Limit Floor):</b> When the earned ESI base is below the statutory
+     * minimum limit (₹2,600 in reference data), ESI is not deducted (returns 0).</p>
      */
     public static BigDecimal employeeEsi(BigDecimal esiBase, BenefitNormsSnapshot esiNorms, boolean eligible) {
         if (!eligible || esiNorms == null) return BigDecimal.ZERO;
+        if (esiNorms.minimumLimit() != null && esiNorms.minimumLimit().signum() > 0) {
+            if (esiBase.compareTo(esiNorms.minimumLimit()) < 0) {
+                return BigDecimal.ZERO;
+            }
+        }
         return RoundingPolicy.esi(percentOf(esiBase, esiNorms.employeeContribution()));
     }
 
@@ -182,6 +190,11 @@ public final class StatutoryCalculator {
      */
     public static BigDecimal employerEsi(BigDecimal esiBase, BenefitNormsSnapshot esiNorms, boolean eligible) {
         if (!eligible || esiNorms == null) return BigDecimal.ZERO;
+        if (esiNorms.minimumLimit() != null && esiNorms.minimumLimit().signum() > 0) {
+            if (esiBase.compareTo(esiNorms.minimumLimit()) < 0) {
+                return BigDecimal.ZERO;
+            }
+        }
         return RoundingPolicy.esi(percentOf(esiBase, esiNorms.employerContribution()));
     }
 

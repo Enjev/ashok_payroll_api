@@ -323,12 +323,19 @@ class SalaryFormulaEdgeCaseTest {
     }
 
     @Test
-    @DisplayName("WEEKLY is rejected rather than silently falling back to MONTHLY")
-    void weeklyIsRejected() {
-        AttendanceDays days = AttendanceDays.reconcile(bd("25"), bd("4"), bd("0"), bd("0"), bd("0"), 31);
-        UnsupportedOperationException ex = assertThrows(UnsupportedOperationException.class, () ->
-                SalaryFormula.compute(base().empNo("WK").salaryType(SalaryType.WEEKLY).days(days).build()));
-        assertTrue(ex.getMessage().contains("not implemented"));
+    @DisplayName("WEEKLY is computed accurately using weekly divisor, not falling back to MONTHLY")
+    void weeklyIsComputedWithDivisor() {
+        AttendanceDays days = AttendanceDays.reconcile(bd("24"), bd("4"), bd("0"), bd("0"), bd("0"), 31);
+        SalaryComputationResult r = SalaryFormula.compute(base()
+                .empNo("WK")
+                .salaryType(SalaryType.WEEKLY)
+                .calculationType(CalculationType.DAYS_7)
+                .days(days)
+                .build());
+        assertNotNull(r);
+        assertEquals(SalaryType.WEEKLY, r.getSalaryType());
+        assertEquals(7, r.getDenominatorDays());
+        assertTrue(r.getGrossEarned().signum() > 0);
     }
 
     @Test

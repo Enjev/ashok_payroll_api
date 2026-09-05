@@ -23,13 +23,25 @@ public enum CalculationType {
     FIXED_30_DAYS,
 
     /** D = 26 always — the statutory-minimum-wage convention. */
-    FIXED_26_DAYS;
+    FIXED_26_DAYS,
+
+    /** D = 7 — standard 7-day week (rest day paid). */
+    DAYS_7,
+
+    /** D = 6 — 6-day week (1 rest day unpaid). */
+    DAYS_6,
+
+    /** D = 5 — 5-day week (2 rest days unpaid). */
+    DAYS_5;
 
     public static CalculationType fromLabel(String label) {
         if (label == null) return ACTUAL_MONTH_DAYS;
         return switch (label.trim().toUpperCase()) {
             case "FIXED_30_DAYS" -> FIXED_30_DAYS;
             case "FIXED_26_DAYS" -> FIXED_26_DAYS;
+            case "7_DAYS", "DAYS_7" -> DAYS_7;
+            case "6_DAYS", "DAYS_6" -> DAYS_6;
+            case "5_DAYS", "DAYS_5" -> DAYS_5;
             default              -> ACTUAL_MONTH_DAYS;
         };
     }
@@ -40,6 +52,9 @@ public enum CalculationType {
             case ACTUAL_MONTH_DAYS -> Math.min(calendarDaysInPeriod, 31);
             case FIXED_30_DAYS     -> 30;
             case FIXED_26_DAYS     -> 26;
+            case DAYS_7            -> 7;
+            case DAYS_6            -> 6;
+            case DAYS_5            -> 5;
         };
     }
 }
