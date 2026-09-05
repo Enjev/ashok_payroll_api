@@ -19,6 +19,7 @@ public class EsslSyncResult {
 
     private int totalReceived;
     private int accepted;
+    private int stagedCount;
     private int duplicatesSkipped;
     private int errors;
     private LocalDateTime processedAt;

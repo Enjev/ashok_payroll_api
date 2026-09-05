@@ -292,6 +292,9 @@ public class EmployeeController {
             @Parameter(description = "Only return employees without an active grade assignment")
             @RequestParam(required = false) Boolean unassignedGradeOnly,
 
+            @Parameter(description = "Only return employees not assigned to the given travel deduction rule ID")
+            @RequestParam(required = false) Integer unassignedTravelDeductionRuleId,
+
             @Parameter(description = "Page number (0-based)")
             @RequestParam(defaultValue = "0") int page,
 
@@ -309,8 +312,26 @@ public class EmployeeController {
                 : Sort.by(sortBy).ascending();
 
         Pageable pageable = PageRequest.of(page, size, sort);
-        Page<EmployeeSummaryResponse> employees =
-                employeeService.searchEmployees(searchTerm, departmentId, designationId, branchId, divisionId, categoryId, gender, status, countryId, stateId, districtId, accommodationId, shiftId, unassignedSalaryOnly, assignedSalaryOnly, unassignedGradeOnly, pageable);
+        EmployeeSearchCriteria criteria = EmployeeSearchCriteria.builder()
+                .searchTerm(searchTerm)
+                .departmentId(departmentId)
+                .designationId(designationId)
+                .branchId(branchId)
+                .divisionId(divisionId)
+                .categoryId(categoryId)
+                .gender(gender)
+                .status(status)
+                .countryId(countryId)
+                .stateId(stateId)
+                .districtId(districtId)
+                .accommodationId(accommodationId)
+                .shiftId(shiftId)
+                .unassignedSalaryOnly(unassignedSalaryOnly)
+                .assignedSalaryOnly(assignedSalaryOnly)
+                .unassignedGradeOnly(unassignedGradeOnly)
+                .unassignedTravelDeductionRuleId(unassignedTravelDeductionRuleId)
+                .build();
+        Page<EmployeeSummaryResponse> employees = employeeService.searchEmployees(criteria, pageable);
 
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(employees)));
     }

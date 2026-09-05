@@ -97,8 +97,16 @@ public class SalaryComputationResult {
     private final BigDecimal otherDeductionTotal;
     /** {@code grossEarned + incentiveTotal}. */
     private final BigDecimal totalEarnings;
-    /** {@code pfEmployee + esiEmployee + otherDeductionTotal}. */
+    /** {@code pfEmployee + esiEmployee + otherDeductionTotal + foodDeduction}. */
     private final BigDecimal totalDeductions;
+    /** The evaluated food deduction (already included in totalDeductions) */
+    private final BigDecimal foodDeduction;
+    /** The evaluated travel deduction (already included in totalDeductions) */
+    private final BigDecimal travelDeduction;
+    /** Any recovery amount (food + travel + other) that could not be deducted this month due to zero/low net pay */
+    private final BigDecimal carriedForwardRecovery;
+    /** The evaluated attendance reward (already included in totalEarnings) */
+    private final BigDecimal attendanceReward;
     /** Net pay, {@code ROUND_HALF_UP} to whole rupees, rounded exactly once at the end. */
     private final BigDecimal netPay;
     /** {@code totalEarnings + pfEmployerCost + esiEmployer} — cost to company for the month. */

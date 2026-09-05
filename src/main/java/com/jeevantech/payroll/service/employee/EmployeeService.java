@@ -24,6 +24,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import com.jeevantech.payroll.security.SessionVersionCacheService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Limit;
@@ -83,6 +84,7 @@ public class EmployeeService {
 
     private final PasswordEncoder passwordEncoder;
     private final SessionVersionCacheService sessionVersionCacheService;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * Create or update a complete employee record.
@@ -187,6 +189,10 @@ public class EmployeeService {
         }
 
         log.info("Employee saved successfully: {}", employee.getEmpNo());
+
+        // Auto-reconcile any pending staged punches for this employee asynchronously
+        eventPublisher.publishEvent(new EmployeeRegisteredEvent(employee.getEmpNo()));
+
         return buildEmployeeResponse(employee);
     }
 
@@ -223,25 +229,29 @@ public class EmployeeService {
     }
 
     /**
-     * Search employees with pagination.
-     * Supports filtering by job details, geographic location, accommodation, and shift.
+     * Search employees with pagination using an EmployeeSearchCriteria object.
      */
     @Transactional(readOnly = true)
-    public Page<EmployeeSummaryResponse> searchEmployees(String searchTerm, Integer departmentId,
-            Integer designationId, Integer branchId, Integer divisionId, Integer categoryId, String gender,
-            String status, Integer countryId, Integer stateId, Integer districtId, Integer accommodationId,
-            Integer shiftId, Boolean unassignedSalaryOnly, Boolean assignedSalaryOnly, Boolean unassignedGradeOnly, Pageable pageable) {
-        // Trim and normalize search term
-        String normalizedSearchTerm = (searchTerm != null && !searchTerm.trim().isEmpty())
-                ? searchTerm.trim()
+    public Page<EmployeeSummaryResponse> searchEmployees(EmployeeSearchCriteria criteria, Pageable pageable) {
+        if (criteria == null) {
+            criteria = new EmployeeSearchCriteria();
+        }
+
+        String normalizedSearchTerm = (criteria.getSearchTerm() != null && !criteria.getSearchTerm().trim().isEmpty())
+                ? criteria.getSearchTerm().trim()
                 : null;
 
-        log.info("Searching employees with term: {}, dept: {}, desg: {}, branch: {}, div: {}, cat: {}, gender: {}, status: {}, country: {}, state: {}, district: {}, accommodation: {}, shift: {}", 
-                normalizedSearchTerm, departmentId, designationId, branchId, divisionId, categoryId, gender, status, countryId, stateId, districtId, accommodationId, shiftId);
+        log.info("Searching employees with term: {}, dept: {}, desg: {}, branch: {}, div: {}, cat: {}, gender: {}, status: {}, country: {}, state: {}, district: {}, accommodation: {}, shift: {}, unassignedTD: {}", 
+                normalizedSearchTerm, criteria.getDepartmentId(), criteria.getDesignationId(), criteria.getBranchId(), 
+                criteria.getDivisionId(), criteria.getCategoryId(), criteria.getGender(), criteria.getStatus(), 
+                criteria.getCountryId(), criteria.getStateId(), criteria.getDistrictId(), criteria.getAccommodationId(), 
+                criteria.getShiftId(), criteria.getUnassignedTravelDeductionRuleId());
 
-        Page<EmpMaster> employees = empMasterRepository.searchEmployees(normalizedSearchTerm, departmentId,
-                designationId, branchId, divisionId, categoryId, gender, status,
-                countryId, stateId, districtId, accommodationId, shiftId, unassignedSalaryOnly, assignedSalaryOnly, unassignedGradeOnly, pageable);
+        Page<EmpMaster> employees = empMasterRepository.searchEmployees(normalizedSearchTerm, criteria.getDepartmentId(),
+                criteria.getDesignationId(), criteria.getBranchId(), criteria.getDivisionId(), criteria.getCategoryId(), criteria.getGender(), criteria.getStatus(),
+                criteria.getCountryId(), criteria.getStateId(), criteria.getDistrictId(), criteria.getAccommodationId(), criteria.getShiftId(), 
+                criteria.getUnassignedSalaryOnly(), criteria.getAssignedSalaryOnly(), criteria.getUnassignedGradeOnly(),
+                criteria.getUnassignedTravelDeductionRuleId(), pageable);
 
         if (employees.isEmpty()) {
             return employees.map(emp -> buildEmployeeSummary(emp, null));
@@ -263,6 +273,37 @@ public class EmployeeService {
                 ));
 
         return employees.map(emp -> buildEmployeeSummary(emp, latestGrades.get(emp.getEmpNo())));
+    }
+
+    /**
+     * Search employees with pagination.
+     * Overload provided for backwards-compatibility.
+     */
+    @Transactional(readOnly = true)
+    public Page<EmployeeSummaryResponse> searchEmployees(String searchTerm, Integer departmentId,
+            Integer designationId, Integer branchId, Integer divisionId, Integer categoryId, String gender,
+            String status, Integer countryId, Integer stateId, Integer districtId, Integer accommodationId,
+            Integer shiftId, Boolean unassignedSalaryOnly, Boolean assignedSalaryOnly, Boolean unassignedGradeOnly,
+            Integer unassignedTravelDeductionRuleId, Pageable pageable) {
+        return searchEmployees(EmployeeSearchCriteria.builder()
+                .searchTerm(searchTerm)
+                .departmentId(departmentId)
+                .designationId(designationId)
+                .branchId(branchId)
+                .divisionId(divisionId)
+                .categoryId(categoryId)
+                .gender(gender)
+                .status(status)
+                .countryId(countryId)
+                .stateId(stateId)
+                .districtId(districtId)
+                .accommodationId(accommodationId)
+                .shiftId(shiftId)
+                .unassignedSalaryOnly(unassignedSalaryOnly)
+                .assignedSalaryOnly(assignedSalaryOnly)
+                .unassignedGradeOnly(unassignedGradeOnly)
+                .unassignedTravelDeductionRuleId(unassignedTravelDeductionRuleId)
+                .build(), pageable);
     }
 
     /**

@@ -2,6 +2,7 @@ package com.jeevantech.payroll.controller.system;
 
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.service.storage.FileStorageService;
+import com.jeevantech.payroll.service.storage.FileValidationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -23,6 +24,7 @@ import java.util.Map;
 public class FileUploadController {
 
     private final FileStorageService fileStorageService;
+    private final FileValidationService fileValidationService;
 
     @PostMapping("/upload")
     @PreAuthorize("hasAnyAuthority('EMPLOYEE:CREATE', 'EMPLOYEE:UPDATE')")
@@ -35,29 +37,24 @@ public class FileUploadController {
             return ResponseEntity.badRequest().body(ApiResponse.error("File is empty"));
         }
 
-        String contentType = file.getContentType();
-        if (contentType == null || (!contentType.equals("image/jpeg") && !contentType.equals("image/png") && !contentType.equals("application/pdf"))) {
-            return ResponseEntity.badRequest().body(ApiResponse.error("Invalid file type. Only JPEG, PNG, and PDF are allowed."));
-        }
+        fileValidationService.validate(file, FileValidationService.Profile.IMAGE_OR_PDF);
 
-        String originalName = file.getOriginalFilename();
-        if (originalName == null || (!originalName.toLowerCase().endsWith(".jpg") && 
-            !originalName.toLowerCase().endsWith(".jpeg") && 
-            !originalName.toLowerCase().endsWith(".png") && 
-            !originalName.toLowerCase().endsWith(".pdf"))) {
-            return ResponseEntity.badRequest().body(ApiResponse.error("Invalid file extension."));
-        }
-
-        String folder = switch (type) {
-            case "employee" -> "employee-photos";
-            case "idProof" -> "id-proofs";
-            case "resignation" -> "resignations";
+        String folder;
+        switch (type) {
+            case "employee" -> folder = "employee-photos";
+            case "idProof" -> folder = "id-proofs";
+            case "bank" -> folder = "bank-proofs";
+            case "resignation" -> folder = "resignations";
             // Statutory benefit filings issued by the government portals (PDF), kept on
             // file so the personal-file report can splice them in rather than regenerate them.
-            case "epfForm2" -> "benefit-docs/epf-form2";
-            case "esicPehchan" -> "benefit-docs/esic-pehchan";
-            default -> "documents";
-        };
+            case "epfForm2" -> folder = "benefit-docs/epf-form2";
+            case "esicPehchan" -> folder = "benefit-docs/esic-pehchan";
+            case "performance" -> folder = "performance-proofs";
+            case "documents" -> folder = "documents";
+            default -> {
+                return ResponseEntity.badRequest().body(ApiResponse.error("Unsupported upload type: " + type));
+            }
+        }
 
         String objectKey = fileStorageService.uploadFile(file, folder);
         log.info("File uploaded type={}, size={}, key={}", type, file.getSize(), objectKey);
