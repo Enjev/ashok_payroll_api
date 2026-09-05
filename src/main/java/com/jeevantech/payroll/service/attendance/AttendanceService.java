@@ -494,10 +494,23 @@ public class AttendanceService {
             throw new ValidationException("Unknown attendance status [" + request.getStatus()
                     + "]. Allowed: " + ASSIGNABLE_STATUSES.stream().sorted().collect(Collectors.joining(", ")));
         }
+
+        LocalDate attendDate = request.getAttendDate();
+
         if (request.getInTime() != null && request.getOutTime() != null
-                && !request.getOutTime().isAfter(request.getInTime())
                 && !"WEEK_OFF".equals(status) && !"HOLIDAY".equals(status)) {
-            throw new ValidationException("Out time must be after in time");
+            if (request.getInTime().equals(request.getOutTime())) {
+                throw new ValidationException("In time and out time cannot be identical");
+            }
+            if (!request.getOutTime().isAfter(request.getInTime())) {
+                // Overnight span: out time is on the next calendar day (night shift)
+                Duration span = Duration.between(
+                        attendDate.atTime(request.getInTime()),
+                        attendDate.plusDays(1).atTime(request.getOutTime()));
+                if (span.toHours() > 16) {
+                    throw new ValidationException("Shift duration cannot exceed 16 hours; check in and out times");
+                }
+            }
         }
 
         EmpMaster employee = empMasterRepository.findById(request.getEmpNo())
@@ -515,7 +528,14 @@ public class AttendanceService {
             }
         }
 
-        LocalDate attendDate = request.getAttendDate();
+        LocalTime inForOutCheck = request.getInTime();
+        if (inForOutCheck == null) {
+            Optional<EmpAttendDailySummary> preExisting = dailySummaryRepository
+                    .findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), attendDate);
+            if (preExisting.isPresent()) {
+                inForOutCheck = preExisting.get().getFirstInTime();
+            }
+        }
 
         // 1. Record the punches while the day is still computed normally, so the pair, the work hours
         //    and the late/early flags are all derived from them exactly as a device punch would be.
@@ -528,7 +548,7 @@ public class AttendanceService {
             LocalDateTime out = attendDate.atTime(request.getOutTime());
             // An out time earlier in the clock than the in time is the next morning, not a mistake:
             // that is what a night shift looks like.
-            if (request.getInTime() != null && !request.getOutTime().isAfter(request.getInTime())) {
+            if (inForOutCheck != null && !request.getOutTime().isAfter(inForOutCheck)) {
                 out = out.plusDays(1);
             }
             recordManualPunch(request, branch, "OUT", out);
@@ -538,6 +558,26 @@ public class AttendanceService {
                 .findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), attendDate)
                 .orElseGet(() -> dailySummaryRepository.save(
                         createDailySummary(employee, branch, attendDate, null, null)));
+
+        // Resolve and assign shift if missing or explicitly selected
+        if (request.getShiftId() != null) {
+            shiftRepository.findById(request.getShiftId()).ifPresent(summary::setShift);
+        } else if (summary.getShift() == null) {
+            MasterShift matchedShift = shiftRosterRepository.findCurrentRosterByEmployee(request.getEmpNo(), attendDate)
+                    .map(EmpShiftRoster::getShift)
+                    .orElse(null);
+            if (matchedShift == null && request.getInTime() != null) {
+                matchedShift = matchActiveShift(attendDate, attendDate.atTime(request.getInTime()));
+            }
+            if (matchedShift != null) {
+                summary.setShift(matchedShift);
+            }
+        }
+
+        if (summary.getShift() != null && "UNMATCHED_PUNCH".equals(summary.getActionType())) {
+            summary.setRequiresAction(false);
+            summary.setActionType(null);
+        }
 
         // 2. Now stamp the operator's decision over the computed result and lock the day against
         //    recomputation. Times the punches produced are kept — they are what the operator entered.
@@ -620,6 +660,34 @@ public class AttendanceService {
                 .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP));
     }
 
+    MasterShift matchActiveShift(LocalDate date, LocalDateTime punchTime) {
+        if (punchTime == null) return null;
+        List<MasterShift> activeShifts = shiftRepository.findByIsActiveTrue();
+        MasterShift bestMatch = null;
+        long minDiff = Long.MAX_VALUE;
+
+        for (MasterShift s : activeShifts) {
+            if (s.getStartTime() == null) continue;
+            int earlyIn = earlyInMinsOf(s);
+            int halfDuration = s.getWorkDurationMins() != null ? (s.getWorkDurationMins() / 2) : 240;
+
+            LocalDateTime windowStart = date.atTime(s.getStartTime()).minusMinutes(earlyIn);
+            LocalDateTime windowEnd = date.atTime(s.getStartTime()).plusMinutes(halfDuration);
+            if (Boolean.TRUE.equals(s.getIsNextDay()) && windowEnd.toLocalTime().isBefore(s.getStartTime())) {
+                windowEnd = windowEnd.plusDays(1);
+            }
+
+            if (!punchTime.isBefore(windowStart) && !punchTime.isAfter(windowEnd)) {
+                long diff = Math.abs(Duration.between(date.atTime(s.getStartTime()), punchTime).toMinutes());
+                if (diff < minDiff) {
+                    minDiff = diff;
+                    bestMatch = s;
+                }
+            }
+        }
+        return bestMatch;
+    }
+
     private EmpAttendDailySummary createDailySummary(EmpMaster employee, MasterBranch branch, LocalDate date, LocalDateTime punchTime, String punchDirection) {
         // The rostered shift is the source of truth for the day.
         //
@@ -644,29 +712,7 @@ public class AttendanceService {
         // shifts and take the closest start. This keeps punches usable for staff who have never
         // been assigned a shift, instead of dropping them into UNMATCHED_PUNCH.
         if (shift == null && "IN".equalsIgnoreCase(punchDirection) && punchTime != null) {
-            List<MasterShift> activeShifts = shiftRepository.findByIsActiveTrue();
-            MasterShift bestMatch = null;
-            long minDiff = Long.MAX_VALUE;
-
-            for (MasterShift s : activeShifts) {
-                int earlyIn = earlyInMinsOf(s);
-                int halfDuration = s.getWorkDurationMins() != null ? (s.getWorkDurationMins() / 2) : 240;
-
-                LocalDateTime windowStart = date.atTime(s.getStartTime()).minusMinutes(earlyIn);
-                LocalDateTime windowEnd = date.atTime(s.getStartTime()).plusMinutes(halfDuration);
-                if (Boolean.TRUE.equals(s.getIsNextDay()) && windowEnd.toLocalTime().isBefore(s.getStartTime())) {
-                    windowEnd = windowEnd.plusDays(1);
-                }
-
-                if (!punchTime.isBefore(windowStart) && !punchTime.isAfter(windowEnd)) {
-                    // Match found! If multiple match, pick closest start time.
-                    long diff = Math.abs(Duration.between(date.atTime(s.getStartTime()), punchTime).toMinutes());
-                    if (diff < minDiff) {
-                        minDiff = diff;
-                        bestMatch = s;
-                    }
-                }
-            }
+            MasterShift bestMatch = matchActiveShift(date, punchTime);
             if (bestMatch != null) {
                 shift = bestMatch;
                 log.debug("No roster for emp={} on {}; matched shift [{}] dynamically from the punch at {}",
@@ -857,9 +903,17 @@ public class AttendanceService {
                 for (EmpPermission p : approvedRequests) {
                     if ("PERMISSION".equals(p.getReqType())
                             && p.getFromTime() != null && p.getToTime() != null) {
-                        // Anchor permission times to attendDate; permission toTime may also be next-day
+                        // Anchor permission times to attendDate; permission times may also be next-day
                         LocalDateTime permTo   = attendDate.atTime(p.getToTime());
                         LocalDateTime permFrom = attendDate.atTime(p.getFromTime());
+                        if (Boolean.TRUE.equals(shift.getIsNextDay()) || earlyExitThresholdDt.toLocalDate().isAfter(attendDate)) {
+                            if (p.getToTime().isBefore(shift.getStartTime())) {
+                                permTo = permTo.plusDays(1);
+                            }
+                            if (p.getFromTime().isBefore(shift.getStartTime())) {
+                                permFrom = permFrom.plusDays(1);
+                            }
+                        }
                         if (!permTo.isBefore(earlyExitThresholdDt) && permFrom.isBefore(earlyExitThresholdDt)) {
                             earlyExitThresholdDt = permFrom;
                         }
