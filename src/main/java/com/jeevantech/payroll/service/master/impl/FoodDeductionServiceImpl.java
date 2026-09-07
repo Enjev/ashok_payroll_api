@@ -43,7 +43,7 @@ public class FoodDeductionServiceImpl implements FoodDeductionService {
                 .variable(variable)
                 .accommodationProvided(dto.getAccommodationProvided())
                 .deductionAmountPerDay(dto.getDeductionAmountPerDay())
-                .deductOnLeave(dto.getDeductOnLeave())
+                .deductOnPresent(dto.getDeductOnPresent() != null ? dto.getDeductOnPresent() : (dto.getDeductOnAbsent() != null && dto.getDeductOnAbsent() == 1 ? 0 : 1))
                 .deductOnAbsent(dto.getDeductOnAbsent())
                 .status(dto.getStatus())
                 .build();
@@ -71,7 +71,7 @@ public class FoodDeductionServiceImpl implements FoodDeductionService {
         entity.setVariable(variable);
         entity.setAccommodationProvided(dto.getAccommodationProvided());
         entity.setDeductionAmountPerDay(dto.getDeductionAmountPerDay());
-        entity.setDeductOnLeave(dto.getDeductOnLeave());
+        entity.setDeductOnPresent(dto.getDeductOnPresent() != null ? dto.getDeductOnPresent() : (dto.getDeductOnAbsent() != null && dto.getDeductOnAbsent() == 1 ? 0 : 1));
         entity.setDeductOnAbsent(dto.getDeductOnAbsent());
         entity.setStatus(dto.getStatus());
 
@@ -112,7 +112,7 @@ public class FoodDeductionServiceImpl implements FoodDeductionService {
                 .variableName(entity.getVariable() != null ? entity.getVariable().getVariableName() : null)
                 .accommodationProvided(entity.getAccommodationProvided())
                 .deductionAmountPerDay(entity.getDeductionAmountPerDay())
-                .deductOnLeave(entity.getDeductOnLeave())
+                .deductOnPresent(entity.getDeductOnPresent())
                 .deductOnAbsent(entity.getDeductOnAbsent())
                 .status(entity.getStatus())
                 .build();

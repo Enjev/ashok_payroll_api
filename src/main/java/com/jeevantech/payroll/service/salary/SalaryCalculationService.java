@@ -551,9 +551,13 @@ public class SalaryCalculationService {
         if (assignment.getSalaryCategory() != null) {
             Integer catId = assignment.getSalaryCategory().getId();
             for (com.jeevantech.payroll.entity.master.MasterFoodDeduction fd : ctx.foodDeductionsByCategoryId.getOrDefault(catId, List.of())) {
-                BigDecimal deductDays = days.worked().add(days.holidayWorked());
-                if (fd.getDeductOnLeave() != null && fd.getDeductOnLeave() == 1) deductDays = deductDays.add(days.paidLeave());
-                if (fd.getDeductOnAbsent() != null && fd.getDeductOnAbsent() == 1) deductDays = deductDays.add(days.absent());
+                BigDecimal deductDays = BigDecimal.ZERO;
+                if (fd.getDeductOnPresent() != null && fd.getDeductOnPresent() == 1) {
+                    deductDays = deductDays.add(days.worked().add(days.holidayWorked()));
+                }
+                if (fd.getDeductOnAbsent() != null && fd.getDeductOnAbsent() == 1) {
+                    deductDays = deductDays.add(days.absent());
+                }
                 deductDays = deductDays.min(BigDecimal.valueOf(calendarDaysInPeriod));
                 foodDeduction = foodDeduction.add(fd.getDeductionAmountPerDay().multiply(deductDays));
             }

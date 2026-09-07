@@ -32,7 +32,8 @@ public class FoodDeductionDTO {
     @DecimalMin(value = "0", message = "Deduction amount cannot be negative")
     private BigDecimal deductionAmountPerDay;
 
-    private Integer deductOnLeave;
+    @com.fasterxml.jackson.annotation.JsonAlias({"deductOnLeave"})
+    private Integer deductOnPresent;
     private Integer deductOnAbsent;
     private Integer status;
 }
