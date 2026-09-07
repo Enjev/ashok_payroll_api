@@ -54,14 +54,19 @@ public interface ProrationStrategy {
                 .toList();
     }
 
+    /**
+     * The paid-day weight P for this strategy.
+     */
+    default BigDecimal paidWeight(AttendanceDays days, CalculationType calculationType, BigDecimal holidayMultiplier) {
+        return days.paidWeight(salaryType(), calculationType, holidayMultiplier);
+    }
+
     /** Pick the strategy for a salary type. */
     static ProrationStrategy forType(SalaryType salaryType) {
         return switch (salaryType) {
             case MONTHLY -> new MonthlyProration();
             case DAILY   -> new DailyRateProration();
-            case WEEKLY  -> throw new UnsupportedOperationException(
-                    "WEEKLY salary type is not implemented. Refusing to fall back to MONTHLY, "
-                    + "which would silently pay the wrong amount.");
+            case WEEKLY  -> new WeeklyProration();
         };
     }
 }

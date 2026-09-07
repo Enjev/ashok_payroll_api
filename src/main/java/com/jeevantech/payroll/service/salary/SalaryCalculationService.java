@@ -506,7 +506,7 @@ public class SalaryCalculationService {
 
         CalculationType calculationType = (setting != null && setting.getCalculationType() != null)
                 ? CalculationType.fromLabel(setting.getCalculationType())
-                : CalculationType.ACTUAL_MONTH_DAYS;   // what the business uses; irrelevant for DAILY
+                : (salaryType == SalaryType.WEEKLY ? CalculationType.DAYS_7 : CalculationType.ACTUAL_MONTH_DAYS);
 
         // ── Contracted components, with their PF/ESI flags ───────────────────
         List<PayComponent> components = resolveComponents(assignment);
@@ -523,9 +523,10 @@ public class SalaryCalculationService {
                 .filter(e -> payMonth.equals(e.getPayMonth()))
                 .toList();
         for (EmpAllowanceDeduction e : adHoc) {
-            if ("ALLOWANCE".equalsIgnoreCase(e.getVariableType())) {
+            String vt = e.getVariableType() != null ? e.getVariableType().toUpperCase().trim() : "";
+            if ("ALLOWANCE".equals(vt) || "INCENTIVE".equals(vt) || "EARNING".equals(vt)) {
                 incentiveTotal = incentiveTotal.add(nz(e.getAmount()));
-            } else if ("DEDUCTION".equalsIgnoreCase(e.getVariableType())) {
+            } else if ("DEDUCTION".equals(vt)) {
                 otherDeductionTotal = otherDeductionTotal.add(nz(e.getAmount()));
             }
         }
@@ -550,9 +551,13 @@ public class SalaryCalculationService {
         if (assignment.getSalaryCategory() != null) {
             Integer catId = assignment.getSalaryCategory().getId();
             for (com.jeevantech.payroll.entity.master.MasterFoodDeduction fd : ctx.foodDeductionsByCategoryId.getOrDefault(catId, List.of())) {
-                BigDecimal deductDays = days.worked().add(days.holidayWorked());
-                if (fd.getDeductOnLeave() != null && fd.getDeductOnLeave() == 1) deductDays = deductDays.add(days.paidLeave());
-                if (fd.getDeductOnAbsent() != null && fd.getDeductOnAbsent() == 1) deductDays = deductDays.add(days.absent());
+                BigDecimal deductDays = BigDecimal.ZERO;
+                if (fd.getDeductOnPresent() != null && fd.getDeductOnPresent() == 1) {
+                    deductDays = deductDays.add(days.worked().add(days.holidayWorked()));
+                }
+                if (fd.getDeductOnAbsent() != null && fd.getDeductOnAbsent() == 1) {
+                    deductDays = deductDays.add(days.absent());
+                }
                 deductDays = deductDays.min(BigDecimal.valueOf(calendarDaysInPeriod));
                 foodDeduction = foodDeduction.add(fd.getDeductionAmountPerDay().multiply(deductDays));
             }
@@ -803,7 +808,9 @@ public class SalaryCalculationService {
             entry.getLines().add(line(entry, "Travel Deduction", r.getTravelDeduction(), "DEDUCTION"));
         }
         for (EmpAllowanceDeduction e : adHoc) {
-            entry.getLines().add(line(entry, e.getVariableName(), nz(e.getAmount()), e.getVariableType()));
+            String vt = e.getVariableType() != null ? e.getVariableType().toUpperCase().trim() : "DEDUCTION";
+            String lineType = ("ALLOWANCE".equals(vt) || "INCENTIVE".equals(vt) || "EARNING".equals(vt)) ? "ALLOWANCE" : "DEDUCTION";
+            entry.getLines().add(line(entry, e.getVariableName(), nz(e.getAmount()), lineType));
         }
         return entry;
     }
@@ -826,7 +833,7 @@ public class SalaryCalculationService {
         for (PayrollRunEntryLine l : e.getLines()) {
             if ("EARNING".equals(l.getLineType())) {
                 dynEarnings.put(l.getVariableName(), l.getAmount());
-            } else if ("ALLOWANCE".equalsIgnoreCase(l.getLineType())) {
+            } else if ("ALLOWANCE".equalsIgnoreCase(l.getLineType()) || "INCENTIVE".equalsIgnoreCase(l.getLineType())) {
                 customAllowances = customAllowances.add(nz(l.getAmount()));
             } else if ("DEDUCTION".equals(l.getLineType())
                     && !"PF".equals(l.getVariableName()) && !"ESI".equals(l.getVariableName())) {

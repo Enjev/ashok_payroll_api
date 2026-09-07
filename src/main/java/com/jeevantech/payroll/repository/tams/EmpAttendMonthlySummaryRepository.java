@@ -17,6 +17,16 @@ public interface EmpAttendMonthlySummaryRepository extends JpaRepository<EmpAtte
     Optional<EmpAttendMonthlySummary> findByEmployee_EmpNoAndSummaryYearAndSummaryMonth(
             String empNo, Integer year, Integer month);
 
+    List<EmpAttendMonthlySummary> findByEmployee_EmpNoAndSummaryYearOrderBySummaryMonthAsc(
+            String empNo, Integer year);
+
+    @Query("""
+            SELECT m FROM EmpAttendMonthlySummary m
+            JOIN FETCH m.employee e
+            WHERE m.summaryYear = :year
+            """)
+    List<EmpAttendMonthlySummary> findBySummaryYear(@Param("year") Integer year);
+
     // ── Month-wide lookups ────────────────────────────────────────────────
 
     /**

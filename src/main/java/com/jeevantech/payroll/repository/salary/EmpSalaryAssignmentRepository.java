@@ -20,6 +20,9 @@ public interface EmpSalaryAssignmentRepository
 
     List<EmpSalaryAssignment> findByEmployee_EmpNoInAndStatusAndEffectiveToIsNull(List<String> empNos, String status);
 
+    @Query("SELECT s FROM EmpSalaryAssignment s JOIN FETCH s.employee e LEFT JOIN FETCH s.salaryCategory WHERE s.status = :status AND s.effectiveTo IS NULL")
+    List<EmpSalaryAssignment> findByStatusAndEffectiveToIsNull(@Param("status") String status);
+
     /**
      * Bulk-load active assignments for a payroll run, <b>fully hydrated</b>.
      *

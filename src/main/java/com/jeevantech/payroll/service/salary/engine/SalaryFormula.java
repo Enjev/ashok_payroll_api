@@ -57,7 +57,7 @@ public final class SalaryFormula {
         // different things: a ratio (P/D) for MONTHLY, a day count (P) for DAILY.
         final ProrationStrategy strategy = ProrationStrategy.forType(salaryType);
         final int        denominatorDays = strategy.denominatorDays(days, calculationType);
-        final BigDecimal paidWeight      = days.paidWeight(salaryType, in.getHolidayMultiplier());
+        final BigDecimal paidWeight      = strategy.paidWeight(days, calculationType, in.getHolidayMultiplier());
         final BigDecimal factor          = strategy.factor(days, calculationType, in.getHolidayMultiplier());
 
         // A factor above 1.0 is legitimate: it means holiday-work premiums outweighed unpaid days.
@@ -95,7 +95,14 @@ public final class SalaryFormula {
                     + " (earned base was " + RoundingPolicy.money(esiBaseUncapped) + ").");
         }
         if (!in.isPfEligible())  notes.add("No PF deducted — employee is not PF-eligible (emp_benefit_detail.is_pf = false).");
-        if (!in.isEsiEligible()) notes.add("No ESI deducted — employee is not ESI-eligible (emp_benefit_detail.is_esi = false).");
+        if (!in.isEsiEligible()) {
+            notes.add("No ESI deducted — employee is not ESI-eligible (emp_benefit_detail.is_esi = false).");
+        } else if (in.getEsiNorms() != null && in.getEsiNorms().minimumLimit() != null
+                && in.getEsiNorms().minimumLimit().signum() > 0
+                && esiBase.compareTo(in.getEsiNorms().minimumLimit()) < 0) {
+            notes.add("No ESI deducted — earned base " + RoundingPolicy.money(esiBase)
+                    + " is below statutory minimum limit " + in.getEsiNorms().minimumLimit() + ".");
+        }
 
         // ── STEP 7 — employee deductions (whole rupees, two rounding modes) ──
         final BigDecimal pfEmployee  = StatutoryCalculator.employeePf(pfBase,  in.getPfNorms(),  in.isPfEligible());

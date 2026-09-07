@@ -145,6 +145,19 @@ public class AttendanceDayResolver {
                 LocalDateTime windowStart = coreStart.minusMinutes(earlyInMinsOf(shift));
                 LocalDateTime windowEnd   = coreEnd.plusMinutes(lateOutMinsOf(shift));
 
+                // If an existing summary already has an IN punch, allow up to 16 hours to punch OUT
+                // so valid overtime (e.g. 1-2 hours beyond shift end) is claimed by the open shift.
+                if (summary != null && summary.isPresent() && summary.get().getFirstInTime() != null) {
+                    LocalDateTime firstIn = date.atTime(summary.get().getFirstInTime());
+                    if (summary.get().getFirstInTime().isBefore(DAY_BOUNDARY)) {
+                        firstIn = firstIn.plusDays(1);
+                    }
+                    LocalDateTime maxOut = firstIn.plusHours(16);
+                    if (maxOut.isAfter(windowEnd)) {
+                        windowEnd = maxOut;
+                    }
+                }
+
                 if (!punchTime.isBefore(windowStart) && !punchTime.isAfter(windowEnd)) {
                     claims.add(new Claim(date, coreStart, coreEnd));
                 }

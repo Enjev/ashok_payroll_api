@@ -40,8 +40,8 @@ public class MasterFoodDeduction extends BaseAuditEntity {
     @Column(name = "deduction_amount_per_day", nullable = false, precision = 10, scale = 2)
     private BigDecimal deductionAmountPerDay;
 
-    @Column(name = "deduct_on_leave", nullable = false)
-    private Integer deductOnLeave;
+    @Column(name = "deduct_on_present", nullable = false)
+    private Integer deductOnPresent;
 
     @Column(name = "deduct_on_absent", nullable = false)
     private Integer deductOnAbsent;

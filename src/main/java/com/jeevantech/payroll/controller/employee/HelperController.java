@@ -45,11 +45,20 @@ public class HelperController {
             @Parameter(description = "Filter by branch ID")
             @RequestParam(required = false) Integer branchId,
 
+            @Parameter(description = "Filter by division ID")
+            @RequestParam(required = false) Integer divisionId,
+
+            @Parameter(description = "Filter by designation ID")
+            @RequestParam(required = false) Integer designationId,
+
+            @Parameter(description = "Filter by salary category ID")
+            @RequestParam(required = false) Integer salaryCategoryId,
+
             @Parameter(description = "Filter by certificate status (Active, Inactive, Not Uploaded)")
             @RequestParam(required = false) String certificateStatus) {
 
         List<HelperSummaryResponse> helpers = helperService.getUnder18Helpers(
-                searchTerm, departmentId, branchId, certificateStatus);
+                searchTerm, departmentId, branchId, divisionId, designationId, salaryCategoryId, certificateStatus);
 
         return ResponseEntity.ok(ApiResponse.success("Helpers retrieved successfully", helpers));
     }

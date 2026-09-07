@@ -69,6 +69,10 @@ public class EmpWorkGradeAssignmentController {
     public ResponseEntity<ApiResponse<PagedResponse<EmpWorkGradeAssignmentResponse>>> searchAssignments(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) Integer workGradeId,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer divisionId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(defaultValue = "updatedDateTime") String sortBy,
@@ -76,7 +80,8 @@ public class EmpWorkGradeAssignmentController {
         
         Sort sort = sortDir.equalsIgnoreCase("desc") ? Sort.by(sortBy).descending() : Sort.by(sortBy).ascending();
         Pageable pageable = PageRequest.of(page, size, sort);
-        Page<EmpWorkGradeAssignmentResponse> results = service.searchAssignments(search, status, pageable);
+        Page<EmpWorkGradeAssignmentResponse> results = service.searchAssignments(
+                search, status, workGradeId, branchId, departmentId, divisionId, pageable);
         
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(results)));
     }

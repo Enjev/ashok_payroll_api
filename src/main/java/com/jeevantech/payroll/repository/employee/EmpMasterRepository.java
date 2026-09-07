@@ -287,16 +287,32 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
         @Query("SELECT e FROM EmpMaster e LEFT JOIN FETCH e.jobDetail j " +
                "LEFT JOIN FETCH j.department " +
                "LEFT JOIN FETCH j.branch " +
+               "LEFT JOIN FETCH j.division " +
+               "LEFT JOIN FETCH j.designation " +
+               "LEFT JOIN FETCH j.salaryCategory " +
                "LEFT JOIN FETCH j.accommodation " +
                "WHERE e.dob IS NOT NULL AND e.dob > :cutoffDob AND e.dob <= :today " +
                "AND (:searchPattern IS NULL OR LOWER(e.empName) LIKE :searchPattern OR LOWER(e.empNo) LIKE :searchPattern) " +
                "AND (:departmentId IS NULL OR j.department.lookupId = :departmentId) " +
-               "AND (:branchId IS NULL OR j.branch.branchId = :branchId)")
+               "AND (:branchId IS NULL OR j.branch.branchId = :branchId) " +
+               "AND (:divisionId IS NULL OR j.division.lookupId = :divisionId) " +
+               "AND (:designationId IS NULL OR j.designation.lookupId = :designationId) " +
+               "AND (:salaryCategoryId IS NULL OR j.salaryCategory.id = :salaryCategoryId)")
         List<EmpMaster> findMinors(
                 @Param("cutoffDob") java.time.LocalDate cutoffDob,
                 @Param("today") java.time.LocalDate today,
                 @Param("searchPattern") String searchPattern,
                 @Param("departmentId") Integer departmentId,
-                @Param("branchId") Integer branchId);
+                @Param("branchId") Integer branchId,
+                @Param("divisionId") Integer divisionId,
+                @Param("designationId") Integer designationId,
+                @Param("salaryCategoryId") Integer salaryCategoryId);
 
+        @EntityGraph(attributePaths = {
+                "jobDetail",
+                "jobDetail.category",
+                "jobDetail.salaryCategory"
+        })
+        @Query("SELECT e FROM EmpMaster e WHERE e.status = 'ACTIVE' OR e.status IS NULL")
+        List<EmpMaster> findAllActiveForEarnedLeave();
 }
