@@ -106,10 +106,25 @@ public class EmpWorkGradeAssignmentServiceImpl implements EmpWorkGradeAssignment
     }
 
     @Override
-    public Page<EmpWorkGradeAssignmentResponse> searchAssignments(String searchTerm, String status, Pageable pageable) {
+    public Page<EmpWorkGradeAssignmentResponse> searchAssignments(
+            String searchTerm,
+            String status,
+            Integer workGradeId,
+            Integer branchId,
+            Integer departmentId,
+            Integer divisionId,
+            Pageable pageable) {
         Page<EmpWorkGradeAssignment> page;
-        if (searchTerm != null && !searchTerm.trim().isEmpty()) {
-            page = repository.search(searchTerm, status, pageable);
+        boolean hasFilters = (workGradeId != null) || (branchId != null) || (departmentId != null) || (divisionId != null);
+        if (hasFilters || (searchTerm != null && !searchTerm.trim().isEmpty())) {
+            page = repository.searchWithFilters(
+                    searchTerm != null ? searchTerm.trim() : null,
+                    status,
+                    workGradeId,
+                    branchId,
+                    departmentId,
+                    divisionId,
+                    pageable);
         } else {
             page = repository.findAllByStatus(status, pageable);
         }
