@@ -16,7 +16,9 @@ public interface EmpEarnedLeaveCalculationRepository extends JpaRepository<EmpEa
 
     Optional<EmpEarnedLeaveCalculation> findByEmployee_EmpNoAndCalculationYear(String empNo, Integer calculationYear);
 
-    List<EmpEarnedLeaveCalculation> findByCalculationYear(Integer calculationYear);
+        List<EmpEarnedLeaveCalculation> findByCalculationYear(Integer calculationYear);
+
+    List<EmpEarnedLeaveCalculation> findByCalculationYearAndEmployee_EmpNoIn(Integer calculationYear, List<String> empNos);
 
     boolean existsByCalculationYear(Integer calculationYear);
 
