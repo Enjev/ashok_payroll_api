@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Data
 @Builder
@@ -43,7 +44,9 @@ public class EarnedLeaveSummaryResponse {
     private BigDecimal salaryRate;
     private BigDecimal elPaidAmount;
     
-    private Boolean isEligible; // totalWorkingDays >= 240
+        private Boolean isEligible; // totalWorkingDays >= 240
     private Boolean isManuallyEdited;
+    private Boolean isPaid;
+    private LocalDateTime calculationDate;
     private String remarks;
 }

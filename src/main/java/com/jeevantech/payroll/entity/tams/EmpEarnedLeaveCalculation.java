@@ -6,6 +6,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "emp_earned_leave_calculation",
@@ -86,9 +87,16 @@ public class EmpEarnedLeaveCalculation extends BaseAuditEntity {
     @Builder.Default
     private BigDecimal elPaidAmount = BigDecimal.ZERO;
 
-    @Column(name = "is_manually_edited")
+        @Column(name = "is_manually_edited")
     @Builder.Default
     private Boolean isManuallyEdited = false;
+
+    @Column(name = "is_paid", nullable = false)
+    @Builder.Default
+    private Boolean isPaid = false;
+
+    @Column(name = "calculation_date")
+    private LocalDateTime calculationDate;
 
     @Column(name = "remarks", length = 500)
     private String remarks;

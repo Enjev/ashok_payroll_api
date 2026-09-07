@@ -1,6 +1,7 @@
 package com.jeevantech.payroll.service.attendance.impl;
 
 import com.jeevantech.payroll.dto.request.leave.EarnedLeaveFilterRequest;
+import com.jeevantech.payroll.dto.request.leave.EarnedLeavePayoutRequest;
 import com.jeevantech.payroll.dto.request.leave.UpdateEarnedLeaveRequest;
 import com.jeevantech.payroll.dto.response.PagedResponse;
 import com.jeevantech.payroll.dto.response.leave.EarnedLeaveHistoryResponse;
@@ -215,7 +216,9 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
 
             // Salary Rate calculation
             BigDecimal salaryRate = calculateSalaryRate(emp, salaryMap.get(empNo));
-            BigDecimal elPaidAmount = elPaidDays.multiply(salaryRate).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal elPaidAmount = (existing != null && Boolean.TRUE.equals(existing.getIsPaid()) && existing.getElPaidAmount() != null)
+                    ? existing.getElPaidAmount()
+                    : BigDecimal.ZERO;
 
             if (existing == null) {
                 existing = EmpEarnedLeaveCalculation.builder()
@@ -233,7 +236,9 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                         .elPaidDays(elPaidDays)
                         .elBalanceDays(elBalanceDays)
                         .salaryRate(salaryRate)
-                        .elPaidAmount(elPaidAmount)
+                        .elPaidAmount(BigDecimal.ZERO)
+                        .isPaid(false)
+                        .calculationDate(null)
                         .isManuallyEdited(false)
                         .build();
             } else {
@@ -247,7 +252,9 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                 existing.setElAvailableDays(elAvailableDays);
                 existing.setElBalanceDays(elBalanceDays);
                 existing.setSalaryRate(salaryRate);
-                existing.setElPaidAmount(elPaidAmount);
+                if (!Boolean.TRUE.equals(existing.getIsPaid())) {
+                    existing.setElPaidAmount(BigDecimal.ZERO);
+                }
             }
 
             toSave.add(existing);
@@ -502,7 +509,74 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                 .elPaidAmount(calc.getElPaidAmount())
                 .isEligible(isEligible)
                 .isManuallyEdited(calc.getIsManuallyEdited())
+                .isPaid(calc.getIsPaid() != null ? calc.getIsPaid() : false)
+                .calculationDate(calc.getCalculationDate())
                 .remarks(calc.getRemarks())
                 .build();
+    }
+    @Override
+    @Transactional
+    public List<EarnedLeaveSummaryResponse> calculatePayout(EarnedLeavePayoutRequest request) {
+        Integer year = request.getCalculationYear();
+        if (year == null) {
+            year = java.time.LocalDate.now().getYear();
+        }
+
+        List<EmpEarnedLeaveCalculation> records;
+        if (Boolean.TRUE.equals(request.getSelectAll()) || request.getEmpNos() == null || request.getEmpNos().isEmpty()) {
+            records = calculationRepository.findByCalculationYear(year);
+        } else {
+            records = calculationRepository.findByCalculationYearAndEmployee_EmpNoIn(year, request.getEmpNos());
+        }
+
+        if (records.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        for (EmpEarnedLeaveCalculation record : records) {
+            BigDecimal balanceDays = record.getElBalanceDays() != null ? record.getElBalanceDays() : BigDecimal.ZERO;
+            BigDecimal salaryRate = record.getSalaryRate() != null ? record.getSalaryRate() : BigDecimal.ZERO;
+
+            // Paid Amount = EL Balance Days * Present Salary
+            BigDecimal paidAmount = balanceDays.multiply(salaryRate).setScale(2, RoundingMode.HALF_UP);
+            record.setElPaidAmount(paidAmount);
+            record.setIsPaid(true);
+            record.setCalculationDate(now);
+        }
+
+        List<EmpEarnedLeaveCalculation> saved = calculationRepository.saveAll(records);
+        log.info("Calculated EL payout for {} employees in year {}", saved.size(), year);
+        return saved.stream().map(this::mapToSummaryResponse).collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional
+    public int resetPayout(EarnedLeavePayoutRequest request) {
+        Integer year = request.getCalculationYear();
+        if (year == null) {
+            year = java.time.LocalDate.now().getYear();
+        }
+
+        List<EmpEarnedLeaveCalculation> records;
+        if (Boolean.TRUE.equals(request.getSelectAll()) || request.getEmpNos() == null || request.getEmpNos().isEmpty()) {
+            records = calculationRepository.findByCalculationYear(year);
+        } else {
+            records = calculationRepository.findByCalculationYearAndEmployee_EmpNoIn(year, request.getEmpNos());
+        }
+
+        if (records.isEmpty()) {
+            return 0;
+        }
+
+        for (EmpEarnedLeaveCalculation record : records) {
+            record.setElPaidAmount(BigDecimal.ZERO);
+            record.setIsPaid(false);
+            record.setCalculationDate(null);
+        }
+
+        calculationRepository.saveAll(records);
+        log.info("Reset EL payout for {} employees in year {}", records.size(), year);
+        return records.size();
     }
 }

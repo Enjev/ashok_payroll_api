@@ -1,6 +1,8 @@
 package com.jeevantech.payroll.controller.attendance;
 
 import com.jeevantech.payroll.dto.request.leave.EarnedLeaveFilterRequest;
+import com.jeevantech.payroll.dto.request.leave.EarnedLeavePayoutRequest;
+import java.util.List;
 import com.jeevantech.payroll.dto.request.leave.UpdateEarnedLeaveRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.PagedResponse;
@@ -91,5 +93,26 @@ public class EarnedLeaveController {
             @RequestBody UpdateEarnedLeaveRequest request) {
         EarnedLeaveSummaryResponse updated = earnedLeaveService.updateEarnedLeave(id, request);
         return ResponseEntity.ok(ApiResponse.success("Earned Leave record updated successfully", updated));
+    }
+    @PostMapping("/calculate")
+    @Operation(summary = "Calculate and save EL payout amount for selected employees")
+    @PreAuthorize("hasAnyAuthority('LEAVE:APPROVE', 'LEAVE_TYPE:UPDATE', 'PAYROLL:VIEW_ALL')")
+    public ResponseEntity<ApiResponse<List<EarnedLeaveSummaryResponse>>> calculatePayout(
+            @Valid @RequestBody EarnedLeavePayoutRequest request) {
+        List<EarnedLeaveSummaryResponse> results = earnedLeaveService.calculatePayout(request);
+        return ResponseEntity.ok(ApiResponse.success(
+                String.format("Successfully calculated EL payout for %d employee(s)", results.size()),
+                results));
+    }
+
+    @PostMapping("/reset")
+    @Operation(summary = "Reset EL payout calculation and status for selected employees")
+    @PreAuthorize("hasAnyAuthority('LEAVE:APPROVE', 'LEAVE_TYPE:UPDATE', 'PAYROLL:VIEW_ALL')")
+    public ResponseEntity<ApiResponse<Integer>> resetPayout(
+            @Valid @RequestBody EarnedLeavePayoutRequest request) {
+        int count = earnedLeaveService.resetPayout(request);
+        return ResponseEntity.ok(ApiResponse.success(
+                String.format("Successfully reset EL payout calculation for %d employee(s)", count),
+                count));
     }
 }
