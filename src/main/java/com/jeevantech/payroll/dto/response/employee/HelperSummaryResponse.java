@@ -20,11 +20,16 @@ public class HelperSummaryResponse {
     private Integer age;
     private String department;
     private Integer departmentId;
+    private String division;
+    private Integer divisionId;
     private String accommodation;
     private Integer accommodationId;
     private String branchName;
     private Integer branchId;
     private String designation;
+    private Integer designationId;
+    private String salaryCategory;
+    private Integer salaryCategoryId;
     private String status;
 
     // Certificate details

@@ -44,6 +44,9 @@ public class HelperServiceImpl implements HelperService {
             String searchTerm,
             Integer departmentId,
             Integer branchId,
+            Integer divisionId,
+            Integer designationId,
+            Integer salaryCategoryId,
             String certificateStatus) {
 
         LocalDate today = LocalDate.now();
@@ -58,7 +61,10 @@ public class HelperServiceImpl implements HelperService {
                 today,
                 searchPattern,
                 departmentId,
-                branchId
+                branchId,
+                divisionId,
+                designationId,
+                salaryCategoryId
         );
 
         // H-10: Batch fetch contacts in a single query to eliminate N+1 queries
@@ -189,9 +195,14 @@ public class HelperServiceImpl implements HelperService {
 
         String deptName = null;
         Integer deptId = null;
+        String divisionName = null;
+        Integer divisionId = null;
         String branchName = null;
         Integer branchId = null;
         String desigName = null;
+        Integer desigId = null;
+        String salaryCatName = null;
+        Integer salaryCatId = null;
         String accomName = null;
         Integer accomId = null;
 
@@ -208,12 +219,21 @@ public class HelperServiceImpl implements HelperService {
                 deptName = job.getDepartment().getLookupValue();
                 deptId = job.getDepartment().getLookupId();
             }
+            if (job.getDivision() != null) {
+                divisionName = job.getDivision().getLookupValue();
+                divisionId = job.getDivision().getLookupId();
+            }
             if (job.getBranch() != null) {
                 branchName = job.getBranch().getBranchName();
                 branchId = job.getBranch().getBranchId();
             }
             if (job.getDesignation() != null) {
                 desigName = job.getDesignation().getLookupValue();
+                desigId = job.getDesignation().getLookupId();
+            }
+            if (job.getSalaryCategory() != null) {
+                salaryCatName = job.getSalaryCategory().getCategoryName();
+                salaryCatId = job.getSalaryCategory().getId();
             }
             if (job.getAccommodation() != null) {
                 accomName = job.getAccommodation().getLookupValue();
@@ -246,11 +266,16 @@ public class HelperServiceImpl implements HelperService {
                 .age(age)
                 .department(deptName != null ? deptName : "-")
                 .departmentId(deptId)
+                .division(divisionName != null ? divisionName : "-")
+                .divisionId(divisionId)
                 .accommodation(accomName != null ? accomName : "-")
                 .accommodationId(accomId)
                 .branchName(branchName != null ? branchName : "-")
                 .branchId(branchId)
                 .designation(desigName != null ? desigName : "-")
+                .designationId(desigId)
+                .salaryCategory(salaryCatName != null ? salaryCatName : "-")
+                .salaryCategoryId(salaryCatId)
                 .status(emp.getStatus())
                 .certificateNumber(certNumber)
                 .certificateUploadUrl(certUploadUrl)

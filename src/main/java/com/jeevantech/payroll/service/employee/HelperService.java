@@ -16,6 +16,9 @@ public interface HelperService {
             String searchTerm,
             Integer departmentId,
             Integer branchId,
+            Integer divisionId,
+            Integer designationId,
+            Integer salaryCategoryId,
             String certificateStatus);
 
     HelperSummaryResponse getHelperByEmpNo(String empNo);
