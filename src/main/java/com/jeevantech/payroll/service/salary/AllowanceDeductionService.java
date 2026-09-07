@@ -332,7 +332,10 @@ public class AllowanceDeductionService {
         if (request.getEmployees() == null || request.getEmployees().isEmpty()) {
             throw new ValidationException("At least one employee must be selected");
         }
-        if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+        boolean hasTopAmount = request.getAmount() != null && request.getAmount().compareTo(BigDecimal.ZERO) > 0;
+        boolean anyEmpHasAmount = request.getEmployees().stream()
+                .anyMatch(e -> e.getAmount() != null && e.getAmount().compareTo(BigDecimal.ZERO) >= 0);
+        if (!hasTopAmount && !anyEmpHasAmount) {
             throw new ValidationException("Amount must be greater than 0");
         }
 
@@ -357,7 +360,7 @@ public class AllowanceDeductionService {
 
         for (AssignEmployeesRequest.EmployeeAssignmentRequest empReq : request.getEmployees()) {
             try {
-                assignSingleEmployee(empReq.getEmpNo(), assignId, request);
+                assignSingleEmployee(empReq.getEmpNo(), assignId, request, empReq.getAmount());
                 successCount++;
                 results.add(Map.of("empNo", empReq.getEmpNo(), "status", "SUCCESS"));
             } catch (Exception e) {
@@ -381,7 +384,7 @@ public class AllowanceDeductionService {
     /**
      * Assign single employee to a batch
      */
-    private void assignSingleEmployee(String empNo, Integer assignId, AssignEmployeesRequest request) {
+    private void assignSingleEmployee(String empNo, Integer assignId, AssignEmployeesRequest request, BigDecimal empAmount) {
         EmpMaster emp = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee", "empNo", empNo));
         
@@ -390,20 +393,21 @@ public class AllowanceDeductionService {
             throw new ValidationException("Employee " + empNo + " is already assigned to this batch");
         }
 
+        BigDecimal effectiveAmount = empAmount != null ? empAmount : request.getAmount();
         EmpAllowanceDeduction assignment = EmpAllowanceDeduction.builder()
                 .assignId(assignId)
                 .employee(emp)
                 .variableType(request.getVariableType())
                 .variableId(request.getVariableId())
                 .variableName(request.getVariableName())
-                .amount(request.getAmount())
+                .amount(effectiveAmount)
                 .effectiveFromDate(request.getEffectiveFromDate())
                 .payMonth(request.getPayMonth())
                 .status("ACTIVE")
                 .build();
 
         assignmentRepository.save(assignment);
-        log.debug("Assigned employee {} to batch {} with variable: {}", empNo, assignId, request.getVariableName());
+        log.debug("Assigned employee {} to batch {} with variable: {} and amount: {}", empNo, assignId, request.getVariableName(), effectiveAmount);
     }
 
     /**

@@ -124,6 +124,21 @@ public class PunchDirectionResolver {
             }
         }
         if (firstIn != null && lastOut != null) {
+            // Guard: if lastOut is not after firstIn the pair is inverted — the most common cause is
+            // a night-shift employee with no roster whose morning OUT (e.g. 06:26) and evening IN
+            // (e.g. 21:42) were both attributed to the same calendar day by the 06:00-boundary rule.
+            // Duration.between(21:42, 06:26) = −916 minutes, which produces negative work hours,
+            // ANOMALY status, and a negative contribution to the monthly total_work_hours.
+            // Fix: when the pair is inverted, discard the OUT and return only the IN so that the
+            // day is treated as a single-punch ANOMALY that HR can correct, rather than silently
+            // storing a corrupted negative duration.
+            if (!lastOut.isAfter(firstIn)) {
+                log.warn("Inverted punch pair: firstIn={} is after lastOut={} — " +
+                         "discarding OUT to prevent negative work hours. " +
+                         "Employee likely has no shift roster; assign one to fix attribution.",
+                         firstIn, lastOut);
+                return new PunchPair(firstIn, null, false);
+            }
             return new PunchPair(firstIn, lastOut, false);
         }
 

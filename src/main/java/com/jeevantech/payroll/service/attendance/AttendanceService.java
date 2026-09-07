@@ -43,6 +43,7 @@ import java.time.LocalTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -67,6 +68,11 @@ public class AttendanceService {
     // Lazy injection to avoid circular dependency (AttendanceDecideService → dailySummaryRepo)
     @org.springframework.context.annotation.Lazy
     private final AttendanceDecideService attendanceDecideService;
+
+    // Lazy injection to avoid circular dependency (MonthlyAttendanceConsolidationService → empMasterRepository).
+    // Used only to re-consolidate the monthly summary after daily records are written/deleted.
+    @org.springframework.context.annotation.Lazy
+    private final MonthlyAttendanceConsolidationService consolidationService;
 
     /**
      * A half day is four hours of actual attendance — a flat floor, not a proportion of the shift,
@@ -284,6 +290,11 @@ public class AttendanceService {
             log.warn("Non-critical: failed to sync decide staging for emp={} date={}: {}",
                     summary.getEmployee().getEmpNo(), summary.getAttendDate(), ex.getMessage());
         }
+
+        // Fix 1: re-consolidate monthly summary after a punch is removed, same rationale as
+        // recordManualAttendance above — punch deletion changes work hours and possibly status.
+        scheduleMonthlyReconsolidation(
+                summary.getEmployee().getEmpNo(), summary.getAttendDate());
 
         return mapToAttendanceSummaryResponse(summary);
     }
@@ -617,6 +628,13 @@ public class AttendanceService {
 
         log.info("Manual attendance recorded for emp={} on {} as {} by hand",
                 request.getEmpNo(), attendDate, status);
+
+        // Fix 1: Kick off an async monthly re-consolidation so the monthly summary table stays in
+        // sync with the daily records the operator just wrote. This runs in a separate thread so
+        // it never blocks the HTTP response and never rolls back the main transaction even if the
+        // monthly record is already FINALIZED (in which case the attempt is simply logged + dropped).
+        scheduleMonthlyReconsolidation(request.getEmpNo(), attendDate);
+
         return mapToAttendanceSummaryResponse(summary);
     }
 
@@ -853,6 +871,26 @@ public class AttendanceService {
                 leaveCreditMins = resolveExpectedWorkMins(summary.getShift()) / 2;
             }
             long actualWorkMins = duration.toMinutes();
+
+            // Guard: a negative raw duration means the punch pair is inverted — lastOut < firstIn.
+            // This can happen on historical rows where Fix 2a (PunchDirectionResolver) was not yet
+            // active, or via the derived-pair path if all punches share the same direction.
+            // Writing negative work hours to the DB produces a negative monthly total_work_hours and
+            // a cascade of wrong salary-engine inputs. Treat the day as an anomaly instead.
+            if (actualWorkMins < 0) {
+                log.warn("emp={} on {}: raw punch duration is {}min (negative). " +
+                         "firstIn={} lastOut={} — punch pair is inverted. " +
+                         "Setting ANOMALY. Assign a shift roster to fix night-shift attribution.",
+                         summary.getEmployee().getEmpNo(), summary.getAttendDate(),
+                         actualWorkMins, firstInTime, lastOutTime);
+                summary.setTotalWorkHours(null);
+                summary.setStatus("ANOMALY");
+                summary.setRequiresAction(true);
+                summary.setActionType("INSUFFICIENT_HOURS");
+                summary.setOvertimeMins(0);
+                return;
+            }
+
             if (summary.getShift() != null && summary.getShift().getBreakDurationMins() != null) {
                 actualWorkMins -= summary.getShift().getBreakDurationMins();
                 if (actualWorkMins < 0) actualWorkMins = 0;
@@ -1573,6 +1611,36 @@ public class AttendanceService {
                 .punches(punchRecords)
                 .updatedDateTime(summary.getUpdatedDateTime())
                 .build();
+    }
+
+    /**
+     * Triggers an asynchronous re-consolidation of the monthly attendance summary for the given
+     * employee and the month that contains {@code attendDate}.
+     *
+     * <p>This is called after every operation that mutates a daily attendance record
+     * (manual entry, punch delete, decide approval) so that {@code emp_attend_monthly_summary}
+     * never falls out of sync with {@code emp_attend_daily_summary}.
+     *
+     * <p>The consolidation runs in a separate thread so it does not block the HTTP response and
+     * does not roll back the caller's transaction. If the monthly record is already FINALIZED the
+     * consolidation is silently skipped and the fact is logged at DEBUG level.
+     */
+    private void scheduleMonthlyReconsolidation(String empNo, LocalDate attendDate) {
+        int year  = attendDate.getYear();
+        int month = attendDate.getMonthValue();
+        CompletableFuture.runAsync(() -> {
+            try {
+                consolidationService.consolidateForEmployee(empNo, year, month);
+                log.debug("Async monthly re-consolidation completed for emp={} {}-{}", empNo, year, month);
+            } catch (ValidationException ex) {
+                // Monthly record is FINALIZED — skip silently; HR must unfinalize before edits matter.
+                log.debug("Skipped async monthly re-consolidation for emp={} {}-{}: already FINALIZED",
+                          empNo, year, month);
+            } catch (Exception ex) {
+                log.warn("Non-critical: async monthly re-consolidation failed for emp={} {}-{}: {}",
+                         empNo, year, month, ex.getMessage());
+            }
+        });
     }
 }
 

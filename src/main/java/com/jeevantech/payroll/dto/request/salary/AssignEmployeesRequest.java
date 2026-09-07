@@ -27,7 +27,6 @@ public class AssignEmployeesRequest {
     @NotNull(message = "Variable ID is required")
     private Integer variableId;
 
-    @NotNull(message = "Amount is required")
     @DecimalMin(value = "0.01", message = "Amount must be greater than 0")
     @Digits(integer = 10, fraction = 2, message = "Amount must have at most 10 digits before decimal and 2 after")
     private BigDecimal amount;
@@ -52,6 +51,10 @@ public class AssignEmployeesRequest {
 
         @NotBlank(message = "Employee number is required")
         private String empNo;
+
+        @DecimalMin(value = "0.00", message = "Amount cannot be negative")
+        @Digits(integer = 10, fraction = 2, message = "Amount must have at most 10 digits before decimal and 2 after")
+        private BigDecimal amount;
     }
 }
 

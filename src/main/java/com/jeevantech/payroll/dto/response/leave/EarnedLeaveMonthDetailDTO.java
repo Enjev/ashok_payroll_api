@@ -17,5 +17,6 @@ public class EarnedLeaveMonthDetailDTO {
     private BigDecimal presentDays;
     private Integer totalWorkingDays;
     private BigDecimal absentDays;
+    private BigDecimal elDays;
     private Boolean isEligible; // presentDays >= 19
 }

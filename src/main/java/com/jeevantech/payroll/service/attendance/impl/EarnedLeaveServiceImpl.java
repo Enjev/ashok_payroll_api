@@ -206,7 +206,14 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
             // Remaining Days = Total Eligible Days - (EL Days * 20)
             BigDecimal remainingDays = totalEligibleDays.subtract(elDays.multiply(EL_FACTOR));
 
-            BigDecimal elTakenDays = (existing != null && existing.getElTakenDays() != null) ? existing.getElTakenDays() : BigDecimal.ZERO;
+            BigDecimal elTakenDays;
+            if (existing != null && Boolean.TRUE.equals(existing.getIsManuallyEdited()) && existing.getElTakenDays() != null) {
+                elTakenDays = existing.getElTakenDays();
+            } else {
+                elTakenDays = empSummaries.stream()
+                        .map(s -> s.getElDays() != null ? s.getElDays() : BigDecimal.ZERO)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+            }
             BigDecimal elAvailableDays = elDays.subtract(elTakenDays);
             if (elAvailableDays.compareTo(BigDecimal.ZERO) < 0) elAvailableDays = BigDecimal.ZERO;
 
@@ -343,6 +350,7 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                         .presentDays(present)
                         .totalWorkingDays(workingDays)
                         .absentDays(absent)
+                        .elDays(s.getElDays() != null ? s.getElDays() : BigDecimal.ZERO)
                         .isEligible(isEligible)
                         .build());
             } else {
@@ -352,6 +360,7 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                         .presentDays(BigDecimal.ZERO)
                         .totalWorkingDays(0)
                         .absentDays(BigDecimal.ZERO)
+                        .elDays(BigDecimal.ZERO)
                         .isEligible(false)
                         .build());
             }

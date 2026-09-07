@@ -23,6 +23,7 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -35,6 +36,11 @@ public class AttendanceDecideService {
 
     private final EmpAttendDecideStagingRepository stagingRepository;
     private final EmpAttendDailySummaryRepository dailySummaryRepository;
+
+    // Lazy injection — MonthlyAttendanceConsolidationService indirectly depends on EmpAttendDailySummaryRepository
+    // which is also a field here, so a direct injection would create a circular dependency.
+    @org.springframework.context.annotation.Lazy
+    private final MonthlyAttendanceConsolidationService consolidationService;
 
     // ══════════════════════════════════════════════════════════════
     // STAGING POPULATION — called by AttendanceService after save
@@ -373,6 +379,10 @@ public class AttendanceDecideService {
 
         log.info("Approved decide record {} (wasEdited={}) for emp={} date={}", decideId, wasEdited,
                 record.getEmployee().getEmpNo(), record.getAttendDate());
+
+        // Fix 1b: re-consolidate monthly summary after a decide approval changes the daily status.
+        scheduleMonthlyReconsolidation(record.getEmployee().getEmpNo(), record.getAttendDate());
+
         return toResponse(record);
     }
 
@@ -448,6 +458,10 @@ public class AttendanceDecideService {
 
         log.info("Rejected decide record {} for emp={} date={}", decideId,
                 record.getEmployee().getEmpNo(), record.getAttendDate());
+
+        // Fix 1b: re-consolidate monthly summary after rejection (daily status reverts to ABSENT/ANOMALY).
+        scheduleMonthlyReconsolidation(record.getEmployee().getEmpNo(), record.getAttendDate());
+
         return toResponse(record);
     }
 
@@ -667,5 +681,28 @@ public class AttendanceDecideService {
                 .createdDateTime(r.getCreatedDateTime())
                 .updatedDateTime(r.getUpdatedDateTime())
                 .build();
+    }
+
+    /**
+     * Fires an async monthly re-consolidation for the employee + month so that
+     * {@code emp_attend_monthly_summary} stays in sync after a decide action changes the
+     * daily status. Runs in a separate thread; never blocks the HTTP response.
+     */
+    private void scheduleMonthlyReconsolidation(String empNo, LocalDate attendDate) {
+        int year  = attendDate.getYear();
+        int month = attendDate.getMonthValue();
+        CompletableFuture.runAsync(() -> {
+            try {
+                consolidationService.consolidateForEmployee(empNo, year, month);
+                log.debug("Async monthly re-consolidation (decide) completed for emp={} {}-{}",
+                          empNo, year, month);
+            } catch (ValidationException ex) {
+                log.debug("Skipped monthly re-consolidation (decide) for emp={} {}-{}: already FINALIZED",
+                          empNo, year, month);
+            } catch (Exception ex) {
+                log.warn("Non-critical: monthly re-consolidation (decide) failed for emp={} {}-{}: {}",
+                         empNo, year, month, ex.getMessage());
+            }
+        });
     }
 }
