@@ -484,12 +484,30 @@ public class AllowanceDeductionService {
             Object result = entityManager.createNativeQuery(
                     "SELECT nextval('emp_allowance_deduction_assign_id_seq')"
             ).getSingleResult();
-            Integer nextId = ((Number) result).intValue();
-            log.debug("Generated next assignId: {}", nextId);
-            return nextId;
+            if (result != null) {
+                Integer nextId = ((Number) result).intValue();
+                log.info("Generated assignment ID from sequence: {}", nextId);
+                return nextId;
+            } else {
+                log.warn("Sequence returned null, using default 1");
+                return 1;
+            }
         } catch (Exception e) {
-            log.error("Error generating next assignId", e);
-            throw new RuntimeException("Failed to generate assignment ID", e);
+            log.error("Error generating assignment ID from sequence, falling back to manual increment: {}", e.getMessage(), e);
+            // Fallback: query the max and increment
+            try {
+                Object maxResult = entityManager.createQuery(
+                        "SELECT COALESCE(MAX(e.assignId), 0) FROM EmpAllowanceDeduction e"
+                ).getSingleResult();
+
+                Integer maxId = ((Number) maxResult).intValue();
+                Integer nextAssignmentId = maxId + 1;
+                log.info("Using fallback ID generation: maxId={}, nextId={}", maxId, nextAssignmentId);
+                return nextAssignmentId;
+            } catch (Exception fallbackError) {
+                log.error("Fallback ID generation also failed: {}", fallbackError.getMessage(), fallbackError);
+                throw new RuntimeException("Failed to generate assignment ID", fallbackError);
+            }
         }
     }
 }

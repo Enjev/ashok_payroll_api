@@ -20,6 +20,8 @@ import com.jeevantech.payroll.repository.employee.EmpReportingManagerRepository;
 import com.jeevantech.payroll.repository.master.MasterBranchRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 import com.jeevantech.payroll.repository.tams.EmpOvertimeRepository;
+import com.jeevantech.payroll.repository.master.MasterRateMultiplierRepository;
+import com.jeevantech.payroll.entity.master.MasterRateMultiplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -46,6 +48,7 @@ public class OvertimeService {
         private final EmpJobDetailRepository jobDetailRepository;
         private final EmpReportingManagerRepository reportingManagerRepository;
         private final AuthUserRepository authUserRepository;
+        private final MasterRateMultiplierRepository rateMultiplierRepository;
 
         @Transactional
         public OvertimeResponse createOvertimeRequest(OvertimeRequest request) {
@@ -106,6 +109,23 @@ public class OvertimeService {
                                 .findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), request.getOvertimeDate())
                                 .orElse(null);
 
+                // Resolve OT Rate Multiplier
+                BigDecimal otRateMultiplier = request.getOtRateMultiplier();
+                if (otRateMultiplier == null || otRateMultiplier.compareTo(BigDecimal.ONE) == 0) {
+                        List<MasterRateMultiplier> otRates = rateMultiplierRepository.findBySalaryCategoryAndStatus("Overtime", 1);
+                        if (!otRates.isEmpty() && otRates.get(0).getMultiplier() != null) {
+                                try {
+                                        String clean = otRates.get(0).getMultiplier().replaceAll("[^0-9.]", "");
+                                        otRateMultiplier = new BigDecimal(clean);
+                                } catch (NumberFormatException e) {
+                                        log.warn("Invalid Overtime multiplier configured globally: {}", otRates.get(0).getMultiplier());
+                                        otRateMultiplier = BigDecimal.ONE;
+                                }
+                        } else {
+                                otRateMultiplier = BigDecimal.ONE;
+                        }
+                }
+
                 EmpOvertime overtime = EmpOvertime.builder()
                                 .employee(employee)
                                 .branch(branch)
@@ -114,8 +134,7 @@ public class OvertimeService {
                                 .otStartTime(request.getOtStartTime())
                                 .otEndTime(request.getOtEndTime())
                                 .otMinutes(otMinutes)
-                                .otRateMultiplier(request.getOtRateMultiplier() != null ? request.getOtRateMultiplier()
-                                                : BigDecimal.ONE)
+                                .otRateMultiplier(otRateMultiplier)
                                 .approver(approver)
                                 .status("PENDING")
                                 .reason(request.getComments())
