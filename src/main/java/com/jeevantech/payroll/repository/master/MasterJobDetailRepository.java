@@ -17,4 +17,8 @@ public interface MasterJobDetailRepository extends JpaRepository<MasterJobDetail
     Page<MasterJobDetail> search(@Param("searchTerm") String searchTerm, Pageable pageable);
 
     List<MasterJobDetail> findByIsActive(Integer isActive);
+
+    boolean existsByJobDetailNameIgnoreCase(String jobDetailName);
+
+    boolean existsByJobDetailNameIgnoreCaseAndJobDetailIdNot(String jobDetailName, Integer jobDetailId);
 }

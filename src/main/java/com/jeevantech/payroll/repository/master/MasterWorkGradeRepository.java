@@ -23,4 +23,8 @@ public interface MasterWorkGradeRepository extends JpaRepository<MasterWorkGrade
 
     @EntityGraph(attributePaths = {"division", "department", "workCapacities", "jobDetails"})
     List<MasterWorkGrade> findByIsActive(Integer isActive);
+
+    boolean existsByGradeIgnoreCase(String grade);
+
+    boolean existsByGradeIgnoreCaseAndWorkGradeIdNot(String grade, Integer workGradeId);
 }

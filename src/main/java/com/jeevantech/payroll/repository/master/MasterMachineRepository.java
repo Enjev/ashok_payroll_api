@@ -23,4 +23,8 @@ public interface MasterMachineRepository extends JpaRepository<MasterMachine, In
 
     @EntityGraph(attributePaths = {"division", "department"})
     List<MasterMachine> findByIsActive(Integer isActive);
+
+    boolean existsByMachineNameIgnoreCase(String machineName);
+
+    boolean existsByMachineNameIgnoreCaseAndMachineIdNot(String machineName, Integer machineId);
 }

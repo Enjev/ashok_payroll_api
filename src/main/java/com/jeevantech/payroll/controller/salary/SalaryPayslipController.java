@@ -85,9 +85,14 @@ public class SalaryPayslipController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> list(
             @RequestParam(required = false) String empNo,
             @RequestParam(required = false) String month,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer divisionId,
+            @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer salaryCategoryId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        var p = payslipService.list(empNo, month, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "payMonth")));
+        var p = payslipService.list(empNo, month, branchId, divisionId, departmentId, designationId, salaryCategoryId, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "payMonth")));
         Map<String, Object> body = new HashMap<>();
         body.put("content", p.getContent());
         body.put("totalElements", p.getTotalElements());

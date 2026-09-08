@@ -3,6 +3,7 @@ package com.jeevantech.payroll.service.master.impl;
 import com.jeevantech.payroll.dto.request.master.JobDetailRequest;
 import com.jeevantech.payroll.dto.response.master.JobDetailResponse;
 import com.jeevantech.payroll.entity.master.MasterJobDetail;
+import com.jeevantech.payroll.exception.DuplicateResourceException;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.mapper.master.MasterDataMapper;
 import com.jeevantech.payroll.repository.master.MasterJobDetailRepository;
@@ -25,6 +26,9 @@ public class MasterJobDetailServiceImpl implements MasterJobDetailService {
     @Override
     @Transactional
     public JobDetailResponse createJobDetail(JobDetailRequest request) {
+        if (request.getJobDetailName() != null && repository.existsByJobDetailNameIgnoreCase(request.getJobDetailName().trim())) {
+            throw new DuplicateResourceException("Value already exists");
+        }
         MasterJobDetail entity = mapper.toJobDetailEntity(request);
         return mapper.toJobDetailResponse(repository.save(entity));
     }
@@ -34,6 +38,9 @@ public class MasterJobDetailServiceImpl implements MasterJobDetailService {
     public JobDetailResponse updateJobDetail(Integer id, JobDetailRequest request) {
         MasterJobDetail entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Job Detail not found with id: " + id));
+        if (request.getJobDetailName() != null && repository.existsByJobDetailNameIgnoreCaseAndJobDetailIdNot(request.getJobDetailName().trim(), id)) {
+            throw new DuplicateResourceException("Value already exists");
+        }
         mapper.updateJobDetailFromRequest(request, entity);
         return mapper.toJobDetailResponse(repository.save(entity));
     }
