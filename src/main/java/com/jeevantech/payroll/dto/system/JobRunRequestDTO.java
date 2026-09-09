@@ -28,4 +28,6 @@ public class JobRunRequestDTO {
 
     private Integer year; // For ATTENDANCE_MONTHLY_CONSOLIDATION
     private Integer month; // For ATTENDANCE_MONTHLY_CONSOLIDATION
+
+    private String empNo; // Optional: target a single employee
 }
