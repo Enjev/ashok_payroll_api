@@ -289,19 +289,31 @@ public class MasterDataService {
     @CacheEvict(value = CacheConfig.CACHE_GEO_TREE, allEntries = true)
     public GeoTreeResponse createOrUpdateGeoNode(GeoTreeRequest request) {
         MasterGeoTree geoNode;
+        String trimmedName = request.getNodeName() != null ? request.getNodeName().trim() : null;
+        request.setNodeName(trimmedName);
 
         if (request.getGeoId() != null) {
             geoNode = geoTreeRepository.findById(request.getGeoId())
                     .orElseThrow(() -> new ResourceNotFoundException("GeoTree", "id", request.getGeoId()));
             log.info("Updating geo node: {}", request.getGeoId());
+
+            // Duplicate check for UPDATE
+            validateGeoNodeDuplicateForUpdate(request, geoNode);
         } else {
             geoNode = new MasterGeoTree();
             log.info("Creating new geo node");
+
+            // Duplicate check for CREATE
+            validateGeoNodeDuplicateForCreate(request);
         }
 
-        geoNode.setParentGeoId(request.getParentGeoId());
-        geoNode.setNodeName(request.getNodeName());
-        geoNode.setNodeType(request.getNodeType());
+        if (request.getParentGeoId() != null) {
+            geoNode.setParentGeoId(request.getParentGeoId());
+        }
+        geoNode.setNodeName(trimmedName);
+        if (request.getNodeType() != null) {
+            geoNode.setNodeType(request.getNodeType());
+        }
 
         geoNode = geoTreeRepository.save(geoNode);
         return mapToGeoTreeResponse(geoNode);
@@ -348,6 +360,41 @@ public class MasterDataService {
         }
         geoTreeRepository.deleteById(geoId);
         log.info("Deleted geo node: {}", geoId);
+    }
+
+    private void validateGeoNodeDuplicateForCreate(GeoTreeRequest request) {
+        String nodeName = request.getNodeName() != null ? request.getNodeName().trim() : "";
+        String nodeType = request.getNodeType();
+        Integer parentGeoId = request.getParentGeoId();
+
+        boolean exists;
+        if (parentGeoId == null) {
+            exists = geoTreeRepository.existsByNodeTypeAndNodeNameIgnoreCaseAndParentGeoIdIsNull(nodeType, nodeName);
+        } else {
+            exists = geoTreeRepository.existsByNodeTypeAndNodeNameIgnoreCaseAndParentGeoId(nodeType, nodeName, parentGeoId);
+        }
+
+        if (exists) {
+            throw new DuplicateResourceException("Value already exist");
+        }
+    }
+
+    private void validateGeoNodeDuplicateForUpdate(GeoTreeRequest request, MasterGeoTree existingNode) {
+        String nodeName = request.getNodeName() != null ? request.getNodeName().trim() : "";
+        String nodeType = request.getNodeType() != null ? request.getNodeType() : existingNode.getNodeType();
+        Integer parentGeoId = request.getParentGeoId() != null ? request.getParentGeoId() : existingNode.getParentGeoId();
+        Integer geoId = request.getGeoId();
+
+        boolean exists;
+        if (parentGeoId == null) {
+            exists = geoTreeRepository.existsByNodeTypeAndNodeNameIgnoreCaseAndParentGeoIdIsNullAndGeoIdNot(nodeType, nodeName, geoId);
+        } else {
+            exists = geoTreeRepository.existsByNodeTypeAndNodeNameIgnoreCaseAndParentGeoIdAndGeoIdNot(nodeType, nodeName, parentGeoId, geoId);
+        }
+
+        if (exists) {
+            throw new DuplicateResourceException("Value already exist");
+        }
     }
 
     // ===== Edu Tree CRUD =====
