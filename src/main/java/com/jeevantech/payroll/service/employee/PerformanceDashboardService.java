@@ -98,7 +98,11 @@ public class PerformanceDashboardService {
         List<MachineAssignmentResponse> responses = assignments.stream()
                 .map(assignment -> {
                     MachineAssignmentResponse response = mapToResponse(assignment);
-                    response.setGrade(empGradeMap.getOrDefault(assignment.getEmpNo(), "-"));
+                    if (assignment.getWorkGrade() != null) {
+                        response.setGrade(assignment.getWorkGrade().getGrade());
+                    } else {
+                        response.setGrade(empGradeMap.getOrDefault(assignment.getEmpNo(), "-"));
+                    }
                     
                     if (assignment.getMachineIds() != null && !assignment.getMachineIds().isEmpty()) {
                         String machineNames = assignment.getMachineIds().stream()
