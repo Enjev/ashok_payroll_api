@@ -148,6 +148,12 @@ public class TravelDeductionAssignmentServiceImpl implements TravelDeductionAssi
         return assignmentRepository.findAssignedEmpNos(travelDeductionId);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getAllAssignedEmpNos() {
+        return assignmentRepository.findAllAssignedEmpNos();
+    }
+
     private TravelDeductionAssignmentResponse mapToResponse(EmpTravelDeductionAssignment entity) {
         EmpMaster emp = entity.getEmployee();
         EmpJobDetail job = emp != null ? emp.getJobDetail() : null;

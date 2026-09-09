@@ -295,6 +295,9 @@ public class EmployeeController {
             @Parameter(description = "Only return employees not assigned to the given travel deduction rule ID")
             @RequestParam(required = false) Integer unassignedTravelDeductionRuleId,
 
+            @Parameter(description = "Only return employees not assigned to any travel deduction rule")
+            @RequestParam(required = false) Boolean unassignedTravelDeductionOnly,
+
             @Parameter(description = "Page number (0-based)")
             @RequestParam(defaultValue = "0") int page,
 
@@ -330,6 +333,7 @@ public class EmployeeController {
                 .assignedSalaryOnly(assignedSalaryOnly)
                 .unassignedGradeOnly(unassignedGradeOnly)
                 .unassignedTravelDeductionRuleId(unassignedTravelDeductionRuleId)
+                .unassignedTravelDeductionOnly(unassignedTravelDeductionOnly)
                 .build();
         Page<EmployeeSummaryResponse> employees = employeeService.searchEmployees(criteria, pageable);
 

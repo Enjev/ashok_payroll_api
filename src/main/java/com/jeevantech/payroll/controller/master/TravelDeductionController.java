@@ -133,6 +133,14 @@ public class TravelDeductionController {
         return ResponseEntity.ok(ApiResponse.success("Employee removed from travel deduction successfully", null));
     }
 
+    @GetMapping("/assigned-emp-nos")
+    @Operation(summary = "Get List of All Assigned Employee Numbers across Travel Deductions")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
+    public ResponseEntity<ApiResponse<List<String>>> getAllAssignedEmpNos() {
+        List<String> empNos = assignmentService.getAllAssignedEmpNos();
+        return ResponseEntity.ok(ApiResponse.success(empNos));
+    }
+
     @GetMapping("/{id}/assigned-emp-nos")
     @Operation(summary = "Get List of Assigned Employee Numbers")
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")

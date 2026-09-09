@@ -41,6 +41,9 @@ public interface EmpTravelDeductionAssignmentRepository extends JpaRepository<Em
     @Query("SELECT a.employee.empNo FROM EmpTravelDeductionAssignment a WHERE a.travelDeduction.id = :travelDeductionId")
     List<String> findAssignedEmpNos(@Param("travelDeductionId") Integer travelDeductionId);
 
+    @Query("SELECT DISTINCT a.employee.empNo FROM EmpTravelDeductionAssignment a WHERE a.status = 'ACTIVE'")
+    List<String> findAllAssignedEmpNos();
+
     void deleteByTravelDeduction_IdAndId(Integer travelDeductionId, Long id);
 
     /**
