@@ -20,6 +20,7 @@ public class EmployeeSummaryResponse {
     private LocalDate dob;
     private String department;
     private String designation;
+    private String accommodation;
     private String email;
     private String mobileNo;
     private String photo;
