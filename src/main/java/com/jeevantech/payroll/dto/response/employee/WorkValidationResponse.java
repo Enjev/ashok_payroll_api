@@ -39,6 +39,8 @@ public class WorkValidationResponse {
 
     // ── Machine Assignment Data (from emp_machine_assignment) ──────────────────
     private String allocatedMachines;
+    private Integer workGradeId;
+    private String workGrade;
     private String performance;
     private String efficiencyText;
     private String loggedHours;

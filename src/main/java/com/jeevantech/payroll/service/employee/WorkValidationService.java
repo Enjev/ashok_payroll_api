@@ -38,6 +38,8 @@ public class WorkValidationService {
     private final EmpAttendDailySummaryRepository attendSummaryRepository;
     private final EmpMachineAssignmentRepository assignmentRepository;
     private final MasterMachineRepository machineRepository;
+    private final com.jeevantech.payroll.repository.master.MasterWorkGradeRepository masterWorkGradeRepository;
+    private final com.jeevantech.payroll.repository.employee.EmpWorkGradeAssignmentRepository gradeAssignmentRepository;
 
     // Attendance statuses considered "present" (showed up)
     private static final List<String> PRESENT_STATUSES = List.of("PRESENT", "HALF_DAY");
@@ -109,6 +111,32 @@ public class WorkValidationService {
         // that have no attendance record (ASSIGNED_ABSENT scenario)
         allKeys.addAll(assignmentMap.keySet());
 
+        // ── 6b. Bulk load Working Grades and Profile Grades for report ────────
+        List<Integer> workGradeIds = allAssignments.stream()
+                .map(EmpMachineAssignment::getWorkGradeId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        Map<Integer, com.jeevantech.payroll.entity.master.MasterWorkGrade> workGradeMap = new HashMap<>();
+        if (!workGradeIds.isEmpty()) {
+            masterWorkGradeRepository.findAllById(workGradeIds)
+                    .forEach(wg -> workGradeMap.put(wg.getWorkGradeId(), wg));
+        }
+
+        List<String> allEmpNos = allKeys.stream()
+                .map(k -> k.contains("_") ? k.substring(0, k.indexOf("_")) : k)
+                .distinct()
+                .collect(Collectors.toList());
+        Map<String, com.jeevantech.payroll.entity.master.MasterWorkGrade> empProfileGradeMap = new HashMap<>();
+        if (!allEmpNos.isEmpty()) {
+            gradeAssignmentRepository.findAllByEmployee_EmpNoInAndStatus(allEmpNos, "ACTIVE")
+                    .forEach(ga -> {
+                        if (ga.getWorkGrade() != null && ga.getEmployee() != null) {
+                            empProfileGradeMap.putIfAbsent(ga.getEmployee().getEmpNo(), ga.getWorkGrade());
+                        }
+                    });
+        }
+
         // ── 7. Build response rows ─────────────────────────────────────────────
         List<WorkValidationResponse> responses = new ArrayList<>();
 
@@ -123,7 +151,7 @@ public class WorkValidationService {
                 continue;
             }
 
-            WorkValidationResponse row = buildRow(key, attend, assignment, machineNameMap);
+            WorkValidationResponse row = buildRow(key, attend, assignment, machineNameMap, workGradeMap, empProfileGradeMap);
 
             // ── 8. Apply optional filters ──────────────────────────────────────
             if (branchId != null && !branchId.equals(row.getBranchId())) continue;
@@ -152,7 +180,9 @@ public class WorkValidationService {
             String key,
             EmpAttendDailySummary attend,
             EmpMachineAssignment assignment,
-            Map<Integer, String> machineNameMap) {
+            Map<Integer, String> machineNameMap,
+            Map<Integer, com.jeevantech.payroll.entity.master.MasterWorkGrade> workGradeMap,
+            Map<String, com.jeevantech.payroll.entity.master.MasterWorkGrade> empProfileGradeMap) {
 
         WorkValidationResponse.WorkValidationResponseBuilder builder = WorkValidationResponse.builder();
 
@@ -212,6 +242,26 @@ public class WorkValidationService {
             builder.performance("-");
             builder.efficiencyText("-");
             builder.loggedHours("-");
+        }
+
+        // ── Work Grade (prioritize working-day assignment grade, fallback to profile grade) ──
+        String empNoForGrade = (attend != null && attend.getEmployee() != null)
+                ? attend.getEmployee().getEmpNo()
+                : (assignment != null && assignment.getEmpNo() != null ? assignment.getEmpNo() : (key.contains("_") ? key.substring(0, key.indexOf("_")) : key));
+
+        if (assignment != null && assignment.getWorkGradeId() != null && workGradeMap.containsKey(assignment.getWorkGradeId())) {
+            com.jeevantech.payroll.entity.master.MasterWorkGrade wg = workGradeMap.get(assignment.getWorkGradeId());
+            builder.workGradeId(wg.getWorkGradeId());
+            builder.workGrade(wg.getGrade());
+        } else if (assignment != null && assignment.getWorkGrade() != null) {
+            builder.workGradeId(assignment.getWorkGrade().getWorkGradeId());
+            builder.workGrade(assignment.getWorkGrade().getGrade());
+        } else if (empNoForGrade != null && empProfileGradeMap.containsKey(empNoForGrade)) {
+            com.jeevantech.payroll.entity.master.MasterWorkGrade wg = empProfileGradeMap.get(empNoForGrade);
+            builder.workGradeId(wg.getWorkGradeId());
+            builder.workGrade(wg.getGrade());
+        } else {
+            builder.workGrade("-");
         }
 
         // ── Derived cross-check status ─────────────────────────────────────────

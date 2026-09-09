@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.time.LocalTime;
 
@@ -26,6 +27,7 @@ public class PerformanceDashboardService {
     private final EmpMachineAssignmentRepository assignmentRepository;
     private final EmpWorkGradeAssignmentRepository gradeAssignmentRepository;
     private final com.jeevantech.payroll.repository.master.MasterMachineRepository machineRepository;
+    private final com.jeevantech.payroll.repository.master.MasterWorkGradeRepository masterWorkGradeRepository;
     private final EmpAttendDailySummaryRepository attendSummaryRepository;
 
     @Transactional(readOnly = true)
@@ -67,6 +69,28 @@ public class PerformanceDashboardService {
                         (existing, replacement) -> existing
                 ));
 
+        // 4b. Bulk load assigned working grades for the work days
+        List<Integer> assignedWorkGradeIds = assignments.stream()
+                .map(EmpMachineAssignment::getWorkGradeId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        Map<Integer, com.jeevantech.payroll.entity.master.MasterWorkGrade> workGradeMap = new HashMap<>();
+        if (!assignedWorkGradeIds.isEmpty()) {
+            masterWorkGradeRepository.findAllById(assignedWorkGradeIds).forEach(wg -> workGradeMap.put(wg.getWorkGradeId(), wg));
+        }
+
+        Map<Integer, Integer> workGradeCapacityCountMap = new HashMap<>();
+        workGradeMap.forEach((id, wg) -> {
+            int count = 0;
+            if (wg.getWorkCapacities() != null) {
+                count = wg.getWorkCapacities().stream()
+                        .mapToInt(cap -> cap.getMachineCount() != null ? cap.getMachineCount() : 0)
+                        .sum();
+            }
+            workGradeCapacityCountMap.put(id, count);
+        });
+
         // 5. Bulk load Machines
         List<Integer> machineIds = assignments.stream()
                 .filter(a -> a.getMachineIds() != null)
@@ -98,10 +122,31 @@ public class PerformanceDashboardService {
         List<MachineAssignmentResponse> responses = assignments.stream()
                 .map(assignment -> {
                     MachineAssignmentResponse response = mapToResponse(assignment);
-                    if (assignment.getWorkGrade() != null) {
-                        response.setGrade(assignment.getWorkGrade().getGrade());
+                    
+                    // Prioritize working-day grade assigned for this date/shift
+                    Integer wgId = assignment.getWorkGradeId();
+                    com.jeevantech.payroll.entity.master.MasterWorkGrade assignedWg = (wgId != null && workGradeMap.containsKey(wgId))
+                            ? workGradeMap.get(wgId)
+                            : assignment.getWorkGrade();
+
+                    if (assignedWg != null) {
+                        response.setGrade(assignedWg.getGrade());
+                        response.setWorkGradeId(assignedWg.getWorkGradeId());
+                        response.setWorkGradeName(assignedWg.getGrade());
+                        
+                        int expected = 0;
+                        if (workGradeCapacityCountMap.containsKey(assignedWg.getWorkGradeId())) {
+                            expected = workGradeCapacityCountMap.get(assignedWg.getWorkGradeId());
+                        } else if (assignedWg.getWorkCapacities() != null) {
+                            expected = assignedWg.getWorkCapacities().stream()
+                                    .mapToInt(cap -> cap.getMachineCount() != null ? cap.getMachineCount() : 0)
+                                    .sum();
+                            workGradeCapacityCountMap.put(assignedWg.getWorkGradeId(), expected);
+                        }
+                        response.setExpectedMachineCount(expected);
                     } else {
                         response.setGrade(empGradeMap.getOrDefault(assignment.getEmpNo(), "-"));
+                        response.setExpectedMachineCount(expectedMachineMap.getOrDefault(assignment.getEmpNo(), 0));
                     }
                     
                     if (assignment.getMachineIds() != null && !assignment.getMachineIds().isEmpty()) {
@@ -137,7 +182,6 @@ public class PerformanceDashboardService {
                     LocalTime punchIn = attendanceMap.get(key);
                     response.setPunchInTime(punchIn != null ? punchIn.toString() : "-");
                     
-                    response.setExpectedMachineCount(expectedMachineMap.getOrDefault(assignment.getEmpNo(), 0));
                     response.setActualMachineCount(assignment.getMachineIds() != null ? assignment.getMachineIds().size() : 0);
                     
                     int expected = response.getExpectedMachineCount() != null ? response.getExpectedMachineCount() : 0;
@@ -222,6 +266,9 @@ public class PerformanceDashboardService {
                 .departmentId(departmentId)
                 .workCapacityIds(assignment.getWorkCapacityIds())
                 .jobDetailIds(assignment.getJobDetailIds())
+                .workGradeId(assignment.getWorkGradeId())
+                .workGradeName(assignment.getWorkGrade() != null ? assignment.getWorkGrade().getGrade() : null)
+                .grade(assignment.getWorkGrade() != null ? assignment.getWorkGrade().getGrade() : null)
                 .build();
     }
 }

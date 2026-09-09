@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.Set;
 import java.util.stream.Collectors;
 import com.jeevantech.payroll.repository.master.MasterMachineRepository;
+import com.jeevantech.payroll.repository.master.MasterWorkGradeRepository;
 import com.jeevantech.payroll.repository.employee.EmpWorkGradeAssignmentRepository;
 import com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment;
 import java.util.Objects;
@@ -34,6 +35,7 @@ public class EmpMachineAssignmentService {
     private final MasterWorkCapacityRepository workCapacityRepository;
     private final MasterJobDetailRepository jobDetailRepository;
     private final MasterMachineRepository machineRepository;
+    private final MasterWorkGradeRepository masterWorkGradeRepository;
     private final EmpWorkGradeAssignmentRepository empWorkGradeAssignmentRepository;
 
     private void populateAvailableGrades(List<MachineAssignmentResponse> responses) {
@@ -215,6 +217,17 @@ public class EmpMachineAssignmentService {
             machineRepository.findAllById(machineIds).forEach(m -> machineMap.put(m.getMachineId(), m.getMachineName()));
         }
 
+        // Bulk load Work Grades
+        List<Integer> workGradeIds = assignments.stream()
+                .map(EmpMachineAssignment::getWorkGradeId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        Map<Integer, com.jeevantech.payroll.entity.master.MasterWorkGrade> workGradeMap = new HashMap<>();
+        if (!workGradeIds.isEmpty()) {
+            masterWorkGradeRepository.findAllById(workGradeIds).forEach(wg -> workGradeMap.put(wg.getWorkGradeId(), wg));
+        }
+
         return assignments.stream().map(assignment -> {
             MachineAssignmentResponse response;
             String empNo = assignment.getEmpNo() != null ? assignment.getEmpNo().trim() : "";
@@ -282,6 +295,12 @@ public class EmpMachineAssignmentService {
             if (assignment.getWorkGrade() != null) {
                 response.setWorkGradeId(assignment.getWorkGradeId());
                 response.setWorkGradeName(assignment.getWorkGrade().getGrade());
+                response.setGrade(assignment.getWorkGrade().getGrade());
+            } else if (assignment.getWorkGradeId() != null && workGradeMap.containsKey(assignment.getWorkGradeId())) {
+                com.jeevantech.payroll.entity.master.MasterWorkGrade wg = workGradeMap.get(assignment.getWorkGradeId());
+                response.setWorkGradeId(wg.getWorkGradeId());
+                response.setWorkGradeName(wg.getGrade());
+                response.setGrade(wg.getGrade());
             }
             return response;
         }).collect(Collectors.toList());
@@ -402,6 +421,7 @@ public class EmpMachineAssignmentService {
                 .jobDetailIds(assignment.getJobDetailIds())
                 .workGradeId(assignment.getWorkGradeId())
                 .workGradeName(assignment.getWorkGrade() != null ? assignment.getWorkGrade().getGrade() : null)
+                .grade(assignment.getWorkGrade() != null ? assignment.getWorkGrade().getGrade() : null)
                 .build();
     }
 
