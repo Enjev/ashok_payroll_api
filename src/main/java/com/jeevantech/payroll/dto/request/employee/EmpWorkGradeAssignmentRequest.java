@@ -22,7 +22,7 @@ public class EmpWorkGradeAssignmentRequest {
 
     private String skill;
 
-    private Integer additionalWorkGradeId;
+    private java.util.List<Integer> additionalWorkGradeIds;
     
     private BigDecimal incrementSalary;
 }

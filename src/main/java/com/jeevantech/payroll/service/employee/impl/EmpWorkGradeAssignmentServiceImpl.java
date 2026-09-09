@@ -142,12 +142,23 @@ public class EmpWorkGradeAssignmentServiceImpl implements EmpWorkGradeAssignment
     }
 
     private void applyAdditionalFields(EmpWorkGradeAssignment entity, EmpWorkGradeAssignmentRequest request, MasterWorkGrade primaryWorkGrade) {
-        if (request.getAdditionalWorkGradeId() != null) {
-            MasterWorkGrade additionalWorkGrade = masterWorkGradeRepository.findById(request.getAdditionalWorkGradeId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Additional Work Grade not found with id: " + request.getAdditionalWorkGradeId()));
-            entity.setAdditionalWorkGrade(additionalWorkGrade);
+        if (request.getAdditionalWorkGradeIds() != null && !request.getAdditionalWorkGradeIds().isEmpty()) {
+            java.util.List<MasterWorkGrade> additionalWorkGrades = masterWorkGradeRepository.findAllById(request.getAdditionalWorkGradeIds());
+            if (additionalWorkGrades.size() != request.getAdditionalWorkGradeIds().size()) {
+                throw new ResourceNotFoundException("One or more Additional Work Grades not found");
+            }
+            if (entity.getAdditionalWorkGrades() != null) {
+                entity.getAdditionalWorkGrades().clear();
+                entity.getAdditionalWorkGrades().addAll(additionalWorkGrades);
+            } else {
+                entity.setAdditionalWorkGrades(new java.util.HashSet<>(additionalWorkGrades));
+            }
         } else {
-            entity.setAdditionalWorkGrade(null);
+            if (entity.getAdditionalWorkGrades() != null) {
+                entity.getAdditionalWorkGrades().clear();
+            } else {
+                entity.setAdditionalWorkGrades(new java.util.HashSet<>());
+            }
         }
 
         BigDecimal increment = request.getIncrementSalary();
@@ -161,12 +172,14 @@ public class EmpWorkGradeAssignmentServiceImpl implements EmpWorkGradeAssignment
 
         BigDecimal baseSalary = primaryWorkGrade.getSalary() != null ? primaryWorkGrade.getSalary() : BigDecimal.ZERO;
 
-        if ("Multiskill".equalsIgnoreCase(entity.getSkill()) && entity.getAdditionalWorkGrade() != null) {
+        if ("Multiskill".equalsIgnoreCase(entity.getSkill()) && entity.getAdditionalWorkGrades() != null && !entity.getAdditionalWorkGrades().isEmpty()) {
             entity.setTotalSalary(baseSalary.add(increment));
         } else {
             entity.setTotalSalary(baseSalary);
             entity.setIncrementSalary(null);
-            entity.setAdditionalWorkGrade(null);
+            if (entity.getAdditionalWorkGrades() != null) {
+                entity.getAdditionalWorkGrades().clear();
+            }
         }
     }
 }

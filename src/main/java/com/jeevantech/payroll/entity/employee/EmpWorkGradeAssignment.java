@@ -9,6 +9,8 @@ import org.hibernate.envers.RelationTargetAuditMode;
 
 import java.time.LocalDate;
 import java.math.BigDecimal;
+import java.util.Set;
+import java.util.HashSet;
 
 @Audited
 @Entity
@@ -44,9 +46,14 @@ public class EmpWorkGradeAssignment extends BaseAuditEntity {
     private String skill;
 
     @Audited(targetAuditMode = RelationTargetAuditMode.NOT_AUDITED)
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "additional_work_grade_id", referencedColumnName = "work_grade_id")
-    private MasterWorkGrade additionalWorkGrade;
+    @org.hibernate.annotations.BatchSize(size = 100)
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+        name = "emp_grade_assignment_additional_grades",
+        joinColumns = @JoinColumn(name = "assignment_id"),
+        inverseJoinColumns = @JoinColumn(name = "work_grade_id")
+    )
+    private Set<MasterWorkGrade> additionalWorkGrades = new HashSet<>();
 
     @Column(name = "increment_salary", precision = 15, scale = 2)
     private BigDecimal incrementSalary;
