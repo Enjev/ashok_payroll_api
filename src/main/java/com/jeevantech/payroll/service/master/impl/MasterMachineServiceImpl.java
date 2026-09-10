@@ -3,6 +3,7 @@ package com.jeevantech.payroll.service.master.impl;
 import com.jeevantech.payroll.dto.request.master.MachineRequest;
 import com.jeevantech.payroll.dto.response.master.MachineResponse;
 import com.jeevantech.payroll.entity.master.MasterMachine;
+import com.jeevantech.payroll.exception.DuplicateResourceException;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.mapper.master.MasterDataMapper;
 import com.jeevantech.payroll.repository.master.MasterMachineRepository;
@@ -26,6 +27,9 @@ public class MasterMachineServiceImpl implements MasterMachineService {
     @Override
     @Transactional
     public MachineResponse createMachine(MachineRequest request) {
+        if (request.getMachineName() != null && repository.existsByMachineNameIgnoreCase(request.getMachineName().trim())) {
+            throw new DuplicateResourceException("Value already exists");
+        }
         MasterMachine entity = mapper.toMachineEntity(request);
         if (entity.getIsActive() == null) {
             entity.setIsActive(1);
@@ -40,6 +44,10 @@ public class MasterMachineServiceImpl implements MasterMachineService {
         MasterMachine entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Machine not found with id: " + id));
         
+        if (request.getMachineName() != null && repository.existsByMachineNameIgnoreCaseAndMachineIdNot(request.getMachineName().trim(), id)) {
+            throw new DuplicateResourceException("Value already exists");
+        }
+
         mapper.updateMachineFromRequest(request, entity);
         MasterMachine saved = repository.save(entity);
         return mapper.toMachineResponse(saved);

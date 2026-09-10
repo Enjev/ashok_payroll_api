@@ -11,6 +11,7 @@ public class MachineAssignmentRequest {
     private Integer shiftId;
     private List<Integer> workCapacityIds;
     private List<Integer> jobDetailIds;
+    private Integer workGradeId;
     private LocalDate date;
     
     // Performance update fields

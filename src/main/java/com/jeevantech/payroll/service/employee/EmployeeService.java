@@ -251,7 +251,7 @@ public class EmployeeService {
                 criteria.getDesignationId(), criteria.getBranchId(), criteria.getDivisionId(), criteria.getCategoryId(), criteria.getGender(), criteria.getStatus(),
                 criteria.getCountryId(), criteria.getStateId(), criteria.getDistrictId(), criteria.getAccommodationId(), criteria.getShiftId(), 
                 criteria.getUnassignedSalaryOnly(), criteria.getAssignedSalaryOnly(), criteria.getUnassignedGradeOnly(),
-                criteria.getUnassignedTravelDeductionRuleId(), pageable);
+                criteria.getUnassignedTravelDeductionRuleId(), criteria.getUnassignedTravelDeductionOnly(), pageable);
 
         if (employees.isEmpty()) {
             return employees.map(emp -> buildEmployeeSummary(emp, null));
@@ -1284,6 +1284,9 @@ public class EmployeeService {
             }
             if (employee.getJobDetail().getDesignation() != null) {
                 builder.designation(employee.getJobDetail().getDesignation().getLookupValue());
+            }
+            if (employee.getJobDetail().getAccommodation() != null) {
+                builder.accommodation(employee.getJobDetail().getAccommodation().getLookupValue());
             }
             if (employee.getJobDetail().getBranch() != null) {
                 builder.branchName(employee.getJobDetail().getBranch().getBranchName())

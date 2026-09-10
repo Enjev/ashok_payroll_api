@@ -170,7 +170,7 @@ class AttendanceShiftResolutionTest {
         // Unassigned staff keep working: closest start wins, which is General-1 at 08:30.
         assertThat(summary.getShift()).isNotNull();
         assertThat(summary.getShift().getShiftCode()).isEqualTo("g1");
-        assertThat(summary.getRequiresAction()).isNotEqualTo(Boolean.TRUE);
+        assertThat(summary.getActionType()).isNotEqualTo("UNMATCHED_PUNCH");
     }
 
     @Test

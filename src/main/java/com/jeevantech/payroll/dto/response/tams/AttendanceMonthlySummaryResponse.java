@@ -36,6 +36,7 @@ public class AttendanceMonthlySummaryResponse {
     private BigDecimal presentDays;
     private BigDecimal absentDays;
     private BigDecimal leaveDays;
+    private BigDecimal elDays;
     private Integer    holidayDays;
 
     /**

@@ -7,6 +7,7 @@ import com.jeevantech.payroll.service.system.JobRunService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Async;
@@ -27,6 +28,11 @@ public class AttendanceProcessingService {
     private final AttendanceService attendanceService;
     private final ApplicationContext applicationContext;
     private final JobRunService jobRunService;
+
+    // Lazy to avoid a circular dependency chain: MonthlyAttendanceConsolidationService
+    // → EmpMasterRepository ← AttendanceProcessingService.
+    @Lazy
+    private final MonthlyAttendanceConsolidationService consolidationService;
 
     /**
      * @return number of employees successfully processed
@@ -61,6 +67,25 @@ public class AttendanceProcessingService {
             log.info("Daily attendance batch for {}: {} employees processed successfully, {} failed", date, ok, failed);
             if (runId != null) {
                 jobRunService.finishJobRun(runId, "COMPLETED", ok + failed, ok, failed, 0, null);
+            }
+
+            // End-of-month guard: if the date we just processed was the LAST day of its month, the
+            // monthly consolidation cron (3:00 AM on the 1st) will have already run before this daily
+            // batch (8:30 AM on the 1st). That means yesterday's attendance data — the most critical
+            // day — was NOT included in the frozen monthly summary. Re-consolidate now that the batch
+            // has completed so the monthly row reflects the full, correct month.
+            if (date.equals(date.withDayOfMonth(date.lengthOfMonth()))) {
+                log.info("Daily batch processed last day of month ({}); triggering monthly re-consolidation for {}-{}",
+                         date, date.getYear(), date.getMonthValue());
+                try {
+                    int consolidated = consolidationService.consolidateAllActiveForMonth(
+                            date.getYear(), date.getMonthValue());
+                    log.info("End-of-month re-consolidation completed: {} employee(s) for {}-{}",
+                             consolidated, date.getYear(), date.getMonthValue());
+                } catch (Exception ex) {
+                    log.error("End-of-month re-consolidation failed for {}-{}: {}",
+                              date.getYear(), date.getMonthValue(), ex.getMessage(), ex);
+                }
             }
         } catch (Exception e) {
             log.error("Fatal error in daily attendance batch for {}", date, e);

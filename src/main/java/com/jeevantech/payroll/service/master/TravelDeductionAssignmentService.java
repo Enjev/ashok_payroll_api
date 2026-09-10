@@ -24,4 +24,6 @@ public interface TravelDeductionAssignmentService {
     void removeAssignment(Integer travelDeductionId, Long assignmentId);
 
     List<String> getAssignedEmpNos(Integer travelDeductionId);
+
+    List<String> getAllAssignedEmpNos();
 }

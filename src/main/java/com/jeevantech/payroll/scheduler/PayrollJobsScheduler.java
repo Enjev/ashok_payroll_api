@@ -90,10 +90,22 @@ public class PayrollJobsScheduler {
 
     /**
      * Monthly Attendance Auto-Consolidation:
-     * Runs on the 1st day of every month at 03:00 AM.
-     * Automatically aggregates all daily summaries of the previous month into DRAFT monthly records.
+     * Runs on the 1st day of every month at 09:30 AM — AFTER the daily cron (08:30 AM) has had
+     * time to process and finalize the last day of the previous month.
+     *
+     * <p>Why 09:30 AM and not 03:00 AM? The previous 03:00 AM schedule created a race condition:
+     * <ol>
+     *   <li>03:00 AM — Monthly cron freezes the monthly summary for last month.</li>
+     *   <li>08:30 AM — Daily cron processes yesterday (= last day of the previous month).</li>
+     * </ol>
+     * The last day's attendance was always excluded from the monthly snapshot. Scheduling after the
+     * daily cron (and its async batch execution window) ensures the full month is captured.
+     *
+     * <p>As a belt-and-suspenders fallback, {@link AttendanceProcessingService#processAllActiveEmployeesForDate}
+     * also triggers a re-consolidation at the end of its batch whenever the processed date is the
+     * last day of the month.
      */
-    @Scheduled(cron = "${payroll.scheduling.monthly-consolidation-cron:0 0 3 1 * *}")
+    @Scheduled(cron = "${payroll.scheduling.monthly-consolidation-cron:0 30 9 1 * *}")
     public void monthlyAttendanceConsolidation() {
         YearMonth lastMonth = YearMonth.now().minusMonths(1);
         log.info("CRON: Scheduled monthly attendance consolidation started for {}", lastMonth);

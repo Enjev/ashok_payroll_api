@@ -159,7 +159,7 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) "
                         +
                         "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status IN ('ACTIVE', 'PENDING_APPROVAL'))) " +
-                        "AND (:unassignedTravelDeductionRuleId IS NULL OR NOT EXISTS (SELECT 1 FROM EmpTravelDeductionAssignment tda WHERE tda.employee = e AND tda.travelDeduction.id = :unassignedTravelDeductionRuleId AND tda.status = 'ACTIVE')) ")
+                        "AND ((:unassignedTravelDeductionOnly IS NULL OR :unassignedTravelDeductionOnly = false) AND :unassignedTravelDeductionRuleId IS NULL OR NOT EXISTS (SELECT 1 FROM EmpTravelDeductionAssignment tda WHERE tda.employee = e AND tda.status = 'ACTIVE')) ")
         Page<EmpMaster> searchEmployees(
                         @Param("searchTerm") String searchTerm,
                         @Param("departmentId") Integer departmentId,
@@ -178,6 +178,7 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         @Param("assignedSalaryOnly") Boolean assignedSalaryOnly,
                         @Param("unassignedGradeOnly") Boolean unassignedGradeOnly,
                         @Param("unassignedTravelDeductionRuleId") Integer unassignedTravelDeductionRuleId,
+                        @Param("unassignedTravelDeductionOnly") Boolean unassignedTravelDeductionOnly,
                         Pageable pageable);
 
         @Query("SELECT new com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse(" +
@@ -315,4 +316,15 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
         })
         @Query("SELECT e FROM EmpMaster e WHERE e.status = 'ACTIVE' OR e.status IS NULL")
         List<EmpMaster> findAllActiveForEarnedLeave();
+
+        @EntityGraph(attributePaths = {
+                "jobDetail",
+                "jobDetail.branch",
+                "jobDetail.branch.company",
+                "jobDetail.salaryCategory",
+                "jobDetail.department",
+                "jobDetail.designation"
+        })
+        @Query("SELECT e FROM EmpMaster e WHERE (e.status = 'ACTIVE' OR e.status IS NULL) AND e.jobDetail.branch.company.companyId = :companyId")
+        List<EmpMaster> findActiveByCompanyIdForBonus(@Param("companyId") Integer companyId);
 }

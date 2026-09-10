@@ -182,6 +182,20 @@ public interface EmpLeaveRequestRepository extends JpaRepository<EmpLeaveRequest
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
 
+    /**
+     * Count approved Earned Leave (EL) days by employee and date range
+     */
+    @Query("SELECT COALESCE(SUM(lr.numberOfDays), 0) FROM EmpLeaveRequest lr " +
+            "WHERE lr.employee.empNo = :empNo " +
+            "AND UPPER(lr.leaveType.leaveCode) = 'EL' " +
+            "AND lr.status = 'APPROVED' " +
+            "AND ((lr.fromDate >= :startDate AND lr.fromDate <= :endDate) " +
+            "     OR (lr.toDate >= :startDate AND lr.toDate <= :endDate))")
+    BigDecimal sumApprovedElDaysByDateRange(
+            @Param("empNo") String empNo,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+
     // ==================== Active Leave Queries ====================
 
     /**

@@ -63,6 +63,10 @@ public class EmpAttendMonthlySummary extends BaseAuditEntity {
     @Builder.Default
     private BigDecimal leaveDays = BigDecimal.ZERO;
 
+    @Column(name = "el_days", precision = 8, scale = 2)
+    @Builder.Default
+    private BigDecimal elDays = BigDecimal.ZERO;
+
     @Column(name = "holiday_days")
     @Builder.Default
     private Integer holidayDays = 0;

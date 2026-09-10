@@ -1,0 +1,576 @@
+package com.jeevantech.payroll.service.salary.impl;
+
+import com.jeevantech.payroll.dto.response.PagedResponse;
+import com.jeevantech.payroll.dto.salary.bonus.*;
+import com.jeevantech.payroll.dto.salary.bonus.BonusCalculationDetailResponse.MonthEarning;
+import com.jeevantech.payroll.entity.employee.EmpMaster;
+import com.jeevantech.payroll.entity.master.BonusMaster;
+import com.jeevantech.payroll.entity.master.MasterCompany;
+import com.jeevantech.payroll.entity.salary.EmpBonusCalculation;
+import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.exception.ValidationException;
+import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
+import com.jeevantech.payroll.repository.master.BonusMasterRepository;
+import com.jeevantech.payroll.repository.master.MasterCompanyRepository;
+import com.jeevantech.payroll.repository.salary.EmpBonusCalculationRepository;
+import com.jeevantech.payroll.repository.salary.PayrollRunEntryRepository;
+import com.jeevantech.payroll.service.salary.BonusCalculationService;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.Predicate;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class BonusCalculationServiceImpl implements BonusCalculationService {
+
+    private final EmpBonusCalculationRepository bonusCalculationRepository;
+    private final EmpMasterRepository empMasterRepository;
+    private final MasterCompanyRepository companyRepository;
+    private final BonusMasterRepository bonusMasterRepository;
+    private final PayrollRunEntryRepository payrollRunEntryRepository;
+
+    @Override
+    @Transactional
+    public PagedResponse<BonusCalculationResponse> getBonusList(
+            Integer companyId,
+            Integer calculationYear,
+            Integer branchId,
+            Integer salaryCategoryId,
+            String searchTerm,
+            String status,
+            Pageable pageable) {
+
+        if (companyId == null) {
+            List<MasterCompany> allCompanies = companyRepository.findAll();
+            if (!allCompanies.isEmpty()) {
+                companyId = allCompanies.get(0).getCompanyId();
+            } else {
+                throw new ValidationException("Company ID is required");
+            }
+        }
+        if (calculationYear == null) {
+            calculationYear = YearMonth.now().getYear();
+        }
+
+        // Auto-seed/calculate if no records exist for this company & year yet
+        if (!bonusCalculationRepository.existsByCompany_CompanyIdAndCalculationYear(companyId, calculationYear)) {
+            try {
+                calculateOrSyncBonus(BonusCalculationRequest.builder()
+                        .companyId(companyId)
+                        .calculationYear(calculationYear)
+                        .build());
+            } catch (Exception e) {
+                log.warn("Auto-sync bonus for company {} year {} failed: {}", companyId, calculationYear, e.getMessage());
+            }
+        }
+
+        final Integer selectedCompanyId = companyId;
+        final Integer selectedYear = calculationYear;
+        Specification<EmpBonusCalculation> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+
+            predicates.add(cb.equal(root.get("company").get("companyId"), selectedCompanyId));
+            predicates.add(cb.equal(root.get("calculationYear"), selectedYear));
+
+            Join<EmpBonusCalculation, EmpMaster> empJoin = root.join("employee", JoinType.INNER);
+
+            if (branchId != null) {
+                predicates.add(cb.equal(empJoin.join("jobDetail", JoinType.LEFT).join("branch", JoinType.LEFT).get("branchId"), branchId));
+            }
+
+            if (salaryCategoryId != null) {
+                predicates.add(cb.equal(empJoin.join("jobDetail", JoinType.LEFT).join("salaryCategory", JoinType.LEFT).get("id"), salaryCategoryId));
+            }
+
+            if (status != null && !status.trim().isEmpty()) {
+                predicates.add(cb.equal(cb.upper(root.get("status")), status.trim().toUpperCase()));
+            }
+
+            if (searchTerm != null && !searchTerm.trim().isEmpty()) {
+                String term = "%" + searchTerm.trim().toLowerCase() + "%";
+                Predicate empNoMatch = cb.like(cb.lower(empJoin.get("empNo")), term);
+                Predicate firstNameMatch = cb.like(cb.lower(empJoin.get("firstName")), term);
+                Predicate lastNameMatch = cb.like(cb.lower(empJoin.get("lastName")), term);
+                predicates.add(cb.or(empNoMatch, firstNameMatch, lastNameMatch));
+            }
+
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+
+        Page<EmpBonusCalculation> page = bonusCalculationRepository.findAll(spec, pageable);
+        List<BonusCalculationResponse> content = page.getContent().stream()
+                .map(this::mapToResponse)
+                .collect(Collectors.toList());
+
+        return PagedResponse.<BonusCalculationResponse>builder()
+                .content(content)
+                .page(page.getNumber())
+                .size(page.getSize())
+                .totalElements(page.getTotalElements())
+                .totalPages(page.getTotalPages())
+                .first(page.isFirst())
+                .last(page.isLast())
+                .hasNext(page.hasNext())
+                .hasPrevious(page.hasPrevious())
+                .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public BonusCalculationDetailResponse getBonusDetail(Long id) {
+        EmpBonusCalculation entity = bonusCalculationRepository.findWithDetailsById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Bonus Calculation", "id", id));
+        return mapToDetailResponse(entity);
+    }
+
+    @Override
+    @Transactional
+    public int calculateOrSyncBonus(BonusCalculationRequest request) {
+        Integer companyId = request.getCompanyId();
+        Integer year = request.getCalculationYear();
+
+        log.info("Starting Bonus Calculation for companyId: {}, year: {}", companyId, year);
+
+        MasterCompany company = companyRepository.findById(companyId)
+                .orElseThrow(() -> new ResourceNotFoundException("Company", "companyId", companyId));
+
+        // 1. Fetch active employees of this company
+        List<EmpMaster> employees = empMasterRepository.findActiveByCompanyIdForBonus(companyId);
+        if (request.getEmpNos() != null && !request.getEmpNos().isEmpty()) {
+            Set<String> filterSet = new HashSet<>(request.getEmpNos());
+            employees = employees.stream()
+                    .filter(e -> filterSet.contains(e.getEmpNo()))
+                    .collect(Collectors.toList());
+        }
+
+        if (employees.isEmpty()) {
+            log.info("No active employees found for company {} bonus calculation", companyId);
+            return 0;
+        }
+
+        // 2. Fetch bonus masters for this company
+        List<BonusMaster> bonusMasters = bonusMasterRepository.findByBranch_Company_CompanyId(companyId);
+        Map<String, BonusMaster> bmMap = new HashMap<>();
+        for (BonusMaster bm : bonusMasters) {
+            if (bm.getBranch() != null && bm.getSalaryCategory() != null) {
+                String key = bm.getBranch().getBranchId() + "_" + bm.getSalaryCategory().getId();
+                bmMap.put(key, bm);
+            }
+        }
+
+        // 3. Find default fromMonth and toMonth from any bonus master, or financial year ${year}-04 to ${year+1}-03
+        String defaultFromMonth = String.format("%04d-04", year);
+        String defaultToMonth = String.format("%04d-03", year + 1);
+        if (!bonusMasters.isEmpty()) {
+            defaultFromMonth = bonusMasters.get(0).getFromMonth();
+            defaultToMonth = bonusMasters.get(0).getToMonth();
+        }
+
+        // 4. Generate the 12 month strings
+        List<String> monthStrings = generate12Months(defaultFromMonth);
+
+        // 5. Load existing calculation records for this company and year to preserve opening salary and manual edits
+        List<EmpBonusCalculation> existingList = bonusCalculationRepository.findByCompany_CompanyIdAndCalculationYear(companyId, year);
+        Map<String, EmpBonusCalculation> existingMap = existingList.stream()
+                .collect(Collectors.toMap(c -> c.getEmployee().getEmpNo(), c -> c, (a, b) -> a));
+
+        // 6. Batch load gross earnings from PayrollRunEntry
+        List<String> empNos = employees.stream().map(EmpMaster::getEmpNo).collect(Collectors.toList());
+        List<Object[]> earningsData = payrollRunEntryRepository.findEarningsByEmpNosAndPayMonths(empNos, monthStrings);
+        Map<String, Map<String, BigDecimal>> employeeEarningsMap = new HashMap<>();
+        for (Object[] row : earningsData) {
+            String empNo = (String) row[0];
+            String payMonth = (String) row[1];
+            BigDecimal gross = BigDecimal.ZERO;
+            if (row[2] instanceof BigDecimal) {
+                gross = (BigDecimal) row[2];
+            } else if (row[2] != null) {
+                gross = new BigDecimal(row[2].toString());
+            }
+            employeeEarningsMap.computeIfAbsent(empNo, k -> new HashMap<>()).put(payMonth, gross);
+        }
+
+        // 7. Calculate for each employee
+        List<EmpBonusCalculation> toSave = new ArrayList<>();
+        for (EmpMaster emp : employees) {
+            String empNo = emp.getEmpNo();
+            Integer branchId = emp.getJobDetail() != null && emp.getJobDetail().getBranch() != null
+                    ? emp.getJobDetail().getBranch().getBranchId() : null;
+            Integer catId = emp.getJobDetail() != null && emp.getJobDetail().getSalaryCategory() != null
+                    ? emp.getJobDetail().getSalaryCategory().getId() : null;
+
+            BonusMaster matchedBm = (branchId != null && catId != null) ? bmMap.get(branchId + "_" + catId) : null;
+
+            BigDecimal bonusPercentage = matchedBm != null && matchedBm.getBonusPercentage() != null
+                    ? matchedBm.getBonusPercentage() : BigDecimal.ZERO;
+            BigDecimal exGratiaPercentage = matchedBm != null && matchedBm.getExGratia() != null
+                    ? matchedBm.getExGratia() : BigDecimal.ZERO;
+
+            String fromMonth = matchedBm != null ? matchedBm.getFromMonth() : defaultFromMonth;
+            String toMonth = matchedBm != null ? matchedBm.getToMonth() : defaultToMonth;
+            List<String> empMonthStrings = fromMonth.equals(defaultFromMonth) ? monthStrings : generate12Months(fromMonth);
+
+            EmpBonusCalculation record = existingMap.get(empNo);
+            BigDecimal openingSalary = BigDecimal.ZERO;
+            boolean isPaid = false;
+            String status = "PENDING";
+            LocalDateTime calcDate = null;
+            boolean isManuallyEdited = false;
+            String remarks = null;
+
+            if (record != null) {
+                openingSalary = record.getOpeningEarningSalary() != null ? record.getOpeningEarningSalary() : BigDecimal.ZERO;
+                isPaid = Boolean.TRUE.equals(record.getIsPaid());
+                status = record.getStatus() != null ? record.getStatus() : "PENDING";
+                calcDate = record.getCalculationDate();
+                isManuallyEdited = Boolean.TRUE.equals(record.getIsManuallyEdited());
+                remarks = record.getRemarks();
+            } else {
+                record = EmpBonusCalculation.builder()
+                        .employee(emp)
+                        .company(company)
+                        .calculationYear(year)
+                        .build();
+            }
+
+            // Get monthly earnings
+            Map<String, BigDecimal> earnings = employeeEarningsMap.getOrDefault(empNo, Collections.emptyMap());
+            BigDecimal[] mAmounts = new BigDecimal[12];
+            BigDecimal sum12Months = BigDecimal.ZERO;
+            for (int i = 0; i < 12; i++) {
+                String mName = empMonthStrings.get(i);
+                BigDecimal amt = earnings.getOrDefault(mName, BigDecimal.ZERO);
+                mAmounts[i] = amt;
+                sum12Months = sum12Months.add(amt);
+            }
+
+            BigDecimal totalEarning = openingSalary.add(sum12Months);
+            BigDecimal bonusAmt = totalEarning.multiply(bonusPercentage)
+                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+            BigDecimal exGratiaAmt = totalEarning.multiply(exGratiaPercentage)
+                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+            BigDecimal paidAmt = bonusAmt.add(exGratiaAmt);
+
+            // Populate entity
+            record.setBonusMaster(matchedBm);
+            record.setFromMonth(fromMonth);
+            record.setToMonth(toMonth);
+            record.setOpeningEarningSalary(openingSalary);
+
+            record.setMonth1Name(empMonthStrings.get(0));
+            record.setMonth1Amount(mAmounts[0]);
+            record.setMonth2Name(empMonthStrings.get(1));
+            record.setMonth2Amount(mAmounts[1]);
+            record.setMonth3Name(empMonthStrings.get(2));
+            record.setMonth3Amount(mAmounts[2]);
+            record.setMonth4Name(empMonthStrings.get(3));
+            record.setMonth4Amount(mAmounts[3]);
+            record.setMonth5Name(empMonthStrings.get(4));
+            record.setMonth5Amount(mAmounts[4]);
+            record.setMonth6Name(empMonthStrings.get(5));
+            record.setMonth6Amount(mAmounts[5]);
+            record.setMonth7Name(empMonthStrings.get(6));
+            record.setMonth7Amount(mAmounts[6]);
+            record.setMonth8Name(empMonthStrings.get(7));
+            record.setMonth8Amount(mAmounts[7]);
+            record.setMonth9Name(empMonthStrings.get(8));
+            record.setMonth9Amount(mAmounts[8]);
+            record.setMonth10Name(empMonthStrings.get(9));
+            record.setMonth10Amount(mAmounts[9]);
+            record.setMonth11Name(empMonthStrings.get(10));
+            record.setMonth11Amount(mAmounts[10]);
+            record.setMonth12Name(empMonthStrings.get(11));
+            record.setMonth12Amount(mAmounts[11]);
+
+            record.setTotalEarningSalary(totalEarning);
+            record.setBonusPercentage(bonusPercentage);
+            record.setExGratiaPercentage(exGratiaPercentage);
+            record.setBonusAmount(bonusAmt);
+            record.setExGratiaAmount(exGratiaAmt);
+
+            if (!isPaid) {
+                record.setPaidAmount(BigDecimal.ZERO);
+                record.setStatus("PENDING");
+                record.setIsPaid(false);
+                record.setCalculationDate(null);
+            } else {
+                record.setPaidAmount(paidAmt);
+                record.setStatus(status != null ? status : "CALCULATED");
+                record.setIsPaid(true);
+                record.setCalculationDate(calcDate != null ? calcDate : LocalDateTime.now());
+            }
+
+            record.setIsManuallyEdited(isManuallyEdited);
+            record.setRemarks(remarks);
+
+            toSave.add(record);
+        }
+
+        List<EmpBonusCalculation> saved = bonusCalculationRepository.saveAll(toSave);
+        log.info("Successfully calculated/synced bonus for {} employees in company {}, year {}", saved.size(), companyId, year);
+        return saved.size();
+    }
+
+    @Override
+    @Transactional
+    public BonusCalculationDetailResponse updateOpeningSalary(Long id, UpdateOpeningSalaryRequest request) {
+        EmpBonusCalculation record = bonusCalculationRepository.findWithDetailsById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Bonus Calculation", "id", id));
+
+        BigDecimal opening = request.getOpeningEarningSalary() != null ? request.getOpeningEarningSalary() : BigDecimal.ZERO;
+        record.setOpeningEarningSalary(opening);
+        record.setIsManuallyEdited(true);
+        if (request.getRemarks() != null) {
+            record.setRemarks(request.getRemarks());
+        }
+
+        // Sum 12 months
+        BigDecimal monthlySum = BigDecimal.ZERO
+                .add(record.getMonth1Amount() != null ? record.getMonth1Amount() : BigDecimal.ZERO)
+                .add(record.getMonth2Amount() != null ? record.getMonth2Amount() : BigDecimal.ZERO)
+                .add(record.getMonth3Amount() != null ? record.getMonth3Amount() : BigDecimal.ZERO)
+                .add(record.getMonth4Amount() != null ? record.getMonth4Amount() : BigDecimal.ZERO)
+                .add(record.getMonth5Amount() != null ? record.getMonth5Amount() : BigDecimal.ZERO)
+                .add(record.getMonth6Amount() != null ? record.getMonth6Amount() : BigDecimal.ZERO)
+                .add(record.getMonth7Amount() != null ? record.getMonth7Amount() : BigDecimal.ZERO)
+                .add(record.getMonth8Amount() != null ? record.getMonth8Amount() : BigDecimal.ZERO)
+                .add(record.getMonth9Amount() != null ? record.getMonth9Amount() : BigDecimal.ZERO)
+                .add(record.getMonth10Amount() != null ? record.getMonth10Amount() : BigDecimal.ZERO)
+                .add(record.getMonth11Amount() != null ? record.getMonth11Amount() : BigDecimal.ZERO)
+                .add(record.getMonth12Amount() != null ? record.getMonth12Amount() : BigDecimal.ZERO);
+
+        BigDecimal totalEarning = opening.add(monthlySum);
+        BigDecimal bonusPercentage = record.getBonusPercentage() != null ? record.getBonusPercentage() : BigDecimal.ZERO;
+        BigDecimal exGratiaPercentage = record.getExGratiaPercentage() != null ? record.getExGratiaPercentage() : BigDecimal.ZERO;
+
+        BigDecimal bonusAmt = totalEarning.multiply(bonusPercentage)
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        BigDecimal exGratiaAmt = totalEarning.multiply(exGratiaPercentage)
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        BigDecimal paidAmt = bonusAmt.add(exGratiaAmt);
+
+        record.setTotalEarningSalary(totalEarning);
+        record.setBonusAmount(bonusAmt);
+        record.setExGratiaAmount(exGratiaAmt);
+        if (Boolean.TRUE.equals(record.getIsPaid())) {
+            record.setPaidAmount(paidAmt);
+        } else {
+            record.setPaidAmount(BigDecimal.ZERO);
+        }
+
+        EmpBonusCalculation saved = bonusCalculationRepository.save(record);
+        return mapToDetailResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    public BonusCalculationResponse updateStatus(Long id, UpdateBonusStatusRequest request) {
+        EmpBonusCalculation record = bonusCalculationRepository.findWithDetailsById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Bonus Calculation", "id", id));
+
+        record.setStatus(request.getStatus().trim().toUpperCase());
+        if (request.getIsPaid() != null) {
+            record.setIsPaid(request.getIsPaid());
+            if (Boolean.TRUE.equals(request.getIsPaid())) {
+                record.setCalculationDate(LocalDateTime.now());
+            }
+        }
+
+        EmpBonusCalculation saved = bonusCalculationRepository.save(record);
+        return mapToResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    public List<BonusCalculationResponse> calculatePayout(BonusPayoutRequest request) {
+        List<EmpBonusCalculation> records = bonusCalculationRepository.findByCalculationYearAndEmployee_EmpNoIn(
+                request.getCalculationYear(), request.getEmpNos());
+
+        for (EmpBonusCalculation record : records) {
+            BigDecimal totalEarning = record.getTotalEarningSalary() != null ? record.getTotalEarningSalary() : BigDecimal.ZERO;
+            BigDecimal bonusPct = record.getBonusPercentage() != null ? record.getBonusPercentage() : BigDecimal.ZERO;
+            BigDecimal exGratiaPct = record.getExGratiaPercentage() != null ? record.getExGratiaPercentage() : BigDecimal.ZERO;
+
+            BigDecimal bonusAmt = totalEarning.multiply(bonusPct)
+                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+            BigDecimal exGratiaAmt = totalEarning.multiply(exGratiaPct)
+                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+            BigDecimal paidAmt = bonusAmt.add(exGratiaAmt);
+
+            record.setBonusAmount(bonusAmt);
+            record.setExGratiaAmount(exGratiaAmt);
+            record.setPaidAmount(paidAmt);
+            record.setIsPaid(true);
+            record.setStatus("CALCULATED");
+            record.setCalculationDate(LocalDateTime.now());
+        }
+
+        List<EmpBonusCalculation> saved = bonusCalculationRepository.saveAll(records);
+        log.info("Calculated bonus payout for {} employees in year {}", saved.size(), request.getCalculationYear());
+        return saved.stream().map(this::mapToResponse).collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional
+    public List<BonusCalculationResponse> resetPayout(BonusPayoutRequest request) {
+        List<EmpBonusCalculation> records = bonusCalculationRepository.findByCalculationYearAndEmployee_EmpNoIn(
+                request.getCalculationYear(), request.getEmpNos());
+
+        for (EmpBonusCalculation record : records) {
+            record.setPaidAmount(BigDecimal.ZERO);
+            record.setIsPaid(false);
+            record.setStatus("PENDING");
+            record.setCalculationDate(null);
+        }
+
+        List<EmpBonusCalculation> saved = bonusCalculationRepository.saveAll(records);
+        log.info("Reset bonus payout for {} employees in year {}", saved.size(), request.getCalculationYear());
+        return saved.stream().map(this::mapToResponse).collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CompanyBonusConfigResponse getCompanyBonusConfig(Integer companyId, Integer year) {
+        MasterCompany company = companyRepository.findById(companyId)
+                .orElseThrow(() -> new ResourceNotFoundException("Company", "companyId", companyId));
+
+        if (year == null) {
+            year = YearMonth.now().getYear();
+        }
+
+        List<BonusMaster> bonusMasters = bonusMasterRepository.findByBranch_Company_CompanyId(companyId);
+        boolean configured = !bonusMasters.isEmpty();
+        String fromMonth = configured ? bonusMasters.get(0).getFromMonth() : String.format("%04d-04", year);
+        String toMonth = configured ? bonusMasters.get(0).getToMonth() : String.format("%04d-03", year + 1);
+
+        List<String> monthNames = generate12Months(fromMonth);
+
+        return CompanyBonusConfigResponse.builder()
+                .companyId(companyId)
+                .companyName(company.getCompanyName())
+                .calculationYear(year)
+                .fromMonth(fromMonth)
+                .toMonth(toMonth)
+                .configured(configured)
+                .monthNames(monthNames)
+                .build();
+    }
+
+    private List<String> generate12Months(String fromMonthStr) {
+        List<String> months = new ArrayList<>(12);
+        try {
+            YearMonth ym = YearMonth.parse(fromMonthStr);
+            for (int i = 0; i < 12; i++) {
+                months.add(ym.plusMonths(i).format(DateTimeFormatter.ofPattern("yyyy-MM")));
+            }
+        } catch (Exception e) {
+            int currentYear = YearMonth.now().getYear();
+            for (int i = 0; i < 12; i++) {
+                months.add(String.format("%04d-%02d", currentYear, i + 1));
+            }
+        }
+        return months;
+    }
+
+    private BonusCalculationResponse mapToResponse(EmpBonusCalculation entity) {
+        EmpMaster emp = entity.getEmployee();
+        String empName = emp != null ? (emp.getFirstName() != null ? emp.getFirstName() : "") + " " + (emp.getLastName() != null ? emp.getLastName() : "") : "";
+        String doj = (emp != null && emp.getJobDetail() != null && emp.getJobDetail().getDateOfJoining() != null) ? emp.getJobDetail().getDateOfJoining().toString() : "-";
+        String dept = (emp != null && emp.getJobDetail() != null && emp.getJobDetail().getDepartment() != null) ? emp.getJobDetail().getDepartment().getLookupValue() : "-";
+        String desig = (emp != null && emp.getJobDetail() != null && emp.getJobDetail().getDesignation() != null) ? emp.getJobDetail().getDesignation().getLookupValue() : "-";
+        String branch = (emp != null && emp.getJobDetail() != null && emp.getJobDetail().getBranch() != null) ? emp.getJobDetail().getBranch().getBranchName() : "-";
+        String scName = (emp != null && emp.getJobDetail() != null && emp.getJobDetail().getSalaryCategory() != null) ? emp.getJobDetail().getSalaryCategory().getCategoryName() : "-";
+        String compName = entity.getCompany() != null ? entity.getCompany().getCompanyName() : "-";
+
+        return BonusCalculationResponse.builder()
+                .id(entity.getId())
+                .empNo(emp != null ? emp.getEmpNo() : "")
+                .empName(empName.trim())
+                .dateOfJoining(doj)
+                .department(dept)
+                .designation(desig)
+                .branchName(branch)
+                .companyName(compName)
+                .companyId(entity.getCompany() != null ? entity.getCompany().getCompanyId() : null)
+                .salaryCategoryName(scName)
+                .calculationYear(entity.getCalculationYear())
+                .fromMonth(entity.getFromMonth())
+                .toMonth(entity.getToMonth())
+                .openingEarningSalary(entity.getOpeningEarningSalary())
+                .totalEarningSalary(entity.getTotalEarningSalary())
+                .bonusPercentage(entity.getBonusPercentage())
+                .exGratiaPercentage(entity.getExGratiaPercentage())
+                .bonusAmount(entity.getBonusAmount())
+                .exGratiaAmount(entity.getExGratiaAmount())
+                .paidAmount(entity.getPaidAmount())
+                .status(entity.getStatus())
+                .isPaid(entity.getIsPaid())
+                .calculationDate(entity.getCalculationDate())
+                .isManuallyEdited(entity.getIsManuallyEdited())
+                .remarks(entity.getRemarks())
+                .build();
+    }
+
+    private BonusCalculationDetailResponse mapToDetailResponse(EmpBonusCalculation entity) {
+        BonusCalculationResponse base = mapToResponse(entity);
+
+        List<MonthEarning> monthlyEarnings = new ArrayList<>(12);
+        monthlyEarnings.add(MonthEarning.builder().monthIndex(1).monthName(entity.getMonth1Name()).amount(entity.getMonth1Amount()).build());
+        monthlyEarnings.add(MonthEarning.builder().monthIndex(2).monthName(entity.getMonth2Name()).amount(entity.getMonth2Amount()).build());
+        monthlyEarnings.add(MonthEarning.builder().monthIndex(3).monthName(entity.getMonth3Name()).amount(entity.getMonth3Amount()).build());
+        monthlyEarnings.add(MonthEarning.builder().monthIndex(4).monthName(entity.getMonth4Name()).amount(entity.getMonth4Amount()).build());
+        monthlyEarnings.add(MonthEarning.builder().monthIndex(5).monthName(entity.getMonth5Name()).amount(entity.getMonth5Amount()).build());
+        monthlyEarnings.add(MonthEarning.builder().monthIndex(6).monthName(entity.getMonth6Name()).amount(entity.getMonth6Amount()).build());
+        monthlyEarnings.add(MonthEarning.builder().monthIndex(7).monthName(entity.getMonth7Name()).amount(entity.getMonth7Amount()).build());
+        monthlyEarnings.add(MonthEarning.builder().monthIndex(8).monthName(entity.getMonth8Name()).amount(entity.getMonth8Amount()).build());
+        monthlyEarnings.add(MonthEarning.builder().monthIndex(9).monthName(entity.getMonth9Name()).amount(entity.getMonth9Amount()).build());
+        monthlyEarnings.add(MonthEarning.builder().monthIndex(10).monthName(entity.getMonth10Name()).amount(entity.getMonth10Amount()).build());
+        monthlyEarnings.add(MonthEarning.builder().monthIndex(11).monthName(entity.getMonth11Name()).amount(entity.getMonth11Amount()).build());
+        monthlyEarnings.add(MonthEarning.builder().monthIndex(12).monthName(entity.getMonth12Name()).amount(entity.getMonth12Amount()).build());
+
+        return BonusCalculationDetailResponse.builder()
+                .id(base.getId())
+                .empNo(base.getEmpNo())
+                .empName(base.getEmpName())
+                .dateOfJoining(base.getDateOfJoining())
+                .department(base.getDepartment())
+                .designation(base.getDesignation())
+                .branchName(base.getBranchName())
+                .companyName(base.getCompanyName())
+                .companyId(base.getCompanyId())
+                .salaryCategoryName(base.getSalaryCategoryName())
+                .calculationYear(base.getCalculationYear())
+                .fromMonth(base.getFromMonth())
+                .toMonth(base.getToMonth())
+                .openingEarningSalary(base.getOpeningEarningSalary())
+                .totalEarningSalary(base.getTotalEarningSalary())
+                .bonusPercentage(base.getBonusPercentage())
+                .exGratiaPercentage(base.getExGratiaPercentage())
+                .bonusAmount(base.getBonusAmount())
+                .exGratiaAmount(base.getExGratiaAmount())
+                .paidAmount(base.getPaidAmount())
+                .status(base.getStatus())
+                .isPaid(base.getIsPaid())
+                .calculationDate(base.getCalculationDate())
+                .isManuallyEdited(base.getIsManuallyEdited())
+                .remarks(base.getRemarks())
+                .monthlyEarnings(monthlyEarnings)
+                .build();
+    }
+}

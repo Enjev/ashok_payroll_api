@@ -43,6 +43,13 @@ public class EmpMachineAssignment extends BaseAuditEntity {
     @Column(name = "effective_to")
     private LocalDate effectiveTo;
 
+    @Column(name = "work_grade_id")
+    private Integer workGradeId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "work_grade_id", insertable = false, updatable = false)
+    private com.jeevantech.payroll.entity.master.MasterWorkGrade workGrade;
+
     @Convert(converter = IntegerListConverter.class)
     @Column(name = "work_capacity_ids")
     private List<Integer> workCapacityIds;

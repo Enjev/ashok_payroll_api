@@ -214,8 +214,9 @@ public class SalaryCalculationService {
 
         // 1. Effective-dated statutory norms. Selected by pay month, NOT "latest active" —
         //    otherwise a retro run silently applies today's rates to an earlier period.
-        ctx.pfNorms  = benefitNormsResolver.pf(payMonthStart).orElse(null);
-        ctx.esiNorms = benefitNormsResolver.esi(payMonthStart).orElse(null);
+        LocalDate payMonthEnd = yearMonth.atEndOfMonth();
+        ctx.pfNorms  = benefitNormsResolver.pf(payMonthEnd).orElse(null);
+        ctx.esiNorms = benefitNormsResolver.esi(payMonthEnd).orElse(null);
 
         // 2. Employees, in bulk. Removes an N+1 that fired once per employee in the run loop.
         List<EmpMaster> employees = empMasterRepository.findAllById(empNos);
@@ -548,18 +549,30 @@ public class SalaryCalculationService {
         BigDecimal foodDeduction = BigDecimal.ZERO;
         BigDecimal attendanceReward = BigDecimal.ZERO;
         BigDecimal travelDeduction = BigDecimal.ZERO;
+
+        boolean hasAdHocFood = adHoc.stream().anyMatch(e -> {
+            String n = e.getVariableName() == null ? "" : e.getVariableName().toLowerCase();
+            return n.contains("food") || n.contains("mess");
+        });
+        boolean hasAdHocTravel = adHoc.stream().anyMatch(e -> {
+            String n = e.getVariableName() == null ? "" : e.getVariableName().toLowerCase();
+            return n.contains("travel") || n.contains("bus");
+        });
+
         if (assignment.getSalaryCategory() != null) {
             Integer catId = assignment.getSalaryCategory().getId();
-            for (com.jeevantech.payroll.entity.master.MasterFoodDeduction fd : ctx.foodDeductionsByCategoryId.getOrDefault(catId, List.of())) {
-                BigDecimal deductDays = BigDecimal.ZERO;
-                if (fd.getDeductOnPresent() != null && fd.getDeductOnPresent() == 1) {
-                    deductDays = deductDays.add(days.worked().add(days.holidayWorked()));
+            if (!hasAdHocFood) {
+                for (com.jeevantech.payroll.entity.master.MasterFoodDeduction fd : ctx.foodDeductionsByCategoryId.getOrDefault(catId, List.of())) {
+                    BigDecimal deductDays = BigDecimal.ZERO;
+                    if (fd.getDeductOnPresent() != null && fd.getDeductOnPresent() == 1) {
+                        deductDays = deductDays.add(days.worked().add(days.holidayWorked()));
+                    }
+                    if (fd.getDeductOnAbsent() != null && fd.getDeductOnAbsent() == 1) {
+                        deductDays = deductDays.add(days.absent());
+                    }
+                    deductDays = deductDays.min(BigDecimal.valueOf(calendarDaysInPeriod));
+                    foodDeduction = foodDeduction.add(fd.getDeductionAmountPerDay().multiply(deductDays));
                 }
-                if (fd.getDeductOnAbsent() != null && fd.getDeductOnAbsent() == 1) {
-                    deductDays = deductDays.add(days.absent());
-                }
-                deductDays = deductDays.min(BigDecimal.valueOf(calendarDaysInPeriod));
-                foodDeduction = foodDeduction.add(fd.getDeductionAmountPerDay().multiply(deductDays));
             }
             
             BigDecimal totalLeaves = days.paidLeave().add(days.absent());
@@ -571,14 +584,16 @@ public class SalaryCalculationService {
         }
 
         // ── STEP 9b: Travel Deduction ─────────────────────────────────────────
-        List<EmpTravelDeductionAssignment> travelAssignmentsForEmp = ctx.travelDeductionsByEmp.getOrDefault(empNo, List.of());
-        for (EmpTravelDeductionAssignment ta : travelAssignmentsForEmp) {
-            if (ta.getTravelDeduction() != null && ta.getTravelDeduction().getDeductionAmountPerDay() != null) {
-                // Determine payable days
-                BigDecimal deductDays = days.worked().add(days.holidayWorked());
-                // For travel deduction we don't have deductOnLeave/deductOnAbsent flags in the master,
-                // so we just deduct for worked days as standard practice for travel allowance/deductions.
-                travelDeduction = travelDeduction.add(ta.getTravelDeduction().getDeductionAmountPerDay().multiply(deductDays));
+        if (!hasAdHocTravel) {
+            List<EmpTravelDeductionAssignment> travelAssignmentsForEmp = ctx.travelDeductionsByEmp.getOrDefault(empNo, List.of());
+            for (EmpTravelDeductionAssignment ta : travelAssignmentsForEmp) {
+                if (ta.getTravelDeduction() != null && ta.getTravelDeduction().getDeductionAmountPerDay() != null) {
+                    // Determine payable days
+                    BigDecimal deductDays = days.worked().add(days.holidayWorked());
+                    // For travel deduction we don't have deductOnLeave/deductOnAbsent flags in the master,
+                    // so we just deduct for worked days as standard practice for travel allowance/deductions.
+                    travelDeduction = travelDeduction.add(ta.getTravelDeduction().getDeductionAmountPerDay().multiply(deductDays));
+                }
             }
         }
 
