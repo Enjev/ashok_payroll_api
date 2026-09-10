@@ -51,6 +51,7 @@ public class BonusCalculationServiceImpl implements BonusCalculationService {
             Integer companyId,
             Integer calculationYear,
             Integer branchId,
+            Integer departmentId,
             Integer salaryCategoryId,
             String searchTerm,
             String status,
@@ -92,6 +93,10 @@ public class BonusCalculationServiceImpl implements BonusCalculationService {
 
             if (branchId != null) {
                 predicates.add(cb.equal(empJoin.join("jobDetail", JoinType.LEFT).join("branch", JoinType.LEFT).get("branchId"), branchId));
+            }
+
+            if (departmentId != null) {
+                predicates.add(cb.equal(empJoin.join("jobDetail", JoinType.LEFT).join("department", JoinType.LEFT).get("lookupId"), departmentId));
             }
 
             if (salaryCategoryId != null) {

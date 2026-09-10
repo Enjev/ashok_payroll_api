@@ -34,6 +34,7 @@ public class BonusCalculationController {
             @RequestParam(required = false) Integer companyId,
             @RequestParam(required = false) Integer year,
             @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer departmentId,
             @RequestParam(required = false) Integer salaryCategoryId,
             @RequestParam(required = false) String searchTerm,
             @RequestParam(required = false) String status,
@@ -46,7 +47,7 @@ public class BonusCalculationController {
         Pageable pageable = PageRequest.of(page, size, sort);
 
         PagedResponse<BonusCalculationResponse> result = bonusCalculationService.getBonusList(
-                companyId, year, branchId, salaryCategoryId, searchTerm, status, pageable);
+                companyId, year, branchId, departmentId, salaryCategoryId, searchTerm, status, pageable);
 
         return ResponseEntity.ok(ApiResponse.success("Bonus list retrieved successfully", result));
     }

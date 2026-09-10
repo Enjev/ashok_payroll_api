@@ -12,6 +12,7 @@ public interface BonusCalculationService {
             Integer companyId,
             Integer calculationYear,
             Integer branchId,
+            Integer departmentId,
             Integer salaryCategoryId,
             String searchTerm,
             String status,
