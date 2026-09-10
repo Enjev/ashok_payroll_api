@@ -565,7 +565,11 @@ public class SalaryCalculationService {
                 for (com.jeevantech.payroll.entity.master.MasterFoodDeduction fd : ctx.foodDeductionsByCategoryId.getOrDefault(catId, List.of())) {
                     BigDecimal deductDays = BigDecimal.ZERO;
                     if (fd.getDeductOnPresent() != null && fd.getDeductOnPresent() == 1) {
-                        deductDays = deductDays.add(days.worked().add(days.holidayWorked()));
+                        // Use only present days (worked) for mess/food deduction.
+                        // days.holidayWorked() is stored in a SEPARATE column (holiday_worked_days)
+                        // and is NOT part of present_days — adding it caused a systematic +1 deduction
+                        // for every employee in any month where at least one holiday was worked.
+                        deductDays = deductDays.add(days.worked());
                     }
                     if (fd.getDeductOnAbsent() != null && fd.getDeductOnAbsent() == 1) {
                         deductDays = deductDays.add(days.absent());
