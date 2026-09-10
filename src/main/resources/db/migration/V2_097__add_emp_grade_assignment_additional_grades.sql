@@ -15,18 +15,7 @@ CREATE TABLE IF NOT EXISTS emp_grade_assignment_additional_grades_aud (
     CONSTRAINT fk_egaag_aud_rev FOREIGN KEY (rev) REFERENCES revinfo(rev)
 );
 
--- Migrate existing data (safe to re-run: INSERT ... WHERE NOT EXISTS prevents duplicates)
-INSERT INTO emp_grade_assignment_additional_grades (assignment_id, work_grade_id)
-SELECT id, additional_work_grade_id
-FROM emp_grade_assignment
-WHERE additional_work_grade_id IS NOT NULL
-  AND NOT EXISTS (
-      SELECT 1 FROM emp_grade_assignment_additional_grades x
-      WHERE x.assignment_id = emp_grade_assignment.id
-        AND x.work_grade_id = emp_grade_assignment.additional_work_grade_id
-  );
-
--- Keep column in audit table for history but drop it from main table (idempotent via DO block)
+-- Migrate existing data and drop legacy column if it exists (idempotent via DO block)
 DO $$
 BEGIN
     IF EXISTS (
@@ -34,6 +23,17 @@ BEGIN
         WHERE table_name = 'emp_grade_assignment'
           AND column_name = 'additional_work_grade_id'
     ) THEN
+        EXECUTE '
+            INSERT INTO emp_grade_assignment_additional_grades (assignment_id, work_grade_id)
+            SELECT id, additional_work_grade_id
+            FROM emp_grade_assignment
+            WHERE additional_work_grade_id IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM emp_grade_assignment_additional_grades x
+                  WHERE x.assignment_id = emp_grade_assignment.id
+                    AND x.work_grade_id = emp_grade_assignment.additional_work_grade_id
+              )';
+
         ALTER TABLE emp_grade_assignment DROP COLUMN additional_work_grade_id;
     END IF;
 END$$;
