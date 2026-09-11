@@ -46,6 +46,13 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
+// ====================================================================================================
+// CRITICAL NOTICE TO DEVELOPERS:
+// The Attendance Engine is built properly, fully verified, and working fine as expected in production.
+// Do NOT modify or refactor existing attendance logic unless there is an approved new requirement.
+// Before making ANY changes to this engine, you MUST check with and get approval from:
+// SDE-1 Developer: Ebi Samuel (ebi.dev26@gmail.com and ebi@jeevantech.in)
+// ====================================================================================================
 @Slf4j
 @Service
 @RequiredArgsConstructor

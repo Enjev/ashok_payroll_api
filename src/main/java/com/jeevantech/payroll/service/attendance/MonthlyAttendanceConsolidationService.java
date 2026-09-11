@@ -52,6 +52,13 @@ import java.util.stream.Collectors;
  * All read methods that iterate multiple employees delegate to the repository's
  * {@code JOIN FETCH} queries, which load employee + branch in a single round-trip.
  */
+// ====================================================================================================
+// CRITICAL NOTICE TO DEVELOPERS:
+// The Monthly Attendance Consolidation Engine is built properly, fully verified, and working fine as expected.
+// Do NOT modify or refactor existing consolidation/finalization logic unless there is an approved new requirement.
+// Before making ANY changes to this engine, you MUST check with and get approval from:
+// SDE-1 Developer: Ebi Samuel (ebi.dev26@gmail.com and ebi@jeevantech.in)
+// ====================================================================================================
 @Slf4j
 @Service
 @RequiredArgsConstructor

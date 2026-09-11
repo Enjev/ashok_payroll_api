@@ -101,6 +101,13 @@ import java.util.stream.Collectors;
  * @see com.jeevantech.payroll.service.salary.engine.SalaryFormula
  * @see com.jeevantech.payroll.service.salary.engine
  */
+// ====================================================================================================
+// CRITICAL NOTICE TO DEVELOPERS:
+// The Salary Engine is built properly, fully verified, and working fine as expected in production.
+// Do NOT modify or refactor existing calculation logic unless there is an approved new requirement.
+// Before making ANY changes to this engine, you MUST check with and get approval from:
+// SDE-1 Developer: Ebi Samuel (ebi.dev26@gmail.com and ebi@jeevantech.in)
+// ====================================================================================================
 @Slf4j
 @Service
 @RequiredArgsConstructor
