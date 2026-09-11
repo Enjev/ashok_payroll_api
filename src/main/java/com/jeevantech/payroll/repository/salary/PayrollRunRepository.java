@@ -13,13 +13,13 @@ import java.util.Optional;
 public interface PayrollRunRepository extends JpaRepository<PayrollRun, Long> {
 
     /**
-     * @deprecated <b>Do not use.</b> {@code (pay_month, run_type)} is NOT unique — a month can have
+     * @deprecated <b>Do not use.</b> {@code (pay_month, run_type)} is NOT unique ?" a month can have
      *             many attempts, and reverting keeps the old run rather than deleting it. Calling
      *             this once a month has been rerun throws
      *             {@code IncorrectResultSizeDataAccessException} and surfaces as HTTP 500.
      *
      *             <p>This was a hard defect: after one revert plus one rerun there were two rows for
-     *             the month, so the NEXT attempt failed permanently — a month could be rerun exactly
+     *             the month, so the NEXT attempt failed permanently ?" a month could be rerun exactly
      *             once. Use {@link #findActiveByPayMonthAndRunType} to find the live run, or
      *             {@link #findAttempts} for the history.</p>
      */
@@ -31,7 +31,7 @@ public interface PayrollRunRepository extends JpaRepository<PayrollRun, Long> {
     /**
      * The single ACTIVE run for a month and type, if there is one.
      *
-     * <p>At most one can exist — the partial unique index {@code uq_payroll_run_active_month}
+     * <p>At most one can exist ?" the partial unique index {@code uq_payroll_run_active_month}
      * guarantees it at the database level, so this can safely return {@link Optional}. Reverted,
      * discarded and superseded attempts are excluded, which is what allows a month to be rerun
      * without limit.</p>
@@ -41,7 +41,7 @@ public interface PayrollRunRepository extends JpaRepository<PayrollRun, Long> {
     Optional<PayrollRun> findActiveByPayMonthAndRunType(@Param("payMonth") String payMonth,
                                                         @Param("runType") String runType);
 
-    /** Every attempt for a month and type, newest first — the run history. */
+    /** Every attempt for a month and type, newest first ?" the run history. */
     @Query("SELECT r FROM PayrollRun r "
          + "WHERE r.payMonth = :payMonth AND r.runType = :runType "
          + "ORDER BY r.attemptNo DESC")
@@ -51,4 +51,7 @@ public interface PayrollRunRepository extends JpaRepository<PayrollRun, Long> {
     @Query("SELECT MAX(r.attemptNo) FROM PayrollRun r "
          + "WHERE r.payMonth = :payMonth AND r.runType = :runType")
     Integer findMaxAttemptNo(@Param("payMonth") String payMonth, @Param("runType") String runType);
+
+    @Query("SELECT DISTINCT r.payMonth FROM PayrollRun r WHERE r.isActive = true ORDER BY r.payMonth DESC")
+    List<String> findDistinctPayMonths();
 }
