@@ -16,11 +16,14 @@ public interface EmpEarnedLeaveCalculationRepository extends JpaRepository<EmpEa
 
     Optional<EmpEarnedLeaveCalculation> findByEmployee_EmpNoAndCalculationYear(String empNo, Integer calculationYear);
 
-        List<EmpEarnedLeaveCalculation> findByCalculationYear(Integer calculationYear);
+    List<EmpEarnedLeaveCalculation> findByCalculationYear(Integer calculationYear);
 
     List<EmpEarnedLeaveCalculation> findByCalculationYearAndEmployee_EmpNoIn(Integer calculationYear, List<String> empNos);
 
     boolean existsByCalculationYear(Integer calculationYear);
+
+    @Query("SELECT DISTINCT c.calculationYear FROM EmpEarnedLeaveCalculation c ORDER BY c.calculationYear DESC")
+    List<Integer> findDistinctCalculationYears();
 
     @Query("SELECT c FROM EmpEarnedLeaveCalculation c JOIN FETCH c.employee e WHERE c.calculationYear = :year")
     List<EmpEarnedLeaveCalculation> findAllByYearWithEmployee(@Param("year") Integer year);

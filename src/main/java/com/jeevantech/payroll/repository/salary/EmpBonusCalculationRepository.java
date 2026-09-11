@@ -22,7 +22,12 @@ public interface EmpBonusCalculationRepository extends JpaRepository<EmpBonusCal
 
     List<EmpBonusCalculation> findByCompany_CompanyIdAndCalculationYear(Integer companyId, Integer calculationYear);
 
+    List<EmpBonusCalculation> findByCalculationYear(Integer calculationYear);
+
     List<EmpBonusCalculation> findByCalculationYearAndEmployee_EmpNoIn(Integer calculationYear, List<String> empNos);
+
+    @Query("SELECT DISTINCT c.calculationYear FROM EmpBonusCalculation c ORDER BY c.calculationYear DESC")
+    List<Integer> findDistinctCalculationYears();
 
     @Query("SELECT c FROM EmpBonusCalculation c " +
            "LEFT JOIN FETCH c.employee e " +
