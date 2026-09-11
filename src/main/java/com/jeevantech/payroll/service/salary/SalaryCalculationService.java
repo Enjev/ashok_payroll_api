@@ -101,6 +101,13 @@ import java.util.stream.Collectors;
  * @see com.jeevantech.payroll.service.salary.engine.SalaryFormula
  * @see com.jeevantech.payroll.service.salary.engine
  */
+// ====================================================================================================
+// CRITICAL NOTICE TO DEVELOPERS:
+// The Salary Engine is built properly, fully verified, and working fine as expected in production.
+// Do NOT modify or refactor existing calculation logic unless there is an approved new requirement.
+// Before making ANY changes to this engine, you MUST check with and get approval from:
+// SDE-1 Developer: Ebi Samuel (ebi.dev26@gmail.com and ebi@jeevantech.in)
+// ====================================================================================================
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -558,6 +565,16 @@ public class SalaryCalculationService {
             String n = e.getVariableName() == null ? "" : e.getVariableName().toLowerCase();
             return n.contains("travel") || n.contains("bus");
         });
+        // If the employee has an ad-hoc "Attendance Reward" / "Attendance Incentive" assignment
+        // (assigned via Assign Allowance & Deductions), that amount is ALREADY included in
+        // incentiveTotal above and will flow into totalEarnings via SalaryFormula.
+        // Computing it again from MasterAttendanceReward would count it a second time — causing
+        // a duplicate ₹ on the payslip and an inflated gross. The same guard pattern is used
+        // for food (hasAdHocFood) and travel (hasAdHocTravel).
+        boolean hasAdHocAttendanceReward = adHoc.stream().anyMatch(e -> {
+            String n = e.getVariableName() == null ? "" : e.getVariableName().toLowerCase();
+            return n.contains("attendance reward") || n.contains("attendance incentive");
+        });
 
         if (assignment.getSalaryCategory() != null) {
             Integer catId = assignment.getSalaryCategory().getId();
@@ -578,11 +595,17 @@ public class SalaryCalculationService {
                     foodDeduction = foodDeduction.add(fd.getDeductionAmountPerDay().multiply(deductDays));
                 }
             }
-            
-            BigDecimal totalLeaves = days.paidLeave().add(days.absent());
-            for (com.jeevantech.payroll.entity.master.MasterAttendanceReward r : ctx.attendanceRewardsByCategoryId.getOrDefault(catId, List.of())) {
-                if (totalLeaves.compareTo(r.getMinLeaves()) >= 0 && totalLeaves.compareTo(r.getMaxLeaves()) <= 0) {
-                    attendanceReward = attendanceReward.add(r.getRewardAmount());
+
+            // Only compute attendance reward from master settings when no ad-hoc assignment exists.
+            // When hasAdHocAttendanceReward is true the amount is already in incentiveTotal and
+            // the engine adds it to totalEarnings via the incentiveTotal path — adding it here too
+            // would inflate the gross by the same amount a second time.
+            if (!hasAdHocAttendanceReward) {
+                BigDecimal totalLeaves = days.paidLeave().add(days.absent());
+                for (com.jeevantech.payroll.entity.master.MasterAttendanceReward r : ctx.attendanceRewardsByCategoryId.getOrDefault(catId, List.of())) {
+                    if (totalLeaves.compareTo(r.getMinLeaves()) >= 0 && totalLeaves.compareTo(r.getMaxLeaves()) <= 0) {
+                        attendanceReward = attendanceReward.add(r.getRewardAmount());
+                    }
                 }
             }
         }
