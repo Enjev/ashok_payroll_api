@@ -250,6 +250,7 @@ public class EmployeeService {
         Page<EmpMaster> employees = empMasterRepository.searchEmployees(normalizedSearchTerm, criteria.getDepartmentId(),
                 criteria.getDesignationId(), criteria.getBranchId(), criteria.getDivisionId(), criteria.getCategoryId(), criteria.getGender(), criteria.getStatus(),
                 criteria.getCountryId(), criteria.getStateId(), criteria.getDistrictId(), criteria.getAccommodationId(), criteria.getShiftId(), 
+                criteria.getUnassignedShiftOnly(),
                 criteria.getUnassignedSalaryOnly(), criteria.getAssignedSalaryOnly(), criteria.getUnassignedGradeOnly(),
                 criteria.getUnassignedTravelDeductionRuleId(), criteria.getUnassignedTravelDeductionOnly(), pageable);
 

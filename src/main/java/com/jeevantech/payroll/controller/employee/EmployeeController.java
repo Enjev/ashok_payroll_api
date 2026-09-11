@@ -283,6 +283,9 @@ public class EmployeeController {
             @Parameter(description = "Filter by shift ID")
             @RequestParam(required = false) Integer shiftId,
 
+            @Parameter(description = "Only return employees without an active shift assignment")
+            @RequestParam(required = false) Boolean unassignedShiftOnly,
+
             @Parameter(description = "Only return employees without an active salary assignment")
             @RequestParam(required = false) Boolean unassignedSalaryOnly,
 
@@ -329,6 +332,7 @@ public class EmployeeController {
                 .districtId(districtId)
                 .accommodationId(accommodationId)
                 .shiftId(shiftId)
+                .unassignedShiftOnly(unassignedShiftOnly)
                 .unassignedSalaryOnly(unassignedSalaryOnly)
                 .assignedSalaryOnly(assignedSalaryOnly)
                 .unassignedGradeOnly(unassignedGradeOnly)

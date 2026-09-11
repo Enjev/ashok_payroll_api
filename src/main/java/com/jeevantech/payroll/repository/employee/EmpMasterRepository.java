@@ -156,6 +156,8 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "AND (:accommodationId IS NULL OR (accom IS NOT NULL AND accom.lookupId = :accommodationId)) " +
                         "AND (:shiftId IS NULL OR EXISTS (SELECT 1 FROM EmpShiftRoster sr WHERE sr.employee = e AND sr.shift.shiftId = :shiftId)) "
                         +
+                        "AND (:unassignedShiftOnly IS NULL OR :unassignedShiftOnly = false OR NOT EXISTS (SELECT 1 FROM EmpShiftRoster sr WHERE sr.employee = e AND (sr.effectiveTo IS NULL OR sr.effectiveTo >= CURRENT_DATE))) "
+                        +
                         "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) "
                         +
                         "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status IN ('ACTIVE', 'PENDING_APPROVAL'))) " +
@@ -174,6 +176,7 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         @Param("districtId") Integer districtId,
                         @Param("accommodationId") Integer accommodationId,
                         @Param("shiftId") Integer shiftId,
+                        @Param("unassignedShiftOnly") Boolean unassignedShiftOnly,
                         @Param("unassignedSalaryOnly") Boolean unassignedSalaryOnly,
                         @Param("assignedSalaryOnly") Boolean assignedSalaryOnly,
                         @Param("unassignedGradeOnly") Boolean unassignedGradeOnly,

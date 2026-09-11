@@ -29,6 +29,7 @@ public class EmployeeSearchCriteria {
     private Boolean unassignedSalaryOnly;
     private Boolean assignedSalaryOnly;
     private Boolean unassignedGradeOnly;
+    private Boolean unassignedShiftOnly;
     private Boolean unassignedTravelDeductionOnly;
     private Integer unassignedTravelDeductionRuleId;
 }
