@@ -164,7 +164,13 @@ public class AllowanceDeductionService {
                 predicates.add(cb.equal(cb.lower(empJoin.get("gender")), gender.trim().toLowerCase()));
             }
             if (accommodation != null && !accommodation.isBlank()) {
-                predicates.add(cb.equal(cb.lower(empJoin.get("accommodation")), accommodation.trim().toLowerCase()));
+                var accomJoin = jobJoin.join("accommodation", jakarta.persistence.criteria.JoinType.LEFT);
+                try {
+                    Integer accomId = Integer.parseInt(accommodation.trim());
+                    predicates.add(cb.equal(accomJoin.get("lookupId"), accomId));
+                } catch (NumberFormatException e) {
+                    predicates.add(cb.equal(cb.lower(accomJoin.get("lookupValue")), accommodation.trim().toLowerCase()));
+                }
             }
 
             if (branchId != null) {

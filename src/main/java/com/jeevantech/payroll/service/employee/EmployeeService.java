@@ -1690,7 +1690,7 @@ public class EmployeeService {
      * Returns a map with boolean values for each requested check.
      */
     @Transactional(readOnly = true)
-    public Map<String, Boolean> checkUniqueness(String empNo, String email,
+    public Map<String, Boolean> checkUniqueness(String empNo, String email, String mobile,
                                                  String firstName, String middleName, String lastName,
                                                  String dob, String excludeEmpNo) {
         Map<String, Boolean> result = new HashMap<>();
@@ -1701,6 +1701,10 @@ public class EmployeeService {
 
         if (email != null && !email.trim().isEmpty()) {
             result.put("emailExists", contactDetailRepository.existsByEmailId(email.trim().toLowerCase()));
+        }
+
+        if (mobile != null && !mobile.trim().isEmpty()) {
+            result.put("mobileExists", contactDetailRepository.existsByMobileNo(mobile.trim()));
         }
 
         if (firstName != null && !firstName.trim().isEmpty() && lastName != null && !lastName.trim().isEmpty() && dob != null && !dob.trim().isEmpty()) {

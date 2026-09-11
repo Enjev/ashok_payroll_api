@@ -394,13 +394,14 @@ public class EmployeeController {
     public ResponseEntity<ApiResponse<Map<String, Boolean>>> checkUniqueness(
             @Parameter(description = "Employee number to verify") @RequestParam(required = false) String empNo,
             @Parameter(description = "Email address to verify") @RequestParam(required = false) String email,
+            @Parameter(description = "Mobile number to verify") @RequestParam(required = false) String mobile,
             @Parameter(description = "First name to check (used with lastName and dob)") @RequestParam(required = false) String firstName,
             @Parameter(description = "Middle name to check (optional)") @RequestParam(required = false) String middleName,
             @Parameter(description = "Last name to check (used with firstName and dob)") @RequestParam(required = false) String lastName,
             @Parameter(description = "Date of birth (YYYY-MM-DD) to check") @RequestParam(required = false) String dob,
             @Parameter(description = "Employee number to exclude from check (for updates)") @RequestParam(required = false) String excludeEmpNo) {
 
-        Map<String, Boolean> result = employeeService.checkUniqueness(empNo, email, firstName, middleName, lastName, dob, excludeEmpNo);
+        Map<String, Boolean> result = employeeService.checkUniqueness(empNo, email, mobile, firstName, middleName, lastName, dob, excludeEmpNo);
         return ResponseEntity.ok(ApiResponse.success(result));
     }
 
