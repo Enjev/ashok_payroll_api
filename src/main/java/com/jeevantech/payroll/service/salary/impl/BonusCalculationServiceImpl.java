@@ -3,6 +3,7 @@ package com.jeevantech.payroll.service.salary.impl;
 import com.jeevantech.payroll.dto.response.PagedResponse;
 import com.jeevantech.payroll.dto.salary.bonus.*;
 import com.jeevantech.payroll.dto.salary.bonus.BonusCalculationDetailResponse.MonthEarning;
+import com.jeevantech.payroll.entity.employee.EmpJobDetail;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.master.BonusMaster;
 import com.jeevantech.payroll.entity.master.MasterCompany;
@@ -51,6 +52,9 @@ public class BonusCalculationServiceImpl implements BonusCalculationService {
             Integer companyId,
             Integer calculationYear,
             Integer branchId,
+            Integer divisionId,
+            Integer departmentId,
+            Integer designationId,
             Integer salaryCategoryId,
             String searchTerm,
             String status,
@@ -89,13 +93,26 @@ public class BonusCalculationServiceImpl implements BonusCalculationService {
             predicates.add(cb.equal(root.get("calculationYear"), selectedYear));
 
             Join<EmpBonusCalculation, EmpMaster> empJoin = root.join("employee", JoinType.INNER);
+            Join<EmpMaster, EmpJobDetail> jobDetailJoin = empJoin.join("jobDetail", JoinType.LEFT);
 
             if (branchId != null) {
-                predicates.add(cb.equal(empJoin.join("jobDetail", JoinType.LEFT).join("branch", JoinType.LEFT).get("branchId"), branchId));
+                predicates.add(cb.equal(jobDetailJoin.join("branch", JoinType.LEFT).get("branchId"), branchId));
+            }
+
+            if (divisionId != null) {
+                predicates.add(cb.equal(jobDetailJoin.join("division", JoinType.LEFT).get("lookupId"), divisionId));
+            }
+
+            if (departmentId != null) {
+                predicates.add(cb.equal(jobDetailJoin.join("department", JoinType.LEFT).get("lookupId"), departmentId));
+            }
+
+            if (designationId != null) {
+                predicates.add(cb.equal(jobDetailJoin.join("designation", JoinType.LEFT).get("lookupId"), designationId));
             }
 
             if (salaryCategoryId != null) {
-                predicates.add(cb.equal(empJoin.join("jobDetail", JoinType.LEFT).join("salaryCategory", JoinType.LEFT).get("id"), salaryCategoryId));
+                predicates.add(cb.equal(jobDetailJoin.join("salaryCategory", JoinType.LEFT).get("id"), salaryCategoryId));
             }
 
             if (status != null && !status.trim().isEmpty()) {
@@ -105,9 +122,10 @@ public class BonusCalculationServiceImpl implements BonusCalculationService {
             if (searchTerm != null && !searchTerm.trim().isEmpty()) {
                 String term = "%" + searchTerm.trim().toLowerCase() + "%";
                 Predicate empNoMatch = cb.like(cb.lower(empJoin.get("empNo")), term);
+                Predicate empNameMatch = cb.like(cb.lower(empJoin.get("empName")), term);
                 Predicate firstNameMatch = cb.like(cb.lower(empJoin.get("firstName")), term);
                 Predicate lastNameMatch = cb.like(cb.lower(empJoin.get("lastName")), term);
-                predicates.add(cb.or(empNoMatch, firstNameMatch, lastNameMatch));
+                predicates.add(cb.or(empNoMatch, empNameMatch, firstNameMatch, lastNameMatch));
             }
 
             return cb.and(predicates.toArray(new Predicate[0]));

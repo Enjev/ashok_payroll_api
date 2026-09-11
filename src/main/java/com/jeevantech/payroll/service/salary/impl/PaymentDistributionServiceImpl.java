@@ -578,6 +578,186 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
         // Per requirement: No status changes to Bonus, EL, or Payroll tables are performed.
     }
 
+    @Override
+    @Transactional
+    public boolean deleteDistribution(Long id, String currentUser) {
+        if (id == null) {
+            return false;
+        }
+        PaymentDistribution record = paymentDistributionRepository.findById(id).orElse(null);
+        if (record == null) {
+            return false;
+        }
+
+        revertSourceStatusToPending(Collections.singletonList(record));
+        paymentDistributionRepository.delete(record);
+        log.info("Deleted payment distribution record id: {} for empNo: {}, type: {}, reverted to PENDING by {}",
+                id, record.getEmployee() != null ? record.getEmployee().getEmpNo() : "", record.getEarningsType(), currentUser);
+        return true;
+    }
+
+    @Override
+    @Transactional
+    public int deleteBulkDistribution(List<Long> ids, String currentUser) {
+        if (ids == null || ids.isEmpty()) {
+            return 0;
+        }
+        List<PaymentDistribution> records = paymentDistributionRepository.findAllById(ids);
+        if (records.isEmpty()) {
+            return 0;
+        }
+
+        revertSourceStatusToPending(records);
+        paymentDistributionRepository.deleteAll(records);
+        log.info("Deleted {} payment distribution records, reverted to PENDING by {}", records.size(), currentUser);
+        return records.size();
+    }
+
+    private void revertSourceStatusToPending(List<PaymentDistribution> records) {
+        if (records == null || records.isEmpty()) {
+            return;
+        }
+
+        // Group by earningsType
+        Map<String, List<PaymentDistribution>> byType = records.stream()
+                .filter(r -> r.getEmployee() != null && r.getEmployee().getEmpNo() != null)
+                .collect(Collectors.groupingBy(r -> r.getEarningsType() != null ? r.getEarningsType().toUpperCase() : ""));
+
+        // 1. BONUS: Revert emp_bonus_calculation status to PENDING and is_paid to false
+        List<PaymentDistribution> bonusRecords = byType.get("BONUS");
+        if (bonusRecords != null && !bonusRecords.isEmpty()) {
+            Map<Integer, List<String>> bonusByYear = bonusRecords.stream()
+                    .collect(Collectors.groupingBy(
+                            r -> extractYear(r.getEarningPeriod()),
+                            Collectors.mapping(r -> r.getEmployee().getEmpNo(), Collectors.toList())
+                    ));
+
+            for (Map.Entry<Integer, List<String>> entry : bonusByYear.entrySet()) {
+                int year = entry.getKey();
+                List<String> empNos = entry.getValue();
+                if (!empNos.isEmpty()) {
+                    try {
+                        String placeholders = empNos.stream().map(e -> "?").collect(Collectors.joining(","));
+                        List<Object> params = new ArrayList<>();
+                        params.add(year);
+                        params.addAll(empNos);
+
+                        jdbcTemplate.update(
+                            "UPDATE emp_bonus_calculation SET status = 'PENDING', is_paid = false, updated_date_time = NOW() " +
+                            "WHERE calculation_year = ? AND emp_no IN (" + placeholders + ")",
+                            params.toArray()
+                        );
+                        log.info("Reverted Bonus table status to PENDING for {} employee(s) in year {}", empNos.size(), year);
+                    } catch (Exception e) {
+                        log.warn("Failed to revert status in emp_bonus_calculation: {}", e.getMessage());
+                    }
+                }
+            }
+        }
+
+        // 2. EL: Revert emp_earned_leave_calculation is_paid to false
+        List<PaymentDistribution> elRecords = byType.get("EL");
+        if (elRecords != null && !elRecords.isEmpty()) {
+            Map<Integer, List<String>> elByYear = elRecords.stream()
+                    .collect(Collectors.groupingBy(
+                            r -> extractYear(r.getEarningPeriod()),
+                            Collectors.mapping(r -> r.getEmployee().getEmpNo(), Collectors.toList())
+                    ));
+
+            for (Map.Entry<Integer, List<String>> entry : elByYear.entrySet()) {
+                int year = entry.getKey();
+                List<String> empNos = entry.getValue();
+                if (!empNos.isEmpty()) {
+                    try {
+                        String placeholders = empNos.stream().map(e -> "?").collect(Collectors.joining(","));
+                        List<Object> params = new ArrayList<>();
+                        params.add(year);
+                        params.addAll(empNos);
+
+                        jdbcTemplate.update(
+                            "UPDATE emp_earned_leave_calculation SET is_paid = false, updated_date_time = NOW() " +
+                            "WHERE calculation_year = ? AND emp_no IN (" + placeholders + ")",
+                            params.toArray()
+                        );
+                        log.info("Reverted EL table is_paid to false for {} employee(s) in year {}", empNos.size(), year);
+                    } catch (Exception e) {
+                        log.warn("Failed to revert is_paid in emp_earned_leave_calculation: {}", e.getMessage());
+                    }
+                }
+            }
+        }
+
+        // 3. SALARY: Revert payroll_run_entry and emp_payslip status to COMPUTED / PUBLISHED
+        List<PaymentDistribution> salaryRecords = byType.get("SALARY");
+        if (salaryRecords != null && !salaryRecords.isEmpty()) {
+            Map<String, List<String>> salaryByMonth = salaryRecords.stream()
+                    .collect(Collectors.groupingBy(
+                            r -> r.getEarningPeriod() != null ? r.getEarningPeriod() : "",
+                            Collectors.mapping(r -> r.getEmployee().getEmpNo(), Collectors.toList())
+                    ));
+
+            for (Map.Entry<String, List<String>> entry : salaryByMonth.entrySet()) {
+                String payMonth = entry.getKey();
+                List<String> empNos = entry.getValue();
+                if (!empNos.isEmpty() && !payMonth.isEmpty()) {
+                    try {
+                        String placeholders = empNos.stream().map(e -> "?").collect(Collectors.joining(","));
+
+                        List<Object> entryParams = new ArrayList<>();
+                        entryParams.add(payMonth);
+                        entryParams.addAll(empNos);
+
+                        jdbcTemplate.update(
+                            "UPDATE payroll_run_entry SET status = 'COMPUTED', updated_at = NOW() " +
+                            "WHERE run_id IN (SELECT id FROM payroll_run WHERE pay_month = ? AND is_active = true) " +
+                            "  AND emp_no IN (" + placeholders + ")",
+                            entryParams.toArray()
+                        );
+
+                        List<Object> payslipParams = new ArrayList<>();
+                        payslipParams.add(payMonth);
+                        payslipParams.addAll(empNos);
+
+                        jdbcTemplate.update(
+                            "UPDATE emp_payslip SET status = 'PUBLISHED', updated_at = NOW() " +
+                            "WHERE pay_month = ? AND emp_no IN (" + placeholders + ")",
+                            payslipParams.toArray()
+                        );
+
+                        log.info("Reverted Payroll table status to COMPUTED/PUBLISHED for {} employee(s) in month {}", empNos.size(), payMonth);
+                    } catch (Exception e) {
+                        log.warn("Failed to revert status in Payroll tables: {}", e.getMessage());
+                    }
+                }
+            }
+        }
+
+        // 4. SETTLEMENT: Revert emp_exit_settlement status to APPROVED
+        List<PaymentDistribution> settlementRecords = byType.get("SETTLEMENT");
+        if (settlementRecords != null && !settlementRecords.isEmpty()) {
+            List<String> empNos = settlementRecords.stream()
+                    .map(r -> r.getEmployee().getEmpNo())
+                    .collect(Collectors.toList());
+
+            if (!empNos.isEmpty()) {
+                try {
+                    String placeholders = empNos.stream().map(e -> "?").collect(Collectors.joining(","));
+                    List<Object> params = new ArrayList<>();
+                    params.addAll(empNos);
+
+                    jdbcTemplate.update(
+                        "UPDATE emp_exit_settlement SET status = 'APPROVED', updated_date_time = NOW() " +
+                        "WHERE emp_no IN (" + placeholders + ")",
+                        params.toArray()
+                    );
+                    log.info("Reverted Settlement table status to APPROVED for {} employee(s)", empNos.size());
+                } catch (Exception e) {
+                    log.warn("Failed to revert status in emp_exit_settlement: {}", e.getMessage());
+                }
+            }
+        }
+    }
+
     @PostConstruct
     public void backfillCalculatedAmounts() {
         try {

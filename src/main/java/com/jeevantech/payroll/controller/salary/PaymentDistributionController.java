@@ -138,4 +138,29 @@ public class PaymentDistributionController {
         int count = paymentDistributionService.updateDistributionStatus(req, currentUser);
         return ResponseEntity.ok(ApiResponse.success("Status updated to " + targetStatus, count));
     }
+
+    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete a payment distribution record and revert source table status to PENDING")
+    @PreAuthorize("hasAnyAuthority('PROCESS_PAYROLL', 'SALARY_ASSIGNMENT:CREATE', 'ROLE_ADMIN', 'SALARY_ASSIGNMENT:VIEW_ALL')")
+    public ResponseEntity<ApiResponse<Boolean>> deleteDistribution(
+            @PathVariable Long id,
+            Authentication authentication) {
+
+        String currentUser = authentication != null ? authentication.getName() : "SYSTEM";
+        boolean deleted = paymentDistributionService.deleteDistribution(id, currentUser);
+        return ResponseEntity.ok(ApiResponse.success("Payment distribution record deleted successfully and reverted to PENDING", deleted));
+    }
+
+    @DeleteMapping("/bulk")
+    @Operation(summary = "Delete multiple payment distribution records and revert source table status to PENDING")
+    @PreAuthorize("hasAnyAuthority('PROCESS_PAYROLL', 'SALARY_ASSIGNMENT:CREATE', 'ROLE_ADMIN', 'SALARY_ASSIGNMENT:VIEW_ALL')")
+    public ResponseEntity<ApiResponse<Integer>> deleteBulkDistribution(
+            @RequestBody List<Long> ids,
+            Authentication authentication) {
+
+        String currentUser = authentication != null ? authentication.getName() : "SYSTEM";
+        int count = paymentDistributionService.deleteBulkDistribution(ids, currentUser);
+        return ResponseEntity.ok(ApiResponse.success("Successfully deleted " + count + " payment distribution record(s) and reverted to PENDING", count));
+    }
+
 }

@@ -20,4 +20,8 @@ public interface PaymentDistributionService {
     PagedResponse<PaymentDistributionItemDTO> getHistory(PaymentDistributionFilterRequest filter, Pageable pageable);
 
     int updateDistributionStatus(PaymentDistributionStatusUpdateRequest request, String currentUser);
+
+    boolean deleteDistribution(Long id, String currentUser);
+
+    int deleteBulkDistribution(List<Long> ids, String currentUser);
 }
