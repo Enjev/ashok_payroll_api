@@ -47,6 +47,15 @@ public class ShiftRosterResponse {
     @Schema(description = "Branch name", example = "Chennai Head Office")
     private String branchName;
 
+    @Schema(description = "Department name", example = "Quality Control")
+    private String departmentName;
+
+    @Schema(description = "Division name", example = "Spinning")
+    private String divisionName;
+
+    @Schema(description = "Designation name", example = "Supervisor")
+    private String designationName;
+
     @Schema(description = "Effective from date", example = "2024-01-01")
     private LocalDate effectiveFrom;
 
