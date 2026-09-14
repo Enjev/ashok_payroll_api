@@ -31,6 +31,13 @@ import java.util.List;
  * @see SalaryComputationResult
  * @see StatutoryCalculator
  */
+// ====================================================================================================
+// CRITICAL NOTICE TO DEVELOPERS:
+// The Salary Engine arithmetic and formulas are built properly, fully verified, and working fine as expected.
+// Do NOT modify or refactor existing calculation logic unless there is an approved new requirement.
+// Before making ANY changes to this engine, you MUST check with and get approval from:
+// SDE-1 Developer: Ebi Samuel (ebi.dev26@gmail.com and ebi@jeevantech.in)
+// ====================================================================================================
 public final class SalaryFormula {
 
     private SalaryFormula() { }

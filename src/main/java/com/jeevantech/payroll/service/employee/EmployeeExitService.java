@@ -49,7 +49,8 @@ public class EmployeeExitService {
         exitDetail.setLastWorkingDay(request.getLastWorkingDay());
         exitDetail.setReasonForExit(request.getReasonForExit());
         exitDetail.setOtherReason(request.getOtherReason());
-        exitDetail.setPersonalEmailAddress(request.getPersonalEmailAddress());
+        String email = request.getPersonalEmailAddress();
+        exitDetail.setPersonalEmailAddress(email != null && !email.trim().isEmpty() ? email.trim() : null);
         exitDetail.setNotes(request.getNotes());
         exitDetail.setResignationLetterPath(request.getResignationLetter());
         exitDetail.setStatus("PENDING_APPROVAL");

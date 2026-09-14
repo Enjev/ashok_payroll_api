@@ -22,6 +22,13 @@ import java.time.temporal.ChronoUnit;
 /**
  * Batch and hook-driven attendance processing for all active employees.
  */
+// ====================================================================================================
+// CRITICAL NOTICE TO DEVELOPERS:
+// The Attendance Engine batch processing is built properly, fully verified, and working fine as expected.
+// Do NOT modify or refactor existing batch/daily logic unless there is an approved new requirement.
+// Before making ANY changes to this engine, you MUST check with and get approval from:
+// SDE-1 Developer: Ebi Samuel (ebi.dev26@gmail.com and ebi@jeevantech.in)
+// ====================================================================================================
 @Slf4j
 @Service
 @RequiredArgsConstructor

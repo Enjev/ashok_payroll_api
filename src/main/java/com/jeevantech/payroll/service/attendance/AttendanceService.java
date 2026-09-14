@@ -46,6 +46,13 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
+// ====================================================================================================
+// CRITICAL NOTICE TO DEVELOPERS:
+// The Attendance Engine is built properly, fully verified, and working fine as expected in production.
+// Do NOT modify or refactor existing attendance logic unless there is an approved new requirement.
+// Before making ANY changes to this engine, you MUST check with and get approval from:
+// SDE-1 Developer: Ebi Samuel (ebi.dev26@gmail.com and ebi@jeevantech.in)
+// ====================================================================================================
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -1551,6 +1558,12 @@ public class AttendanceService {
     }
 
     private ShiftRosterResponse mapToShiftRosterResponse(EmpShiftRoster roster) {
+        com.jeevantech.payroll.entity.employee.EmpJobDetail job =
+                roster.getEmployee() != null ? roster.getEmployee().getJobDetail() : null;
+        String deptName = (job != null && job.getDepartment() != null) ? job.getDepartment().getLookupValue() : null;
+        String divName = (job != null && job.getDivision() != null) ? job.getDivision().getLookupValue() : null;
+        String desgName = (job != null && job.getDesignation() != null) ? job.getDesignation().getLookupValue() : null;
+
         return ShiftRosterResponse.builder()
                 .rosterId(roster.getRosterId())
                 .empNo(roster.getEmployee().getEmpNo())
@@ -1562,6 +1575,9 @@ public class AttendanceService {
                 .shiftEndTime(roster.getShift().getEndTime())
                 .branchId(roster.getBranch().getBranchId())
                 .branchName(roster.getBranch().getBranchName())
+                .departmentName(deptName)
+                .divisionName(divName)
+                .designationName(desgName)
                 .effectiveFrom(roster.getEffectiveFrom())
                 .effectiveTo(roster.getEffectiveTo())
                 .createdDateTime(roster.getCreatedDateTime())

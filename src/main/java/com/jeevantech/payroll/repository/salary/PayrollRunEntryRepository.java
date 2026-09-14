@@ -27,4 +27,13 @@ public interface PayrollRunEntryRepository extends JpaRepository<PayrollRunEntry
                    "AND pr.status != 'DELETED' " +
                    "GROUP BY e.emp_no, pr.pay_month", nativeQuery = true)
     List<Object[]> findEarningsByEmpNosAndPayMonths(@Param("empNos") List<String> empNos, @Param("payMonths") List<String> payMonths);
+
+    @Query(value = "SELECT e.run_id, " +
+                   "STRING_AGG(DISTINCT CAST(j.branch_id AS text), ',') as branch_ids, " +
+                   "STRING_AGG(DISTINCT CAST(j.salary_category_fk AS text), ',') as category_ids, " +
+                   "COUNT(DISTINCT e.id) as emp_count " +
+                   "FROM payroll_run_entry e " +
+                   "LEFT JOIN emp_job_detail j ON e.emp_no = j.emp_no " +
+                   "GROUP BY e.run_id", nativeQuery = true)
+    List<Object[]> findRunBranchAndCategorySummary();
 }

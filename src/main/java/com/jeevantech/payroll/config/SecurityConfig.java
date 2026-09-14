@@ -121,7 +121,20 @@ public class SecurityConfig {
                             // Actuator health probes
                             "/actuator/health",
                             "/actuator/health/**",
-                            "/actuator/info"
+                            "/actuator/info",
+                            // Spring Boot's internal error dispatcher — MUST be public.
+                            // When a handler throws (e.g. ResourceNotFoundException → 404, or a
+                            // content-negotiation failure on the payslip PDF endpoint), the
+                            // servlet container forwards the request internally to /error so
+                            // BasicErrorController can write the structured JSON error body.
+                            // Without this exemption Spring Security intercepts that forward,
+                            // finds no authenticated principal, and responds with 401 instead of
+                            // the real error code — causing the frontend's Axios interceptor to
+                            // treat every 4xx/5xx from a binary-response endpoint as a
+                            // token-expiry and force-logout the user. Industry standard: any
+                            // Spring Boot application with a custom security config should
+                            // include /error here (see Spring Security reference docs §9.2).
+                            "/error"
                         ).permitAll()
                         // POST to /api/v1/mobile/applications is public (candidate submit)
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/mobile/applications").permitAll()
