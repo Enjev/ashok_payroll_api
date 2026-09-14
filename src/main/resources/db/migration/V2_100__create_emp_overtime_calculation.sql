@@ -1,4 +1,4 @@
-- Flyway migration: Create Employee Overtime Payment Calculation table
+-- Flyway migration: Create Employee Overtime Payment Calculation table
 CREATE TABLE IF NOT EXISTS emp_overtime_calculation (
     id BIGSERIAL PRIMARY KEY,
     emp_no VARCHAR(50) NOT NULL,
