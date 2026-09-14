@@ -202,6 +202,20 @@ public class UserManagementService {
                     }
                 }
             }
+
+            if (role.getPermissions() != null) {
+                for (var perm : role.getPermissions()) {
+                    if (perm.getPermCode() != null && !addedPermissions.contains(perm.getPermCode())) {
+                        permissionResponses.add(PermissionResponse.builder()
+                                .permId(perm.getPermId())
+                                .permCode(perm.getPermCode())
+                                .permGroup(perm.getPermGroup() != null ? perm.getPermGroup() : "Legacy")
+                                .description(perm.getDescription() != null ? perm.getDescription() : perm.getPermCode())
+                                .build());
+                        addedPermissions.add(perm.getPermCode());
+                    }
+                }
+            }
         }
 
         return permissionResponses;
