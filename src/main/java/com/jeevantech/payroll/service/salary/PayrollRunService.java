@@ -33,8 +33,12 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -603,14 +607,70 @@ public class PayrollRunService {
         return mapToRunResponse(saved);
     }
 
+    private static class RunSummary {
+        List<Integer> branchIds = Collections.emptyList();
+        List<Integer> categoryIds = Collections.emptyList();
+        Integer employeeCount = 0;
+    }
+
+    private Map<Long, RunSummary> getRunSummaryMap() {
+        Map<Long, RunSummary> map = new HashMap<>();
+        try {
+            List<Object[]> rows = payrollRunEntryRepository.findRunBranchAndCategorySummary();
+            for (Object[] row : rows) {
+                if (row == null || row[0] == null) continue;
+                Long runId = ((Number) row[0]).longValue();
+                RunSummary summary = new RunSummary();
+                if (row[1] != null && !((String) row[1]).isBlank()) {
+                    summary.branchIds = Arrays.stream(((String) row[1]).split(","))
+                            .map(String::trim)
+                            .filter(s -> !s.isEmpty())
+                            .map(Integer::parseInt)
+                            .collect(Collectors.toList());
+                }
+                if (row[2] != null && !((String) row[2]).isBlank()) {
+                    summary.categoryIds = Arrays.stream(((String) row[2]).split(","))
+                            .map(String::trim)
+                            .filter(s -> !s.isEmpty())
+                            .map(Integer::parseInt)
+                            .collect(Collectors.toList());
+                }
+                summary.employeeCount = row[3] != null ? ((Number) row[3]).intValue() : 0;
+                map.put(runId, summary);
+            }
+        } catch (Exception e) {
+            log.error("Failed to fetch run branch/category summary", e);
+        }
+        return map;
+    }
+
     public List<PayrollRunResponse> getAllRuns() {
-        return payrollRunRepository.findAll().stream().map(this::mapToRunResponse).collect(Collectors.toList());
+        Map<Long, RunSummary> summaryMap = getRunSummaryMap();
+        return payrollRunRepository.findAll().stream()
+                .map(run -> {
+                    PayrollRunResponse resp = mapToRunResponse(run);
+                    RunSummary s = summaryMap.get(run.getId());
+                    if (s != null) {
+                        resp.setBranchIds(s.branchIds);
+                        resp.setCategoryIds(s.categoryIds);
+                        resp.setEmployeeCount(s.employeeCount);
+                    }
+                    return resp;
+                })
+                .collect(Collectors.toList());
     }
 
     public PayrollRunResponse getRun(Long id) {
-        return payrollRunRepository.findById(id)
-                .map(this::mapToRunResponse)
+        PayrollRun run = payrollRunRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("PayrollRun", "id", id));
+        PayrollRunResponse resp = mapToRunResponse(run);
+        RunSummary s = getRunSummaryMap().get(id);
+        if (s != null) {
+            resp.setBranchIds(s.branchIds);
+            resp.setCategoryIds(s.categoryIds);
+            resp.setEmployeeCount(s.employeeCount);
+        }
+        return resp;
     }
 
     public List<PayrollRunEntryResponse> getRunEntries(Long runId) {

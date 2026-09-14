@@ -32,7 +32,7 @@ public class EmpExitDetail extends BaseAuditEntity {
     @Column(name = "other_reason", length = 255)
     private String otherReason;
 
-    @Column(name = "personal_email_address", nullable = false, length = 100)
+    @Column(name = "personal_email_address", length = 100)
     private String personalEmailAddress;
 
     @Column(name = "notes", columnDefinition = "TEXT")

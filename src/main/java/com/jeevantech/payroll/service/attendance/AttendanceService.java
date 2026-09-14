@@ -1558,6 +1558,12 @@ public class AttendanceService {
     }
 
     private ShiftRosterResponse mapToShiftRosterResponse(EmpShiftRoster roster) {
+        com.jeevantech.payroll.entity.employee.EmpJobDetail job =
+                roster.getEmployee() != null ? roster.getEmployee().getJobDetail() : null;
+        String deptName = (job != null && job.getDepartment() != null) ? job.getDepartment().getLookupValue() : null;
+        String divName = (job != null && job.getDivision() != null) ? job.getDivision().getLookupValue() : null;
+        String desgName = (job != null && job.getDesignation() != null) ? job.getDesignation().getLookupValue() : null;
+
         return ShiftRosterResponse.builder()
                 .rosterId(roster.getRosterId())
                 .empNo(roster.getEmployee().getEmpNo())
@@ -1569,6 +1575,9 @@ public class AttendanceService {
                 .shiftEndTime(roster.getShift().getEndTime())
                 .branchId(roster.getBranch().getBranchId())
                 .branchName(roster.getBranch().getBranchName())
+                .departmentName(deptName)
+                .divisionName(divName)
+                .designationName(desgName)
                 .effectiveFrom(roster.getEffectiveFrom())
                 .effectiveTo(roster.getEffectiveTo())
                 .createdDateTime(roster.getCreatedDateTime())
