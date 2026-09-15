@@ -11,7 +11,9 @@ import com.jeevantech.payroll.entity.employee.EmpContactDetail;
 import com.jeevantech.payroll.entity.employee.EmpJobDetail;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.salary.EmpSalaryAssignment;
+import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import com.jeevantech.payroll.entity.tams.EmpAttendMonthlySummary;
+import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 import com.jeevantech.payroll.entity.tams.EmpEarnedLeaveCalculation;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
@@ -47,6 +49,7 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
     private final EmpAttendMonthlySummaryRepository monthlySummaryRepository;
     private final EmpMasterRepository empMasterRepository;
     private final EmpSalaryAssignmentRepository salaryAssignmentRepository;
+    private final EmpAttendDailySummaryRepository dailySummaryRepository;
 
     private static final BigDecimal EL_FACTOR = BigDecimal.valueOf(20);
     private static final BigDecimal ELIGIBLE_PRESENT_DAYS_THRESHOLD = BigDecimal.valueOf(19);
@@ -179,26 +182,26 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                 continue;
             }
 
-            // In-memory aggregation across 12 months for this employee
+            // In-memory aggregation across 12 months for this employee (Present, On Duty, Holiday, Working, Half Day)
             List<EmpAttendMonthlySummary> empSummaries = summariesByEmp.getOrDefault(empNo, Collections.emptyList());
 
-            BigDecimal totalPresentDays = BigDecimal.ZERO;
+            BigDecimal totalWorkingDays = BigDecimal.ZERO;
             BigDecimal calendarWorkingDays = BigDecimal.ZERO;
             int eligibleMonths = 0;
 
             for (EmpAttendMonthlySummary s : empSummaries) {
-                BigDecimal present = s.getPresentDays() != null ? s.getPresentDays() : BigDecimal.ZERO;
-                totalPresentDays = totalPresentDays.add(present);
+                BigDecimal monthWorkedDays = calculateMonthEligibleDays(s);
+                totalWorkingDays = totalWorkingDays.add(monthWorkedDays);
 
-                if (present.compareTo(ELIGIBLE_PRESENT_DAYS_THRESHOLD) >= 0) {
+                if (monthWorkedDays.compareTo(ELIGIBLE_PRESENT_DAYS_THRESHOLD) >= 0) {
                     eligibleMonths++;
-                    calendarWorkingDays = calendarWorkingDays.add(present);
+                    calendarWorkingDays = calendarWorkingDays.add(monthWorkedDays);
                 }
             }
 
             // Opening remaining days from previous year (Days-Open)
             BigDecimal openingRemaining = previousRemainingDaysMap.getOrDefault(empNo, BigDecimal.ZERO);
-            BigDecimal totalEligibleDays = totalPresentDays.add(openingRemaining);
+            BigDecimal totalEligibleDays = totalWorkingDays.add(openingRemaining);
 
             // EL Days = floor(Total Eligible Days / 20)
             BigDecimal elDays = totalEligibleDays.divide(EL_FACTOR, 0, RoundingMode.FLOOR);
@@ -231,7 +234,7 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                 existing = EmpEarnedLeaveCalculation.builder()
                         .employee(emp)
                         .calculationYear(year)
-                        .totalWorkingDays(totalPresentDays)
+                        .totalWorkingDays(totalWorkingDays)
                         .calendarYearWorkingDays(calendarWorkingDays)
                         .eligibleMonthsCount(eligibleMonths)
                         .openingRemainingDays(openingRemaining)
@@ -249,7 +252,7 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                         .isManuallyEdited(false)
                         .build();
             } else {
-                existing.setTotalWorkingDays(totalPresentDays);
+                existing.setTotalWorkingDays(totalWorkingDays);
                 existing.setCalendarYearWorkingDays(calendarWorkingDays);
                 existing.setEligibleMonthsCount(eligibleMonths);
                 existing.setOpeningRemainingDays(openingRemaining);
@@ -270,6 +273,30 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
         calculationRepository.saveAll(toSave);
         log.info("Completed Earned Leave calculation sync for year {}. Processed {} employees in bulk.", year, toSave.size());
         return toSave.size();
+    }
+
+    /**
+     * Calculates eligible working days for a month based on:
+     * Present, On Duty, Holiday, Working (Holiday Worked), and Half Day values.
+     */
+    private BigDecimal calculateMonthEligibleDays(EmpAttendMonthlySummary s) {
+        if (s == null) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal present = s.getPresentDays() != null ? s.getPresentDays() : BigDecimal.ZERO;
+        BigDecimal onDuty = s.getOnDutyDays() != null ? s.getOnDutyDays() : BigDecimal.ZERO;
+        BigDecimal holiday = s.getHolidayDays() != null ? BigDecimal.valueOf(s.getHolidayDays()) : BigDecimal.ZERO;
+        BigDecimal holidayWorked = s.getHolidayWorkedDays() != null ? BigDecimal.valueOf(s.getHolidayWorkedDays()) : BigDecimal.ZERO;
+        BigDecimal halfDay = s.getHalfDayCount() != null ? BigDecimal.valueOf(s.getHalfDayCount()).multiply(new BigDecimal("0.5")) : BigDecimal.ZERO;
+
+        // In MonthlyAttendanceConsolidationService, presentDays = actual_present + on_duty + 0.5 * half_days.
+        // If presentDays already encapsulates onDuty and halfDay, add holiday and holidayWorked (Working).
+        if (present.compareTo(onDuty.add(halfDay)) >= 0) {
+            return present.add(holiday).add(holidayWorked);
+        } else {
+            // If stored as pure present without onDuty or halfDay, add all components
+            return present.add(onDuty).add(holiday).add(holidayWorked).add(halfDay);
+        }
     }
 
     private BigDecimal calculateSalaryRate(EmpMaster emp, EmpSalaryAssignment salaryAssignment) {
@@ -341,28 +368,87 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
             if (s != null) {
                 BigDecimal present = s.getPresentDays() != null ? s.getPresentDays() : BigDecimal.ZERO;
                 BigDecimal absent = s.getAbsentDays() != null ? s.getAbsentDays() : BigDecimal.ZERO;
+                BigDecimal onDuty = s.getOnDutyDays() != null ? s.getOnDutyDays() : BigDecimal.ZERO;
+                BigDecimal holiday = s.getHolidayDays() != null ? BigDecimal.valueOf(s.getHolidayDays()) : BigDecimal.ZERO;
+                BigDecimal holidayWorked = s.getHolidayWorkedDays() != null ? BigDecimal.valueOf(s.getHolidayWorkedDays()) : BigDecimal.ZERO;
+                BigDecimal halfDay = s.getHalfDayCount() != null ? BigDecimal.valueOf(s.getHalfDayCount()).multiply(new BigDecimal("0.5")) : BigDecimal.ZERO;
+
+                BigDecimal monthEligibleDays = calculateMonthEligibleDays(s);
                 Integer workingDays = s.getTotalWorkingDays() != null ? s.getTotalWorkingDays() : 0;
-                boolean isEligible = present.compareTo(ELIGIBLE_PRESENT_DAYS_THRESHOLD) >= 0;
+                boolean isEligible = monthEligibleDays.compareTo(ELIGIBLE_PRESENT_DAYS_THRESHOLD) >= 0;
 
                 monthDetails.add(EarnedLeaveMonthDetailDTO.builder()
                         .monthNumber(m)
                         .monthName(monthName)
                         .presentDays(present)
+                        .onDutyDays(onDuty)
+                        .holidayDays(s.getHolidayDays() != null ? s.getHolidayDays() : 0)
+                        .holidayWorkedDays(s.getHolidayWorkedDays() != null ? s.getHolidayWorkedDays() : 0)
+                        .halfDays(halfDay)
+                        .eligibleWorkingDays(monthEligibleDays)
                         .totalWorkingDays(workingDays)
                         .absentDays(absent)
                         .elDays(s.getElDays() != null ? s.getElDays() : BigDecimal.ZERO)
                         .isEligible(isEligible)
                         .build());
             } else {
-                monthDetails.add(EarnedLeaveMonthDetailDTO.builder()
-                        .monthNumber(m)
-                        .monthName(monthName)
-                        .presentDays(BigDecimal.ZERO)
-                        .totalWorkingDays(0)
-                        .absentDays(BigDecimal.ZERO)
-                        .elDays(BigDecimal.ZERO)
-                        .isEligible(false)
-                        .build());
+                // Daily summary fallback
+                List<EmpAttendDailySummary> dailyRows = dailySummaryRepository != null
+                        ? dailySummaryRepository.findByEmployeeAndMonth(empNo, year, m)
+                        : Collections.emptyList();
+                if (dailyRows != null && !dailyRows.isEmpty()) {
+                    BigDecimal pres = BigDecimal.ZERO;
+                    BigDecimal od = BigDecimal.ZERO;
+                    BigDecimal hol = BigDecimal.ZERO;
+                    BigDecimal hw = BigDecimal.ZERO;
+                    BigDecimal hd = BigDecimal.ZERO;
+                    BigDecimal abs = BigDecimal.ZERO;
+
+                    for (EmpAttendDailySummary d : dailyRows) {
+                        String st = d.getStatus() != null ? d.getStatus().toUpperCase() : "";
+                        switch (st) {
+                            case "PRESENT" -> pres = pres.add(BigDecimal.ONE);
+                            case "ON_DUTY" -> od = od.add(BigDecimal.ONE);
+                            case "HOLIDAY" -> hol = hol.add(BigDecimal.ONE);
+                            case "HOLIDAY_WORKED" -> hw = hw.add(BigDecimal.ONE);
+                            case "HALF_DAY", "HALF_DAY_ON_DUTY", "HALF_DAY_LEAVE" -> hd = hd.add(new BigDecimal("0.5"));
+                            case "HALF_DAY_PERMISSION" -> pres = pres.add(BigDecimal.ONE);
+                            case "ABSENT" -> abs = abs.add(BigDecimal.ONE);
+                        }
+                    }
+                    BigDecimal monthEligibleDays = pres.add(od).add(hol).add(hw).add(hd);
+                    boolean isEligible = monthEligibleDays.compareTo(ELIGIBLE_PRESENT_DAYS_THRESHOLD) >= 0;
+
+                    monthDetails.add(EarnedLeaveMonthDetailDTO.builder()
+                            .monthNumber(m)
+                            .monthName(monthName)
+                            .presentDays(pres)
+                            .onDutyDays(od)
+                            .holidayDays(hol.intValue())
+                            .holidayWorkedDays(hw.intValue())
+                            .halfDays(hd)
+                            .eligibleWorkingDays(monthEligibleDays)
+                            .totalWorkingDays(dailyRows.size())
+                            .absentDays(abs)
+                            .elDays(BigDecimal.ZERO)
+                            .isEligible(isEligible)
+                            .build());
+                } else {
+                    monthDetails.add(EarnedLeaveMonthDetailDTO.builder()
+                            .monthNumber(m)
+                            .monthName(monthName)
+                            .presentDays(BigDecimal.ZERO)
+                            .onDutyDays(BigDecimal.ZERO)
+                            .holidayDays(0)
+                            .holidayWorkedDays(0)
+                            .halfDays(BigDecimal.ZERO)
+                            .eligibleWorkingDays(BigDecimal.ZERO)
+                            .totalWorkingDays(0)
+                            .absentDays(BigDecimal.ZERO)
+                            .elDays(BigDecimal.ZERO)
+                            .isEligible(false)
+                            .build());
+                }
             }
         }
 

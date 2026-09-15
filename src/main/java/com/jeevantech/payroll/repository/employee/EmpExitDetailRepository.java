@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -24,4 +25,16 @@ public interface EmpExitDetailRepository extends JpaRepository<EmpExitDetail, In
     
     @Query("SELECT e FROM EmpExitDetail e WHERE e.status = :status AND e.employee.empNo IN (SELECT j.employee.empNo FROM EmpJobDetail j JOIN j.reportingManagers rm WHERE rm.manager.empNo = :approverEmpNo)")
     List<EmpExitDetail> findPendingResignationsByApprover(@Param("approverEmpNo") String approverEmpNo, @Param("status") String status);
+
+    @Query("SELECT e FROM EmpExitDetail e " +
+           "JOIN FETCH e.employee emp " +
+           "LEFT JOIN FETCH emp.jobDetail jd " +
+           "LEFT JOIN FETCH jd.division " +
+           "LEFT JOIN FETCH jd.department " +
+           "LEFT JOIN FETCH jd.branch " +
+           "WHERE e.lastWorkingDay BETWEEN :startDate AND :endDate")
+    List<EmpExitDetail> findExitsBetweenDates(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+
 }
