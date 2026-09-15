@@ -43,4 +43,8 @@ public class PayrollRunResponse {
     private List<Integer> branchIds;
     private List<Integer> categoryIds;
     private Integer employeeCount;
+    private List<Integer> divisionIds;
+    private List<Integer> departmentIds;
+    private List<Integer> designationIds;
+    private String employeeSearch;
 }
