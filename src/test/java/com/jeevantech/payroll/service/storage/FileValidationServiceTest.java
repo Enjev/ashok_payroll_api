@@ -38,6 +38,14 @@ class FileValidationServiceTest {
         return out;
     }
 
+    private static byte[] docx() {
+        return withPadding(new byte[]{'P', 'K', 0x03, 0x04});
+    }
+
+    private static byte[] doc() {
+        return withPadding(new byte[]{(byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0});
+    }
+
     @Test
     @DisplayName("genuine files pass on both profiles")
     void genuineFilesPass() {
@@ -47,6 +55,12 @@ class FileValidationServiceTest {
         assertEquals("pdf", service.validate(
                 new MockMultipartFile("file", "cert.pdf", "application/pdf", pdf()),
                 FileValidationService.Profile.DOCUMENT));
+        assertEquals("docx", service.validate(
+                new MockMultipartFile("file", "letter.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx()),
+                FileValidationService.Profile.DOCUMENT));
+        assertEquals("doc", service.validate(
+                new MockMultipartFile("file", "letter.doc", "application/msword", doc()),
+                FileValidationService.Profile.IMAGE_OR_PDF));
         assertEquals("jpeg", service.validate(
                 new MockMultipartFile("file", "scan.jpeg", "image/jpeg", jpeg()),
                 FileValidationService.Profile.DOCUMENT));
