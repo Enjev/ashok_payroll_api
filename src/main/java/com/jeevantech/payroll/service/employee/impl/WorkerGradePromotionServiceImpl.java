@@ -1,0 +1,601 @@
+package com.jeevantech.payroll.service.employee.impl;
+
+import com.jeevantech.payroll.dto.request.employee.WorkerPromotionActionDTO;
+import com.jeevantech.payroll.dto.request.employee.WorkerPromotionRequestDTO;
+import com.jeevantech.payroll.dto.response.employee.WorkerPromotionAnalyticsDTO;
+import com.jeevantech.payroll.dto.response.employee.WorkerPromotionResponseDTO;
+import com.jeevantech.payroll.dto.response.employee.WorkerPromotionSummaryDTO;
+import com.jeevantech.payroll.entity.employee.*;
+import com.jeevantech.payroll.entity.master.MasterMachine;
+import com.jeevantech.payroll.entity.master.MasterWorkCapacity;
+import com.jeevantech.payroll.entity.master.MasterWorkGrade;
+import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
+import com.jeevantech.payroll.exception.EmployeeNotFoundException;
+import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.repository.employee.*;
+import com.jeevantech.payroll.repository.master.MasterMachineRepository;
+import com.jeevantech.payroll.repository.master.MasterWorkGradeRepository;
+import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
+import com.jeevantech.payroll.service.employee.WorkerGradePromotionService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionService {
+
+    private final EmpWorkerGradePromotionRepository promotionRepository;
+    private final EmpMasterRepository empMasterRepository;
+    private final MasterWorkGradeRepository masterWorkGradeRepository;
+    private final EmpWorkGradeAssignmentRepository gradeAssignmentRepository;
+    private final EmpAttendDailySummaryRepository attendDailySummaryRepository;
+    private final EmpMachineAssignmentRepository machineAssignmentRepository;
+    private final MasterMachineRepository machineRepository;
+    private final EmpReportingManagerRepository reportingManagerRepository;
+    private final EmpPerformanceLogRepository performanceLogRepository;
+
+    @Override
+    @Transactional(readOnly = true)
+    public WorkerPromotionAnalyticsDTO getWorkerAnalytics(String empNo) {
+        EmpMaster emp = empMasterRepository.findById(empNo)
+                .orElseThrow(() -> new EmployeeNotFoundException(empNo, "empNo"));
+
+        EmpJobDetail jd = emp.getJobDetail();
+        LocalDate doj = jd != null ? jd.getDateOfJoining() : null;
+
+        // Tenure text
+        String tenureText = "Unknown";
+        long daysSinceJoining = 90;
+        if (doj != null) {
+            daysSinceJoining = ChronoUnit.DAYS.between(doj, LocalDate.now());
+            long years = daysSinceJoining / 365;
+            long months = (daysSinceJoining % 365) / 30;
+            if (years > 0) {
+                tenureText = years + " yr " + months + " mos";
+            } else {
+                tenureText = months + " mos (" + daysSinceJoining + " days)";
+            }
+        }
+
+        // Current grade assignment
+        Optional<EmpWorkGradeAssignment> currentAssignmentOpt = gradeAssignmentRepository.findByEmployeeEmpNo(empNo);
+        EmpWorkGradeAssignment currentAssignment = currentAssignmentOpt.orElse(null);
+
+        MasterWorkGrade currentGrade = currentAssignment != null ? currentAssignment.getWorkGrade() : null;
+        String currentSkill = currentAssignment != null ? currentAssignment.getSkill() : "Trainee";
+        BigDecimal currentBaseSalary = (currentGrade != null && currentGrade.getSalary() != null)
+                ? currentGrade.getSalary() : BigDecimal.ZERO;
+        BigDecimal currentIncrement = (currentAssignment != null && currentAssignment.getIncrementSalary() != null)
+                ? currentAssignment.getIncrementSalary() : BigDecimal.ZERO;
+        BigDecimal currentTotalSalary = (currentAssignment != null && currentAssignment.getTotalSalary() != null)
+                ? currentAssignment.getTotalSalary() : currentBaseSalary.add(currentIncrement);
+
+        List<String> currentAdditionalGradeNames = new ArrayList<>();
+        if (currentAssignment != null && currentAssignment.getAdditionalWorkGrades() != null) {
+            currentAdditionalGradeNames = currentAssignment.getAdditionalWorkGrades().stream()
+                    .map(MasterWorkGrade::getGrade)
+                    .collect(Collectors.toList());
+        }
+
+        // Attendance past 90 days
+        LocalDate endDate = LocalDate.now();
+        LocalDate startDate = endDate.minusDays(90);
+
+        int expectedShifts = daysSinceJoining < 90
+                ? Math.max(1, (int) Math.round((daysSinceJoining / 90.0) * 75))
+                : 75;
+
+        List<EmpAttendDailySummary> attendList = attendDailySummaryRepository.findByEmployeeAndDateRange(empNo, startDate, endDate);
+
+        int presentDays = 0;
+        int halfDays = 0;
+        int workedHolidays = 0;
+        int absentDays = 0;
+
+        for (EmpAttendDailySummary att : attendList) {
+            String st = att.getStatus() != null ? att.getStatus().toUpperCase() : "";
+            switch (st) {
+                case "PRESENT":
+                    presentDays++;
+                    break;
+                case "HALF_DAY":
+                    halfDays++;
+                    break;
+                case "HOLIDAY":
+                    if (att.getTotalWorkHours() != null && att.getTotalWorkHours().compareTo(BigDecimal.ZERO) > 0) {
+                        workedHolidays++;
+                    }
+                    break;
+                case "ABSENT":
+                    absentDays++;
+                    break;
+            }
+        }
+
+        int totalLoggedShifts = presentDays + halfDays + workedHolidays;
+        double rawAttendancePct = (totalLoggedShifts / (double) expectedShifts) * 100.0;
+        BigDecimal attendancePct = BigDecimal.valueOf(Math.min(100.0, rawAttendancePct)).setScale(2, RoundingMode.HALF_UP);
+
+        // Machine assignments past 90 days
+        List<EmpMachineAssignment> machineAssignments = machineAssignmentRepository.findByEmpNoAndDateRange(empNo, startDate, endDate);
+
+        // Collect distinct machine IDs
+        List<Integer> allMachIds = machineAssignments.stream()
+                .filter(a -> a.getMachineIds() != null)
+                .flatMap(a -> a.getMachineIds().stream())
+                .distinct()
+                .collect(Collectors.toList());
+
+        Map<Integer, String> machineNameMap = new HashMap<>();
+        if (!allMachIds.isEmpty()) {
+            machineRepository.findAllById(allMachIds)
+                    .forEach(m -> machineNameMap.put(m.getMachineId(), m.getMachineName()));
+        }
+
+        List<WorkerPromotionAnalyticsDTO.DailyMachineWorkDTO> workHistory = new ArrayList<>();
+        double totalEff = 0.0;
+        int effCount = 0;
+        int totalMachinesAssigned = 0;
+
+        for (EmpMachineAssignment ma : machineAssignments) {
+            String machNames = "-";
+            if (ma.getMachineIds() != null && !ma.getMachineIds().isEmpty()) {
+                totalMachinesAssigned += ma.getMachineIds().size();
+                machNames = ma.getMachineIds().stream()
+                        .map(machineNameMap::get)
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.joining(", "));
+            }
+
+            String effText = ma.getEfficiencyText();
+            if (effText != null && !effText.trim().isEmpty()) {
+                try {
+                    String clean = effText.replace("%", "").trim();
+                    totalEff += Double.parseDouble(clean);
+                    effCount++;
+                } catch (Exception ignored) {}
+            }
+
+            workHistory.add(WorkerPromotionAnalyticsDTO.DailyMachineWorkDTO.builder()
+                    .date(ma.getEffectiveFrom() != null ? ma.getEffectiveFrom().toString() : "-")
+                    .shiftName(ma.getShift() != null ? ma.getShift().getShiftName() : "-")
+                    .machineNames(machNames)
+                    .workHours(ma.getWorkHours() != null ? ma.getWorkHours() : "8")
+                    .efficiencyText(effText != null ? effText : "-")
+                    .performance(ma.getPerformance() != null ? ma.getPerformance() : "-")
+                    .attendanceStatus(ma.getStatus() != null ? ma.getStatus() : "-")
+                    .build());
+        }
+
+        BigDecimal avgEfficiency = effCount > 0
+                ? BigDecimal.valueOf(totalEff / effCount).setScale(2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+
+        BigDecimal targetEfficiency = currentGrade != null && currentGrade.getEfficiency() != null
+                ? currentGrade.getEfficiency()
+                : BigDecimal.valueOf(90.00);
+
+        int expectedMachineCount = 1;
+        if (currentGrade != null && currentGrade.getWorkCapacities() != null && !currentGrade.getWorkCapacities().isEmpty()) {
+            expectedMachineCount = currentGrade.getWorkCapacities().stream()
+                    .mapToInt(c -> c.getMachineCount() != null ? c.getMachineCount() : 1)
+                    .max().orElse(1);
+        }
+
+        double avgActualMachines = machineAssignments.isEmpty()
+                ? 1.0
+                : Math.round((totalMachinesAssigned / (double) machineAssignments.size()) * 10.0) / 10.0;
+
+        // Fetch Merits & Demerits
+        Page<EmpPerformanceLog> logsPage = performanceLogRepository.findByEmployeeEmpNo(empNo, PageRequest.of(0, 50));
+        List<WorkerPromotionAnalyticsDTO.PerformanceLogDTO> merits = new ArrayList<>();
+        List<WorkerPromotionAnalyticsDTO.PerformanceLogDTO> demerits = new ArrayList<>();
+
+        for (EmpPerformanceLog pl : logsPage.getContent()) {
+            WorkerPromotionAnalyticsDTO.PerformanceLogDTO dto = WorkerPromotionAnalyticsDTO.PerformanceLogDTO.builder()
+                    .id(pl.getId())
+                    .logType(pl.getLogType())
+                    .title(pl.getTitle())
+                    .description(pl.getDescription())
+                    .logDate(pl.getLogDate())
+                    .managerEmpNo(pl.getManagerEmpNo())
+                    .build();
+
+            if ("MERIT".equalsIgnoreCase(pl.getLogType())) {
+                merits.add(dto);
+            } else if ("DEMERIT".equalsIgnoreCase(pl.getLogType())) {
+                demerits.add(dto);
+            }
+        }
+
+        // Calculate Intelligent Fit Score
+        double attScore = attendancePct.doubleValue();
+        double effScore = targetEfficiency.doubleValue() > 0
+                ? Math.min(100.0, (avgEfficiency.doubleValue() / targetEfficiency.doubleValue()) * 100.0)
+                : 100.0;
+        double capScore = expectedMachineCount > 0
+                ? Math.min(100.0, (avgActualMachines / expectedMachineCount) * 100.0)
+                : 100.0;
+
+        double worthiness = (0.35 * attScore) + (0.40 * effScore) + (0.25 * capScore);
+
+        // Deduct penalty for active demerits
+        if (!demerits.isEmpty()) {
+            worthiness = Math.max(0.0, worthiness - (demerits.size() * 5.0));
+        }
+
+        BigDecimal worthinessPct = BigDecimal.valueOf(Math.min(100.0, Math.max(0.0, worthiness))).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal notRecommendedPct = BigDecimal.valueOf(100.00).subtract(worthinessPct);
+
+        String recommendationStatus;
+        String recommendationReason;
+        if (worthinessPct.doubleValue() >= 85.0) {
+            recommendationStatus = "HIGH_FIT";
+            recommendationReason = "Consistent attendance (" + attendancePct + "%) and high operational efficiency (" + avgEfficiency + "%). Ready for grade promotion.";
+        } else if (worthinessPct.doubleValue() >= 70.0) {
+            recommendationStatus = "MODERATE_FIT";
+            recommendationReason = "Acceptable attendance, but efficiency or machine capacity is slightly below target grade expectation. Floor review recommended.";
+        } else {
+            recommendationStatus = "NOT_RECOMMENDED";
+            recommendationReason = "Critical deficit in 90-day attendance (" + attendancePct + "%) or efficiency benchmarks. Not recommended for upward promotion at this time.";
+        }
+
+        // Reporting hierarchy
+        List<EmpReportingManager> rms = reportingManagerRepository.findByEmpNoOrderByPriorityAsc(empNo);
+        String supEmpNo = "-";
+        String supName = "-";
+        String mgrEmpNo = "-";
+        String mgrName = "-";
+
+        if (!rms.isEmpty()) {
+            EmpReportingManager rm1 = rms.get(0);
+            if (rm1.getManager() != null) {
+                supEmpNo = rm1.getManager().getEmpNo();
+                supName = rm1.getManager().getEmpName();
+            }
+        }
+        if (rms.size() > 1) {
+            EmpReportingManager rm2 = rms.get(1);
+            if (rm2.getManager() != null) {
+                mgrEmpNo = rm2.getManager().getEmpNo();
+                mgrName = rm2.getManager().getEmpName();
+            }
+        }
+
+        return WorkerPromotionAnalyticsDTO.builder()
+                .empNo(emp.getEmpNo())
+                .empName(emp.getEmpName())
+                .dateOfJoining(doj)
+                .tenureText(tenureText)
+                .departmentName(jd != null && jd.getDepartment() != null ? jd.getDepartment().getLookupValue() : "-")
+                .divisionName(jd != null && jd.getDivision() != null ? jd.getDivision().getLookupValue() : "-")
+                .branchName(jd != null && jd.getBranch() != null ? jd.getBranch().getBranchName() : "-")
+                .currentGradeId(currentGrade != null ? currentGrade.getWorkGradeId() : null)
+                .currentGradeName(currentGrade != null ? currentGrade.getGrade() : "-")
+                .currentSkill(currentSkill)
+                .currentBaseSalary(currentBaseSalary)
+                .currentIncrement(currentIncrement)
+                .currentTotalSalary(currentTotalSalary)
+                .currentAdditionalGradeNames(currentAdditionalGradeNames)
+                .totalCalendarDays(90)
+                .expectedShifts(expectedShifts)
+                .totalLoggedShifts(totalLoggedShifts)
+                .presentDays(presentDays)
+                .halfDays(halfDays)
+                .workedHolidays(workedHolidays)
+                .absentDays(absentDays)
+                .attendancePercentage(attendancePct)
+                .avgEfficiencyPercentage(avgEfficiency)
+                .targetEfficiencyPercentage(targetEfficiency)
+                .expectedMachineCount(expectedMachineCount)
+                .avgActualMachineCount(avgActualMachines)
+                .worthinessPercentage(worthinessPct)
+                .notRecommendedPercentage(notRecommendedPct)
+                .recommendationStatus(recommendationStatus)
+                .recommendationReason(recommendationReason)
+                .machineWorkHistory(workHistory)
+                .merits(merits)
+                .demerits(demerits)
+                .supervisorEmpNo(supEmpNo)
+                .supervisorName(supName)
+                .managerEmpNo(mgrEmpNo)
+                .managerName(mgrName)
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public WorkerPromotionResponseDTO createPromotionRequest(WorkerPromotionRequestDTO request, String currentUserEmpNo) {
+        String empNo = request.getEmpNo();
+        if (empNo == null || empNo.trim().isEmpty()) {
+            throw new IllegalArgumentException("Employee ID is required");
+        }
+
+        // Check for existing pending request
+        Optional<EmpWorkerGradePromotion> existingPending = promotionRepository
+                .findFirstByEmployee_EmpNoAndStatusIn(empNo, List.of("PENDING_SUPERVISOR", "PENDING_MANAGER", "PENDING_GM", "PENDING_MD"));
+        if (existingPending.isPresent()) {
+            throw new IllegalStateException("A promotion request is already pending review for employee " + empNo);
+        }
+
+        EmpMaster emp = empMasterRepository.findById(empNo)
+                .orElseThrow(() -> new EmployeeNotFoundException(empNo, "empNo"));
+
+        MasterWorkGrade proposedGrade = masterWorkGradeRepository.findById(request.getProposedGradeId())
+                .orElseThrow(() -> new ResourceNotFoundException("MasterWorkGrade", "id", request.getProposedGradeId()));
+
+        // Current assignment snapshot
+        Optional<EmpWorkGradeAssignment> currentAssignmentOpt = gradeAssignmentRepository.findByEmployeeEmpNo(empNo);
+        EmpWorkGradeAssignment currentAssignment = currentAssignmentOpt.orElse(null);
+
+        MasterWorkGrade currentGrade = currentAssignment != null ? currentAssignment.getWorkGrade() : proposedGrade;
+        String currentSkill = currentAssignment != null ? currentAssignment.getSkill() : "Trainee";
+        BigDecimal currentBaseSalary = currentGrade != null && currentGrade.getSalary() != null ? currentGrade.getSalary() : BigDecimal.ZERO;
+        BigDecimal currentIncrement = currentAssignment != null && currentAssignment.getIncrementSalary() != null ? currentAssignment.getIncrementSalary() : BigDecimal.ZERO;
+        BigDecimal currentTotalSalary = currentAssignment != null && currentAssignment.getTotalSalary() != null ? currentAssignment.getTotalSalary() : currentBaseSalary.add(currentIncrement);
+
+        // Proposed salary calculation
+        BigDecimal proposedBaseSalary = proposedGrade.getSalary() != null ? proposedGrade.getSalary() : BigDecimal.ZERO;
+        BigDecimal proposedIncrement = BigDecimal.ZERO;
+
+        Set<MasterWorkGrade> additionalGrades = new HashSet<>();
+        if ("Multiskill".equalsIgnoreCase(request.getProposedSkill())) {
+            proposedIncrement = request.getIncrementSalary() != null ? request.getIncrementSalary() : BigDecimal.ZERO;
+            if (request.getAdditionalWorkGradeIds() != null && !request.getAdditionalWorkGradeIds().isEmpty()) {
+                additionalGrades = new HashSet<>(masterWorkGradeRepository.findAllById(request.getAdditionalWorkGradeIds()));
+            }
+        }
+
+        BigDecimal proposedTotalSalary = proposedBaseSalary.add(proposedIncrement);
+
+        // Pull analytics for frozen snapshot
+        WorkerPromotionAnalyticsDTO analytics = getWorkerAnalytics(empNo);
+
+        EmpWorkerGradePromotion promotion = EmpWorkerGradePromotion.builder()
+                .employee(emp)
+                .requestDate(LocalDate.now())
+                .currentGrade(currentGrade)
+                .proposedGrade(proposedGrade)
+                .currentSkill(currentSkill)
+                .proposedSkill(request.getProposedSkill())
+                .currentBaseSalary(currentBaseSalary)
+                .proposedBaseSalary(proposedBaseSalary)
+                .currentIncrement(currentIncrement)
+                .proposedIncrement(proposedIncrement)
+                .currentTotalSalary(currentTotalSalary)
+                .proposedTotalSalary(proposedTotalSalary)
+                .additionalProposedWorkGrades(additionalGrades)
+                .attendance90dPct(analytics.getAttendancePercentage())
+                .totalLoggedShifts(analytics.getTotalLoggedShifts())
+                .expectedShifts(analytics.getExpectedShifts())
+                .avgEfficiency90d(analytics.getAvgEfficiencyPercentage())
+                .worthinessPct(analytics.getWorthinessPercentage())
+                .notRecommendedPct(analytics.getNotRecommendedPercentage())
+                .recommendationStatus(analytics.getRecommendationStatus())
+                .status("PENDING_SUPERVISOR")
+                .currentLevel(1)
+                .supervisorEmpNo(currentUserEmpNo)
+                .supervisorNotes(request.getSupervisorNotes())
+                .supervisorActionAt(LocalDateTime.now())
+                .build();
+
+        promotion = promotionRepository.save(promotion);
+        log.info("Created worker grade promotion request ID {} for employee {}", promotion.getId(), empNo);
+
+        return mapToResponse(promotion);
+    }
+
+    @Override
+    @Transactional
+    public WorkerPromotionResponseDTO processApproval(Long id, WorkerPromotionActionDTO action, String currentUserEmpNo, Set<String> roles) {
+        EmpWorkerGradePromotion promotion = promotionRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("WorkerPromotion", "id", id));
+
+        if (!promotion.getStatus().startsWith("PENDING_")) {
+            throw new IllegalStateException("Promotion request " + id + " is already in finalized status: " + promotion.getStatus());
+        }
+
+        if ("REJECT".equalsIgnoreCase(action.getAction())) {
+            if (action.getRejectionReason() == null || action.getRejectionReason().trim().isEmpty()) {
+                throw new IllegalArgumentException("Rejection reason is mandatory when rejecting a promotion request");
+            }
+            promotion.setStatus("REJECTED");
+            promotion.setRejectionReason(action.getRejectionReason());
+            promotion.setRejectedBy(currentUserEmpNo);
+            promotion.setRejectedAt(LocalDateTime.now());
+            promotion = promotionRepository.save(promotion);
+            log.info("Worker grade promotion request ID {} rejected by {}", id, currentUserEmpNo);
+            return mapToResponse(promotion);
+        }
+
+        // Handle APPROVE across 4 levels
+        int currentLevel = promotion.getCurrentLevel() != null ? promotion.getCurrentLevel() : 1;
+
+        if (currentLevel == 1) { // Supervisor Approved -> Forward to Manager
+            promotion.setSupervisorEmpNo(currentUserEmpNo);
+            promotion.setSupervisorNotes(action.getNotes());
+            promotion.setSupervisorActionAt(LocalDateTime.now());
+            promotion.setCurrentLevel(2);
+            promotion.setStatus("PENDING_MANAGER");
+            log.info("Promotion ID {} approved by Supervisor {}, now PENDING_MANAGER", id, currentUserEmpNo);
+
+        } else if (currentLevel == 2) { // Manager Approved -> Forward to GM
+            promotion.setManagerEmpNo(currentUserEmpNo);
+            promotion.setManagerNotes(action.getNotes());
+            promotion.setManagerActionAt(LocalDateTime.now());
+            promotion.setCurrentLevel(3);
+            promotion.setStatus("PENDING_GM");
+            log.info("Promotion ID {} approved by Manager {}, now PENDING_GM", id, currentUserEmpNo);
+
+        } else if (currentLevel == 3) { // GM Approved -> Forward to MD
+            promotion.setGmEmpNo(currentUserEmpNo);
+            promotion.setGmNotes(action.getNotes());
+            promotion.setGmActionAt(LocalDateTime.now());
+            promotion.setCurrentLevel(4);
+            promotion.setStatus("PENDING_MD");
+            log.info("Promotion ID {} approved by GM {}, now PENDING_MD", id, currentUserEmpNo);
+
+        } else if (currentLevel == 4) { // MD Final Approval -> Apply Grade & Wage Update
+            promotion.setMdEmpNo(currentUserEmpNo);
+            promotion.setMdNotes(action.getNotes());
+            promotion.setMdActionAt(LocalDateTime.now());
+            promotion.setStatus("APPROVED");
+
+            // Apply update to emp_grade_assignment
+            applyGradePromotionToWorker(promotion);
+            log.info("Promotion ID {} fully APPROVED by MD {}, grade assignment updated!", id, currentUserEmpNo);
+        }
+
+        promotion = promotionRepository.save(promotion);
+        return mapToResponse(promotion);
+    }
+
+    private void applyGradePromotionToWorker(EmpWorkerGradePromotion promotion) {
+        String empNo = promotion.getEmployee().getEmpNo();
+        Optional<EmpWorkGradeAssignment> existingOpt = gradeAssignmentRepository.findByEmployeeEmpNo(empNo);
+
+        EmpWorkGradeAssignment assignment;
+        if (existingOpt.isPresent()) {
+            assignment = existingOpt.get();
+        } else {
+            assignment = EmpWorkGradeAssignment.builder()
+                    .employee(promotion.getEmployee())
+                    .build();
+        }
+
+        assignment.setWorkGrade(promotion.getProposedGrade());
+        assignment.setSkill(promotion.getProposedSkill());
+        assignment.setEffectiveDate(promotion.getRequestDate() != null ? promotion.getRequestDate() : LocalDate.now());
+        assignment.setStatus("ACTIVE");
+        assignment.setIncrementSalary(promotion.getProposedIncrement());
+        assignment.setTotalSalary(promotion.getProposedTotalSalary());
+
+        if (promotion.getAdditionalProposedWorkGrades() != null && !promotion.getAdditionalProposedWorkGrades().isEmpty()) {
+            if (assignment.getAdditionalWorkGrades() == null) {
+                assignment.setAdditionalWorkGrades(new HashSet<>());
+            } else {
+                assignment.getAdditionalWorkGrades().clear();
+            }
+            assignment.getAdditionalWorkGrades().addAll(promotion.getAdditionalProposedWorkGrades());
+        } else if (assignment.getAdditionalWorkGrades() != null) {
+            assignment.getAdditionalWorkGrades().clear();
+        }
+
+        gradeAssignmentRepository.save(assignment);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public WorkerPromotionResponseDTO getPromotionById(Long id) {
+        EmpWorkerGradePromotion promotion = promotionRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("WorkerPromotion", "id", id));
+        return mapToResponse(promotion);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<WorkerPromotionResponseDTO> searchPromotions(String search, String status, Integer level, Integer branchId, Integer departmentId, Integer divisionId, Pageable pageable) {
+        Page<EmpWorkerGradePromotion> page = promotionRepository.searchPromotions(search, status, level, branchId, departmentId, divisionId, pageable);
+        return page.map(this::mapToResponse);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public WorkerPromotionSummaryDTO getSummaryCounts() {
+        long total = promotionRepository.count();
+        long pending = promotionRepository.countPending();
+        long approved = promotionRepository.countByStatus("APPROVED");
+        long rejected = promotionRepository.countByStatus("REJECTED");
+
+        return WorkerPromotionSummaryDTO.builder()
+                .totalRequests(total)
+                .pendingApprovals(pending)
+                .approved(approved)
+                .rejected(rejected)
+                .build();
+    }
+
+    private WorkerPromotionResponseDTO mapToResponse(EmpWorkerGradePromotion p) {
+        EmpMaster emp = p.getEmployee();
+        EmpJobDetail jd = emp.getJobDetail();
+
+        String tenure = "-";
+        if (jd != null && jd.getDateOfJoining() != null) {
+            long days = ChronoUnit.DAYS.between(jd.getDateOfJoining(), LocalDate.now());
+            tenure = (days / 365) + " yr " + ((days % 365) / 30) + " mos";
+        }
+
+        List<Integer> additionalIds = new ArrayList<>();
+        List<String> additionalNames = new ArrayList<>();
+        if (p.getAdditionalProposedWorkGrades() != null) {
+            for (MasterWorkGrade wg : p.getAdditionalProposedWorkGrades()) {
+                additionalIds.add(wg.getWorkGradeId());
+                additionalNames.add(wg.getGrade());
+            }
+        }
+
+        return WorkerPromotionResponseDTO.builder()
+                .id(p.getId())
+                .empNo(emp.getEmpNo())
+                .empName(emp.getEmpName())
+                .dateOfJoining(jd != null ? jd.getDateOfJoining() : null)
+                .tenureText(tenure)
+                .departmentName(jd != null && jd.getDepartment() != null ? jd.getDepartment().getLookupValue() : "-")
+                .divisionName(jd != null && jd.getDivision() != null ? jd.getDivision().getLookupValue() : "-")
+                .branchName(jd != null && jd.getBranch() != null ? jd.getBranch().getBranchName() : "-")
+                .requestDate(p.getRequestDate())
+                .currentGradeId(p.getCurrentGrade() != null ? p.getCurrentGrade().getWorkGradeId() : null)
+                .currentGradeName(p.getCurrentGrade() != null ? p.getCurrentGrade().getGrade() : "-")
+                .currentSkill(p.getCurrentSkill())
+                .currentBaseSalary(p.getCurrentBaseSalary())
+                .currentIncrement(p.getCurrentIncrement())
+                .currentTotalSalary(p.getCurrentTotalSalary())
+                .proposedGradeId(p.getProposedGrade() != null ? p.getProposedGrade().getWorkGradeId() : null)
+                .proposedGradeName(p.getProposedGrade() != null ? p.getProposedGrade().getGrade() : "-")
+                .proposedSkill(p.getProposedSkill())
+                .proposedBaseSalary(p.getProposedBaseSalary())
+                .proposedIncrement(p.getProposedIncrement())
+                .proposedTotalSalary(p.getProposedTotalSalary())
+                .additionalProposedGradeIds(additionalIds)
+                .additionalProposedGradeNames(additionalNames)
+                .attendance90dPct(p.getAttendance90dPct())
+                .totalLoggedShifts(p.getTotalLoggedShifts())
+                .expectedShifts(p.getExpectedShifts())
+                .avgEfficiency90d(p.getAvgEfficiency90d())
+                .worthinessPct(p.getWorthinessPct())
+                .notRecommendedPct(p.getNotRecommendedPct())
+                .recommendationStatus(p.getRecommendationStatus())
+                .status(p.getStatus())
+                .currentLevel(p.getCurrentLevel())
+                .rejectionReason(p.getRejectionReason())
+                .rejectedBy(p.getRejectedBy())
+                .rejectedAt(p.getRejectedAt())
+                .supervisorEmpNo(p.getSupervisorEmpNo())
+                .supervisorNotes(p.getSupervisorNotes())
+                .supervisorActionAt(p.getSupervisorActionAt())
+                .managerEmpNo(p.getManagerEmpNo())
+                .managerNotes(p.getManagerNotes())
+                .managerActionAt(p.getManagerActionAt())
+                .gmEmpNo(p.getGmEmpNo())
+                .gmNotes(p.getGmNotes())
+                .gmActionAt(p.getGmActionAt())
+                .mdEmpNo(p.getMdEmpNo())
+                .mdNotes(p.getMdNotes())
+                .mdActionAt(p.getMdActionAt())
+                .build();
+    }
+}
