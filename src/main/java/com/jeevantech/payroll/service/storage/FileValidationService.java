@@ -36,10 +36,10 @@ public class FileValidationService {
 
     /** What a caller intends to store. Each profile carries its own allowlist. */
     public enum Profile {
-        /** Photos and scanned documents: images plus PDF. */
-        IMAGE_OR_PDF(List.of("jpg", "jpeg", "png", "webp", "pdf")),
-        /** Certificates and statutory filings — no webp, these are scanned or issued documents. */
-        DOCUMENT(List.of("jpg", "jpeg", "png", "pdf"));
+        /** Photos and scanned documents: images plus PDF and Word documents. */
+        IMAGE_OR_PDF(List.of("jpg", "jpeg", "png", "webp", "pdf", "doc", "docx")),
+        /** Certificates and statutory filings — scanned or issued documents. */
+        DOCUMENT(List.of("jpg", "jpeg", "png", "pdf", "doc", "docx"));
 
         private final List<String> extensions;
 
@@ -125,6 +125,14 @@ public class FileValidationService {
         }
         if (header[0] == '%' && header[1] == 'P' && header[2] == 'D' && header[3] == 'F') {
             return "pdf";
+        }
+        // DOCX is a ZIP container: "PK\x03\x04"
+        if (header[0] == 'P' && header[1] == 'K' && header[2] == 0x03 && header[3] == 0x04) {
+            return "docx";
+        }
+        // DOC is an OLE2 Compound Document: 0xD0, 0xCF, 0x11, 0xE0
+        if (u(header[0]) == 0xD0 && u(header[1]) == 0xCF && u(header[2]) == 0x11 && u(header[3]) == 0xE0) {
+            return "doc";
         }
         // WEBP is "RIFF" ---- "WEBP": a 4-byte length sits between the two markers.
         if (header[0] == 'R' && header[1] == 'I' && header[2] == 'F' && header[3] == 'F'

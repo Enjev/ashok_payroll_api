@@ -31,9 +31,14 @@ public interface PayrollRunEntryRepository extends JpaRepository<PayrollRunEntry
     @Query(value = "SELECT e.run_id, " +
                    "STRING_AGG(DISTINCT CAST(j.branch_id AS text), ',') as branch_ids, " +
                    "STRING_AGG(DISTINCT CAST(j.salary_category_fk AS text), ',') as category_ids, " +
-                   "COUNT(DISTINCT e.id) as emp_count " +
+                   "COUNT(DISTINCT e.id) as emp_count, " +
+                   "STRING_AGG(DISTINCT CAST(j.division_fk AS text), ',') as division_ids, " +
+                   "STRING_AGG(DISTINCT CAST(j.department_fk AS text), ',') as department_ids, " +
+                   "STRING_AGG(DISTINCT CAST(j.designation_fk AS text), ',') as designation_ids, " +
+                   "STRING_AGG(DISTINCT LOWER(CONCAT(e.emp_no, ' ', COALESCE(m.emp_name, ''))), ';') as emp_search " +
                    "FROM payroll_run_entry e " +
                    "LEFT JOIN emp_job_detail j ON e.emp_no = j.emp_no " +
+                   "LEFT JOIN emp_master m ON e.emp_no = m.emp_no " +
                    "GROUP BY e.run_id", nativeQuery = true)
     List<Object[]> findRunBranchAndCategorySummary();
 }

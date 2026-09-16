@@ -49,6 +49,7 @@ public class ShiftRosterController {
     public ResponseEntity<ApiResponse<Page<ShiftRosterResponse>>> searchRosters(
             @RequestParam(name = "searchTerm", required = false) String searchTerm,
             @RequestParam(name = "branchId", required = false) Integer branchId,
+            @RequestParam(name = "divisionId", required = false) Integer divisionId,
             @Parameter(description = "Only rosters on this shift")
             @RequestParam(name = "shiftId", required = false) Integer shiftId,
             @RequestParam(name = "deptId", required = false) Integer deptId,
@@ -62,7 +63,7 @@ public class ShiftRosterController {
         Pageable pageable = PageRequest.of(page, size, sort);
 
         return ResponseEntity.ok(ApiResponse.success(
-                shiftRosterService.searchRosters(searchTerm, branchId, shiftId, deptId, designationId, pageable)));
+                shiftRosterService.searchRosters(searchTerm, branchId, divisionId, shiftId, deptId, designationId, pageable)));
     }
 
     @GetMapping("/{id}")

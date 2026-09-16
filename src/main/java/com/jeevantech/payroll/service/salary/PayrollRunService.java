@@ -611,6 +611,10 @@ public class PayrollRunService {
         List<Integer> branchIds = Collections.emptyList();
         List<Integer> categoryIds = Collections.emptyList();
         Integer employeeCount = 0;
+        List<Integer> divisionIds = Collections.emptyList();
+        List<Integer> departmentIds = Collections.emptyList();
+        List<Integer> designationIds = Collections.emptyList();
+        String employeeSearch = "";
     }
 
     private Map<Long, RunSummary> getRunSummaryMap() {
@@ -636,6 +640,30 @@ public class PayrollRunService {
                             .collect(Collectors.toList());
                 }
                 summary.employeeCount = row[3] != null ? ((Number) row[3]).intValue() : 0;
+                if (row.length > 4 && row[4] != null && !((String) row[4]).isBlank()) {
+                    summary.divisionIds = Arrays.stream(((String) row[4]).split(","))
+                            .map(String::trim)
+                            .filter(s -> !s.isEmpty())
+                            .map(Integer::parseInt)
+                            .collect(Collectors.toList());
+                }
+                if (row.length > 5 && row[5] != null && !((String) row[5]).isBlank()) {
+                    summary.departmentIds = Arrays.stream(((String) row[5]).split(","))
+                            .map(String::trim)
+                            .filter(s -> !s.isEmpty())
+                            .map(Integer::parseInt)
+                            .collect(Collectors.toList());
+                }
+                if (row.length > 6 && row[6] != null && !((String) row[6]).isBlank()) {
+                    summary.designationIds = Arrays.stream(((String) row[6]).split(","))
+                            .map(String::trim)
+                            .filter(s -> !s.isEmpty())
+                            .map(Integer::parseInt)
+                            .collect(Collectors.toList());
+                }
+                if (row.length > 7 && row[7] != null && !((String) row[7]).isBlank()) {
+                    summary.employeeSearch = (String) row[7];
+                }
                 map.put(runId, summary);
             }
         } catch (Exception e) {
@@ -654,6 +682,10 @@ public class PayrollRunService {
                         resp.setBranchIds(s.branchIds);
                         resp.setCategoryIds(s.categoryIds);
                         resp.setEmployeeCount(s.employeeCount);
+                        resp.setDivisionIds(s.divisionIds);
+                        resp.setDepartmentIds(s.departmentIds);
+                        resp.setDesignationIds(s.designationIds);
+                        resp.setEmployeeSearch(s.employeeSearch);
                     }
                     return resp;
                 })
@@ -669,6 +701,10 @@ public class PayrollRunService {
             resp.setBranchIds(s.branchIds);
             resp.setCategoryIds(s.categoryIds);
             resp.setEmployeeCount(s.employeeCount);
+            resp.setDivisionIds(s.divisionIds);
+            resp.setDepartmentIds(s.departmentIds);
+            resp.setDesignationIds(s.designationIds);
+            resp.setEmployeeSearch(s.employeeSearch);
         }
         return resp;
     }
@@ -743,8 +779,22 @@ public class PayrollRunService {
     /** Every attempt for a month, newest first — the run history behind the UI's attempt list. */
     @Transactional(readOnly = true)
     public List<PayrollRunResponse> getAttempts(String payMonth, String runType) {
+        Map<Long, RunSummary> summaryMap = getRunSummaryMap();
         return payrollRunRepository.findAttempts(payMonth, runType).stream()
-                .map(this::mapToRunResponse)
+                .map(run -> {
+                    PayrollRunResponse resp = mapToRunResponse(run);
+                    RunSummary s = summaryMap.get(run.getId());
+                    if (s != null) {
+                        resp.setBranchIds(s.branchIds);
+                        resp.setCategoryIds(s.categoryIds);
+                        resp.setEmployeeCount(s.employeeCount);
+                        resp.setDivisionIds(s.divisionIds);
+                        resp.setDepartmentIds(s.departmentIds);
+                        resp.setDesignationIds(s.designationIds);
+                        resp.setEmployeeSearch(s.employeeSearch);
+                    }
+                    return resp;
+                })
                 .collect(Collectors.toList());
     }
 
