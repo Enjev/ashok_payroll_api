@@ -437,6 +437,7 @@ public class DashboardService {
                         "LEFT JOIN master_salary_category sc ON j.salary_category_fk = sc.id " +
                         "LEFT JOIN master_common_lookup mt ON e.mother_tongue_fk = mt.lookup_id " +
                         "LEFT JOIN master_common_lookup acc ON j.accommodation_fk = acc.lookup_id " +
+                        "WHERE (e.status = 'ACTIVE' OR e.status IS NULL) " +
                         "GROUP BY " + dimExpr + " " +
                         "ORDER BY cnt DESC";
                 break;
@@ -468,6 +469,7 @@ public class DashboardService {
                         "LEFT JOIN master_salary_category sc ON j.salary_category_fk = sc.id " +
                         "LEFT JOIN master_common_lookup mt ON e.mother_tongue_fk = mt.lookup_id " +
                         "LEFT JOIN master_common_lookup acc ON j.accommodation_fk = acc.lookup_id " +
+                        "WHERE (e.status = 'ACTIVE' OR e.status IS NULL) " +
                         "GROUP BY " + dimExpr + " " +
                         "ORDER BY cnt DESC";
                 break;
@@ -499,6 +501,7 @@ public class DashboardService {
                         "LEFT JOIN master_salary_category sc ON j.salary_category_fk = sc.id " +
                         "LEFT JOIN master_common_lookup mt ON e.mother_tongue_fk = mt.lookup_id " +
                         "LEFT JOIN master_common_lookup acc ON j.accommodation_fk = acc.lookup_id " +
+                        "WHERE (e.status = 'ACTIVE' OR e.status IS NULL) " +
                         "GROUP BY " + dimExpr + " " +
                         "ORDER BY cnt DESC";
                 break;
@@ -530,6 +533,7 @@ public class DashboardService {
                         "LEFT JOIN master_salary_category sc ON j.salary_category_fk = sc.id " +
                         "LEFT JOIN master_common_lookup mt ON e.mother_tongue_fk = mt.lookup_id " +
                         "LEFT JOIN master_common_lookup acc ON j.accommodation_fk = acc.lookup_id " +
+                        "WHERE (e.status = 'ACTIVE' OR e.status IS NULL) " +
                         "GROUP BY " + dimExpr + " " +
                         "ORDER BY cnt DESC";
                 break;

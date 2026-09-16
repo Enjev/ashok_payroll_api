@@ -5,15 +5,20 @@ import com.jeevantech.payroll.dto.request.salary.SalaryAssignmentUpdateRequest;
 import com.jeevantech.payroll.dto.request.salary.SalaryAssignmentRejectRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.salary.SalaryAssignmentResponse;
+import com.jeevantech.payroll.service.report.SalaryCertificateReportService;
 import com.jeevantech.payroll.service.salary.SalaryAssignmentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -30,6 +35,7 @@ import java.util.Map;
 public class SalaryAssignmentController {
 
     private final SalaryAssignmentService assignmentService;
+    private final SalaryCertificateReportService salaryCertificateReportService;
 
     @GetMapping
     @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN')")
@@ -52,7 +58,7 @@ public class SalaryAssignmentController {
 
     @GetMapping("/{empNo}/current")
     @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN')")
-    @Operation(summary = "Current active assignment — returns null data if no assignment exists")
+    @Operation(summary = "Current active assignment â€” returns null data if no assignment exists")
     public ResponseEntity<ApiResponse<SalaryAssignmentResponse>> current(@PathVariable String empNo) {
         SalaryAssignmentResponse response = assignmentService.getCurrent(empNo).orElse(null);
         return ResponseEntity.ok(ApiResponse.success(response));
@@ -70,6 +76,18 @@ public class SalaryAssignmentController {
     @Operation(summary = "Audit logs for assignment")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getAuditHistory(@PathVariable String empNo) {
         return ResponseEntity.ok(ApiResponse.success(assignmentService.getAuditHistory(empNo)));
+    }
+
+    @GetMapping("/{empNo}/salary-certificate/download")
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN')")
+    @Operation(summary = "Download employee salary certificate as PDF")
+    public ResponseEntity<Resource> downloadSalaryCertificate(@PathVariable String empNo) {
+        byte[] pdfBytes = salaryCertificateReportService.generateSalaryCertificatePdf(empNo);
+        ByteArrayResource resource = new ByteArrayResource(pdfBytes);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"Salary_Certificate_" + empNo + ".pdf\"")
+                .body(resource);
     }
 
     @PostMapping
@@ -113,4 +131,3 @@ public class SalaryAssignmentController {
         return ResponseEntity.ok(ApiResponse.success("Deleted", null));
     }
 }
-
