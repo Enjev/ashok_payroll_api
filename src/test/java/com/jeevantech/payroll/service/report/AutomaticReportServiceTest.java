@@ -35,23 +35,23 @@ class AutomaticReportServiceTest {
     @BeforeEach
     void setUp() {
         mockProjection = mock(AutomaticReportRowProjection.class);
-        when(mockProjection.getPunchId()).thenReturn(101L);
-        when(mockProjection.getEmpNo()).thenReturn("EMP001");
-        when(mockProjection.getEmpName()).thenReturn("John Doe");
-        when(mockProjection.getSalaryCategory()).thenReturn("Staff");
-        when(mockProjection.getDivision()).thenReturn("Operations");
-        when(mockProjection.getDepartment()).thenReturn("Spinning");
-        when(mockProjection.getDesignation()).thenReturn("Supervisor");
-        when(mockProjection.getBranchId()).thenReturn(1);
-        when(mockProjection.getBranchName()).thenReturn("Main Branch");
-        when(mockProjection.getShiftId()).thenReturn(2);
-        when(mockProjection.getShiftName()).thenReturn("General Shift");
-        when(mockProjection.getPunchTime()).thenReturn(LocalDateTime.of(2026, 9, 15, 9, 0));
-        when(mockProjection.getPunchDirection()).thenReturn("IN");
-        when(mockProjection.getDeviceId()).thenReturn("DEV-01");
-        when(mockProjection.getDeviceName()).thenReturn("Main Gate Device");
-        when(mockProjection.getPunchLocation()).thenReturn("Gate 1");
-        when(mockProjection.getPunchSource()).thenReturn("BIOMETRIC");
+        lenient().when(mockProjection.getPunchId()).thenReturn(101L);
+        lenient().when(mockProjection.getEmpNo()).thenReturn("EMP001");
+        lenient().when(mockProjection.getEmpName()).thenReturn("John Doe");
+        lenient().when(mockProjection.getSalaryCategory()).thenReturn("Staff");
+        lenient().when(mockProjection.getDivision()).thenReturn("Operations");
+        lenient().when(mockProjection.getDepartment()).thenReturn("Spinning");
+        lenient().when(mockProjection.getDesignation()).thenReturn("Supervisor");
+        lenient().when(mockProjection.getBranchId()).thenReturn(1);
+        lenient().when(mockProjection.getBranchName()).thenReturn("Main Branch");
+        lenient().when(mockProjection.getShiftId()).thenReturn(2);
+        lenient().when(mockProjection.getShiftName()).thenReturn("General Shift");
+        lenient().when(mockProjection.getPunchTime()).thenReturn(LocalDateTime.of(2026, 9, 15, 9, 0));
+        lenient().when(mockProjection.getPunchDirection()).thenReturn("IN");
+        lenient().when(mockProjection.getDeviceId()).thenReturn("DEV-01");
+        lenient().when(mockProjection.getDeviceName()).thenReturn("Main Gate Device");
+        lenient().when(mockProjection.getPunchLocation()).thenReturn("Gate 1");
+        lenient().when(mockProjection.getPunchSource()).thenReturn("BIOMETRIC");
     }
 
     @Test

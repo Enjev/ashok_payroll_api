@@ -94,6 +94,8 @@ class EarnedLeaveServiceTest {
                 .elPaidAmount(BigDecimal.ZERO)
                 .isPaid(false)
                 .build();
+                
+        lenient().when(empMasterRepository.findById("EMP200")).thenReturn(Optional.of(employee));
     }
 
     @Test
