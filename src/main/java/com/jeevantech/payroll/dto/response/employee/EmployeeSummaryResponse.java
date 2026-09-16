@@ -19,6 +19,7 @@ public class EmployeeSummaryResponse {
     private String gender;
     private LocalDate dob;
     private String department;
+    private String division;
     private String designation;
     private String accommodation;
     private String email;

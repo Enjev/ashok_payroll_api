@@ -1283,6 +1283,9 @@ public class EmployeeService {
             if (employee.getJobDetail().getDepartment() != null) {
                 builder.department(employee.getJobDetail().getDepartment().getLookupValue());
             }
+            if (employee.getJobDetail().getDivision() != null) {
+                builder.division(employee.getJobDetail().getDivision().getLookupValue());
+            }
             if (employee.getJobDetail().getDesignation() != null) {
                 builder.designation(employee.getJobDetail().getDesignation().getLookupValue());
             }
