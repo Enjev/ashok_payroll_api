@@ -46,7 +46,7 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
            "s.attendDate = :date ORDER BY s.employee.empNo ASC")
     List<EmpAttendDailySummary> findByBranchAndDate(@Param("branchId") Integer branchId, @Param("date") LocalDate date);
 
-    @EntityGraph(attributePaths = {"employee", "branch", "shift", "punches"})
+    @EntityGraph(attributePaths = {"employee", "branch", "shift"})
     @Query("SELECT s FROM EmpAttendDailySummary s WHERE s.employee.empNo = :empNo AND " +
            "YEAR(s.attendDate) = :year AND MONTH(s.attendDate) = :month ORDER BY s.attendDate ASC")
     List<EmpAttendDailySummary> findByEmployeeAndMonth(

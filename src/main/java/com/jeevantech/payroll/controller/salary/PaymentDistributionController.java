@@ -50,6 +50,7 @@ public class PaymentDistributionController {
             @RequestParam(required = false) Integer branchId,
             @RequestParam(required = false) Integer divisionId,
             @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer designationId,
             @RequestParam(required = false) Integer salaryCategoryId,
             @RequestParam(required = false) String searchTerm,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate paidDate) {
@@ -60,6 +61,7 @@ public class PaymentDistributionController {
                 .branchId(branchId)
                 .divisionId(divisionId)
                 .departmentId(departmentId)
+                .designationId(designationId)
                 .salaryCategoryId(salaryCategoryId)
                 .searchTerm(searchTerm)
                 .paidDate(paidDate)

@@ -1,6 +1,9 @@
 package com.jeevantech.payroll.repository.salary;
 
 import com.jeevantech.payroll.entity.salary.EmpBonusCalculation;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -24,6 +27,27 @@ public interface EmpBonusCalculationRepository extends JpaRepository<EmpBonusCal
 
     List<EmpBonusCalculation> findByCalculationYear(Integer calculationYear);
 
+    @Override
+    @EntityGraph(attributePaths = {
+            "employee",
+            "employee.jobDetail",
+            "employee.jobDetail.department",
+            "employee.jobDetail.designation",
+            "employee.jobDetail.branch",
+            "employee.jobDetail.salaryCategory",
+            "company"
+    })
+    Page<EmpBonusCalculation> findAll(Specification<EmpBonusCalculation> spec, Pageable pageable);
+
+    @EntityGraph(attributePaths = {
+            "employee",
+            "employee.jobDetail",
+            "employee.jobDetail.department",
+            "employee.jobDetail.designation",
+            "employee.jobDetail.branch",
+            "employee.jobDetail.salaryCategory",
+            "company"
+    })
     List<EmpBonusCalculation> findByCalculationYearAndEmployee_EmpNoIn(Integer calculationYear, List<String> empNos);
 
     @Query("SELECT DISTINCT c.calculationYear FROM EmpBonusCalculation c ORDER BY c.calculationYear DESC")

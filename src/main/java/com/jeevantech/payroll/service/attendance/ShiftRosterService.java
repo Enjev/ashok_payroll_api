@@ -35,10 +35,10 @@ public class ShiftRosterService {
     }
 
     @Transactional(readOnly = true)
-    public Page<ShiftRosterResponse> searchRosters(String searchTerm, Integer branchId, Integer shiftId,
+    public Page<ShiftRosterResponse> searchRosters(String searchTerm, Integer branchId, Integer divisionId, Integer shiftId,
                                                    Integer deptId, Integer designationId, Pageable pageable) {
         String normalizedSearchTerm = (searchTerm != null && !searchTerm.trim().isEmpty()) ? searchTerm.trim() : null;
-        return rosterRepository.searchRosters(normalizedSearchTerm, branchId, shiftId, deptId, designationId, pageable)
+        return rosterRepository.searchRosters(normalizedSearchTerm, branchId, divisionId, shiftId, deptId, designationId, pageable)
                 .map(this::mapToResponse);
     }
 

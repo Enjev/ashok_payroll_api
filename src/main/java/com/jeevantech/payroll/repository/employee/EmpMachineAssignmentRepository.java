@@ -95,4 +95,11 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
             "LEFT JOIN master_common_lookup desg_emp ON desg_emp.lookup_id = jd_emp.designation_fk " +
             "ORDER BY att.first_in_time DESC", nativeQuery = true)
     List<Object[]> findPunchedInEmployeesForDate(@Param("date") LocalDate date);
+
+    @EntityGraph(attributePaths = {"machineIds", "shift"})
+    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.empNo = :empNo AND ema.effectiveFrom >= :startDate AND ema.effectiveFrom <= :endDate ORDER BY ema.effectiveFrom DESC")
+    List<EmpMachineAssignment> findByEmpNoAndDateRange(
+            @Param("empNo") String empNo,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
 }

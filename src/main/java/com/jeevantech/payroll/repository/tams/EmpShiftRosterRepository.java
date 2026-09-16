@@ -51,12 +51,14 @@ public interface EmpShiftRosterRepository extends JpaRepository<EmpShiftRoster, 
               "LOWER(s.shiftName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
               "LOWER(b.branchName) LIKE LOWER(CONCAT('%', :searchTerm, '%'))) " +
               "AND (:branchId IS NULL OR b.branchId = :branchId) " +
+              "AND (:divisionId IS NULL OR e.jobDetail.division.lookupId = :divisionId) " +
               "AND (:shiftId IS NULL OR s.shiftId = :shiftId) " +
               "AND (:deptId IS NULL OR e.jobDetail.department.lookupId = :deptId) " +
               "AND (:designationId IS NULL OR e.jobDetail.designation.lookupId = :designationId)")
        org.springframework.data.domain.Page<EmpShiftRoster> searchRosters(
               @Param("searchTerm") String searchTerm,
               @Param("branchId") Integer branchId,
+              @Param("divisionId") Integer divisionId,
               @Param("shiftId") Integer shiftId,
               @Param("deptId") Integer deptId,
               @Param("designationId") Integer designationId,

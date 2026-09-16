@@ -17,7 +17,7 @@ import java.util.Map;
 
 @Slf4j
 @RestController
-@RequestMapping("/api/v1/files")
+@RequestMapping("/api/v1")
 @RequiredArgsConstructor
 @SecurityRequirement(name = "Bearer Authentication")
 @Tag(name = "File Upload", description = "Upload and manage files (employee photos, KYC docs, etc.)")
@@ -26,21 +26,27 @@ public class FileUploadController {
     private final FileStorageService fileStorageService;
     private final FileValidationService fileValidationService;
 
-    @PostMapping("/upload")
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:CREATE', 'EMPLOYEE:UPDATE')")
+    @PostMapping({"/files/upload", "/uploadFile"})
+    @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Upload a file", description = "Upload employee photo, ID proof, or other document. Returns the public URL.")
     public ResponseEntity<ApiResponse<Map<String, String>>> uploadFile(
             @RequestParam("file") MultipartFile file,
-            @RequestParam("type") String type) {
+            @RequestParam(value = "type", required = false) String type,
+            @RequestParam(value = "fileType", required = false) String fileType) {
 
         if (file.isEmpty()) {
             return ResponseEntity.badRequest().body(ApiResponse.error("File is empty"));
         }
 
+        String effectiveType = (type != null && !type.isBlank()) ? type : fileType;
+        if (effectiveType == null || effectiveType.isBlank()) {
+            return ResponseEntity.badRequest().body(ApiResponse.error("File type is required"));
+        }
+
         fileValidationService.validate(file, FileValidationService.Profile.IMAGE_OR_PDF);
 
         String folder;
-        switch (type) {
+        switch (effectiveType) {
             case "employee" -> folder = "employee-photos";
             case "idProof" -> folder = "id-proofs";
             case "bank" -> folder = "bank-proofs";
@@ -52,16 +58,16 @@ public class FileUploadController {
             case "performance" -> folder = "performance-proofs";
             case "documents" -> folder = "documents";
             default -> {
-                return ResponseEntity.badRequest().body(ApiResponse.error("Unsupported upload type: " + type));
+                return ResponseEntity.badRequest().body(ApiResponse.error("Unsupported upload type: " + effectiveType));
             }
         }
 
         String objectKey = fileStorageService.uploadFile(file, folder);
-        log.info("File uploaded type={}, size={}, key={}", type, file.getSize(), objectKey);
-        return ResponseEntity.ok(ApiResponse.success(Map.of("key", objectKey)));
+        log.info("File uploaded type={}, size={}, key={}", effectiveType, file.getSize(), objectKey);
+        return ResponseEntity.ok(ApiResponse.success(Map.of("key", objectKey, "url", objectKey)));
     }
 
-    @PostMapping("/refresh-url")
+    @PostMapping("/files/refresh-url")
     // Any authenticated caller, deliberately not a narrower authority: every screen that
     // shows a stored image or document may need to re-sign it, including an employee
     // viewing their own record. What matters is that it is no longer anonymous — this

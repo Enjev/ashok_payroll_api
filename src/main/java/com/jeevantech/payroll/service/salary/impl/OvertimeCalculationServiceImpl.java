@@ -85,19 +85,16 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
             calculationMonth = now.getMonthValue();
         }
 
-        // Auto-seed if not present
-        if (!overtimeCalculationRepository.existsByCompany_CompanyIdAndCalculationYearAndCalculationMonth(
-                companyId, calculationYear, calculationMonth)) {
-            try {
-                calculateOrSyncOvertime(OvertimeCalculationRequest.builder()
-                        .companyId(companyId)
-                        .calculationYear(calculationYear)
-                        .calculationMonth(calculationMonth)
-                        .build());
-            } catch (Exception e) {
-                log.warn("Auto-sync overtime failed for company {} year {} month {}: {}",
-                        companyId, calculationYear, calculationMonth, e.getMessage());
-            }
+        // Always sync overtime calculations directly with emp_attend_daily_summary table
+        try {
+            calculateOrSyncOvertime(OvertimeCalculationRequest.builder()
+                    .companyId(companyId)
+                    .calculationYear(calculationYear)
+                    .calculationMonth(calculationMonth)
+                    .build());
+        } catch (Exception e) {
+            log.warn("Auto-sync overtime from emp_attend_daily_summary failed for company {} year {} month {}: {}",
+                    companyId, calculationYear, calculationMonth, e.getMessage());
         }
 
         final Integer finalCompanyId = companyId;
@@ -133,7 +130,11 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
                 predicates.add(cb.equal(cb.upper(root.get("status")), status.trim().toUpperCase()));
             }
             if (minOvertimeHours != null && minOvertimeHours.compareTo(BigDecimal.ZERO) > 0) {
-                predicates.add(cb.greaterThanOrEqualTo(root.get("overtimeHours"), minOvertimeHours));
+                // If filtering by default 1.0 hour, include records with ~1 hour (55+ mins / 0.90 hrs) so 59-min records are included
+                BigDecimal filterThreshold = minOvertimeHours.compareTo(BigDecimal.ONE) == 0
+                        ? new BigDecimal("0.90")
+                        : minOvertimeHours;
+                predicates.add(cb.greaterThanOrEqualTo(root.get("overtimeHours"), filterThreshold));
             }
             if (searchTerm != null && !searchTerm.isBlank()) {
                 String likeTerm = "%" + searchTerm.trim().toLowerCase() + "%";
@@ -263,28 +264,17 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
                     ? dailySalary.divide(workingHours, 2, RoundingMode.HALF_UP)
                     : BigDecimal.ZERO;
 
-            // RULE: Overtime is strictly work hours above workingHours (e.g. 8 hours)
-            BigDecimal totalOtHours = BigDecimal.ZERO;
+            // Overtime value is derived directly from emp_attend_daily_summary (overtime_mins column)
             int totalOtMins = 0;
             List<EmpAttendDailySummary> empDailies = dailyMap.getOrDefault(empNo, Collections.emptyList());
             for (EmpAttendDailySummary ds : empDailies) {
-                BigDecimal dayWorkHours = BigDecimal.ZERO;
-                if (ds.getTotalWorkHours() != null && ds.getTotalWorkHours().compareTo(BigDecimal.ZERO) > 0) {
-                    dayWorkHours = ds.getTotalWorkHours();
-                } else if (ds.getFirstInTime() != null && ds.getLastOutTime() != null) {
-                    long mins = java.time.temporal.ChronoUnit.MINUTES.between(ds.getFirstInTime(), ds.getLastOutTime());
-                    if (mins < 0) mins += 24 * 60;
-                    dayWorkHours = BigDecimal.valueOf(mins).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
-                }
-
-                if (dayWorkHours.compareTo(workingHours) > 0) {
-                    BigDecimal dayOt = dayWorkHours.subtract(workingHours);
-                    totalOtHours = totalOtHours.add(dayOt);
-                    totalOtMins += (int) Math.round(dayOt.doubleValue() * 60);
+                if (ds != null && ds.getOvertimeMins() != null && ds.getOvertimeMins() > 0) {
+                    totalOtMins += ds.getOvertimeMins();
                 }
             }
 
-            BigDecimal otHours = totalOtHours.setScale(2, RoundingMode.HALF_UP);
+            BigDecimal otHours = BigDecimal.valueOf(totalOtMins)
+                    .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
 
             // Rate Multiplier
             String rateMultiplierStr = request.getRateMultiplierOverride();
@@ -486,6 +476,7 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
         List<OvertimeDaywiseDetailResponse.DayRecord> dayRecords = new ArrayList<>();
         BigDecimal totalDayOtHours = BigDecimal.ZERO;
         BigDecimal totalDayOtAmt = BigDecimal.ZERO;
+        int totalMonthOtMins = 0;
 
         BigDecimal stdHours = (calc.getWorkingHoursPerDay() != null && calc.getWorkingHoursPerDay().compareTo(BigDecimal.ZERO) > 0)
                 ? calc.getWorkingHoursPerDay()
@@ -504,16 +495,15 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
                 workHours = BigDecimal.valueOf(mins).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
             }
 
-            BigDecimal otHrs = BigDecimal.ZERO;
-            int otMins = 0;
-            // RULE: Overtime is ONLY work hours strictly above stdHours (8 hours)!
-            if (workHours.compareTo(stdHours) > 0) {
-                otHrs = workHours.subtract(stdHours).setScale(2, RoundingMode.HALF_UP);
-                otMins = (int) Math.round(otHrs.doubleValue() * 60);
-            }
+            // Overtime value is derived directly from emp_attend_daily_summary (overtime_mins column)
+            int otMins = (ds != null && ds.getOvertimeMins() != null && ds.getOvertimeMins() > 0)
+                    ? ds.getOvertimeMins()
+                    : 0;
+            BigDecimal otHrs = BigDecimal.valueOf(otMins).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
 
             BigDecimal dayAmt = hourlyRate.multiply(otHrs).multiply(multVal).setScale(2, RoundingMode.HALF_UP);
 
+            totalMonthOtMins += otMins;
             totalDayOtHours = totalDayOtHours.add(otHrs);
             totalDayOtAmt = totalDayOtAmt.add(dayAmt);
 
@@ -548,7 +538,7 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
                 .dailySalary(calc.getDailySalary())
                 .workingHoursPerDay(calc.getWorkingHoursPerDay())
                 .hourlySalary(hourlyRate)
-                .totalOvertimeHours(totalDayOtHours)
+                .totalOvertimeHours(BigDecimal.valueOf(totalMonthOtMins).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP))
                 .rateMultiplier(calc.getRateMultiplier())
                 .multiplierValue(multVal)
                 .totalOvertimeAmount(totalDayOtAmt)

@@ -371,6 +371,10 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
             sql.append(" AND jd.department_fk = ? ");
             params.add(filter.getDepartmentId());
         }
+        if (filter.getDesignationId() != null) {
+            sql.append(" AND jd.designation_fk = ? ");
+            params.add(filter.getDesignationId());
+        }
         if (filter.getSalaryCategoryId() != null) {
             sql.append(" AND jd.salary_category_fk = ? ");
             params.add(filter.getSalaryCategoryId());
