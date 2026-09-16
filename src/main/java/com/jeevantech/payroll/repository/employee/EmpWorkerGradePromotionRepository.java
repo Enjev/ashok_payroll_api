@@ -23,7 +23,8 @@ public interface EmpWorkerGradePromotionRepository extends JpaRepository<EmpWork
         "employee.jobDetail.department", 
         "employee.jobDetail.division", 
         "currentGrade", 
-        "proposedGrade"
+        "proposedGrade",
+        "additionalProposedWorkGrades"
     })
     Optional<EmpWorkerGradePromotion> findById(Long id);
 
@@ -38,7 +39,8 @@ public interface EmpWorkerGradePromotionRepository extends JpaRepository<EmpWork
         "employee.jobDetail.department", 
         "employee.jobDetail.division", 
         "currentGrade", 
-        "proposedGrade"
+        "proposedGrade",
+        "additionalProposedWorkGrades"
     })
     @Query("SELECT p FROM EmpWorkerGradePromotion p " +
            "JOIN p.employee e " +

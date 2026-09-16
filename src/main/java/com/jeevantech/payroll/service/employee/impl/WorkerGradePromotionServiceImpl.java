@@ -153,12 +153,39 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
 
         for (EmpMachineAssignment ma : machineAssignments) {
             String machNames = "-";
+            int actualMachCount = 0;
             if (ma.getMachineIds() != null && !ma.getMachineIds().isEmpty()) {
-                totalMachinesAssigned += ma.getMachineIds().size();
+                actualMachCount = ma.getMachineIds().size();
+                totalMachinesAssigned += actualMachCount;
                 machNames = ma.getMachineIds().stream()
                         .map(machineNameMap::get)
                         .filter(Objects::nonNull)
                         .collect(Collectors.joining(", "));
+            }
+
+            int expectedMachCount = 0;
+            String assignedGrade = "-";
+            if (ma.getWorkGrade() != null) {
+                assignedGrade = ma.getWorkGrade().getGrade();
+                if (ma.getWorkGrade().getWorkCapacities() != null && !ma.getWorkGrade().getWorkCapacities().isEmpty()) {
+                    expectedMachCount = ma.getWorkGrade().getWorkCapacities().stream()
+                            .mapToInt(c -> c.getMachineCount() != null ? c.getMachineCount() : 0)
+                            .max().orElse(0);
+                }
+            } else if (currentGrade != null) {
+                assignedGrade = currentGrade.getGrade();
+                if (currentGrade.getWorkCapacities() != null && !currentGrade.getWorkCapacities().isEmpty()) {
+                    expectedMachCount = currentGrade.getWorkCapacities().stream()
+                            .mapToInt(c -> c.getMachineCount() != null ? c.getMachineCount() : 0)
+                            .max().orElse(0);
+                }
+            }
+
+            String machineCompareStatus = "Equal";
+            if (actualMachCount > expectedMachCount) {
+                machineCompareStatus = "High";
+            } else if (actualMachCount < expectedMachCount) {
+                machineCompareStatus = "Low";
             }
 
             String effText = ma.getEfficiencyText();
@@ -173,7 +200,11 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
             workHistory.add(WorkerPromotionAnalyticsDTO.DailyMachineWorkDTO.builder()
                     .date(ma.getEffectiveFrom() != null ? ma.getEffectiveFrom().toString() : "-")
                     .shiftName(ma.getShift() != null ? ma.getShift().getShiftName() : "-")
+                    .assignedGrade(assignedGrade)
                     .machineNames(machNames)
+                    .expectedMachineCount(expectedMachCount)
+                    .actualMachineCount(actualMachCount)
+                    .machineCompareStatus(machineCompareStatus)
                     .workHours(ma.getWorkHours() != null ? ma.getWorkHours() : "8")
                     .efficiencyText(effText != null ? effText : "-")
                     .performance(ma.getPerformance() != null ? ma.getPerformance() : "-")
@@ -486,11 +517,11 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
 
         if (promotion.getAdditionalProposedWorkGrades() != null && !promotion.getAdditionalProposedWorkGrades().isEmpty()) {
             if (assignment.getAdditionalWorkGrades() == null) {
-                assignment.setAdditionalWorkGrades(new HashSet<>());
+                assignment.setAdditionalWorkGrades(new HashSet<>(promotion.getAdditionalProposedWorkGrades()));
             } else {
                 assignment.getAdditionalWorkGrades().clear();
+                assignment.getAdditionalWorkGrades().addAll(promotion.getAdditionalProposedWorkGrades());
             }
-            assignment.getAdditionalWorkGrades().addAll(promotion.getAdditionalProposedWorkGrades());
         } else if (assignment.getAdditionalWorkGrades() != null) {
             assignment.getAdditionalWorkGrades().clear();
         }

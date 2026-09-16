@@ -65,7 +65,11 @@ public class WorkerPromotionAnalyticsDTO {
     public static class DailyMachineWorkDTO {
         private String date;
         private String shiftName;
+        private String assignedGrade;
         private String machineNames;
+        private Integer expectedMachineCount;
+        private Integer actualMachineCount;
+        private String machineCompareStatus;
         private String workHours;
         private String efficiencyText;
         private String performance;
