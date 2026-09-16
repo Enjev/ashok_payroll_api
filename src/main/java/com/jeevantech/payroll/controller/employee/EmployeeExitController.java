@@ -6,6 +6,14 @@ import com.jeevantech.payroll.dto.request.employee.ResignationWithdrawRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.employee.ResignationResponse;
 import com.jeevantech.payroll.service.employee.EmployeeExitService;
+import com.jeevantech.payroll.service.report.RelievingOrderReportService;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import java.time.LocalDate;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -29,6 +37,7 @@ import java.util.List;
 public class EmployeeExitController {
 
     private final EmployeeExitService employeeExitService;
+    private final RelievingOrderReportService relievingOrderReportService;
 
     @PostMapping("/{empNo}/resignations")
     @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE') or hasAuthority('EMPLOYEE:UPDATE_OWN') or authentication.name == #empNo")
@@ -103,6 +112,27 @@ public class EmployeeExitController {
         
         ResignationResponse resignation = employeeExitService.getResignationDetails(exitId);
         return ResponseEntity.ok(ApiResponse.success(resignation));
+    }
+
+    @GetMapping("/{empNo}/relieving-order/download")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_OWN')")
+    @Operation(summary = "Download Relieving Order", description = "Download Relieving Order PDF for a resigned/inactive employee")
+    public ResponseEntity<Resource> downloadRelievingOrder(
+            @Parameter(description = "Employee Number") @PathVariable String empNo,
+            @Parameter(description = "Certificate Apply Date (optional)")
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate applyDate,
+            @Parameter(description = "Working Date / Relieving Date (optional)")
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate workingDate) {
+        
+        byte[] pdf = relievingOrderReportService.renderRelievingOrderPdf(empNo, applyDate, workingDate);
+        String filename = relievingOrderReportService.filenameFor(empNo);
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .contentLength(pdf.length)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(filename).build().toString())
+                .body(new ByteArrayResource(pdf));
     }
 
     @GetMapping("/resignations/status/{status}")

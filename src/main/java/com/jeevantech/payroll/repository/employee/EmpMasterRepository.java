@@ -149,7 +149,7 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "AND (:divisionId IS NULL OR (div IS NOT NULL AND div.lookupId = :divisionId)) " +
                         "AND (:categoryId IS NULL OR (salCat IS NOT NULL AND salCat.id = :categoryId)) " +
                         "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender)) " +
-                        "AND (:status IS NULL OR :status = '' OR e.status = :status) " +
+                        "AND (:status IS NULL OR :status = '' OR (:status = 'ACTIVE' AND (e.status = 'ACTIVE' OR e.status IS NULL)) OR (:status = 'INACTIVE' AND (e.status = 'INACTIVE' OR e.status = 'RESIGNED' OR e.status = 'EXITED')) OR (:status NOT IN ('ACTIVE', 'INACTIVE') AND e.status = :status)) " +
                         "AND (:countryId IS NULL OR (country IS NOT NULL AND country.geoId = :countryId)) " +
                         "AND (:stateId IS NULL OR (state IS NOT NULL AND state.geoId = :stateId)) " +
                         "AND (:districtId IS NULL OR (district IS NOT NULL AND district.geoId = :districtId)) " +

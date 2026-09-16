@@ -31,6 +31,7 @@ public class BonusCalculationDetailResponse {
 
     private BigDecimal openingEarningSalary;
     private BigDecimal totalEarningSalary;
+    private BigDecimal totalWorkedDays;
     private BigDecimal bonusPercentage;
     private BigDecimal exGratiaPercentage;
     private BigDecimal bonusAmount;
@@ -53,5 +54,6 @@ public class BonusCalculationDetailResponse {
         private int monthIndex; // 1 to 12
         private String monthName; // e.g. "2024-04"
         private BigDecimal amount;
+        private BigDecimal workedDays;
     }
 }

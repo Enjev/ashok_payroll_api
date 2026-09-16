@@ -144,6 +144,10 @@ public class EmpBonusCalculation extends BaseAuditEntity {
     @Builder.Default
     private BigDecimal totalEarningSalary = BigDecimal.ZERO;
 
+    @Column(name = "total_worked_days", precision = 10, scale = 2)
+    @Builder.Default
+    private BigDecimal totalWorkedDays = BigDecimal.ZERO;
+
     @Column(name = "bonus_percentage", precision = 5, scale = 2, nullable = false)
     @Builder.Default
     private BigDecimal bonusPercentage = BigDecimal.ZERO;

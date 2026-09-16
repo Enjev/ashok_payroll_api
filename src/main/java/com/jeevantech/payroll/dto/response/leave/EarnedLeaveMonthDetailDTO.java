@@ -18,5 +18,12 @@ public class EarnedLeaveMonthDetailDTO {
     private Integer totalWorkingDays;
     private BigDecimal absentDays;
     private BigDecimal elDays;
-    private Boolean isEligible; // presentDays >= 19
+    private Boolean isEligible;
+
+    // Breakdown fields for Present, On Duty, Holiday, Working, and Half Day
+    private BigDecimal onDutyDays;
+    private Integer holidayDays;
+    private Integer holidayWorkedDays;
+    private BigDecimal halfDays;
+    private BigDecimal eligibleWorkingDays;
 }

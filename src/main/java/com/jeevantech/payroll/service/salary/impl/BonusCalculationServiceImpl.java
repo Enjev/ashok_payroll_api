@@ -158,7 +158,45 @@ Integer designationId,
     public BonusCalculationDetailResponse getBonusDetail(Long id) {
         EmpBonusCalculation entity = bonusCalculationRepository.findWithDetailsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Bonus Calculation", "id", id));
-        return mapToDetailResponse(entity);
+        
+        BonusCalculationDetailResponse response = mapToDetailResponse(entity);
+
+        // Fetch monthly worked days from payroll_run_entry for this employee
+        List<String> monthNames = response.getMonthlyEarnings().stream()
+                .map(MonthEarning::getMonthName)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
+
+        if (!monthNames.isEmpty() && entity.getEmployee() != null) {
+            try {
+                List<Object[]> rows = payrollRunEntryRepository.findEarningsByEmpNosAndPayMonths(
+                        List.of(entity.getEmployee().getEmpNo()), monthNames);
+                Map<String, BigDecimal> workedDaysMap = new HashMap<>();
+                for (Object[] r : rows) {
+                    String pm = (String) r[1];
+                    BigDecimal wDays = BigDecimal.ZERO;
+                    if (r.length > 5 && r[5] != null) {
+                        wDays = (r[5] instanceof BigDecimal) ? (BigDecimal) r[5] : new BigDecimal(r[5].toString());
+                    } else if (r.length > 4 && r[4] != null) {
+                        wDays = (r[4] instanceof BigDecimal) ? (BigDecimal) r[4] : new BigDecimal(r[4].toString());
+                    }
+                    workedDaysMap.put(pm, wDays);
+                }
+                BigDecimal totalWorked = BigDecimal.ZERO;
+                for (MonthEarning me : response.getMonthlyEarnings()) {
+                    BigDecimal wd = workedDaysMap.getOrDefault(me.getMonthName(), BigDecimal.ZERO);
+                    me.setWorkedDays(wd);
+                    totalWorked = totalWorked.add(wd);
+                }
+                if (response.getTotalWorkedDays() == null || response.getTotalWorkedDays().compareTo(BigDecimal.ZERO) == 0) {
+                    response.setTotalWorkedDays(totalWorked);
+                }
+            } catch (Exception e) {
+                log.warn("Could not fetch detailed worked days from payroll_run_entry: {}", e.getMessage());
+            }
+        }
+
+        return response;
     }
 
     @Override
@@ -204,28 +242,44 @@ Integer designationId,
             defaultToMonth = bonusMasters.get(0).getToMonth();
         }
 
-        // 4. Generate the 12 month strings
-        List<String> monthStrings = generate12Months(defaultFromMonth);
+        // 4. Generate query months covering all bonus masters
+        List<String> defaultMonthStrings = generate12Months(defaultFromMonth);
+        Set<String> allQueryMonths = new LinkedHashSet<>(defaultMonthStrings);
+        for (BonusMaster bm : bonusMasters) {
+            if (bm.getFromMonth() != null && !bm.getFromMonth().trim().isEmpty()) {
+                allQueryMonths.addAll(generate12Months(bm.getFromMonth()));
+            }
+        }
+        List<String> queryMonthList = new ArrayList<>(allQueryMonths);
 
         // 5. Load existing calculation records for this company and year to preserve opening salary and manual edits
         List<EmpBonusCalculation> existingList = bonusCalculationRepository.findByCompany_CompanyIdAndCalculationYear(companyId, year);
         Map<String, EmpBonusCalculation> existingMap = existingList.stream()
                 .collect(Collectors.toMap(c -> c.getEmployee().getEmpNo(), c -> c, (a, b) -> a));
 
-        // 6. Batch load gross earnings from PayrollRunEntry
+        // 6. Batch load bonus earnings and worked days from marked tables: payroll_run_entry & payroll_run_entry_line
         List<String> empNos = employees.stream().map(EmpMaster::getEmpNo).collect(Collectors.toList());
-        List<Object[]> earningsData = payrollRunEntryRepository.findEarningsByEmpNosAndPayMonths(empNos, monthStrings);
+        List<Object[]> earningsData = payrollRunEntryRepository.findEarningsByEmpNosAndPayMonths(empNos, queryMonthList);
         Map<String, Map<String, BigDecimal>> employeeEarningsMap = new HashMap<>();
+        Map<String, Map<String, BigDecimal>> employeeWorkedDaysMap = new HashMap<>();
         for (Object[] row : earningsData) {
             String empNo = (String) row[0];
             String payMonth = (String) row[1];
-            BigDecimal gross = BigDecimal.ZERO;
+            BigDecimal earning = BigDecimal.ZERO;
             if (row[2] instanceof BigDecimal) {
-                gross = (BigDecimal) row[2];
+                earning = (BigDecimal) row[2];
             } else if (row[2] != null) {
-                gross = new BigDecimal(row[2].toString());
+                earning = new BigDecimal(row[2].toString());
             }
-            employeeEarningsMap.computeIfAbsent(empNo, k -> new HashMap<>()).put(payMonth, gross);
+            employeeEarningsMap.computeIfAbsent(empNo, k -> new HashMap<>()).merge(payMonth, earning, BigDecimal::add);
+
+            BigDecimal totalWorked = BigDecimal.ZERO;
+            if (row.length > 5 && row[5] != null) {
+                totalWorked = (row[5] instanceof BigDecimal) ? (BigDecimal) row[5] : new BigDecimal(row[5].toString());
+            } else if (row.length > 4 && row[4] != null) {
+                totalWorked = (row[4] instanceof BigDecimal) ? (BigDecimal) row[4] : new BigDecimal(row[4].toString());
+            }
+            employeeWorkedDaysMap.computeIfAbsent(empNo, k -> new HashMap<>()).merge(payMonth, totalWorked, BigDecimal::add);
         }
 
         // 7. Calculate for each employee
@@ -246,7 +300,7 @@ Integer designationId,
 
             String fromMonth = matchedBm != null ? matchedBm.getFromMonth() : defaultFromMonth;
             String toMonth = matchedBm != null ? matchedBm.getToMonth() : defaultToMonth;
-            List<String> empMonthStrings = fromMonth.equals(defaultFromMonth) ? monthStrings : generate12Months(fromMonth);
+            List<String> empMonthStrings = fromMonth.equals(defaultFromMonth) ? defaultMonthStrings : generate12Months(fromMonth);
 
             EmpBonusCalculation record = existingMap.get(empNo);
             BigDecimal openingSalary = BigDecimal.ZERO;
@@ -271,15 +325,19 @@ Integer designationId,
                         .build();
             }
 
-            // Get monthly earnings
+            // Get monthly earnings & worked days
             Map<String, BigDecimal> earnings = employeeEarningsMap.getOrDefault(empNo, Collections.emptyMap());
+            Map<String, BigDecimal> workedDays = employeeWorkedDaysMap.getOrDefault(empNo, Collections.emptyMap());
             BigDecimal[] mAmounts = new BigDecimal[12];
             BigDecimal sum12Months = BigDecimal.ZERO;
+            BigDecimal totalWorkedDays = BigDecimal.ZERO;
             for (int i = 0; i < 12; i++) {
                 String mName = empMonthStrings.get(i);
                 BigDecimal amt = earnings.getOrDefault(mName, BigDecimal.ZERO);
+                BigDecimal wd = workedDays.getOrDefault(mName, BigDecimal.ZERO);
                 mAmounts[i] = amt;
                 sum12Months = sum12Months.add(amt);
+                totalWorkedDays = totalWorkedDays.add(wd);
             }
 
             BigDecimal totalEarning = openingSalary.add(sum12Months);
@@ -318,9 +376,10 @@ Integer designationId,
             record.setMonth11Name(empMonthStrings.get(10));
             record.setMonth11Amount(mAmounts[10]);
             record.setMonth12Name(empMonthStrings.get(11));
-            record.setMonth12Amount(mAmounts[11]);
+            record.setMonth12Amount(mAmounts[12 - 1]);
 
             record.setTotalEarningSalary(totalEarning);
+            record.setTotalWorkedDays(totalWorkedDays);
             record.setBonusPercentage(bonusPercentage);
             record.setExGratiaPercentage(exGratiaPercentage);
             record.setBonusAmount(bonusAmt);
@@ -425,21 +484,13 @@ Integer designationId,
                 request.getCalculationYear(), request.getEmpNos());
 
         for (EmpBonusCalculation record : records) {
-            BigDecimal totalEarning = record.getTotalEarningSalary() != null ? record.getTotalEarningSalary() : BigDecimal.ZERO;
-            BigDecimal bonusPct = record.getBonusPercentage() != null ? record.getBonusPercentage() : BigDecimal.ZERO;
-            BigDecimal exGratiaPct = record.getExGratiaPercentage() != null ? record.getExGratiaPercentage() : BigDecimal.ZERO;
+            BigDecimal bonusAmt = record.getBonusAmount() != null ? record.getBonusAmount() : BigDecimal.ZERO;
+            BigDecimal exGratiaAmt = record.getExGratiaAmount() != null ? record.getExGratiaAmount() : BigDecimal.ZERO;
+            BigDecimal totalPayout = bonusAmt.add(exGratiaAmt);
 
-            BigDecimal bonusAmt = totalEarning.multiply(bonusPct)
-                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-            BigDecimal exGratiaAmt = totalEarning.multiply(exGratiaPct)
-                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-            BigDecimal paidAmt = bonusAmt.add(exGratiaAmt);
-
-            record.setBonusAmount(bonusAmt);
-            record.setExGratiaAmount(exGratiaAmt);
-            record.setPaidAmount(paidAmt);
-            record.setIsPaid(true);
+            record.setPaidAmount(totalPayout);
             record.setStatus("CALCULATED");
+            record.setIsPaid(true);
             record.setCalculationDate(LocalDateTime.now());
         }
 
@@ -456,8 +507,8 @@ Integer designationId,
 
         for (EmpBonusCalculation record : records) {
             record.setPaidAmount(BigDecimal.ZERO);
-            record.setIsPaid(false);
             record.setStatus("PENDING");
+            record.setIsPaid(false);
             record.setCalculationDate(null);
         }
 
@@ -536,6 +587,7 @@ Integer designationId,
                 .toMonth(entity.getToMonth())
                 .openingEarningSalary(entity.getOpeningEarningSalary())
                 .totalEarningSalary(entity.getTotalEarningSalary())
+                .totalWorkedDays(entity.getTotalWorkedDays())
                 .bonusPercentage(entity.getBonusPercentage())
                 .exGratiaPercentage(entity.getExGratiaPercentage())
                 .bonusAmount(entity.getBonusAmount())
@@ -582,6 +634,7 @@ Integer designationId,
                 .toMonth(base.getToMonth())
                 .openingEarningSalary(base.getOpeningEarningSalary())
                 .totalEarningSalary(base.getTotalEarningSalary())
+                .totalWorkedDays(base.getTotalWorkedDays())
                 .bonusPercentage(base.getBonusPercentage())
                 .exGratiaPercentage(base.getExGratiaPercentage())
                 .bonusAmount(base.getBonusAmount())

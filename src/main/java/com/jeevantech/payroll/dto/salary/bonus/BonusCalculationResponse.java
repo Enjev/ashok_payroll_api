@@ -30,6 +30,7 @@ public class BonusCalculationResponse {
 
     private BigDecimal openingEarningSalary;
     private BigDecimal totalEarningSalary;
+    private BigDecimal totalWorkedDays;
     private BigDecimal bonusPercentage;
     private BigDecimal exGratiaPercentage;
     private BigDecimal bonusAmount;
