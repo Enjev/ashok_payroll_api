@@ -29,4 +29,13 @@ public interface RequiredManPowerRepository extends JpaRepository<RequiredManPow
     List<RequiredManPower> findByDivisionAndDepartment(
             @Param("divisionId") Integer divisionId,
             @Param("departmentId") Integer departmentId);
+
+    @Query("SELECT COUNT(r) > 0 FROM RequiredManPower r WHERE r.division.lookupId = :divisionId " +
+           "AND r.department.lookupId = :departmentId AND r.shift.shiftId = :shiftId " +
+           "AND (:excludeId IS NULL OR r.id != :excludeId)")
+    boolean existsByCombination(
+            @Param("divisionId") Integer divisionId,
+            @Param("departmentId") Integer departmentId,
+            @Param("shiftId") Integer shiftId,
+            @Param("excludeId") Integer excludeId);
 }
