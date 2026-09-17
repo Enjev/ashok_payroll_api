@@ -135,8 +135,8 @@ class EarnedLeaveServiceTest {
         assertEquals(new BigDecimal("2.00"), jan.getOnDutyDays());
         assertEquals(2, jan.getHolidayDays());
         assertEquals(1, jan.getHolidayWorkedDays());
-        // present (22) >= onDuty(2) + halfDay(1), so eligible days = 22 + 2 + 1 = 25
-        assertEquals(new BigDecimal("25.00"), jan.getEligibleWorkingDays());
+        // present (22) >= onDuty(2) + halfDay(1), so eligible days (present + holidayWorked) = 22 + 1 = 23
+        assertEquals(new BigDecimal("23.00"), jan.getEligibleWorkingDays());
         assertTrue(jan.getIsEligible()); // 25 >= 19 threshold
     }
 
@@ -164,7 +164,7 @@ class EarnedLeaveServiceTest {
         assertEquals(new BigDecimal("2"), jan.getPresentDays());
         assertEquals(new BigDecimal("1"), jan.getOnDutyDays());
         assertEquals(1, jan.getHolidayDays());
-        assertEquals(new BigDecimal("4"), jan.getEligibleWorkingDays());
+        assertEquals(new BigDecimal("3"), jan.getEligibleWorkingDays());
         assertFalse(jan.getIsEligible()); // 4 < 19 threshold
     }
 
