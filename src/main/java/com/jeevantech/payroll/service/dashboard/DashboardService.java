@@ -207,10 +207,26 @@ public class DashboardService {
         if (dateStr != null && !dateStr.trim().isEmpty()) {
             try {
                 return LocalDate.parse(dateStr.trim());
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+                try {
+                    java.time.YearMonth ym = java.time.YearMonth.parse(dateStr.trim());
+                    java.time.YearMonth currentYm = java.time.YearMonth.now();
+                    if (ym.equals(currentYm)) {
+                        return LocalDate.now().minusDays(1);
+                    } else if (ym.isBefore(currentYm)) {
+                        return ym.atEndOfMonth();
+                    } else {
+                        return LocalDate.now().minusDays(1);
+                    }
+                } catch (Exception ignored2) {}
+            }
         }
+        LocalDate yesterday = LocalDate.now().minusDays(1);
         try {
-            Query query = entityManager.createNativeQuery("SELECT MAX(attend_date) FROM emp_attend_daily_summary");
+            Query query = entityManager.createNativeQuery(
+                    "SELECT MAX(attend_date) FROM emp_attend_daily_summary WHERE attend_date <= :cutoffDate"
+            );
+            query.setParameter("cutoffDate", java.sql.Date.valueOf(yesterday));
             Object maxDateObj = query.getSingleResult();
             if (maxDateObj != null) {
                 if (maxDateObj instanceof java.sql.Date) {
@@ -224,7 +240,7 @@ public class DashboardService {
         } catch (Exception e) {
             log.warn("Could not query MAX(attend_date): {}", e.getMessage());
         }
-        return LocalDate.now().minusDays(1);
+        return yesterday;
     }
 
     public String normalizeDimension(String dimension) {
@@ -954,25 +970,9 @@ public class DashboardService {
         }
         deptOptions.sort(Comparator.comparing(ShiftManpowerAnalyticsResponse.DepartmentFilterOption::getName));
 
-        // 3. Resolve selected division & department if null
-        Integer effectiveDivisionId = divisionId;
-        Integer effectiveDepartmentId = departmentId;
+        // 3. Resolve selections
         Integer effectiveBranchId = branchId;
-
-        if (effectiveDivisionId == null && !divisionOptions.isEmpty()) {
-            effectiveDivisionId = divisionOptions.get(0).getId();
-        }
-
-        final Integer selDivId = effectiveDivisionId;
-        List<ShiftManpowerAnalyticsResponse.DepartmentFilterOption> filteredDepts = deptOptions.stream()
-                .filter(d -> d.getDivisionId() == null || d.getDivisionId().equals(selDivId))
-                .collect(Collectors.toList());
-
-        if (effectiveDepartmentId == null && !filteredDepts.isEmpty()) {
-            effectiveDepartmentId = filteredDepts.get(0).getId();
-        } else if (effectiveDepartmentId == null && !deptOptions.isEmpty()) {
-            effectiveDepartmentId = deptOptions.get(0).getId();
-        }
+        Integer effectiveDivisionId = divisionId;
 
         String selectedBranchName = null;
         if (effectiveBranchId != null) {
@@ -995,9 +995,9 @@ public class DashboardService {
         }
 
         String selectedDepartmentName = null;
-        if (effectiveDepartmentId != null) {
+        if (departmentId != null) {
             for (ShiftManpowerAnalyticsResponse.DepartmentFilterOption d : deptOptions) {
-                if (d.getId().equals(effectiveDepartmentId)) {
+                if (d.getId().equals(departmentId)) {
                     selectedDepartmentName = d.getName();
                     break;
                 }
@@ -1008,23 +1008,36 @@ public class DashboardService {
         List<MasterShift> activeShifts = shiftRepository.findByIsActiveTrue();
         activeShifts.sort(Comparator.comparing(MasterShift::getShiftId));
 
-        // 5. Query required manpower for (effectiveDivisionId, effectiveDepartmentId)
-        Map<Integer, Double> shiftRequiredMap = new HashMap<>();
-        for (RequiredManPower r : allRequiredEntries) {
-            Integer rDiv = (r.getDivision() != null) ? r.getDivision().getLookupId() : null;
-            Integer rDept = (r.getDepartment() != null) ? r.getDepartment().getLookupId() : null;
-            Integer rShift = (r.getShift() != null) ? r.getShift().getShiftId() : null;
+        // 5. Query attendance from emp_attend_daily_summary for target date
+        List<EmpAttendDailySummary> summaries = attendDailySummaryRepository.findAllByDateRange(date, date);
 
-            if (rShift != null &&
-                    (effectiveDivisionId == null || effectiveDivisionId.equals(rDiv)) &&
-                    (effectiveDepartmentId == null || effectiveDepartmentId.equals(rDept))) {
-                double needed = (r.getManPowerNeeded() != null) ? r.getManPowerNeeded().doubleValue() : 0.0;
-                shiftRequiredMap.put(rShift, needed);
+        // 6. Gather candidate departments to process
+        List<ShiftManpowerAnalyticsResponse.DepartmentFilterOption> candidateDepts = new ArrayList<>();
+        Set<Integer> seenDeptIds = new HashSet<>();
+        for (ShiftManpowerAnalyticsResponse.DepartmentFilterOption d : deptOptions) {
+            if (departmentId != null && !d.getId().equals(departmentId)) {
+                continue;
+            }
+            if (departmentId == null && effectiveDivisionId != null && d.getDivisionId() != null && !d.getDivisionId().equals(effectiveDivisionId)) {
+                continue;
+            }
+            if (seenDeptIds.add(d.getId())) {
+                candidateDepts.add(d);
             }
         }
 
-        // 6. Query attendance from emp_attend_daily_summary for target date
-        List<EmpAttendDailySummary> summaries = attendDailySummaryRepository.findAllByDateRange(date, date);
+        // 7. Process department by department
+        List<ShiftManpowerAnalyticsResponse.DepartmentManpowerGroup> departmentGroups = new ArrayList<>();
+        List<ShiftManpowerAnalyticsResponse.ShiftManpowerItem> allShifts = new ArrayList<>();
+
+        double grandSumRequired = 0.0;
+        double grandSumPresent = 0.0;
+        int grandSumPresentCount = 0;
+        double grandSumPresentHours = 0.0;
+        double grandSumOt = 0.0;
+        int grandSumOtCount = 0;
+        double grandSumOtHours = 0.0;
+        double grandSumTotal = 0.0;
 
         class ShiftAcc {
             double workHours = 0.0;
@@ -1033,165 +1046,265 @@ public class DashboardService {
             int otCount = 0;
         }
 
-        Map<Integer, ShiftAcc> shiftAccMap = new HashMap<>();
+        for (ShiftManpowerAnalyticsResponse.DepartmentFilterOption targetDept : candidateDepts) {
+            Integer deptId = targetDept.getId();
+            String deptName = targetDept.getName();
 
-        for (EmpAttendDailySummary s : summaries) {
-            if (effectiveBranchId != null) {
-                Integer sBranchId = (s.getBranch() != null) ? s.getBranch().getBranchId() : null;
-                if (sBranchId == null || !sBranchId.equals(effectiveBranchId)) {
-                    continue;
+            // Query required manpower for this department
+            Map<Integer, Double> deptShiftRequired = new HashMap<>();
+            for (RequiredManPower r : allRequiredEntries) {
+                Integer rDiv = (r.getDivision() != null) ? r.getDivision().getLookupId() : null;
+                Integer rDept = (r.getDepartment() != null) ? r.getDepartment().getLookupId() : null;
+                Integer rShift = (r.getShift() != null) ? r.getShift().getShiftId() : null;
+
+                if (rShift != null && deptId.equals(rDept)) {
+                    if (effectiveDivisionId == null || effectiveDivisionId.equals(rDiv)) {
+                        double needed = (r.getManPowerNeeded() != null) ? r.getManPowerNeeded().doubleValue() : 0.0;
+                        deptShiftRequired.merge(rShift, needed, Double::sum);
+                    }
                 }
             }
 
-            EmpJobDetail jd = (s.getEmployee() != null) ? s.getEmployee().getJobDetail() : null;
-            Integer sDivId = (jd != null && jd.getDivision() != null) ? jd.getDivision().getLookupId() : null;
-            Integer sDeptId = (jd != null && jd.getDepartment() != null) ? jd.getDepartment().getLookupId() : null;
+            // Query attendance for this department
+            Map<Integer, ShiftAcc> deptShiftAccMap = new HashMap<>();
+            for (EmpAttendDailySummary s : summaries) {
+                if (effectiveBranchId != null) {
+                    Integer sBranchId = (s.getBranch() != null) ? s.getBranch().getBranchId() : null;
+                    if (sBranchId == null || !sBranchId.equals(effectiveBranchId)) {
+                        continue;
+                    }
+                }
 
-            if (effectiveDivisionId != null && (sDivId == null || !sDivId.equals(effectiveDivisionId))) {
-                continue;
+                EmpJobDetail jd = (s.getEmployee() != null) ? s.getEmployee().getJobDetail() : null;
+                Integer sDivId = (jd != null && jd.getDivision() != null) ? jd.getDivision().getLookupId() : null;
+                Integer sDeptId = (jd != null && jd.getDepartment() != null) ? jd.getDepartment().getLookupId() : null;
+
+                if (sDeptId == null || !sDeptId.equals(deptId)) {
+                    continue;
+                }
+                if (effectiveDivisionId != null && (sDivId == null || !sDivId.equals(effectiveDivisionId))) {
+                    continue;
+                }
+
+                Integer sShiftId = (s.getShift() != null) ? s.getShift().getShiftId() : null;
+                if (sShiftId == null) {
+                    continue;
+                }
+
+                ShiftAcc acc = deptShiftAccMap.computeIfAbsent(sShiftId, k -> new ShiftAcc());
+
+                String status = s.getStatus();
+                boolean isPresent = "PRESENT".equalsIgnoreCase(status);
+                boolean isHalfDay = "HALF_DAY".equalsIgnoreCase(status);
+                BigDecimal workHrs = s.getTotalWorkHours();
+
+                if (workHrs != null && workHrs.doubleValue() > 0) {
+                    acc.workHours += workHrs.doubleValue();
+                    acc.presentCount++;
+                } else if (isPresent) {
+                    acc.workHours += 8.0;
+                    acc.presentCount++;
+                } else if (isHalfDay) {
+                    acc.workHours += 4.0;
+                    acc.presentCount++;
+                }
+
+                Integer otM = s.getOvertimeMins();
+                if (otM != null && otM > 0) {
+                    acc.otMinutes += otM;
+                    acc.otCount++;
+                }
             }
-            if (effectiveDepartmentId != null && (sDeptId == null || !sDeptId.equals(effectiveDepartmentId))) {
-                continue;
+
+            // Build shift rows for this department
+            List<ShiftManpowerAnalyticsResponse.ShiftManpowerItem> deptShiftRows = new ArrayList<>();
+            double deptSumRequired = 0.0;
+            double deptSumPresent = 0.0;
+            int deptSumPresentCount = 0;
+            double deptSumPresentHours = 0.0;
+            double deptSumOt = 0.0;
+            int deptSumOtCount = 0;
+            double deptSumOtHours = 0.0;
+            double deptSumTotal = 0.0;
+
+            for (MasterShift shift : activeShifts) {
+                Integer sId = shift.getShiftId();
+                double required = deptShiftRequired.getOrDefault(sId, 0.0);
+
+                ShiftAcc acc = deptShiftAccMap.get(sId);
+                double pWorkHours = (acc != null) ? acc.workHours : 0.0;
+                int pCount = (acc != null) ? acc.presentCount : 0;
+                double presentEmpDays = Math.round((pWorkHours / 8.0) * 10.0) / 10.0;
+
+                int otMins = (acc != null) ? acc.otMinutes : 0;
+                int otCount = (acc != null) ? acc.otCount : 0;
+                double otHours = Math.round((otMins / 60.0) * 10.0) / 10.0;
+                double otEmpDays = Math.round((otHours / 8.0) * 10.0) / 10.0;
+
+                double totalActual = Math.round((presentEmpDays + otEmpDays) * 10.0) / 10.0;
+                double diff = Math.round((totalActual - required) * 10.0) / 10.0;
+
+                // "Also, only display the values that are available in the table"
+                boolean hasValue = (required > 0.05) || (presentEmpDays > 0.05) || (otEmpDays > 0.05) || (totalActual > 0.05) || (pCount > 0) || (otCount > 0);
+                if (!hasValue) {
+                    continue;
+                }
+
+                String status;
+                String statusLabel;
+                if (diff < -0.05) {
+                    status = "SHORTAGE";
+                    statusLabel = diff + " (Shortage)";
+                } else if (diff > 0.05) {
+                    status = "EXCESS";
+                    statusLabel = "+" + diff + " (Excess)";
+                } else {
+                    status = "BALANCED";
+                    statusLabel = "0 (Met)";
+                }
+
+                String timing = "";
+                if (shift.getStartTime() != null && shift.getEndTime() != null) {
+                    timing = shift.getStartTime().toString().substring(0, 5) + " - " + shift.getEndTime().toString().substring(0, 5);
+                }
+
+                deptShiftRows.add(ShiftManpowerAnalyticsResponse.ShiftManpowerItem.builder()
+                        .shiftId(sId)
+                        .shiftCode(shift.getShiftCode())
+                        .shiftName(shift.getShiftName())
+                        .timing(timing)
+                        .departmentId(deptId)
+                        .departmentName(deptName)
+                        .required(required)
+                        .present(presentEmpDays)
+                        .presentCount(pCount)
+                        .presentHours(pWorkHours)
+                        .ot(otEmpDays)
+                        .otCount(otCount)
+                        .otHours(otHours)
+                        .total(totalActual)
+                        .difference(diff)
+                        .status(status)
+                        .statusLabel(statusLabel)
+                        .build());
+
+                deptSumRequired += required;
+                deptSumPresent += presentEmpDays;
+                deptSumPresentCount += pCount;
+                deptSumPresentHours += pWorkHours;
+                deptSumOt += otEmpDays;
+                deptSumOtCount += otCount;
+                deptSumOtHours += otHours;
+                deptSumTotal += totalActual;
             }
 
-            Integer sShiftId = (s.getShift() != null) ? s.getShift().getShiftId() : null;
-            if (sShiftId == null) {
-                continue;
-            }
+            // If department has active shifts with values, add to departmentGroups
+            if (!deptShiftRows.isEmpty()) {
+                deptSumRequired = Math.round(deptSumRequired * 10.0) / 10.0;
+                deptSumPresent = Math.round(deptSumPresent * 10.0) / 10.0;
+                deptSumPresentHours = Math.round(deptSumPresentHours * 10.0) / 10.0;
+                deptSumOt = Math.round(deptSumOt * 10.0) / 10.0;
+                deptSumOtHours = Math.round(deptSumOtHours * 10.0) / 10.0;
+                deptSumTotal = Math.round(deptSumTotal * 10.0) / 10.0;
+                double deptSumDiff = Math.round((deptSumTotal - deptSumRequired) * 10.0) / 10.0;
 
-            ShiftAcc acc = shiftAccMap.computeIfAbsent(sShiftId, k -> new ShiftAcc());
+                String deptStatus;
+                String deptStatusLabel;
+                if (deptSumDiff < -0.05) {
+                    deptStatus = "SHORTAGE";
+                    deptStatusLabel = deptSumDiff + " (Shortage)";
+                } else if (deptSumDiff > 0.05) {
+                    deptStatus = "EXCESS";
+                    deptStatusLabel = "+" + deptSumDiff + " (Excess)";
+                } else {
+                    deptStatus = "BALANCED";
+                    deptStatusLabel = "0 (Met)";
+                }
 
-            String status = s.getStatus();
-            boolean isPresent = "PRESENT".equalsIgnoreCase(status);
-            boolean isHalfDay = "HALF_DAY".equalsIgnoreCase(status);
-            BigDecimal workHrs = s.getTotalWorkHours();
+                ShiftManpowerAnalyticsResponse.ShiftManpowerItem deptTotalRow = ShiftManpowerAnalyticsResponse.ShiftManpowerItem.builder()
+                        .shiftName("Total (" + deptName + ")")
+                        .departmentId(deptId)
+                        .departmentName(deptName)
+                        .required(deptSumRequired)
+                        .present(deptSumPresent)
+                        .presentCount(deptSumPresentCount)
+                        .presentHours(deptSumPresentHours)
+                        .ot(deptSumOt)
+                        .otCount(deptSumOtCount)
+                        .otHours(deptSumOtHours)
+                        .total(deptSumTotal)
+                        .difference(deptSumDiff)
+                        .status(deptStatus)
+                        .statusLabel(deptStatusLabel)
+                        .build();
 
-            if (workHrs != null && workHrs.doubleValue() > 0) {
-                acc.workHours += workHrs.doubleValue();
-                acc.presentCount++;
-            } else if (isPresent) {
-                acc.workHours += 8.0;
-                acc.presentCount++;
-            } else if (isHalfDay) {
-                acc.workHours += 4.0;
-                acc.presentCount++;
-            }
+                String deptDivName = null;
+                if (targetDept.getDivisionId() != null) {
+                    for (ShiftManpowerAnalyticsResponse.FilterOption div : divisionOptions) {
+                        if (div.getId().equals(targetDept.getDivisionId())) {
+                            deptDivName = div.getName();
+                            break;
+                        }
+                    }
+                }
 
-            Integer otM = s.getOvertimeMins();
-            if (otM != null && otM > 0) {
-                acc.otMinutes += otM;
-                acc.otCount++;
+                departmentGroups.add(ShiftManpowerAnalyticsResponse.DepartmentManpowerGroup.builder()
+                        .departmentId(deptId)
+                        .departmentName(deptName)
+                        .divisionId(targetDept.getDivisionId())
+                        .divisionName(deptDivName)
+                        .shifts(deptShiftRows)
+                        .total(deptTotalRow)
+                        .build());
+
+                allShifts.addAll(deptShiftRows);
+
+                grandSumRequired += deptSumRequired;
+                grandSumPresent += deptSumPresent;
+                grandSumPresentCount += deptSumPresentCount;
+                grandSumPresentHours += deptSumPresentHours;
+                grandSumOt += deptSumOt;
+                grandSumOtCount += deptSumOtCount;
+                grandSumOtHours += deptSumOtHours;
+                grandSumTotal += deptSumTotal;
             }
         }
 
-        // 7. Assemble shift-wise rows
-        List<ShiftManpowerAnalyticsResponse.ShiftManpowerItem> shiftRows = new ArrayList<>();
-        double sumRequired = 0.0;
-        double sumPresent = 0.0;
-        int sumPresentCount = 0;
-        double sumPresentHours = 0.0;
-        double sumOt = 0.0;
-        int sumOtCount = 0;
-        double sumOtHours = 0.0;
-        double sumTotal = 0.0;
+        // 8. Assemble Grand Total Row
+        grandSumRequired = Math.round(grandSumRequired * 10.0) / 10.0;
+        grandSumPresent = Math.round(grandSumPresent * 10.0) / 10.0;
+        grandSumPresentHours = Math.round(grandSumPresentHours * 10.0) / 10.0;
+        grandSumOt = Math.round(grandSumOt * 10.0) / 10.0;
+        grandSumOtHours = Math.round(grandSumOtHours * 10.0) / 10.0;
+        grandSumTotal = Math.round(grandSumTotal * 10.0) / 10.0;
+        double grandSumDiff = Math.round((grandSumTotal - grandSumRequired) * 10.0) / 10.0;
 
-        for (MasterShift shift : activeShifts) {
-            Integer sId = shift.getShiftId();
-            double required = shiftRequiredMap.getOrDefault(sId, 0.0);
-
-            ShiftAcc acc = shiftAccMap.get(sId);
-            double pWorkHours = (acc != null) ? acc.workHours : 0.0;
-            int pCount = (acc != null) ? acc.presentCount : 0;
-            double presentEmpDays = Math.round((pWorkHours / 8.0) * 10.0) / 10.0;
-
-            int otMins = (acc != null) ? acc.otMinutes : 0;
-            int otCount = (acc != null) ? acc.otCount : 0;
-            double otHours = Math.round((otMins / 60.0) * 10.0) / 10.0;
-            double otEmpDays = Math.round((otHours / 8.0) * 10.0) / 10.0;
-
-            double totalActual = Math.round((presentEmpDays + otEmpDays) * 10.0) / 10.0;
-            double diff = Math.round((totalActual - required) * 10.0) / 10.0;
-
-            String status;
-            String statusLabel;
-            if (diff < -0.05) {
-                status = "SHORTAGE";
-                statusLabel = diff + " (Shortage)";
-            } else if (diff > 0.05) {
-                status = "EXCESS";
-                statusLabel = "+" + diff + " (Excess)";
-            } else {
-                status = "BALANCED";
-                statusLabel = "0 (Met)";
-            }
-
-            String timing = "";
-            if (shift.getStartTime() != null && shift.getEndTime() != null) {
-                timing = shift.getStartTime().toString().substring(0, 5) + " - " + shift.getEndTime().toString().substring(0, 5);
-            }
-
-            shiftRows.add(ShiftManpowerAnalyticsResponse.ShiftManpowerItem.builder()
-                    .shiftId(sId)
-                    .shiftCode(shift.getShiftCode())
-                    .shiftName(shift.getShiftName())
-                    .timing(timing)
-                    .required(required)
-                    .present(presentEmpDays)
-                    .presentCount(pCount)
-                    .presentHours(pWorkHours)
-                    .ot(otEmpDays)
-                    .otCount(otCount)
-                    .otHours(otHours)
-                    .total(totalActual)
-                    .difference(diff)
-                    .status(status)
-                    .statusLabel(statusLabel)
-                    .build());
-
-            sumRequired += required;
-            sumPresent += presentEmpDays;
-            sumPresentCount += pCount;
-            sumPresentHours += pWorkHours;
-            sumOt += otEmpDays;
-            sumOtCount += otCount;
-            sumOtHours += otHours;
-            sumTotal += totalActual;
-        }
-
-        sumRequired = Math.round(sumRequired * 10.0) / 10.0;
-        sumPresent = Math.round(sumPresent * 10.0) / 10.0;
-        sumPresentHours = Math.round(sumPresentHours * 10.0) / 10.0;
-        sumOt = Math.round(sumOt * 10.0) / 10.0;
-        sumOtHours = Math.round(sumOtHours * 10.0) / 10.0;
-        sumTotal = Math.round(sumTotal * 10.0) / 10.0;
-        double sumDiff = Math.round((sumTotal - sumRequired) * 10.0) / 10.0;
-
-        String totalStatus;
-        String totalStatusLabel;
-        if (sumDiff < -0.05) {
-            totalStatus = "SHORTAGE";
-            totalStatusLabel = sumDiff + " (Shortage)";
-        } else if (sumDiff > 0.05) {
-            totalStatus = "EXCESS";
-            totalStatusLabel = "+" + sumDiff + " (Excess)";
+        String grandStatus;
+        String grandStatusLabel;
+        if (grandSumDiff < -0.05) {
+            grandStatus = "SHORTAGE";
+            grandStatusLabel = grandSumDiff + " (Shortage)";
+        } else if (grandSumDiff > 0.05) {
+            grandStatus = "EXCESS";
+            grandStatusLabel = "+" + grandSumDiff + " (Excess)";
         } else {
-            totalStatus = "BALANCED";
-            totalStatusLabel = "0 (Met)";
+            grandStatus = "BALANCED";
+            grandStatusLabel = "0 (Met)";
         }
 
-        ShiftManpowerAnalyticsResponse.ShiftManpowerItem totalRow = ShiftManpowerAnalyticsResponse.ShiftManpowerItem.builder()
+        ShiftManpowerAnalyticsResponse.ShiftManpowerItem grandTotalRow = ShiftManpowerAnalyticsResponse.ShiftManpowerItem.builder()
                 .shiftName("Total")
-                .required(sumRequired)
-                .present(sumPresent)
-                .presentCount(sumPresentCount)
-                .presentHours(sumPresentHours)
-                .ot(sumOt)
-                .otCount(sumOtCount)
-                .otHours(sumOtHours)
-                .total(sumTotal)
-                .difference(sumDiff)
-                .status(totalStatus)
-                .statusLabel(totalStatusLabel)
+                .required(grandSumRequired)
+                .present(grandSumPresent)
+                .presentCount(grandSumPresentCount)
+                .presentHours(grandSumPresentHours)
+                .ot(grandSumOt)
+                .otCount(grandSumOtCount)
+                .otHours(grandSumOtHours)
+                .total(grandSumTotal)
+                .difference(grandSumDiff)
+                .status(grandStatus)
+                .statusLabel(grandStatusLabel)
                 .build();
 
         return ShiftManpowerAnalyticsResponse.builder()
@@ -1204,10 +1317,11 @@ public class DashboardService {
                 .selectedBranchName(selectedBranchName)
                 .selectedDivisionId(effectiveDivisionId)
                 .selectedDivisionName(selectedDivisionName)
-                .selectedDepartmentId(effectiveDepartmentId)
+                .selectedDepartmentId(departmentId)
                 .selectedDepartmentName(selectedDepartmentName)
-                .shifts(shiftRows)
-                .total(totalRow)
+                .shifts(allShifts)
+                .departmentGroups(departmentGroups)
+                .total(grandTotalRow)
                 .build();
     }
 
@@ -1412,6 +1526,12 @@ public class DashboardService {
             double totActual = Math.round((presVal + otVal) * 10.0) / 10.0;
             double reqVal = Math.round(deptRequiredMap.getOrDefault(deptId, 0.0) * 10.0) / 10.0;
             double diff = Math.round((totActual - reqVal) * 10.0) / 10.0;
+
+            // If a department has a value, display that department in the table. Departments without any values should not be displayed.
+            boolean hasValue = (presVal > 0.05) || (wOff > 0) || (lve > 0) || (otVal > 0.05) || (totActual > 0.05) || (reqVal > 0.05) || (presCount > 0);
+            if (!hasValue) {
+                continue;
+            }
 
             boolean isAlert = diff < -0.05;
             String status;
@@ -1679,6 +1799,12 @@ public class DashboardService {
 
             int m1Add = addNewCounts.getOrDefault(deptId + "_" + k1, 0);
             int m1Left = leftCounts.getOrDefault(deptId + "_" + k1, 0);
+
+            // If a department has a value, display that department in the table. Departments without any values should not be displayed.
+            boolean hasValue = (m3Add > 0 || m3Left > 0 || m2Add > 0 || m2Left > 0 || m1Add > 0 || m1Left > 0);
+            if (!hasValue) {
+                continue;
+            }
 
             rows.add(TurnoverComparisonResponse.DepartmentTurnoverRow.builder()
                     .departmentId(deptId)

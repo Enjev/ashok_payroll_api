@@ -78,11 +78,16 @@ public class EmployeeFamilyService {
         family.setMobileNo(dto.getMobileNo());
         family.setUhIdNo(dto.getUhIdNo());
 
-        // Handle relation type
+        // Handle relation type (supporting FAMILY_RELATION and legacy RELATION)
         if (dto.getRelationTypeId() != null) {
-            family.setRelationType(getLookupByCategory(dto.getRelationTypeId(), "RELATION", "relationType"));
+            MasterCommonLookup lookup = getLookupByCategory(dto.getRelationTypeId(), "FAMILY_RELATION", "relationType");
+            if (lookup == null) {
+                lookup = getLookupByCategory(dto.getRelationTypeId(), "RELATION", "relationType");
+            }
+            family.setRelationType(lookup);
         } else if (dto.getRelationType() != null) {
-            lookupRepository.findByCategoryCodeAndLookupValue("RELATION", dto.getRelationType())
+            lookupRepository.findByCategoryCodeAndLookupValue("FAMILY_RELATION", dto.getRelationType())
+                    .or(() -> lookupRepository.findByCategoryCodeAndLookupValue("RELATION", dto.getRelationType()))
                     .ifPresent(family::setRelationType);
         }
     }
@@ -113,7 +118,10 @@ public class EmployeeFamilyService {
             return null;
         }
         MasterCommonLookup lookup = opt.get();
-        if (!expectedCategory.equals(lookup.getCategoryCode())) {
+        boolean categoryMatches = expectedCategory.equals(lookup.getCategoryCode()) ||
+                ("FAMILY_RELATION".equals(expectedCategory) && "RELATION".equals(lookup.getCategoryCode())) ||
+                ("RELATION".equals(expectedCategory) && "FAMILY_RELATION".equals(lookup.getCategoryCode()));
+        if (!categoryMatches) {
             log.warn("Lookup id {} belongs to category '{}' but expected '{}' for field '{}' — skipping",
                     lookupId, lookup.getCategoryCode(), expectedCategory, fieldName);
             return null;

@@ -19,8 +19,8 @@ public interface PayrollRunEntryRepository extends JpaRepository<PayrollRunEntry
     @Query(value = "SELECT e.emp_no, pr.pay_month, " +
                    "COALESCE(SUM(lines.bonus_earning), 0) AS bonus_earning, " +
                    "COALESCE(SUM(e.gross_earnings), 0) AS gross_earning, " +
-                   "COALESCE(SUM(e.worked_days), 0) AS worked_days, " +
-                   "COALESCE(SUM(COALESCE(e.worked_days, 0) + COALESCE(e.week_off_days, 0) + COALESCE(e.holiday_days, 0) + COALESCE(e.holiday_worked_days, 0) + COALESCE(e.paid_leave_days, 0)), 0) AS total_worked_days " +
+                   "COALESCE(SUM(COALESCE(e.worked_days, 0) + COALESCE(e.holiday_worked_days, 0)), 0) AS worked_days, " +
+                   "COALESCE(SUM(COALESCE(e.worked_days, 0) + COALESCE(e.holiday_worked_days, 0)), 0) AS total_worked_days " +
                    "FROM payroll_run_entry e " +
                    "JOIN payroll_run pr ON e.run_id = pr.id " +
                    "LEFT JOIN ( " +
