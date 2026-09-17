@@ -253,16 +253,19 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
             }
         }
 
-        // Calculate Intelligent Fit Score
-        double attScore = attendancePct.doubleValue();
-        double effScore = targetEfficiency.doubleValue() > 0
-                ? Math.min(100.0, (avgEfficiency.doubleValue() / targetEfficiency.doubleValue()) * 100.0)
-                : 100.0;
-        double capScore = expectedMachineCount > 0
-                ? Math.min(100.0, (avgActualMachines / expectedMachineCount) * 100.0)
-                : 100.0;
+        // Calculate Intelligent Fit Score based on Work Management Performance Logs
+        int totalWorkedDays = workHistory.size();
+        int highCapacityDays = 0;
+        for (WorkerPromotionAnalyticsDTO.DailyMachineWorkDTO dto : workHistory) {
+            if ("High".equalsIgnoreCase(dto.getMachineCompareStatus())) {
+                highCapacityDays++;
+            }
+        }
 
-        double worthiness = (0.35 * attScore) + (0.40 * effScore) + (0.25 * capScore);
+        double worthiness = 0.0;
+        if (totalWorkedDays > 0) {
+            worthiness = ((double) highCapacityDays / totalWorkedDays) * 100.0;
+        }
 
         // Deduct penalty for active demerits
         if (!demerits.isEmpty()) {
