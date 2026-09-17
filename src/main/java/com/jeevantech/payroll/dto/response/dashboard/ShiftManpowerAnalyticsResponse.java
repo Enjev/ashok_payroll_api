@@ -34,11 +34,15 @@ public class ShiftManpowerAnalyticsResponse {
     private Integer selectedDepartmentId;
     private String selectedDepartmentName;
 
-    // Shift rows for selected department
+    // Shift rows for selected department or all departments
     @Builder.Default
     private List<ShiftManpowerItem> shifts = new ArrayList<>();
 
-    // Summary footer row
+    // Department-wise grouped shift manpower list
+    @Builder.Default
+    private List<DepartmentManpowerGroup> departmentGroups = new ArrayList<>();
+
+    // Summary footer row across all displayed departments
     private ShiftManpowerItem total;
 
     @Data
@@ -64,11 +68,31 @@ public class ShiftManpowerAnalyticsResponse {
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
+    public static class DepartmentManpowerGroup {
+        private Integer departmentId;
+        private String departmentName;
+        private Integer divisionId;
+        private String divisionName;
+
+        @Builder.Default
+        private List<ShiftManpowerItem> shifts = new ArrayList<>();
+
+        // Department subtotal
+        private ShiftManpowerItem total;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class ShiftManpowerItem {
         private Integer shiftId;
         private String shiftCode;
         private String shiftName;
         private String timing;
+
+        private Integer departmentId;
+        private String departmentName;
 
         // Required manpower from master
         private Double required;

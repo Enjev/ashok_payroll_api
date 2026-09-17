@@ -127,7 +127,7 @@ public class MasterDataService {
             case "NATION" -> "nationality";
             case "LANG" -> "language";
             case "HANDICAP" -> "handicap category";
-            case "RELATION" -> "relation type";
+            case "RELATION", "FAMILY_RELATION" -> "relation type";
             case "EDU_DEPT" -> "academic department";
             case "WEEK_OFF" -> "week-off pattern";
             default -> "value";

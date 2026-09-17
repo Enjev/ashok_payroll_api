@@ -291,11 +291,12 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
 
         // In MonthlyAttendanceConsolidationService, presentDays = actual_present + on_duty + 0.5 * half_days.
         // If presentDays already encapsulates onDuty and halfDay, add holiday and holidayWorked (Working).
+        // If presentDays already encapsulates onDuty and halfDay, add only holidayWorked.
         if (present.compareTo(onDuty.add(halfDay)) >= 0) {
-            return present.add(holiday).add(holidayWorked);
+            return present.add(holidayWorked);
         } else {
-            // If stored as pure present without onDuty or halfDay, add all components
-            return present.add(onDuty).add(holiday).add(holidayWorked).add(halfDay);
+            // If stored as pure present without onDuty or halfDay, add pure present + onDuty + halfDay + holidayWorked
+            return present.add(onDuty).add(holidayWorked).add(halfDay);
         }
     }
 
@@ -416,7 +417,7 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                             case "ABSENT" -> abs = abs.add(BigDecimal.ONE);
                         }
                     }
-                    BigDecimal monthEligibleDays = pres.add(od).add(hol).add(hw).add(hd);
+                    BigDecimal monthEligibleDays = pres.add(od).add(hw).add(hd);
                     boolean isEligible = monthEligibleDays.compareTo(ELIGIBLE_PRESENT_DAYS_THRESHOLD) >= 0;
 
                     monthDetails.add(EarnedLeaveMonthDetailDTO.builder()
