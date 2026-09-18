@@ -283,6 +283,9 @@ public class EmployeeController {
             @Parameter(description = "Filter by shift ID")
             @RequestParam(required = false) Integer shiftId,
 
+            @Parameter(description = "Only return employees without an active shift assignment")
+            @RequestParam(required = false) Boolean unassignedShiftOnly,
+
             @Parameter(description = "Only return employees without an active salary assignment")
             @RequestParam(required = false) Boolean unassignedSalaryOnly,
 
@@ -291,6 +294,12 @@ public class EmployeeController {
 
             @Parameter(description = "Only return employees without an active grade assignment")
             @RequestParam(required = false) Boolean unassignedGradeOnly,
+
+            @Parameter(description = "Only return employees not assigned to the given travel deduction rule ID")
+            @RequestParam(required = false) Integer unassignedTravelDeductionRuleId,
+
+            @Parameter(description = "Only return employees not assigned to any travel deduction rule")
+            @RequestParam(required = false) Boolean unassignedTravelDeductionOnly,
 
             @Parameter(description = "Page number (0-based)")
             @RequestParam(defaultValue = "0") int page,
@@ -309,8 +318,28 @@ public class EmployeeController {
                 : Sort.by(sortBy).ascending();
 
         Pageable pageable = PageRequest.of(page, size, sort);
-        Page<EmployeeSummaryResponse> employees =
-                employeeService.searchEmployees(searchTerm, departmentId, designationId, branchId, divisionId, categoryId, gender, status, countryId, stateId, districtId, accommodationId, shiftId, unassignedSalaryOnly, assignedSalaryOnly, unassignedGradeOnly, pageable);
+        EmployeeSearchCriteria criteria = EmployeeSearchCriteria.builder()
+                .searchTerm(searchTerm)
+                .departmentId(departmentId)
+                .designationId(designationId)
+                .branchId(branchId)
+                .divisionId(divisionId)
+                .categoryId(categoryId)
+                .gender(gender)
+                .status(status)
+                .countryId(countryId)
+                .stateId(stateId)
+                .districtId(districtId)
+                .accommodationId(accommodationId)
+                .shiftId(shiftId)
+                .unassignedShiftOnly(unassignedShiftOnly)
+                .unassignedSalaryOnly(unassignedSalaryOnly)
+                .assignedSalaryOnly(assignedSalaryOnly)
+                .unassignedGradeOnly(unassignedGradeOnly)
+                .unassignedTravelDeductionRuleId(unassignedTravelDeductionRuleId)
+                .unassignedTravelDeductionOnly(unassignedTravelDeductionOnly)
+                .build();
+        Page<EmployeeSummaryResponse> employees = employeeService.searchEmployees(criteria, pageable);
 
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(employees)));
     }
@@ -369,13 +398,14 @@ public class EmployeeController {
     public ResponseEntity<ApiResponse<Map<String, Boolean>>> checkUniqueness(
             @Parameter(description = "Employee number to verify") @RequestParam(required = false) String empNo,
             @Parameter(description = "Email address to verify") @RequestParam(required = false) String email,
+            @Parameter(description = "Mobile number to verify") @RequestParam(required = false) String mobile,
             @Parameter(description = "First name to check (used with lastName and dob)") @RequestParam(required = false) String firstName,
             @Parameter(description = "Middle name to check (optional)") @RequestParam(required = false) String middleName,
             @Parameter(description = "Last name to check (used with firstName and dob)") @RequestParam(required = false) String lastName,
             @Parameter(description = "Date of birth (YYYY-MM-DD) to check") @RequestParam(required = false) String dob,
             @Parameter(description = "Employee number to exclude from check (for updates)") @RequestParam(required = false) String excludeEmpNo) {
 
-        Map<String, Boolean> result = employeeService.checkUniqueness(empNo, email, firstName, middleName, lastName, dob, excludeEmpNo);
+        Map<String, Boolean> result = employeeService.checkUniqueness(empNo, email, mobile, firstName, middleName, lastName, dob, excludeEmpNo);
         return ResponseEntity.ok(ApiResponse.success(result));
     }
 
@@ -385,17 +415,32 @@ public class EmployeeController {
 
     @PutMapping("/{empNo}/login-access")
     @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
-    @Operation(
-        summary = "Toggle user login access",
-        description = "Enable or disable login access for an employee."
-    )
+    @Operation(summary = "Toggle user login access", description = "Enable or disable login access for an employee.")
     public ResponseEntity<ApiResponse<Void>> toggleUserAccess(
             @Parameter(description = "Employee number") @PathVariable String empNo,
-            @Parameter(description = "Enable access?") @RequestParam boolean enable) {
+            @Parameter(description = "Enable access?") @RequestParam boolean enable,
+            @RequestBody(required = false) java.util.Map<String, String> body) {
 
-        employeeService.updateUserAccess(empNo, enable);
+        String password = null;
+        if (body != null && body.containsKey("password")) {
+            password = body.get("password");
+        }
+
+        employeeService.updateUserAccess(empNo, enable, password);
         String message = enable ? "User access enabled" : "User access disabled";
         return ResponseEntity.ok(ApiResponse.success(message, null));
+    }
+
+    @PostMapping("/{empNo}/unlock-otp")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(
+        summary = "Unlock employee OTP lockout",
+        description = "Clear 12-hour OTP lockout and reset failed OTP attempts for an employee user account."
+    )
+    public ResponseEntity<ApiResponse<Void>> unlockEmployeeOtp(
+            @Parameter(description = "Employee number", example = "EMP001") @PathVariable String empNo) {
+        employeeService.unlockEmployeeOtp(empNo);
+        return ResponseEntity.ok(ApiResponse.success("Employee OTP lockout cleared successfully", null));
     }
 
     @DeleteMapping("/{empNo}")

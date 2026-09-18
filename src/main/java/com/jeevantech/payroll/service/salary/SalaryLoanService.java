@@ -27,6 +27,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+/**
+ * Service managing Employee Loans and Repayment Schedules.
+ *
+ * NOTE ON CLIENT REQUIREMENTS:
+ * Employee Loan repayments (EMIs) are managed independently and are NOT wired to the
+ * monthly salary engine calculation (SalaryCalculationService / PayrollRunService).
+ * Deductions are not automatically taken from payroll runs as per client requirements.
+ */
 @Service
 @RequiredArgsConstructor
 public class SalaryLoanService {

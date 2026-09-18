@@ -65,6 +65,20 @@ public class ShiftMasterResponse {
     @Schema(description = "True if the shift ends on the next day", example = "false")
     private Boolean isNextDay;
 
+    @Schema(description = "True if employees on this shift rotate away on the rotation weekday", example = "true")
+    private Boolean isRotational;
+
+    @Schema(description = "Weekday the rotation runs on", example = "MONDAY")
+    private String rotationWeekday;
+
+    @Schema(description = "Id of the shift this shift passes its employees on to", example = "5")
+    private Integer passesOnToShiftId;
+
+    @Schema(description = "Code of the shift this shift passes its employees on to", example = "FS")
+    private String passesOnToShiftCode;
+
+    @Schema(description = "Name of the shift this shift passes its employees on to", example = "Shift-3")
+    private String passesOnToShiftName;
 
     private String createdBy;
     private LocalDateTime createdDateTime;

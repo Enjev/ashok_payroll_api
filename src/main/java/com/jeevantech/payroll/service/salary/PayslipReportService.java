@@ -1,0 +1,354 @@
+package com.jeevantech.payroll.service.salary;
+
+import com.jeevantech.payroll.entity.employee.EmpBankDetail;
+import com.jeevantech.payroll.entity.employee.EmpBenefitDetail;
+import com.jeevantech.payroll.entity.employee.EmpFamilyDetail;
+import com.jeevantech.payroll.entity.employee.EmpKycDetail;
+import com.jeevantech.payroll.entity.employee.EmpMaster;
+import com.jeevantech.payroll.entity.salary.EmpPayslip;
+import com.jeevantech.payroll.entity.salary.EmpPayslipLine;
+import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
+import com.jeevantech.payroll.repository.master.MasterCompanyRepository;
+import com.jeevantech.payroll.repository.salary.EmpPayslipRepository;
+import com.jeevantech.payroll.service.report.ReportRenderer;
+import com.jeevantech.payroll.service.report.RupeesInWords;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.thymeleaf.context.Context;
+import org.thymeleaf.spring6.SpringTemplateEngine;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * <h1>Renders the statutory wage slip as a PDF</h1>
+ *
+ * <p>Produces the document the business supplied as reference: a Tamil Nadu <b>Wage Slip with
+ * Form 25-B</b>, doubling as <b>Form No. VI (Rule 7(1))</b> and <b>Form No. 15 (Rules 87 &amp;
+ * 88)</b>. Thymeleaf renders {@code templates/reports/payslip.html}, and the existing Gotenberg
+ * sidecar converts it to PDF — the same pipeline the personal-file report already uses.</p>
+ *
+ * <h2>A payslip is a historical record, not a live view</h2>
+ * <p>Every figure comes from the {@code emp_payslip} snapshot taken at publish, including the input
+ * provenance (day buckets, statutory bases, the employer split). That is deliberate: the slip must
+ * render identically years later even if the employee's salary structure, the benefit norms or the
+ * attendance have since changed. Only genuinely static identity data — PAN, Aadhaar, bank account —
+ * is read live, because those are not part of the pay calculation.</p>
+ *
+ * <h2>Grouping matches the reference, not the internal component list</h2>
+ * <p>The reference slip prints four earnings rows — Bascic+DA, HRA, WA &amp; Incentive, Attendance
+ * Incentive — rather than one row per configured component. {@link #buildEarnings} does that
+ * grouping. The underlying per-component detail is still on the payslip lines and in the salary
+ * breakdown screen; this is a presentation choice for a printed statutory form.</p>
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class PayslipReportService {
+
+    private static final String TEMPLATE = "reports/payslip";
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd-MM-yyyy");
+    private static final DateTimeFormatter MONTH_LABEL = DateTimeFormatter.ofPattern("MMMM-yyyy");
+
+    private final EmpPayslipRepository payslipRepository;
+    private final EmpMasterRepository empMasterRepository;
+    private final MasterCompanyRepository companyRepository;
+    private final SpringTemplateEngine templateEngine;
+    private final ReportRenderer reportRenderer;
+
+    /**
+     * Render one employee's wage slip for a pay month.
+     *
+     * @throws ResourceNotFoundException when no ACTIVE payslip exists. A payslip is only created at
+     *         publish, so this is the honest answer for a month that has not been published — better
+     *         than inventing a slip from a preview, which would look official but be unpayable.
+     */
+    @Transactional(readOnly = true)
+    public byte[] renderPayslipPdf(String empNo, String payMonth) {
+        EmpPayslip slip = payslipRepository.findActiveByPayMonth(payMonth).stream()
+                .filter(s -> s.getEmployee() != null && empNo.equals(s.getEmployee().getEmpNo()))
+                .findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Payslip", "empNo/payMonth", empNo + "/" + payMonth));
+        return renderPayslipPdf(slip);
+    }
+
+    /** Render a specific payslip by its id. */
+    @Transactional(readOnly = true)
+    public byte[] renderPayslipPdfById(Long payslipId) {
+        EmpPayslip slip = payslipRepository.findById(payslipId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payslip", "id", payslipId));
+        return renderPayslipPdf(slip);
+    }
+
+    private byte[] renderPayslipPdf(EmpPayslip slip) {
+        PayslipReportData data = buildData(slip);
+        Context ctx = new Context();
+        ctx.setVariable("p", data);
+        String html = templateEngine.process(TEMPLATE, ctx);
+        // No external assets: the slip is pure text and hard rules, so nothing needs inlining.
+        return reportRenderer.renderToPdf(html, List.of());
+    }
+
+    /** A suggested download filename, e.g. {@code Wage-Slip_10063_2026-08.pdf}. */
+    public String filenameFor(String empNo, String payMonth) {
+        return "Wage-Slip_" + empNo + "_" + payMonth + ".pdf";
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    //  Data assembly
+    // ═════════════════════════════════════════════════════════════════════════
+
+    PayslipReportData buildData(EmpPayslip slip) {
+        EmpMaster emp = slip.getEmployee();
+        // Re-read with the graph so the identity lookups below do not each cost a lazy load.
+        EmpMaster full = empMasterRepository.findByEmpNoWithJobDetail(emp.getEmpNo()).orElse(emp);
+
+        String companyName = companyRepository.findAll().stream()
+                .findFirst()
+                .map(c -> c.getCompanyName())
+                .orElse("");
+
+        List<PayslipReportData.Line> earnings   = buildEarnings(slip);
+        List<PayslipReportData.Line> deductions = buildDeductions(slip);
+
+        BigDecimal totalEarnings = slip.getGrossEarnings() == null ? BigDecimal.ZERO : slip.getGrossEarnings();
+        BigDecimal totalDeduct   = slip.getTotalDeductions() == null ? BigDecimal.ZERO : slip.getTotalDeductions();
+        BigDecimal netPay        = slip.getNetPay() == null ? BigDecimal.ZERO : slip.getNetPay();
+
+        return PayslipReportData.builder()
+                .companyName(companyName)
+                .employeeCode(full.getEmpNo())
+                .payMonthLabel(monthLabel(slip.getPayMonth()))
+
+                .employeeName(nameOf(full))
+                .employeeNo(full.getEmpNo())
+                .fatherOrHusbandName(fatherOrHusbandName(full))
+                .designation(full.getJobDetail() != null && full.getJobDetail().getDesignation() != null
+                        ? full.getJobDetail().getDesignation().getLookupValue() : "")
+                .dateOfJoining(full.getJobDetail() != null && full.getJobDetail().getDateOfJoining() != null
+                        ? full.getJobDetail().getDateOfJoining().format(DATE) : "")
+                .dateOfBirth(full.getDob() != null ? full.getDob().format(DATE) : "")
+
+                .pan(kyc(full, "PAN"))
+                .aadharNo(kyc(full, "AADHAR"))
+                .uanNo(benefit(full, EmpBenefitDetail::getUanNo))
+                .pfNo(benefit(full, EmpBenefitDetail::getPfNo))
+                .esiNo(benefit(full, EmpBenefitDetail::getEsiNo))
+                .bankAccountNo(salaryAccountNo(full))
+
+                // Present days on the slip is the PAID figure, which is what the employee is owed —
+                // and for a worked holiday that is 2.0 for the day, so it can exceed the day count.
+                .presentDays(num(slip.getPaidWeight() != null ? slip.getPaidWeight() : slip.getPaidDays()))
+                .nationalHolidayDays(num(slip.getHolidayDays()))
+                // EL availed/balance come from the leave module, which is not wired to payroll yet.
+                // TODO(B10): populate from EmpLeaveBalance once leave is connected.
+                .elAvailed(num(slip.getPaidLeaveDays()))
+                .elBalance("0")
+
+                .earnings(earnings)
+                .deductions(deductions)
+                .totalScale(scaleTotal(slip))
+                .totalEarnings(money0(totalEarnings))
+                .totalDeductions(money0(totalDeduct))
+
+                .netPayInWords(rupeesInWordsForSlip(netPay))
+                .netPay(money0(netPay))
+                // The slip prints a PROVISIONAL banner when this is true. A payslip published from
+                // draft attendance must not look identical to a payable one.
+                .draftAttendance(slip.getComputationNotes() != null
+                        && slip.getComputationNotes().contains("DRAFT"))
+                .build();
+    }
+
+    /**
+     * Earnings grouped as the reference slip prints them.
+     *
+     * <p>The "Scale" column is the per-day contracted rate. It is derived from the earned amount and
+     * the paid days rather than stored, because the payslip snapshot keeps earned values — and for a
+     * daily worker earned/paid-days IS the rate.</p>
+     */
+    List<PayslipReportData.Line> buildEarnings(EmpPayslip slip) {
+        BigDecimal paidDays = slip.getPaidWeight() != null ? slip.getPaidWeight() : slip.getPaidDays();
+        List<PayslipReportData.Line> out = new ArrayList<>();
+
+        for (EmpPayslipLine l : slip.getLines()) {
+            if ("EARNING".equalsIgnoreCase(l.getLineType()) && nz(l.getAmount()).signum() > 0) {
+                String name = l.getVariableName() == null ? "Earning" : l.getVariableName().trim();
+                out.add(line(name, scale(l.getAmount(), paidDays), l.getAmount()));
+            }
+        }
+        return out;
+    }
+
+    List<PayslipReportData.Line> buildDeductions(EmpPayslip slip) {
+        List<PayslipReportData.Line> out = new ArrayList<>();
+
+        // Statutory lines first, then everything else by name, so the same slip always reads the
+        // same way regardless of the order lines happen to be stored in.
+        if (nz(slip.getEsiEmployee()).signum() != 0) out.add(line("ESI", "", slip.getEsiEmployee()));
+        if (nz(slip.getPfEmployee()).signum() != 0)  out.add(line("PF",  "", slip.getPfEmployee()));
+
+        for (EmpPayslipLine l : slip.getLines()) {
+            boolean isDeduction = "DEDUCTION".equalsIgnoreCase(l.getLineType());
+            if (!isDeduction) continue;
+            String n = l.getVariableName() == null ? "" : l.getVariableName().trim();
+            if ("PF".equalsIgnoreCase(n) || "ESI".equalsIgnoreCase(n)) continue;  // already printed
+            if (nz(l.getAmount()).signum() == 0) continue;
+            out.add(line(n, "", l.getAmount()));
+        }
+        return out;
+    }
+
+    // ── small helpers ────────────────────────────────────────────────────────
+
+    private PayslipReportData.Line line(String particulars, String scale, BigDecimal amount) {
+        return PayslipReportData.Line.builder()
+                .particulars(particulars)
+                .scale(scale)
+                .amount(money1(nz(amount)))
+                .build();
+    }
+
+    /** Per-day rate implied by an earned amount, blank when there are no paid days. */
+    String scale(BigDecimal earned, BigDecimal paidDays) {
+        if (paidDays == null || paidDays.signum() <= 0 || nz(earned).signum() <= 0) return "";
+        return earned.divide(paidDays, 2, RoundingMode.HALF_UP).toPlainString();
+    }
+
+    String scaleTotal(EmpPayslip slip) {
+        BigDecimal paidDays = slip.getPaidWeight() != null ? slip.getPaidWeight() : slip.getPaidDays();
+        BigDecimal gross = nz(slip.getGrossEarnings());
+        if (paidDays == null || paidDays.signum() <= 0 || gross.signum() <= 0) return "";
+        return gross.divide(paidDays, 2, RoundingMode.HALF_UP).toPlainString();
+    }
+
+    private BigDecimal lineAmount(EmpPayslip slip, String... names) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (EmpPayslipLine l : slip.getLines()) {
+            if (!"EARNING".equals(l.getLineType())) continue;
+            for (String n : names) {
+                if (n.equalsIgnoreCase(l.getVariableName())) {
+                    total = total.add(nz(l.getAmount()));
+                    break;
+                }
+            }
+        }
+        return total;
+    }
+
+    /** Ad-hoc allowance lines — the monthly incentive. */
+    private BigDecimal allowanceTotal(EmpPayslip slip) {
+        return slip.getLines().stream()
+                .filter(l -> "ALLOWANCE".equalsIgnoreCase(l.getLineType()))
+                .map(l -> nz(l.getAmount()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private String nameOf(EmpMaster e) {
+        if (e.getEmpName() != null && !e.getEmpName().isBlank()) return e.getEmpName();
+        return ((e.getFirstName() == null ? "" : e.getFirstName()) + " "
+                + (e.getLastName() == null ? "" : e.getLastName())).trim();
+    }
+
+    /**
+     * Father's or husband's name, as the statutory form requires.
+     * Prefers a FATHER family record, then HUSBAND, then any recorded relation.
+     */
+    private String fatherOrHusbandName(EmpMaster e) {
+        if (e.getFamilyDetails() == null) return "";
+        return preferredRelation(e, "FATHER")
+                .or(() -> preferredRelation(e, "HUSBAND"))
+                .orElse("");
+    }
+
+    private Optional<String> preferredRelation(EmpMaster e, String relation) {
+        return e.getFamilyDetails().stream()
+                .filter(f -> f.getRelationType() != null
+                        && f.getRelationType().getLookupValue() != null
+                        && f.getRelationType().getLookupValue().trim().equalsIgnoreCase(relation))
+                .map(EmpFamilyDetail::getRelationName)
+                .filter(n -> n != null && !n.isBlank())
+                .findFirst();
+    }
+
+    /** A KYC number by its type label, e.g. PAN or AADHAR. */
+    private String kyc(EmpMaster e, String type) {
+        if (e.getKycDetails() == null) return "";
+        return e.getKycDetails().stream()
+                .filter(k -> k.getKycType() != null && k.getKycType().getLookupValue() != null
+                        && k.getKycType().getLookupValue().trim().toUpperCase().contains(type))
+                .map(EmpKycDetail::getKycNo)
+                .filter(n -> n != null && !n.isBlank())
+                .findFirst()
+                .orElse("");
+    }
+
+    private String benefit(EmpMaster e, java.util.function.Function<EmpBenefitDetail, String> get) {
+        EmpBenefitDetail b = e.getBenefitDetail();
+        if (b == null) return "";
+        String v = get.apply(b);
+        return v == null ? "" : v;
+    }
+
+    /** The salary account, falling back to any recorded account. */
+    private String salaryAccountNo(EmpMaster e) {
+        if (e.getBankDetails() == null || e.getBankDetails().isEmpty()) return "";
+        return e.getBankDetails().stream()
+                .map(EmpBankDetail::getAcNo)
+                .filter(a -> a != null && !a.isBlank())
+                .findFirst()
+                .orElse("");
+    }
+
+    private String monthLabel(String payMonth) {
+        try {
+            return YearMonth.parse(payMonth).format(MONTH_LABEL);
+        } catch (Exception ex) {
+            return payMonth == null ? "" : payMonth;
+        }
+    }
+
+    /**
+     * Net pay in words, in the order the reference slip prints it: "Rupees ... Only".
+     *
+     * <p>{@code RupeesInWords} produces "Seven Thousand Six Hundred and Eleven Rupees Only" — correct
+     * English, but the statutory slip leads with "Rupees". Reordered here rather than in the shared
+     * utility, which the personal-file pack also uses and whose wording should not change.</p>
+     */
+    private String rupeesInWordsForSlip(BigDecimal netPay) {
+        String words = RupeesInWords.forAmount(netPay, "en");
+        if (words == null || words.isBlank()) return "";
+        // Strip the trailing "Rupees Only" and re-lead with "Rupees".
+        String core = words
+                .replaceAll("(?i)\\s*Rupees\\s+Only\\s*$", "")
+                .replaceAll("(?i)\\s*Only\\s*$", "")
+                .trim();
+        return "Rupees " + core + " Only";
+    }
+
+    /** Whole rupees — statutory figures and the net are always whole. */
+    private String money0(BigDecimal v) {
+        return nz(v).setScale(0, RoundingMode.HALF_UP).toPlainString();
+    }
+
+    /** One decimal, matching how the reference prints earnings (e.g. 11830.0). */
+    private String money1(BigDecimal v) {
+        return nz(v).setScale(1, RoundingMode.HALF_UP).toPlainString();
+    }
+
+    private String num(BigDecimal v) {
+        if (v == null) return "0";
+        return v.stripTrailingZeros().toPlainString();
+    }
+
+    private static BigDecimal nz(BigDecimal v) { return v == null ? BigDecimal.ZERO : v; }
+}

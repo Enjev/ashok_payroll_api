@@ -4,12 +4,15 @@ import com.jeevantech.payroll.entity.employee.EmpContactDetail;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
 public interface EmpContactDetailRepository extends JpaRepository<EmpContactDetail, Integer> {
 
-    Optional<EmpContactDetail> findByEmployee_EmpNo(String empNo);
+    Optional<EmpContactDetail> findFirstByEmployee_EmpNoOrderByIsPrimaryDesc(String empNo);
+
+    List<EmpContactDetail> findByEmployee_EmpNoIn(List<String> empNos);
 
     Optional<EmpContactDetail> findByEmailId(String emailId);
     

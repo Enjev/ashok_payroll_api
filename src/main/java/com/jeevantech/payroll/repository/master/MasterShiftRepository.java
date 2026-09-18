@@ -43,6 +43,17 @@ public interface MasterShiftRepository extends JpaRepository<MasterShift, Intege
     @Query("SELECT COUNT(r) FROM EmpShiftRoster r WHERE r.shift.shiftId = :shiftId AND r.effectiveFrom <= CURRENT_DATE AND (r.effectiveTo IS NULL OR r.effectiveTo >= CURRENT_DATE)")
     long countActiveRostersByShift(@Param("shiftId") Integer shiftId);
 
+    /** Every active shift marked rotational, lowest id first so the loop always renders identically. */
+    @Query("SELECT s FROM MasterShift s WHERE s.isRotational = true AND s.isActive = true ORDER BY s.shiftId")
+    List<MasterShift> findActiveRotationalShifts();
+
+    /** Active shifts pointing at this one as their pass-on target. Blocks deactivation. */
+    @Query("SELECT s FROM MasterShift s WHERE s.passesOnToShiftId = :shiftId AND s.isActive = true")
+    List<MasterShift> findActiveShiftsPassingOnTo(@Param("shiftId") Integer shiftId);
+
+    /** How many active shifts exist — rotation needs at least two. */
+    long countByIsActiveTrue();
+
     /**
      * Count attendance records for this shift.
      * Used for deactivation validation.

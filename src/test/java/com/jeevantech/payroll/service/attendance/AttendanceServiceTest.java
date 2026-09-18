@@ -41,7 +41,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class AttendanceServiceTest {
 
     @Mock private EmpMasterRepository empMasterRepository;
@@ -54,6 +58,9 @@ class AttendanceServiceTest {
     @Mock private EmpPermissionRepository permissionRepository;
     @Mock private EmpLeaveRequestRepository leaveRequestRepository;
     @Mock private EmpJobDetailRepository jobDetailRepository;
+    @Mock private com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository attendanceDeviceRepository;
+    @Mock private PunchDirectionResolver punchDirectionResolver;
+    @Mock private AttendanceDayResolver attendanceDayResolver;
 
     @InjectMocks
     private AttendanceService attendanceService;
@@ -65,6 +72,9 @@ class AttendanceServiceTest {
 
     @BeforeEach
     void setup() {
+        AttendanceTestWiring.useRealResolvers(punchDirectionResolver, attendanceDayResolver,
+                attendanceDeviceRepository, shiftRosterRepository, dailySummaryRepository);
+
         employee = EmpMaster.builder()
                 .empNo("EMP123")
                 .status("ACTIVE") // Fix: required by recordPunch validation

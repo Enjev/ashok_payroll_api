@@ -42,12 +42,136 @@ jobs:
           fi
 
   # ---------------------------------------------------------------
+  # Tests + migration safety. Nothing ships unless this passes.
+  #
+  # The Dockerfile builds with -DskipTests, so before this job existed CI proved
+  # only that the code compiled. A red test suite and an edited-in-place migration
+  # both reached staging and took it down in a 57-restart crash loop.
+  # ---------------------------------------------------------------
+  verify:
+    name: Test & Migration Safety
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: payroll_test
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: maven
+
+      # Deliberately runs with no SPRING_DATASOURCE_* set: the database-backed
+      # harnesses are gated on SPRING_DATASOURCE_PASSWORD and stay skipped here.
+      - name: Unit tests
+        run: ./mvnw -B clean verify
+
+      # Migrations are immutable once deployed. Editing an applied migration is a silent
+      # no-op against every existing database — Flyway will not re-run it — and the schema
+      # then drifts from the entities until Hibernate refuses to boot.
+      #
+      # The baseline is the commit this branch last deployed, NOT deploy/production: a
+      # migration can be live on staging for days before it reaches production, and
+      # comparing against production would classify it as "new" and wave an edit through.
+      - name: Reject edits to already-deployed migrations
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          BASE="${{ github.event.before }}"
+
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            echo "First push on this branch — nothing deployed yet, skipping."
+            exit 0
+          fi
+          if ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            echo "::error::Previous head $BASE unavailable; checkout needs fetch-depth: 0."
+            exit 1
+          fi
+
+          CHANGED=$(git diff --diff-filter=MDR --name-only "$BASE" HEAD \
+                    -- src/main/resources/db/migration/)
+
+          if [ -n "$CHANGED" ]; then
+            echo "::error::Migrations already deployed from this branch were modified, deleted or renamed:"
+            echo "$CHANGED"
+            echo ""
+            echo "Flyway never re-runs an applied migration, so this will not reach any"
+            echo "database that already ran it. Add a new versioned migration instead."
+            exit 1
+          fi
+          echo "No already-deployed migration was altered."
+
+      - name: Migration hygiene
+        run: |
+          MIG=src/main/resources/db/migration
+          FAIL=0
+
+          # Two files claiming one version: Flyway applies one and ignores the other,
+          # and which one is undefined.
+          DUPES=$(ls "$MIG"/*.sql | sed -E 's#.*/(V[0-9]+(_[0-9]+)+)__.*#\1#' | sort | uniq -d)
+          if [ -n "$DUPES" ]; then
+            echo "::error::Duplicate migration versions:"; echo "$DUPES"; FAIL=1
+          fi
+
+          # Flyway silently ignores anything it cannot parse as Vx_y__description.sql,
+          # so a typo means the migration never runs and nobody is told.
+          BAD=$(ls "$MIG" | grep -vE '^V[0-9]+(_[0-9]+)+__[a-z0-9_]+\.sql$' || true)
+          if [ -n "$BAD" ]; then
+            echo "::error::Migration files Flyway will not recognise:"; echo "$BAD"; FAIL=1
+          fi
+
+          # A BOM changes the checksum and breaks validation of an applied migration.
+          BOM=$(grep -rlP '\xEF\xBB\xBF' "$MIG" 2>/dev/null || true)
+          if [ -n "$BOM" ]; then
+            echo "::error::Migration files with a UTF-8 BOM:"; echo "$BOM"; FAIL=1
+          fi
+
+          [ "$FAIL" -eq 0 ] && echo "Migration hygiene checks passed."
+          exit $FAIL
+
+      # Resolves and parses every migration, catching an unparseable version or an
+      # unreadable location before the image is built.
+      #
+      # NOTE: a full replay against an empty database is deliberately NOT attempted.
+      # This schema predates Flyway (see baseline-version 2.067 in application.yml) and
+      # V1_001..V2_067 were never runnable — V1_002 alone references tables no earlier
+      # script creates. Executing migrations in CI needs a committed schema baseline
+      # snapshot to restore first; tracked as follow-up work.
+      - name: Resolve migrations
+        run: |
+          ./mvnw -B flyway:info \
+            -Dflyway.url=jdbc:postgresql://localhost:5432/payroll_test \
+            -Dflyway.user=postgres \
+            -Dflyway.password=test \
+            -Dflyway.locations=filesystem:src/main/resources/db/migration \
+            -Dflyway.baselineOnMigrate=true \
+            -Dflyway.baselineVersion=2.067
+
+  # ---------------------------------------------------------------
   # Build Docker image and push to Docker Hub
   # ---------------------------------------------------------------
   build-and-push:
     name: Build & Push Image
     runs-on: ubuntu-latest
-    needs: setup
+    needs: [setup, verify]
     timeout-minutes: 30
     environment: ${{ needs.setup.outputs.environment }}
 
@@ -155,6 +279,17 @@ jobs:
               "SPRING_MAIL_PASSWORD":            "${{ secrets.SPRING_MAIL_PASSWORD }}",
               "CORS_ALLOWED_ORIGINS":           "${{ secrets.CORS_ALLOWED_ORIGINS }}",
               "SYSTEM_INTERNAL_API_KEY":        "${{ secrets.SYSTEM_INTERNAL_API_KEY }}",
+              "SYNC_AGENT_API_KEY":             "${{ secrets.SYNC_AGENT_API_KEY }}",
+              # Report rendering sidecar. Must be listed here or it never reaches the
+              # container: this dict is the whole contract with Coolify, so an env var
+              # that only exists as a GitHub secret is silently ignored. Without it the
+              # app falls back to localhost:3000 and every PDF fails.
+              "GOTENBERG_URL":                  "${{ secrets.GOTENBERG_URL }}",
+              # Login OTP step. Per-environment on purpose: off in staging while OTP
+              # email delivery is unresolved, on in production. A repo/environment
+              # *variable* rather than a secret — it is not sensitive, and being able
+              # to read it back matters more here than hiding it.
+              "APP_SECURITY_TWO_FACTOR_ENABLED": "${{ vars.APP_SECURITY_TWO_FACTOR_ENABLED }}",
           }
           payload = {"data": [{"key": k, "value": v, "is_preview": False} for k, v in envs.items()]}
           print(json.dumps(payload))
@@ -226,6 +361,27 @@ jobs:
           done
 
           echo "❌ Coolify webhook failed after $MAX_RETRIES attempts"
+          exit 1
+
+      # Coolify reporting "finished" only means the image was pulled and the container
+      # started. It says nothing about whether the application came up. A boot failure
+      # previously showed as a green pipeline and a container restarting 57 times.
+      - name: Wait for application health
+        if: success() && vars.APP_URL != ''
+        run: |
+          HEALTH="${{ vars.APP_URL }}/actuator/health"
+          echo "Polling $HEALTH"
+          for i in $(seq 1 40); do
+            CODE=$(curl -s -o /dev/null -m 10 -w "%{http_code}" "$HEALTH" || echo "000")
+            if [ "$CODE" = "200" ]; then
+              echo "Application is healthy after $((i * 15))s."
+              exit 0
+            fi
+            echo "  attempt $i: HTTP $CODE"
+            sleep 15
+          done
+          echo "::error::Application did not report healthy within 10 minutes."
+          echo "The deployment published an image that cannot boot. Check the container logs."
           exit 1
 
       - name: Deployment summary

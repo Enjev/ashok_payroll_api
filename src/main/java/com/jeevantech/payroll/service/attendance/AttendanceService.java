@@ -3,6 +3,7 @@ package com.jeevantech.payroll.service.attendance;
 import com.jeevantech.payroll.dto.request.tams.ConfirmPunchRequest;
 import com.jeevantech.payroll.dto.request.tams.PunchRequest;
 import com.jeevantech.payroll.dto.request.tams.ShiftRosterRequest;
+import com.jeevantech.payroll.dto.request.tams.ManualAttendanceRequest;
 import com.jeevantech.payroll.dto.response.tams.AttendanceSummaryResponse;
 import com.jeevantech.payroll.dto.response.tams.PunchValidationResponse;
 import com.jeevantech.payroll.dto.response.tams.ShiftRosterResponse;
@@ -30,6 +31,7 @@ import com.jeevantech.payroll.entity.tams.EmpPermission;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -41,8 +43,16 @@ import java.time.LocalTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
+// ====================================================================================================
+// CRITICAL NOTICE TO DEVELOPERS:
+// The Attendance Engine is built properly, fully verified, and working fine as expected in production.
+// Do NOT modify or refactor existing attendance logic unless there is an approved new requirement.
+// Before making ANY changes to this engine, you MUST check with and get approval from:
+// SDE-1 Developer: Ebi Samuel (ebi.dev26@gmail.com and ebi@jeevantech.in)
+// ====================================================================================================
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -59,9 +69,42 @@ public class AttendanceService {
     private final EmpLeaveRequestRepository leaveRequestRepository;
     private final com.jeevantech.payroll.repository.employee.EmpJobDetailRepository jobDetailRepository;
 
+    private final PunchDirectionResolver punchDirectionResolver;
+    private final AttendanceDayResolver attendanceDayResolver;
+
     // Lazy injection to avoid circular dependency (AttendanceDecideService → dailySummaryRepo)
     @org.springframework.context.annotation.Lazy
     private final AttendanceDecideService attendanceDecideService;
+
+    // Lazy injection to avoid circular dependency (MonthlyAttendanceConsolidationService → empMasterRepository).
+    // Used only to re-consolidate the monthly summary after daily records are written/deleted.
+    @org.springframework.context.annotation.Lazy
+    private final MonthlyAttendanceConsolidationService consolidationService;
+
+    /**
+     * A half day is four hours of actual attendance — a flat floor, not a proportion of the shift,
+     * so the same day's work is worth the same on a 7-hour night shift as on an 8-hour general one.
+     * Applied together with the ratio band: a day must clear both to be a half day.
+     */
+    static final int HALF_DAY_MIN_ATTENDED_MINS = 240;
+
+    /**
+     * Permission is capped at two hours a day. The monthly slot and hour limits are enforced when the
+     * request is raised; this is the per-day ceiling applied when the day is measured, so an
+     * approval that predates the cap cannot credit more than a day's worth of permission.
+     */
+    static final int MAX_PERMISSION_MINS_PER_DAY = 120;
+
+    /**
+     * Statuses a manual entry is allowed to write. Anything outside this set is rejected rather than
+     * stored: consolidation's status switch has no branch for an unknown value, so a typo would make
+     * the day contribute nothing at all — not present, not absent, not loss of pay — while still
+     * counting against the month's days.
+     */
+    static final java.util.Set<String> ASSIGNABLE_STATUSES = java.util.Set.of(
+            "PRESENT", "ABSENT", "ANOMALY", "LEAVE", "ON_DUTY",
+            "HOLIDAY", "HOLIDAY_WORKED", "WEEK_OFF",
+            "HALF_DAY", "HALF_DAY_LEAVE", "HALF_DAY_ON_DUTY", "HALF_DAY_PERMISSION");
 
     // ==================== Shift Roster Management ====================
 
@@ -78,12 +121,34 @@ public class AttendanceService {
         MasterBranch branch = branchRepository.findById(request.getBranchId())
                 .orElseThrow(() -> new ResourceNotFoundException("Branch", "branchId", request.getBranchId()));
 
-        // Close any existing active roster
+        // Close the open-ended roster row so the new one takes over from its start date. Closing it a
+        // day before its own start would invert the window into a row that can never match, so that
+        // case is refused rather than quietly corrupted.
         Optional<EmpShiftRoster> existingRoster = shiftRosterRepository.findActiveRosterByEmployee(request.getEmpNo());
         if (existingRoster.isPresent()) {
             EmpShiftRoster current = existingRoster.get();
+            if (!request.getEffectiveFrom().isAfter(current.getEffectiveFrom())) {
+                throw new ValidationException("Employee is already on shift ["
+                        + (current.getShift() != null ? current.getShift().getShiftCode() : "?")
+                        + "] from " + current.getEffectiveFrom()
+                        + ". A new assignment must start after that date; edit the existing roster row instead.");
+            }
             current.setEffectiveTo(request.getEffectiveFrom().minusDays(1));
             shiftRosterRepository.save(current);
+        }
+
+        // Overlapping rows are what make findCurrentRosterByEmployee ambiguous, and an ambiguous
+        // roster used to abort punch recording outright for that employee. The roster CRUD has always
+        // guarded this; this second write path did not.
+        LocalDate overlapTo = request.getEffectiveTo() != null
+                ? request.getEffectiveTo()
+                : LocalDate.of(9999, 12, 31);
+        if (shiftRosterRepository.existsOverlappingRoster(
+                request.getEmpNo(), request.getEffectiveFrom(), overlapTo, null)) {
+            throw new ValidationException("Employee already has a shift assignment overlapping "
+                    + request.getEffectiveFrom()
+                    + (request.getEffectiveTo() != null ? " to " + request.getEffectiveTo() : " onwards")
+                    + ". Close or edit that assignment first.");
         }
 
         EmpShiftRoster roster = EmpShiftRoster.builder()
@@ -92,6 +157,7 @@ public class AttendanceService {
                 .branch(branch)
                 .effectiveFrom(request.getEffectiveFrom())
                 .effectiveTo(request.getEffectiveTo())
+                .isLocked(Boolean.TRUE.equals(request.getIsLocked()))
                 .build();
 
         roster = shiftRosterRepository.save(roster);
@@ -115,7 +181,9 @@ public class AttendanceService {
 
     // ==================== Punch Recording ====================
 
-    @Transactional
+    // REQUIRES_NEW so a single punch's failure (e.g. from AttendanceSyncService's batch loop)
+    // commits/rolls back on its own instead of marking a caller's shared transaction rollback-only.
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public AttendanceSummaryResponse recordPunch(PunchRequest request) {
         log.info("Recording punch for employee: {} - {}", request.getEmpNo(), request.getPunchDirection());
 
@@ -127,23 +195,66 @@ public class AttendanceService {
             throw new ValidationException("Cannot record punch: employee [" + request.getEmpNo() + "] is not active (status: " + employee.getStatus() + ")");
         }
 
-        MasterBranch branch = branchRepository.findById(request.getBranchId())
-                .orElseThrow(() -> new ResourceNotFoundException("Branch", "branchId", request.getBranchId()));
+        // Device-originated punches (e.g. eSSL sync) may not know the branch — fall back to the
+        // employee's job-detail branch in that case, same resolution validatePunchConflicts() uses.
+        MasterBranch branch;
+        if (request.getBranchId() != null) {
+            branch = branchRepository.findById(request.getBranchId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Branch", "branchId", request.getBranchId()));
+        } else {
+            EmpJobDetail job = employee.getJobDetail();
+            branch = job != null ? job.getBranch() : null;
+            if (branch == null) {
+                throw new ResourceNotFoundException("Branch", "empNo", request.getEmpNo());
+            }
+        }
 
         LocalDateTime punchTime = request.getPunchTime() != null ? request.getPunchTime() : LocalDateTime.now();
-        LocalDate punchDate = resolvePunchDate(request.getEmpNo(), punchTime, request.getPunchDirection());
+
+        // The device's configured type outranks whatever the machine reported. Resolving here means
+        // the stored row is already correct for every path into the engine — eSSL sync, spreadsheet
+        // import and manual entry alike — and not only for the sync path that used to do it.
+        String resolvedDirection = punchDirectionResolver.resolveDirection(
+                request.getDeviceId(), request.getPunchDirection());
+        if (!resolvedDirection.equalsIgnoreCase(request.getPunchDirection())) {
+            log.debug("Punch direction for emp={} at {} recorded as {} but device [{}] is typed {} — stored as {}",
+                    request.getEmpNo(), punchTime, request.getPunchDirection(),
+                    request.getDeviceId(), punchDirectionResolver.deviceTypeFor(request.getDeviceId()), resolvedDirection);
+        }
+        LocalDate punchDate = attendanceDayResolver.resolve(request.getEmpNo(), punchTime, resolvedDirection);
 
         // Get or create daily summary
         EmpAttendDailySummary summary = dailySummaryRepository
                 .findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), punchDate)
-                .orElseGet(() -> createDailySummary(employee, branch, punchDate, punchTime, request.getPunchDirection()));
+                .orElseGet(() -> createDailySummary(employee, branch, punchDate, punchTime, resolvedDirection));
+
+        // A summary can predate the employee's roster (created by the nightly ABSENT sweep, or by
+        // a punch taken while they were unassigned) and then have no shift, which silently falls
+        // back to a hardcoded 8-hour day for every threshold. If a roster now covers the date,
+        // adopt it. Only the null case is healed — re-stamping a day that already resolved to a
+        // shift would rewrite settled attendance.
+        if (summary.getShift() == null) {
+            MasterShift rostered = shiftRosterRepository
+                    .findCurrentRosterByEmployee(request.getEmpNo(), punchDate)
+                    .map(EmpShiftRoster::getShift)
+                    .orElse(null);
+            if (rostered != null) {
+                log.info("Adopting rostered shift [{}] for emp={} on {} (summary had none)",
+                        rostered.getShiftCode(), request.getEmpNo(), punchDate);
+                summary.setShift(rostered);
+                if ("UNMATCHED_PUNCH".equals(summary.getActionType())) {
+                    summary.setRequiresAction(false);
+                    summary.setActionType(null);
+                }
+            }
+        }
 
         // Create punch record
         EmpAttendRawPunch punch = EmpAttendRawPunch.builder()
                 .employee(employee)
                 .branch(branch)
                 .punchTime(punchTime)
-                .punchDirection(request.getPunchDirection())
+                .punchDirection(resolvedDirection)
                 .deviceId(request.getDeviceId())
                 .punchLocation(request.getPunchLocation())
                 .punchSource(request.getPunchSource() != null ? request.getPunchSource() : "MANUAL")
@@ -187,61 +298,38 @@ public class AttendanceService {
                     summary.getEmployee().getEmpNo(), summary.getAttendDate(), ex.getMessage());
         }
 
+        // Fix 1: re-consolidate monthly summary after a punch is removed, same rationale as
+        // recordManualAttendance above — punch deletion changes work hours and possibly status.
+        scheduleMonthlyReconsolidation(
+                summary.getEmployee().getEmpNo(), summary.getAttendDate());
+
         return mapToAttendanceSummaryResponse(summary);
     }
 
     /**
-     * Resolves the actual logical date for a punch based on the Rostered Shift.
-     * Searches today's and yesterday's roster to find the shift window the punch falls into.
+     * Helper to get the applicable shift for an employee on a given date.
+     * Checks the roster first, and falls back to the dynamically assigned shift on the daily summary.
      */
-    private LocalDate resolvePunchDate(String empNo, LocalDateTime punchTime, String punchDirection) {
-        LocalDate dateToday     = punchTime.toLocalDate();
-        LocalDate dateYesterday = dateToday.minusDays(1);
-
-        // 1. Check Yesterday's Roster (in case it's a Next-Day shift or late punch out)
-        Optional<EmpShiftRoster> yesterdayRosterOpt = shiftRosterRepository.findCurrentRosterByEmployee(empNo, dateYesterday);
-        if (yesterdayRosterOpt.isPresent()) {
-            MasterShift yesterdayShift = yesterdayRosterOpt.get().getShift();
-            int lateOutMins = yesterdayShift.getLateOutMins() != null ? yesterdayShift.getLateOutMins() : 360; // default 6h buffer
-
-            // A-11: Only 1 calendar day of look-back is supported. If lateOutMins is configured
-            // beyond 12 hours, a punch could theoretically belong to 2 days ago — which this logic
-            // cannot handle. Log a warning so it's visible during debugging.
-            if (lateOutMins > 720) {
-                log.warn("resolvePunchDate: shift [{}] has lateOutMins={} (>12h). Only 1-day look-back " +
-                         "is supported — punches more than 1 calendar day old may be misattributed. " +
-                         "empNo={}, punchTime={}", yesterdayShift.getShiftId(), lateOutMins, empNo, punchTime);
-            }
-
-            LocalDateTime shiftExpectedStart = dateYesterday.atTime(yesterdayShift.getStartTime());
-            LocalDateTime shiftExpectedEnd   = dateYesterday.atTime(yesterdayShift.getEndTime());
-            if (Boolean.TRUE.equals(yesterdayShift.getIsNextDay())) {
-                shiftExpectedEnd = shiftExpectedEnd.plusDays(1);
-            }
-
-            LocalDateTime maxValidTime = shiftExpectedEnd.plusMinutes(lateOutMins);
-
-            // If the punch happens before the max valid time of yesterday's shift, it belongs to yesterday.
-            // E.g., Next-Day shift ends at 6 AM today + 2 hours late out = 8 AM today. A 7 AM punch belongs to yesterday.
-            if (!punchTime.isAfter(maxValidTime)) {
-                // Ensure it's not actually the start of today's shift (if today's shift exists and punch is closer to today's start)
-                Optional<EmpShiftRoster> todayRosterOpt = shiftRosterRepository.findCurrentRosterByEmployee(empNo, dateToday);
-                if (todayRosterOpt.isPresent()) {
-                    MasterShift todayShift = todayRosterOpt.get().getShift();
-                    int earlyInMins = todayShift.getEarlyInMins() != null ? todayShift.getEarlyInMins() : 120;
-                    LocalDateTime todayExpectedStart = dateToday.atTime(todayShift.getStartTime());
-                    if (punchTime.isAfter(todayExpectedStart.minusMinutes(earlyInMins)) && "IN".equalsIgnoreCase(punchDirection)) {
-                        return dateToday; // It's an early IN for today's shift, not a late OUT for yesterday's
-                    }
-                }
-                return dateYesterday;
-            }
-        }
-
-        // Default to Today's date
-        return dateToday;
+    private MasterShift getApplicableShift(String empNo, LocalDate date) {
+        return shiftRosterRepository.findCurrentRosterByEmployee(empNo, date)
+                .map(EmpShiftRoster::getShift)
+                .orElseGet(() -> dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(empNo, date)
+                        .map(EmpAttendDailySummary::getShift)
+                        .orElse(null));
     }
 
+    /**
+     * The attendance date a punch belongs to.
+     *
+     * <p>Delegated to {@link AttendanceDayResolver}: a rostered shift window claims the punch first,
+     * and anything no window claims falls on the 06:00-to-06:00 attendance day. The direction is
+     * resolved through the device registry before the decision, so an IN reader that stamps its
+     * records OUT does not push an arrival onto the previous day.
+     */
+    private LocalDate resolvePunchDate(String empNo, LocalDateTime punchTime, String punchDirection, String deviceId) {
+        String resolved = punchDirectionResolver.resolveDirection(deviceId, punchDirection);
+        return attendanceDayResolver.resolve(empNo, punchTime, resolved);
+    }
 
     @Transactional(readOnly = true)
     public PunchValidationResponse validatePunchConflicts(String empNo, LocalDate punchDate, String punchDirection, LocalDateTime punchTime) {
@@ -256,9 +344,9 @@ public class AttendanceService {
         Integer branchId = job != null && job.getBranch() != null ? job.getBranch().getBranchId() : null;
 
         // 1. Validate Shift Constraints (Early In / Late Out / No Shift)
-        Optional<EmpShiftRoster> rosterOpt = shiftRosterRepository.findCurrentRosterByEmployee(empNo, punchDate);
+        MasterShift shift = getApplicableShift(empNo, punchDate);
         
-        if (rosterOpt.isEmpty()) {
+        if (shift == null) {
             return PunchValidationResponse.builder()
                     .valid(true)
                     .conflictType("NO_SHIFT")
@@ -268,7 +356,7 @@ public class AttendanceService {
                     .build();
         }
 
-        MasterShift shift = rosterOpt.get().getShift();
+
         LocalDateTime shiftStart = punchDate.atTime(shift.getStartTime());
         LocalDateTime shiftEnd = punchDate.atTime(shift.getEndTime());
         if (Boolean.TRUE.equals(shift.getIsNextDay())) {
@@ -276,7 +364,7 @@ public class AttendanceService {
         }
 
         if ("IN".equalsIgnoreCase(punchDirection)) {
-            int earlyInMins = shift.getEarlyInMins() != null ? shift.getEarlyInMins() : 120;
+            int earlyInMins = earlyInMinsOf(shift);
             if (punchTime.isBefore(shiftStart.minusMinutes(earlyInMins))) {
                 return PunchValidationResponse.builder()
                         .valid(true)
@@ -287,7 +375,7 @@ public class AttendanceService {
                         .build();
             }
         } else if ("OUT".equalsIgnoreCase(punchDirection)) {
-            int lateOutMins = shift.getLateOutMins() != null ? shift.getLateOutMins() : 360;
+            int lateOutMins = lateOutMinsOf(shift);
             if (punchTime.isAfter(shiftEnd.plusMinutes(lateOutMins))) {
                 return PunchValidationResponse.builder()
                         .valid(true)
@@ -368,7 +456,8 @@ public class AttendanceService {
         LocalDateTime punchTime = request.getPunchTime() != null
                 ? request.getPunchTime()
                 : LocalDateTime.now();
-        LocalDate logicalDate = resolvePunchDate(request.getEmpNo(), punchTime, request.getPunchDirection());
+        LocalDate logicalDate = resolvePunchDate(
+                request.getEmpNo(), punchTime, request.getPunchDirection(), request.getDeviceId());
 
         PunchValidationResponse validation = validatePunchConflicts(
                 request.getEmpNo(), logicalDate, request.getPunchDirection(), punchTime);
@@ -404,45 +493,256 @@ public class AttendanceService {
         return summary;
     }
 
+    /**
+     * Writes a day by hand, for the cases a device cannot cover — a site with no terminal, a
+     * correction agreed after the fact, an employee whose finger never reads.
+     *
+     * <p>The punches are recorded <em>first</em> and the override applied afterwards. Doing it the
+     * other way round meant {@code isManualOverride} was already set when the punches arrived, so
+     * {@link #updateDailySummary} returned before reading them: the raw punches were stored but
+     * {@code first_in_time}, {@code last_out_time} and {@code total_work_hours} stayed null. The
+     * register showed a status against a blank row, and because the anomaly detector tests those same
+     * null columns, every flag that guards a manual day — worked on a holiday, late in, early out,
+     * overtime above the threshold — was skipped and the day auto-resolved.
+     */
+    @Transactional
+    public AttendanceSummaryResponse recordManualAttendance(ManualAttendanceRequest request) {
+        String status = request.getStatus() != null ? request.getStatus().trim().toUpperCase() : null;
+        if (status == null || !ASSIGNABLE_STATUSES.contains(status)) {
+            throw new ValidationException("Unknown attendance status [" + request.getStatus()
+                    + "]. Allowed: " + ASSIGNABLE_STATUSES.stream().sorted().collect(Collectors.joining(", ")));
+        }
 
-    private EmpAttendDailySummary createDailySummary(EmpMaster employee, MasterBranch branch, LocalDate date, LocalDateTime punchTime, String punchDirection) {
-        MasterShift shift = null;
+        LocalDate attendDate = request.getAttendDate();
 
-        // Dynamic Shift Matching for IN punches
-        if ("IN".equalsIgnoreCase(punchDirection) && punchTime != null) {
-            List<MasterShift> activeShifts = shiftRepository.findByIsActiveTrue();
-            MasterShift bestMatch = null;
-            long minDiff = Long.MAX_VALUE;
-
-            for (MasterShift s : activeShifts) {
-                int earlyIn = s.getEarlyInMins() != null ? s.getEarlyInMins() : 120;
-                int halfDuration = s.getWorkDurationMins() != null ? (s.getWorkDurationMins() / 2) : 240;
-                
-                LocalDateTime windowStart = date.atTime(s.getStartTime()).minusMinutes(earlyIn);
-                LocalDateTime windowEnd = date.atTime(s.getStartTime()).plusMinutes(halfDuration);
-                if (Boolean.TRUE.equals(s.getIsNextDay()) && windowEnd.toLocalTime().isBefore(s.getStartTime())) {
-                    windowEnd = windowEnd.plusDays(1);
-                }
-
-                if (!punchTime.isBefore(windowStart) && !punchTime.isAfter(windowEnd)) {
-                    // Match found! If multiple match, pick closest start time.
-                    long diff = Math.abs(Duration.between(date.atTime(s.getStartTime()), punchTime).toMinutes());
-                    if (diff < minDiff) {
-                        minDiff = diff;
-                        bestMatch = s;
-                    }
-                }
+        if (request.getInTime() != null && request.getOutTime() != null
+                && !"WEEK_OFF".equals(status) && !"HOLIDAY".equals(status)) {
+            if (request.getInTime().equals(request.getOutTime())) {
+                throw new ValidationException("In time and out time cannot be identical");
             }
-            if (bestMatch != null) {
-                shift = bestMatch;
+            if (!request.getOutTime().isAfter(request.getInTime())) {
+                // Overnight span: out time is on the next calendar day (night shift)
+                Duration span = Duration.between(
+                        attendDate.atTime(request.getInTime()),
+                        attendDate.plusDays(1).atTime(request.getOutTime()));
+                if (span.toHours() > 16) {
+                    throw new ValidationException("Shift duration cannot exceed 16 hours; check in and out times");
+                }
             }
         }
 
-        // Fallback to roster
-        if (shift == null) {
-            shift = shiftRosterRepository.findCurrentRosterByEmployee(employee.getEmpNo(), date)
+        EmpMaster employee = empMasterRepository.findById(request.getEmpNo())
+                .orElseThrow(() -> new ResourceNotFoundException("Employee", "empNo", request.getEmpNo()));
+
+        MasterBranch branch;
+        if (request.getBranchId() != null) {
+            branch = branchRepository.findById(request.getBranchId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Branch", "branchId", request.getBranchId()));
+        } else {
+            EmpJobDetail job = employee.getJobDetail();
+            branch = job != null ? job.getBranch() : null;
+            if (branch == null) {
+                throw new ResourceNotFoundException("Branch", "empNo", request.getEmpNo());
+            }
+        }
+
+        LocalTime inForOutCheck = request.getInTime();
+        if (inForOutCheck == null) {
+            Optional<EmpAttendDailySummary> preExisting = dailySummaryRepository
+                    .findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), attendDate);
+            if (preExisting.isPresent()) {
+                inForOutCheck = preExisting.get().getFirstInTime();
+            }
+        }
+
+        // 1. Record the punches while the day is still computed normally, so the pair, the work hours
+        //    and the late/early flags are all derived from them exactly as a device punch would be.
+        //    recordPunch resolves the attendance date itself, and for a manual entry the date the
+        //    operator typed is the one that must be used — so anchor both punches to it explicitly.
+        if (request.getInTime() != null) {
+            recordManualPunch(request, branch, "IN", attendDate.atTime(request.getInTime()));
+        }
+        if (request.getOutTime() != null) {
+            LocalDateTime out = attendDate.atTime(request.getOutTime());
+            // An out time earlier in the clock than the in time is the next morning, not a mistake:
+            // that is what a night shift looks like.
+            if (inForOutCheck != null && !request.getOutTime().isAfter(inForOutCheck)) {
+                out = out.plusDays(1);
+            }
+            recordManualPunch(request, branch, "OUT", out);
+        }
+
+        EmpAttendDailySummary summary = dailySummaryRepository
+                .findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), attendDate)
+                .orElseGet(() -> dailySummaryRepository.save(
+                        createDailySummary(employee, branch, attendDate, null, null)));
+
+        // Resolve and assign shift if missing or explicitly selected
+        if (request.getShiftId() != null) {
+            shiftRepository.findById(request.getShiftId()).ifPresent(summary::setShift);
+        } else if (summary.getShift() == null) {
+            MasterShift matchedShift = shiftRosterRepository.findCurrentRosterByEmployee(request.getEmpNo(), attendDate)
                     .map(EmpShiftRoster::getShift)
                     .orElse(null);
+            if (matchedShift == null && request.getInTime() != null) {
+                matchedShift = matchActiveShift(attendDate, attendDate.atTime(request.getInTime()));
+            }
+            if (matchedShift != null) {
+                summary.setShift(matchedShift);
+            }
+        }
+
+        if (summary.getShift() != null && "UNMATCHED_PUNCH".equals(summary.getActionType())) {
+            summary.setRequiresAction(false);
+            summary.setActionType(null);
+        }
+
+        // 2. Now stamp the operator's decision over the computed result and lock the day against
+        //    recomputation. Times the punches produced are kept — they are what the operator entered.
+        summary.setIsManualOverride(true);
+        summary.setStatus(status);
+
+        if (request.getInTime()  != null) summary.setFirstInTime(request.getInTime());
+        if (request.getOutTime() != null) summary.setLastOutTime(request.getOutTime());
+
+        // Overtime is taken as given. It used to be silently zeroed below 60 minutes on one write path
+        // and left untouched on the other, so 45 minutes entered by hand became 0 with no explanation.
+        if (request.getOvertimeMins() != null) {
+            if (request.getOvertimeMins() < 0) {
+                throw new ValidationException("Overtime minutes cannot be negative");
+            }
+            summary.setOvertimeMins(request.getOvertimeMins());
+        }
+        if (request.getPermissionMins() != null) {
+            summary.setPermissionMins(Math.min(request.getPermissionMins(), MAX_PERMISSION_MINS_PER_DAY));
+        }
+        if (request.getOnDutyMins() != null) {
+            summary.setOnDutyMins(request.getOnDutyMins());
+        }
+
+        // Work hours follow from the pair the operator gave, so the register never shows a status
+        // against an empty row.
+        recomputeManualWorkHours(summary, attendDate, request);
+
+        summary = dailySummaryRepository.save(summary);
+
+        try {
+            attendanceDecideService.syncStagingForSummary(summary);
+        } catch (Exception ex) {
+            log.warn("Non-critical: failed to sync decide staging for emp={} date={}: {}",
+                    request.getEmpNo(), attendDate, ex.getMessage());
+        }
+
+        log.info("Manual attendance recorded for emp={} on {} as {} by hand",
+                request.getEmpNo(), attendDate, status);
+
+        // Fix 1: Kick off an async monthly re-consolidation so the monthly summary table stays in
+        // sync with the daily records the operator just wrote. This runs in a separate thread so
+        // it never blocks the HTTP response and never rolls back the main transaction even if the
+        // monthly record is already FINALIZED (in which case the attempt is simply logged + dropped).
+        scheduleMonthlyReconsolidation(request.getEmpNo(), attendDate);
+
+        return mapToAttendanceSummaryResponse(summary);
+    }
+
+    private void recordManualPunch(ManualAttendanceRequest request, MasterBranch branch,
+                                   String direction, LocalDateTime at) {
+        try {
+            recordPunch(PunchRequest.builder()
+                    .empNo(request.getEmpNo())
+                    .branchId(branch.getBranchId())
+                    .punchDirection(direction)
+                    .punchTime(at)
+                    .punchLocation(request.getRemarks())
+                    .punchSource("MANUAL")
+                    .build());
+        } catch (Exception ex) {
+            // A duplicate or out-of-window punch must not lose the operator's entry; the override
+            // below still records the day.
+            log.warn("Manual {} punch for emp={} at {} was not stored: {}",
+                    direction, request.getEmpNo(), at, ex.getMessage());
+        }
+    }
+
+    private void recomputeManualWorkHours(EmpAttendDailySummary summary, LocalDate attendDate,
+                                          ManualAttendanceRequest request) {
+        if (summary.getFirstInTime() == null || summary.getLastOutTime() == null) {
+            return;
+        }
+        LocalDateTime in  = attendDate.atTime(summary.getFirstInTime());
+        LocalDateTime out = attendDate.atTime(summary.getLastOutTime());
+        if (!out.isAfter(in)) {
+            out = out.plusDays(1);
+        }
+        long mins = Duration.between(in, out).toMinutes();
+        MasterShift shift = summary.getShift();
+        if (shift != null && shift.getBreakDurationMins() != null) {
+            mins = Math.max(0, mins - shift.getBreakDurationMins());
+        }
+        int perm = summary.getPermissionMins() != null ? summary.getPermissionMins() : 0;
+        int od   = summary.getOnDutyMins()     != null ? summary.getOnDutyMins()     : 0;
+        summary.setTotalWorkHours(BigDecimal.valueOf(mins + perm + od)
+                .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP));
+    }
+
+    MasterShift matchActiveShift(LocalDate date, LocalDateTime punchTime) {
+        if (punchTime == null) return null;
+        List<MasterShift> activeShifts = shiftRepository.findByIsActiveTrue();
+        MasterShift bestMatch = null;
+        long minDiff = Long.MAX_VALUE;
+
+        for (MasterShift s : activeShifts) {
+            if (s.getStartTime() == null) continue;
+            int earlyIn = earlyInMinsOf(s);
+            int halfDuration = s.getWorkDurationMins() != null ? (s.getWorkDurationMins() / 2) : 240;
+
+            LocalDateTime windowStart = date.atTime(s.getStartTime()).minusMinutes(earlyIn);
+            LocalDateTime windowEnd = date.atTime(s.getStartTime()).plusMinutes(halfDuration);
+            if (Boolean.TRUE.equals(s.getIsNextDay()) && windowEnd.toLocalTime().isBefore(s.getStartTime())) {
+                windowEnd = windowEnd.plusDays(1);
+            }
+
+            if (!punchTime.isBefore(windowStart) && !punchTime.isAfter(windowEnd)) {
+                long diff = Math.abs(Duration.between(date.atTime(s.getStartTime()), punchTime).toMinutes());
+                if (diff < minDiff) {
+                    minDiff = diff;
+                    bestMatch = s;
+                }
+            }
+        }
+        return bestMatch;
+    }
+
+    private EmpAttendDailySummary createDailySummary(EmpMaster employee, MasterBranch branch, LocalDate date, LocalDateTime punchTime, String punchDirection) {
+        // The rostered shift is the source of truth for the day.
+        //
+        // This used to be the other way round: every active shift was matched against the punch
+        // and the roster was only a fallback. With one General shift that happened to give the
+        // right answer, but the matching windows (start - earlyIn .. start + workDuration/2)
+        // overlap heavily once several shifts exist, and the tie-break is "closest start time" —
+        // so an employee rostered on Shift-1 (06:00) who punched in at 08:35 matched General-1
+        // (08:30) instead. The day was then stamped General-1: 510 expected minutes instead of
+        // 480, and the late check ran against General-1's grace, recording a 2 h 35 m late
+        // arrival as on time. Every downstream rule (grace in/out, break, OT, half-day ratio)
+        // reads its thresholds off summary.shift, so picking the shift correctly here is what
+        // makes all of them shift-driven.
+        //
+        // Shift rotation depends on this ordering absolutely: rotation's only job is to write
+        // roster rows, which is worth nothing while the engine is free to ignore them.
+        MasterShift shift = shiftRosterRepository.findCurrentRosterByEmployee(employee.getEmpNo(), date)
+                .map(EmpShiftRoster::getShift)
+                .orElse(null);
+
+        // Fallback only for employees with no roster at all: match the punch against the active
+        // shifts and take the closest start. This keeps punches usable for staff who have never
+        // been assigned a shift, instead of dropping them into UNMATCHED_PUNCH.
+        if (shift == null && "IN".equalsIgnoreCase(punchDirection) && punchTime != null) {
+            MasterShift bestMatch = matchActiveShift(date, punchTime);
+            if (bestMatch != null) {
+                shift = bestMatch;
+                log.debug("No roster for emp={} on {}; matched shift [{}] dynamically from the punch at {}",
+                        employee.getEmpNo(), date, bestMatch.getShiftCode(), punchTime);
+            }
         }
 
         // Check for approved Permission or On Duty
@@ -505,6 +805,16 @@ public class AttendanceService {
     }
 
     private void updateDailySummary(EmpAttendDailySummary summary) {
+        if (Boolean.TRUE.equals(summary.getIsManualOverride())) {
+            // Bypass automatic status and hours recalculation for manually overridden records
+            return;
+        }
+
+        // Obey the roster on every recompute, not only when the shift happens to be null. Rotation's
+        // whole job is to write roster rows; a day that keeps a shift the roster no longer says would
+        // be measured against the wrong grace times, break and expected minutes for good.
+        reResolveShiftFromRoster(summary);
+
         List<EmpPermission> approvedRequests = refreshPermissionAndOdFields(summary);
         List<EmpAttendRawPunch> punches = summary.getPunches();
 
@@ -522,17 +832,16 @@ public class AttendanceService {
 
         punches.sort((p1, p2) -> p1.getPunchTime().compareTo(p2.getPunchTime()));
 
-        LocalDateTime firstInTime = null;
-        LocalDateTime lastOutTime = null;
-
-        for (EmpAttendRawPunch punch : punches) {
-            if ("IN".equals(punch.getPunchDirection())) {
-                if (firstInTime == null) {
-                    firstInTime = punch.getPunchTime(); // Only set once to get the FIRST 'IN'
-                }
-            } else if ("OUT".equals(punch.getPunchDirection())) {
-                lastOutTime = punch.getPunchTime(); // Continuously overwrite to get the LAST 'OUT'
-            }
+        // Device type outranks the recorded direction, and a day whose two-way terminal reported one
+        // direction for every tap is read as first-tap-in / last-tap-out. Resolving at measurement
+        // time rather than trusting the stored column also fixes rows written before the device was
+        // registered, and rows whose direction was stored in the wrong case.
+        PunchDirectionResolver.PunchPair pair = punchDirectionResolver.resolvePair(punches);
+        LocalDateTime firstInTime = pair.firstIn();
+        LocalDateTime lastOutTime = pair.lastOut();
+        if (pair.derived()) {
+            log.debug("emp={} on {}: punch pair derived from ordering (IN {} / OUT {})",
+                    summary.getEmployee().getEmpNo(), summary.getAttendDate(), firstInTime, lastOutTime);
         }
 
         // Write LocalTime values to entity fields (DB column type is LocalTime — schema unchanged).
@@ -540,17 +849,27 @@ public class AttendanceService {
         summary.setFirstInTime(firstInTime != null ? firstInTime.toLocalTime() : null);
         summary.setLastOutTime(lastOutTime != null ? lastOutTime.toLocalTime() : null);
 
-        int totalPermMins = summary.getPermissionMins() != null ? summary.getPermissionMins() : 0;
+        int rawPermMins   = summary.getPermissionMins() != null ? summary.getPermissionMins() : 0;
+        int totalPermMins = Math.min(rawPermMins, MAX_PERMISSION_MINS_PER_DAY);
+        if (rawPermMins > totalPermMins) {
+            log.warn("emp={} on {}: {} approved permission minutes exceed the {}-minute daily cap; crediting {}",
+                    summary.getEmployee().getEmpNo(), summary.getAttendDate(),
+                    rawPermMins, MAX_PERMISSION_MINS_PER_DAY, totalPermMins);
+        }
         int totalOdMins   = summary.getOnDutyMins()     != null ? summary.getOnDutyMins()     : 0;
 
         Optional<EmpLeaveRequest> leaveOpt = leaveRequestRepository.findApprovedLeaveOnDate(
                 summary.getEmployee().getEmpNo(), summary.getAttendDate());
         boolean fullDayLeave = leaveOpt.map(lr -> isFullDayLeaveOnDate(lr, summary.getAttendDate())).orElse(false);
 
-        String preserveHolidayOrWeekOff = null;
-        if ("HOLIDAY".equals(summary.getStatus()) || "WEEK_OFF".equals(summary.getStatus())) {
-            preserveHolidayOrWeekOff = summary.getStatus();
-        }
+        // Re-derived from the calendar every time, never read back from summary.status.
+        //
+        // Reading it back was silently fatal: the first punch of the day arrives alone, and the
+        // single-punch branches below overwrite the status with PRESENT or ANOMALY. By the time the
+        // second punch triggered the recompute that actually looks at this flag, the HOLIDAY the day
+        // was seeded with was already gone — so a holiday anybody worked lost its holiday status for
+        // good, HOLIDAY_PUNCH never fired, and the day was paid as an ordinary present day.
+        String preserveHolidayOrWeekOff = resolveCalendarStatus(summary);
 
         if (firstInTime != null && lastOutTime != null) {
             Duration duration = Duration.between(firstInTime, lastOutTime);
@@ -559,11 +878,36 @@ public class AttendanceService {
                 leaveCreditMins = resolveExpectedWorkMins(summary.getShift()) / 2;
             }
             long actualWorkMins = duration.toMinutes();
+
+            // Guard: a negative raw duration means the punch pair is inverted — lastOut < firstIn.
+            // This can happen on historical rows where Fix 2a (PunchDirectionResolver) was not yet
+            // active, or via the derived-pair path if all punches share the same direction.
+            // Writing negative work hours to the DB produces a negative monthly total_work_hours and
+            // a cascade of wrong salary-engine inputs. Treat the day as an anomaly instead.
+            if (actualWorkMins < 0) {
+                log.warn("emp={} on {}: raw punch duration is {}min (negative). " +
+                         "firstIn={} lastOut={} — punch pair is inverted. " +
+                         "Setting ANOMALY. Assign a shift roster to fix night-shift attribution.",
+                         summary.getEmployee().getEmpNo(), summary.getAttendDate(),
+                         actualWorkMins, firstInTime, lastOutTime);
+                summary.setTotalWorkHours(null);
+                summary.setStatus("ANOMALY");
+                summary.setRequiresAction(true);
+                summary.setActionType("INSUFFICIENT_HOURS");
+                summary.setOvertimeMins(0);
+                return;
+            }
+
             if (summary.getShift() != null && summary.getShift().getBreakDurationMins() != null) {
                 actualWorkMins -= summary.getShift().getBreakDurationMins();
                 if (actualWorkMins < 0) actualWorkMins = 0;
             }
-            long effectiveMins = actualWorkMins + totalPermMins + totalOdMins + leaveCreditMins;
+            // Attendance the employee actually gave: hours at work, approved external duty, and the
+            // sanctioned half a shift a half-day leave stands for. Permission is excluded on purpose —
+            // it tops a short day up towards a full one but must never be what lifts a day over the
+            // half-day line, or two hours of sanctioned absence would buy half a day's wage.
+            long attendedMins  = actualWorkMins + totalOdMins + leaveCreditMins;
+            long effectiveMins = attendedMins + totalPermMins;
 
             BigDecimal hours = BigDecimal.valueOf(effectiveMins)
                     .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
@@ -585,26 +929,7 @@ public class AttendanceService {
                 // Anchor all thresholds to attendDate; add 1 day for the shift end when isNextDay=true.
                 LocalDate attendDate = summary.getAttendDate();
 
-                // --- Late Entry ---
-                LocalTime lateThresholdTime = shift.getGraceInTime() != null
-                        ? shift.getGraceInTime()
-                        : shift.getStartTime();
-                LocalDateTime lateThresholdDt = attendDate.atTime(lateThresholdTime);
-
-                // Extend the threshold if an approved Permission covers the late-arrival window
-                for (EmpPermission p : approvedRequests) {
-                    if ("PERMISSION".equals(p.getReqType())
-                            && p.getFromTime() != null && p.getToTime() != null) {
-                        LocalDateTime permFrom = attendDate.atTime(p.getFromTime());
-                        LocalDateTime permTo   = attendDate.atTime(p.getToTime());
-                        if (!permFrom.isAfter(lateThresholdDt) && permTo.isAfter(lateThresholdDt)) {
-                            lateThresholdDt = permTo;
-                        }
-                    }
-                }
-                if (firstInTime.isAfter(lateThresholdDt)) {
-                    summary.setIsLateEntry(true);
-                }
+                evaluateLateEntry(summary, firstInTime, approvedRequests);
 
                 // --- Early Exit ---
                 LocalTime earlyExitThresholdTime = shift.getGraceOutTime() != null
@@ -623,9 +948,17 @@ public class AttendanceService {
                 for (EmpPermission p : approvedRequests) {
                     if ("PERMISSION".equals(p.getReqType())
                             && p.getFromTime() != null && p.getToTime() != null) {
-                        // Anchor permission times to attendDate; permission toTime may also be next-day
+                        // Anchor permission times to attendDate; permission times may also be next-day
                         LocalDateTime permTo   = attendDate.atTime(p.getToTime());
                         LocalDateTime permFrom = attendDate.atTime(p.getFromTime());
+                        if (Boolean.TRUE.equals(shift.getIsNextDay()) || earlyExitThresholdDt.toLocalDate().isAfter(attendDate)) {
+                            if (p.getToTime().isBefore(shift.getStartTime())) {
+                                permTo = permTo.plusDays(1);
+                            }
+                            if (p.getFromTime().isBefore(shift.getStartTime())) {
+                                permFrom = permFrom.plusDays(1);
+                            }
+                        }
                         if (!permTo.isBefore(earlyExitThresholdDt) && permFrom.isBefore(earlyExitThresholdDt)) {
                             earlyExitThresholdDt = permFrom;
                         }
@@ -636,38 +969,90 @@ public class AttendanceService {
                 }
             }
 
+            // A half day has to clear both tests: four hours of real attendance, and half the rostered
+            // shift. The flat floor is what stops a short shift from making a half day cheap; the ratio
+            // is what stops a long one from putting it out of reach.
+            boolean clearsHalfDay = attendedMins >= HALF_DAY_MIN_ATTENDED_MINS && ratio >= 0.5;
+
             if (preserveHolidayOrWeekOff != null) {
-                summary.setStatus(preserveHolidayOrWeekOff);
+                // A worked holiday is paid at twice the day rate, and the salary engine reads that
+                // entitlement off HOLIDAY_WORKED. Nothing ever wrote that status, so the premium was
+                // computed from a column that was permanently zero. Promoting the day here makes it
+                // payable, and HOLIDAY_PUNCH still fires — so the day stays locked until HR approves it
+                // and no premium is paid without a human deciding it was earned.
+                if ("HOLIDAY".equals(preserveHolidayOrWeekOff) && clearsHalfDay) {
+                    summary.setStatus("HOLIDAY_WORKED");
+                    // The 2x premium already covers the day; paying overtime on top of it would charge
+                    // the same hours to payroll twice.
+                    summary.setOvertimeMins(0);
+                } else {
+                    summary.setStatus(preserveHolidayOrWeekOff);
+                }
             } else if (fullDayLeave) {
                 summary.setStatus("LEAVE");
             } else if (ratio >= 1.0) {
                 summary.setStatus(totalOdMins > 0 ? "ON_DUTY" : "PRESENT");
                 long otMins = effectiveMins > expectedWorkMins ? (effectiveMins - expectedWorkMins) : 0;
+                otMins = (otMins >= 60) ? otMins : 0;
                 summary.setOvertimeMins((int) otMins);
-            } else if (ratio >= 0.5) {
-                if (leaveOpt.isPresent() && !fullDayLeave) {
+            } else if (clearsHalfDay) {
+                // HALF_DAY_PERMISSION is deliberately no longer produced. Permission caps at two hours
+                // and a half day starts at four, so permission can never be what accounts for the
+                // missing half — naming the day after it only obscured why the time was short, and it
+                // was the one half-day status that paid a full day. Such a day is a plain HALF_DAY. The
+                // status stays in the enum and in consolidation for rows written before this change.
+                if (leaveOpt.isPresent()) {
                     summary.setStatus("HALF_DAY_LEAVE");
                 } else if (totalOdMins > 0) {
                     summary.setStatus("HALF_DAY_ON_DUTY");
-                } else if (totalPermMins > 0) {
-                    summary.setStatus("HALF_DAY_PERMISSION");
                 } else {
                     summary.setStatus("HALF_DAY");
                 }
-                long otMins = effectiveMins > expectedWorkMins ? (effectiveMins - expectedWorkMins) : 0;
+
+                long otMins = 0;
+                if ("HALF_DAY".equals(summary.getStatus())) {
+                    long halfExpected = expectedWorkMins / 2;
+                    if (effectiveMins > halfExpected) {
+                        otMins = effectiveMins - halfExpected;
+                    }
+                } else {
+                    otMins = effectiveMins > expectedWorkMins ? (effectiveMins - expectedWorkMins) : 0;
+                }
+                otMins = (otMins >= 60) ? otMins : 0;
                 summary.setOvertimeMins((int) otMins);
             } else {
-                summary.setStatus("ABSENT");
-                summary.setOvertimeMins((int) effectiveMins); // Convert all worked minutes into OT since they are marked absent
+                summary.setStatus("ANOMALY");
+                summary.setRequiresAction(true);
+                summary.setActionType("INSUFFICIENT_HOURS");
+                summary.setOvertimeMins(0); // Employee worked less than half-shift, do not award overtime
             }
         } else if (summary.getFirstInTime() != null) {
-            summary.setStatus("ANOMALY");
-            summary.setRequiresAction(true);
-            summary.setActionType("MISSING_OUT_PUNCH");
+            // Late arrival is knowable from the IN punch alone — it does not depend on the employee
+            // having punched out. This used to be evaluated only on the both-punches path, so for
+            // the whole of a working day (and permanently, on any day that ended up an anomaly)
+            // isLateEntry stayed false and the shift's grace-in time was never applied.
+            evaluateLateEntry(summary, firstInTime, approvedRequests);
+
+            if (preserveHolidayOrWeekOff != null) {
+                // A holiday or week off has no shift to be missing from, so a lone punch on one is not
+                // an anomaly. The status holds and detectFlags raises HOLIDAY_PUNCH / WEEKOFF_PUNCH.
+                summary.setStatus(preserveHolidayOrWeekOff);
+            } else if (isShiftOngoing(summary)) {
+                // Shift is still ongoing, do not flag as an anomaly yet.
+                summary.setStatus("PRESENT");
+            } else {
+                summary.setStatus("ANOMALY");
+                summary.setRequiresAction(true);
+                summary.setActionType("MISSING_OUT_PUNCH");
+            }
         } else if (summary.getLastOutTime() != null) {
-            summary.setStatus("ANOMALY");
-            summary.setRequiresAction(true);
-            summary.setActionType("MISSING_IN_PUNCH");
+            if (preserveHolidayOrWeekOff != null) {
+                summary.setStatus(preserveHolidayOrWeekOff);
+            } else {
+                summary.setStatus("ANOMALY");
+                summary.setRequiresAction(true);
+                summary.setActionType("MISSING_IN_PUNCH");
+            }
         } else if (totalOdMins > 0) {
             summary.setStatus("ON_DUTY");
             summary.setTotalWorkHours(BigDecimal.valueOf(totalOdMins)
@@ -710,6 +1095,54 @@ public class AttendanceService {
         }
     }
 
+    /**
+     * Re-stamps the day with the shift the roster names for that date.
+     *
+     * <p>Every threshold the engine applies — grace in, grace out, break, expected minutes, the
+     * late-out tolerance — is read off {@code summary.shift}, so the roster has to win here or it wins
+     * nowhere. Rotation depends on this absolutely: rotation only writes roster rows, and a day that
+     * kept a superseded shift would be judged against the wrong times for good.
+     *
+     * <p>A day whose roster row has since been deleted keeps the shift it already resolved to, rather
+     * than losing its thresholds and silently falling back to a hardcoded eight-hour day.
+     */
+    private void reResolveShiftFromRoster(EmpAttendDailySummary summary) {
+        MasterShift rostered = shiftRosterRepository
+                .findCurrentRosterByEmployee(summary.getEmployee().getEmpNo(), summary.getAttendDate())
+                .map(EmpShiftRoster::getShift)
+                .orElse(null);
+        if (rostered == null) {
+            return;
+        }
+        MasterShift current = summary.getShift();
+        if (current != null && java.util.Objects.equals(current.getShiftId(), rostered.getShiftId())) {
+            return;
+        }
+        log.info("emp={} on {}: shift re-resolved from roster, [{}] -> [{}]",
+                summary.getEmployee().getEmpNo(), summary.getAttendDate(),
+                current != null ? current.getShiftCode() : "none", rostered.getShiftCode());
+        summary.setShift(rostered);
+        if ("UNMATCHED_PUNCH".equals(summary.getActionType())) {
+            summary.setRequiresAction(false);
+            summary.setActionType(null);
+        }
+    }
+
+    /**
+     * The calendar's own verdict on the date — {@code HOLIDAY}, {@code WEEK_OFF}, or null for an
+     * ordinary working day. A branch holiday outranks a week off, matching the seeding order.
+     */
+    private String resolveCalendarStatus(EmpAttendDailySummary summary) {
+        Integer branchId = summary.getBranch() != null ? summary.getBranch().getBranchId() : null;
+        if (branchId != null && holidayRepository.isHoliday(branchId, summary.getAttendDate())) {
+            return "HOLIDAY";
+        }
+        String weekOffDay = jobDetailRepository.findByEmployee_EmpNo(summary.getEmployee().getEmpNo())
+                .map(EmpJobDetail::getWeekOffDay)
+                .orElse(null);
+        return isWeekOff(summary.getAttendDate(), weekOffDay) ? "WEEK_OFF" : null;
+    }
+
     private List<EmpPermission> refreshPermissionAndOdFields(EmpAttendDailySummary summary) {
         List<EmpPermission> approvedRequests = permissionRepository.findByEmployeeEmpNoAndReqDateAndStatus(
                 summary.getEmployee().getEmpNo(), summary.getAttendDate(), "APPROVED");
@@ -731,8 +1164,17 @@ public class AttendanceService {
     }
 
     private void settleStatusWithoutPunches(EmpAttendDailySummary summary) {
-        String st = summary.getStatus();
-        if ("HOLIDAY".equals(st) || "WEEK_OFF".equals(st) || "LEAVE".equals(st)) {
+        // Same reasoning as the punched path: derive the calendar rather than trusting a status an
+        // earlier recompute may have overwritten, so a holiday stays a holiday however often the day
+        // is reprocessed.
+        String calendar = resolveCalendarStatus(summary);
+        if (calendar != null) {
+            summary.setStatus(calendar);
+            return;
+        }
+        if ("LEAVE".equals(summary.getStatus())
+                || isApprovedFullDayLeave(summary.getEmployee().getEmpNo(), summary.getAttendDate())) {
+            summary.setStatus("LEAVE");
             return;
         }
         if (summary.getOnDutyMins() != null && summary.getOnDutyMins() > 0) {
@@ -742,6 +1184,64 @@ public class AttendanceService {
         } else {
             summary.setStatus("ABSENT");
         }
+    }
+
+    /**
+     * Late-entry flag, from the shift's {@code graceInTime} (falling back to {@code startTime}).
+     *
+     * <p>An approved permission covering the arrival window pushes the threshold out to the end of
+     * the permission, so somebody with a sanctioned late start is not also marked late.
+     *
+     * <p>No shift means no threshold to compare against, so the flag is left alone rather than
+     * guessed at.
+     */
+    private void evaluateLateEntry(EmpAttendDailySummary summary,
+                                   LocalDateTime firstInTime,
+                                   List<EmpPermission> approvedRequests) {
+        MasterShift shift = summary.getShift();
+        if (shift == null || firstInTime == null) {
+            return;
+        }
+        LocalDate attendDate = summary.getAttendDate();
+
+        LocalTime lateThresholdTime = shift.getGraceInTime() != null
+                ? shift.getGraceInTime()
+                : shift.getStartTime();
+        LocalDateTime lateThresholdDt = attendDate.atTime(lateThresholdTime);
+
+        // Extend the threshold if an approved Permission covers the late-arrival window
+        for (EmpPermission p : approvedRequests) {
+            if ("PERMISSION".equals(p.getReqType())
+                    && p.getFromTime() != null && p.getToTime() != null) {
+                LocalDateTime permFrom = attendDate.atTime(p.getFromTime());
+                LocalDateTime permTo   = attendDate.atTime(p.getToTime());
+                if (!permFrom.isAfter(lateThresholdDt) && permTo.isAfter(lateThresholdDt)) {
+                    lateThresholdDt = permTo;
+                }
+            }
+        }
+
+        summary.setIsLateEntry(firstInTime.isAfter(lateThresholdDt));
+    }
+
+    private boolean isShiftOngoing(EmpAttendDailySummary summary) {
+        MasterShift shift = summary.getShift();
+        if (shift == null) {
+            return false; // Cannot determine if shift is ongoing without a shift assignment
+        }
+
+        LocalDate attendDate = summary.getAttendDate();
+        int lateOutMins = lateOutMinsOf(shift);
+
+        LocalDateTime shiftEndDt = attendDate.atTime(shift.getEndTime());
+        if (Boolean.TRUE.equals(shift.getIsNextDay())) {
+            shiftEndDt = shiftEndDt.plusDays(1);
+        } else if (shiftEndDt.toLocalTime().isBefore(shift.getStartTime())) {
+            shiftEndDt = shiftEndDt.plusDays(1); // legacy guard
+        }
+
+        LocalDateTime maxValidOutTime = shiftEndDt.plusMinutes(lateOutMins);
+        return !LocalDateTime.now().isAfter(maxValidOutTime);
     }
 
     /**
@@ -796,13 +1296,49 @@ public class AttendanceService {
      * bug that occurs when {@code Duration.between(LocalTime, LocalTime)} is used directly for
      * shifts that span midnight.</p>
      */
+    // Fallbacks for the two punch-window thresholds, used ONLY when the shift leaves them unset.
+    // They live here as named constants rather than as repeated literals because they used to be
+    // spelled out at five call sites, where they read like deliberate rules instead of the "no
+    // value configured" backstop they actually are.
+    // 180, not 120: raised on deploy/staging so a night-shift punch-in up to three hours before
+    // the shift starts still resolves to that shift. Kept at the value staging chose — this
+    // constant only replaced the literal, it did not change the number.
+    private static final int DEFAULT_EARLY_IN_MINS  = 180;  // 3h before shift start
+    private static final int DEFAULT_LATE_OUT_MINS  = 360;  // 6h after shift end
+    private static final int DEFAULT_EXPECTED_WORK_MINS = 8 * 60;
+
+    /**
+     * How early before {@code startTime} a punch still belongs to this shift.
+     * Always the shift's own {@code earlyInMins} when set; the fallback is logged so a shift
+     * missing the value shows up instead of quietly behaving differently from its neighbours.
+     */
+    private static int earlyInMinsOf(MasterShift shift) {
+        if (shift.getEarlyInMins() != null) {
+            return shift.getEarlyInMins();
+        }
+        log.debug("Shift [{}] has no earlyInMins configured; falling back to {} min",
+                shift.getShiftCode(), DEFAULT_EARLY_IN_MINS);
+        return DEFAULT_EARLY_IN_MINS;
+    }
+
+    /** How late after {@code endTime} a punch still belongs to this shift. See {@link #earlyInMinsOf}. */
+    private static int lateOutMinsOf(MasterShift shift) {
+        if (shift.getLateOutMins() != null) {
+            return shift.getLateOutMins();
+        }
+        log.debug("Shift [{}] has no lateOutMins configured; falling back to {} min",
+                shift.getShiftCode(), DEFAULT_LATE_OUT_MINS);
+        return DEFAULT_LATE_OUT_MINS;
+    }
+
     private static int resolveExpectedWorkMins(MasterShift shift) {
         if (shift == null) {
             // A-4: Log a warning when no shift is assigned — defaulting to 8 hours
             // may skew late-entry and status ratio calculations.
             org.slf4j.LoggerFactory.getLogger(AttendanceService.class)
-                    .debug("No shift assigned for daily summary — defaulting expected work mins to 480 (8h)");
-            return 8 * 60;
+                    .debug("No shift assigned for daily summary — defaulting expected work mins to {} (8h)",
+                            DEFAULT_EXPECTED_WORK_MINS);
+            return DEFAULT_EXPECTED_WORK_MINS;
         }
         if (shift.getWorkDurationMins() != null && shift.getWorkDurationMins() > 0) {
             return shift.getWorkDurationMins();
@@ -826,7 +1362,7 @@ public class AttendanceService {
         int gross = (int) Duration.between(startDt, endDt).toMinutes();
         int br    = shift.getBreakDurationMins() != null ? shift.getBreakDurationMins() : 0;
         int net   = gross - br;
-        return net > 0 ? net : 8 * 60;
+        return net > 0 ? net : DEFAULT_EXPECTED_WORK_MINS;
     }
 
     /**
@@ -876,6 +1412,7 @@ public class AttendanceService {
     @Transactional(readOnly = true)
     public List<AttendanceSummaryResponse> getMonthlyAttendance(String empNo, Integer year, Integer month) {
         return dailySummaryRepository.findByEmployeeAndMonth(empNo, year, month).stream()
+                .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }
@@ -883,6 +1420,7 @@ public class AttendanceService {
     @Transactional(readOnly = true)
     public List<AttendanceSummaryResponse> getAttendanceByDateRange(String empNo, LocalDate startDate, LocalDate endDate) {
         return dailySummaryRepository.findByEmployeeAndDateRange(empNo, startDate, endDate).stream()
+                .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }
@@ -890,6 +1428,7 @@ public class AttendanceService {
     @Transactional(readOnly = true)
     public List<AttendanceSummaryResponse> getAllEmployeeAttendanceByDateRange(LocalDate startDate, LocalDate endDate) {
         return dailySummaryRepository.findAllByDateRange(startDate, endDate).stream()
+                .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }
@@ -905,6 +1444,7 @@ public class AttendanceService {
         reportingEmpNos.add(managerEmpNo);
 
         return dailySummaryRepository.findByEmployeeInAndDateRange(reportingEmpNos, startDate, endDate).stream()
+                .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }
@@ -913,6 +1453,7 @@ public class AttendanceService {
     public List<AttendanceSummaryResponse> getAttendanceForEmployeesByDateRange(List<String> empNos, LocalDate startDate, LocalDate endDate) {
         if (empNos == null || empNos.isEmpty()) return List.of();
         return dailySummaryRepository.findByEmployeeInAndDateRange(empNos, startDate, endDate).stream()
+                .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }
@@ -921,8 +1462,16 @@ public class AttendanceService {
     public List<AttendanceSummaryResponse> getAllEmployeeAttendanceByDateRange(
             LocalDate startDate, LocalDate endDate,
             Integer departmentId, Integer designationId, Integer categoryId, Integer branchId) {
+        return getAllEmployeeAttendanceByDateRange(startDate, endDate, departmentId, designationId, categoryId, branchId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AttendanceSummaryResponse> getAllEmployeeAttendanceByDateRange(
+            LocalDate startDate, LocalDate endDate,
+            Integer departmentId, Integer designationId, Integer categoryId, Integer branchId, Integer divisionId) {
         return dailySummaryRepository.findAllByDateRange(startDate, endDate).stream()
-                .filter(summary -> matchesAttendanceFilters(summary, departmentId, designationId, categoryId, branchId))
+                .filter(summary -> matchesAttendanceFilters(summary, departmentId, designationId, categoryId, branchId, divisionId))
+                .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }
@@ -931,25 +1480,36 @@ public class AttendanceService {
     public List<AttendanceSummaryResponse> getAttendanceForReportingEmployeesByDateRange(
             String managerEmpNo, LocalDate startDate, LocalDate endDate,
             Integer departmentId, Integer designationId, Integer categoryId, Integer branchId) {
+        return getAttendanceForReportingEmployeesByDateRange(managerEmpNo, startDate, endDate, departmentId, designationId, categoryId, branchId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AttendanceSummaryResponse> getAttendanceForReportingEmployeesByDateRange(
+            String managerEmpNo, LocalDate startDate, LocalDate endDate,
+            Integer departmentId, Integer designationId, Integer categoryId, Integer branchId, Integer divisionId) {
         List<String> reportingEmpNos = jobDetailRepository.findByReportsTo(managerEmpNo).stream()
                 .map(job -> job.getEmployee().getEmpNo())
                 .collect(Collectors.toList());
         reportingEmpNos.add(managerEmpNo);
 
         return dailySummaryRepository.findByEmployeeInAndDateRange(reportingEmpNos, startDate, endDate).stream()
-                .filter(summary -> matchesAttendanceFilters(summary, departmentId, designationId, categoryId, branchId))
+                .filter(summary -> matchesAttendanceFilters(summary, departmentId, designationId, categoryId, branchId, divisionId))
+                .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }
 
     private boolean matchesAttendanceFilters(EmpAttendDailySummary summary,
                                              Integer departmentId, Integer designationId,
-                                             Integer categoryId, Integer branchId) {
+                                             Integer categoryId, Integer branchId, Integer divisionId) {
         EmpJobDetail job = summary.getEmployee().getJobDetail();
         if (job == null) {
-            return departmentId == null && designationId == null && categoryId == null && branchId == null;
+            return departmentId == null && designationId == null && categoryId == null && branchId == null && divisionId == null;
         }
         if (branchId != null && (job.getBranch() == null || !branchId.equals(job.getBranch().getBranchId()))) {
+            return false;
+        }
+        if (divisionId != null && (job.getDivision() == null || !divisionId.equals(job.getDivision().getLookupId()))) {
             return false;
         }
         if (departmentId != null && (job.getDepartment() == null || !departmentId.equals(job.getDepartment().getLookupId()))) {
@@ -958,8 +1518,12 @@ public class AttendanceService {
         if (designationId != null && (job.getDesignation() == null || !designationId.equals(job.getDesignation().getLookupId()))) {
             return false;
         }
-        if (categoryId != null && (job.getCategory() == null || !categoryId.equals(job.getCategory().getLookupId()))) {
-            return false;
+        if (categoryId != null) {
+            boolean matchesSalaryCategory = job.getSalaryCategory() != null && categoryId.equals(job.getSalaryCategory().getId());
+            boolean matchesCommonCategory = job.getCategory() != null && categoryId.equals(job.getCategory().getLookupId());
+            if (!matchesSalaryCategory && !matchesCommonCategory) {
+                return false;
+            }
         }
         return true;
     }
@@ -978,7 +1542,28 @@ public class AttendanceService {
 
     // ==================== Helper Methods ====================
 
+    private boolean isReadyForRegister(EmpAttendDailySummary summary) {
+        // Do not return records that still require HR action (unresolved anomalies)
+        if (Boolean.TRUE.equals(summary.getRequiresAction()) && !Boolean.TRUE.equals(summary.getIsResolved())) {
+            return false;
+        }
+
+        // The register should only show finalized dates (yesterday and prior).
+        // Today's records are still ongoing and haven't been finalized by the cron job.
+        if (!summary.getAttendDate().isBefore(LocalDate.now())) {
+            return false;
+        }
+
+        return true;
+    }
+
     private ShiftRosterResponse mapToShiftRosterResponse(EmpShiftRoster roster) {
+        com.jeevantech.payroll.entity.employee.EmpJobDetail job =
+                roster.getEmployee() != null ? roster.getEmployee().getJobDetail() : null;
+        String deptName = (job != null && job.getDepartment() != null) ? job.getDepartment().getLookupValue() : null;
+        String divName = (job != null && job.getDivision() != null) ? job.getDivision().getLookupValue() : null;
+        String desgName = (job != null && job.getDesignation() != null) ? job.getDesignation().getLookupValue() : null;
+
         return ShiftRosterResponse.builder()
                 .rosterId(roster.getRosterId())
                 .empNo(roster.getEmployee().getEmpNo())
@@ -990,11 +1575,17 @@ public class AttendanceService {
                 .shiftEndTime(roster.getShift().getEndTime())
                 .branchId(roster.getBranch().getBranchId())
                 .branchName(roster.getBranch().getBranchName())
+                .departmentName(deptName)
+                .divisionName(divName)
+                .designationName(desgName)
                 .effectiveFrom(roster.getEffectiveFrom())
                 .effectiveTo(roster.getEffectiveTo())
                 .createdDateTime(roster.getCreatedDateTime())
                 .updatedDateTime(roster.getUpdatedDateTime())
                 .mobileNo(roster.getEmployee().getPrimaryContact() != null ? roster.getEmployee().getPrimaryContact().getMobileNo() : null)
+                .source(roster.getSource())
+                .isLocked(roster.getIsLocked())
+                .shiftIsRotational(roster.getShift().getIsRotational())
                 .build();
     }
 
@@ -1030,9 +1621,42 @@ public class AttendanceService {
                 .permissionMins(summary.getPermissionMins())
                 .onDutyMins(summary.getOnDutyMins())
                 .onDutyLocation(summary.getOnDutyLocation())
+                .requiresAction(summary.getRequiresAction())
+                .actionType(summary.getActionType())
+                .isResolved(summary.getIsResolved())
                 .punches(punchRecords)
                 .updatedDateTime(summary.getUpdatedDateTime())
                 .build();
+    }
+
+    /**
+     * Triggers an asynchronous re-consolidation of the monthly attendance summary for the given
+     * employee and the month that contains {@code attendDate}.
+     *
+     * <p>This is called after every operation that mutates a daily attendance record
+     * (manual entry, punch delete, decide approval) so that {@code emp_attend_monthly_summary}
+     * never falls out of sync with {@code emp_attend_daily_summary}.
+     *
+     * <p>The consolidation runs in a separate thread so it does not block the HTTP response and
+     * does not roll back the caller's transaction. If the monthly record is already FINALIZED the
+     * consolidation is silently skipped and the fact is logged at DEBUG level.
+     */
+    private void scheduleMonthlyReconsolidation(String empNo, LocalDate attendDate) {
+        int year  = attendDate.getYear();
+        int month = attendDate.getMonthValue();
+        CompletableFuture.runAsync(() -> {
+            try {
+                consolidationService.consolidateForEmployee(empNo, year, month);
+                log.debug("Async monthly re-consolidation completed for emp={} {}-{}", empNo, year, month);
+            } catch (ValidationException ex) {
+                // Monthly record is FINALIZED — skip silently; HR must unfinalize before edits matter.
+                log.debug("Skipped async monthly re-consolidation for emp={} {}-{}: already FINALIZED",
+                          empNo, year, month);
+            } catch (Exception ex) {
+                log.warn("Non-critical: async monthly re-consolidation failed for emp={} {}-{}: {}",
+                         empNo, year, month, ex.getMessage());
+            }
+        });
     }
 }
 

@@ -1,0 +1,57 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- ══════════ WORKS RULES · terms & conditions ══════════ -->
+  <div class="page">
+    <div class="company" th:text="${data.company?.name}"></div>
+    <div class="center" style="font-size:11pt; margin-bottom:4mm;"
+         th:text="${data.company?.address != null ? data.company.address : 'NAMAKKAL - 637013.'}"></div>
+    <div th:class="${trClass} + ' center b u'" style="font-size:11pt; margin-bottom:3mm;" th:text="${labels.get('rules.01')}"></div>
+    <div class="right" style="font-size:10.5pt; margin-bottom:3mm;">
+      <span th:class="${trClass}" th:text="${labels.get('application.19')}"></span> :
+      <span class="b" th:text="${data.job?.dateOfJoining != null ? #temporals.format(data.job.dateOfJoining, 'dd/MM/yyyy') : ''}"></span>
+    </div>
+
+    <ol th:class="${trClass} + ' clauses'" id="rules-list" style="font-size:9.5pt; line-height:1.42;">
+      <li th:text="${labels.get('rules.02')}"></li>
+      <li th:text="${labels.get('rules.03')}"></li>
+      <li th:text="${labels.get('rules.04')}"></li>
+      <li th:text="${labels.get('rules.05')}"></li>
+      <li th:text="${labels.get('rules.06')}"></li>
+      <li th:text="${labels.get('rules.07')}"></li>
+      <li th:text="${labels.get('rules.08')}"></li>
+      <li th:text="${labels.get('rules.09')}"></li>
+      <li th:text="${labels.get('rules.10')}"></li>
+      <li><span th:text="${labels.get('rules.11')}"></span>
+        <ol th:class="${trClass} + ' sub'">
+          <li th:text="${labels.get('rules.12')}"></li>
+          <li th:text="${labels.get('rules.13')}"></li>
+          <li th:text="${labels.get('rules.14')}"></li>
+          <li th:text="${labels.get('rules.15')}"></li>
+          <li th:text="${labels.get('rules.16')}"></li>
+        </ol></li>
+    </ol>
+
+    <div th:class="${trClass} + ' b u'" style="margin-top:3.5mm; font-size:10.5pt;" th:text="${labels.get('rules.17')}"></div>
+    <table class="shift-table" style="width:auto; margin-top:1.5mm; font-size:10.5pt;">
+      <tr><td style="width:34mm; padding:.8mm 0;">General Shift</td><td style="width:10mm;">–</td><td class="b">8.30am To 5.00pm</td></tr>
+      <tr><td style="padding:.8mm 0;">I st Shift</td><td>–</td><td class="b">6.00am To 2.00pm</td></tr>
+      <tr><td style="padding:.8mm 0;">I nd Shift</td><td>–</td><td class="b">2.00pm To 10.00pm</td></tr>
+      <tr><td style="padding:.8mm 0;">III rd Shift</td><td>–</td><td class="b">10.00Pm To 6.00am</td></tr>
+    </table>
+
+    <div class="sign-row" style="margin-top:6mm;">
+      <div class="sign-box">
+        <div class="sign-line" style="margin-top:9mm;"></div>
+        <div th:class="${trClass}" th:text="${labels.get('rules.18')}"></div>
+      </div>
+      <div class="sign-box right">
+        <div class="b" style="font-size:9.5pt;" th:if="${data.company?.name != null}" th:text="${'For ' + data.company.name + ','}"></div>
+        <div class="sign-line" style="margin-top:7mm;"></div>
+        <div th:class="${trClass}" th:text="${labels.get('rules.19')}"></div>
+      </div>
+    </div>
+
+    <div class="pageno"></div>
+  </div>
+
+</th:block>

@@ -93,5 +93,20 @@ public interface EmpPermissionRepository extends JpaRepository<EmpPermission, Lo
             @Param("reqDate") LocalDate reqDate,
             @Param("endDate") LocalDate endDate,
             Pageable pageable);
+
+    /**
+     * Minutes of PERMISSION already approved or awaiting approval on one date, for the daily cap.
+     * Pending requests count: two half-approved requests must not be able to pass the limit together.
+     */
+    @Query("""
+            SELECT SUM(p.durationMins) FROM EmpPermission p
+            WHERE p.employee.empNo = :empNo
+              AND p.reqDate = :date
+              AND p.reqType = 'PERMISSION'
+              AND p.status IN ('APPROVED', 'PENDING')
+            """)
+    Integer sumApprovedAndPendingPermissionMinutesForDate(@Param("empNo") String empNo,
+                                                          @Param("date") java.time.LocalDate date);
+
 }
 

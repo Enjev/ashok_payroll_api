@@ -3,6 +3,7 @@ package com.jeevantech.payroll.controller.attendance;
 import com.jeevantech.payroll.dto.request.tams.PunchRequest;
 import com.jeevantech.payroll.dto.request.tams.ShiftRosterRequest;
 import com.jeevantech.payroll.dto.request.tams.ConfirmPunchRequest;
+import com.jeevantech.payroll.dto.request.tams.ManualAttendanceRequest;
 import com.jeevantech.payroll.dto.request.tams.PunchValidationRequest;
 import com.jeevantech.payroll.dto.request.tams.FacePunchRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
@@ -108,6 +109,16 @@ public class AttendanceController {
 
     // ==================== Attendance Summary APIs ====================
 
+    @PostMapping("/summary/manual-entry")
+    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @Operation(summary = "Manual attendance entry", description = "Override or enter manual attendance record")
+    public ResponseEntity<ApiResponse<AttendanceSummaryResponse>> recordManualAttendance(
+            @Valid @RequestBody ManualAttendanceRequest request) {
+        AttendanceSummaryResponse summary = attendanceService.recordManualAttendance(request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Manual attendance recorded successfully", summary));
+    }
+
     @GetMapping("/summary/{empNo}")
     @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_OWN', 'ATTENDANCE:VIEW_ALL')")
     @Operation(summary = "Get daily summary", description = "Get attendance summary for a specific date")
@@ -152,10 +163,11 @@ public class AttendanceController {
             @RequestParam(required = false) Integer departmentId,
             @RequestParam(required = false) Integer designationId,
             @RequestParam(required = false) Integer categoryId,
-            @RequestParam(required = false) Integer branchId) {
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer divisionId) {
         
         List<AttendanceSummaryResponse> responses = attendanceService.getAllEmployeeAttendanceByDateRange(
-                startDate, endDate, departmentId, designationId, categoryId, branchId);
+                startDate, endDate, departmentId, designationId, categoryId, branchId, divisionId);
         return ResponseEntity.ok(ApiResponse.success("Attendance retrieved successfully", responses));
     }
 
@@ -171,8 +183,9 @@ public class AttendanceController {
             @Parameter(description = "Department ID") @RequestParam(required = false) Integer departmentId,
             @Parameter(description = "Designation ID") @RequestParam(required = false) Integer designationId,
             @Parameter(description = "Category ID") @RequestParam(required = false) Integer categoryId,
-            @Parameter(description = "Branch ID") @RequestParam(required = false) Integer branchId) {
-        List<AttendanceSummaryResponse> attendance = attendanceService.getAttendanceForReportingEmployeesByDateRange(empNo, startDate, endDate, departmentId, designationId, categoryId, branchId);
+            @Parameter(description = "Branch ID") @RequestParam(required = false) Integer branchId,
+            @Parameter(description = "Division ID") @RequestParam(required = false) Integer divisionId) {
+        List<AttendanceSummaryResponse> attendance = attendanceService.getAttendanceForReportingEmployeesByDateRange(empNo, startDate, endDate, departmentId, designationId, categoryId, branchId, divisionId);
         return ResponseEntity.ok(ApiResponse.success(attendance));
     }
 

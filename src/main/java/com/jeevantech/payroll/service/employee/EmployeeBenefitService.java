@@ -76,6 +76,15 @@ public class EmployeeBenefitService {
         if (dto.getUhIdNo() != null) {
             benefit.setUhIdNo(dto.getUhIdNo());
         }
+        // Statutory documents. Deliberately not cleared when the matching benefit is
+        // switched off — toggling PF/ESI off and on again should not lose an uploaded
+        // filing. Pass an empty string to remove one explicitly.
+        if (dto.getEpfForm2Doc() != null) {
+            benefit.setEpfForm2Doc(dto.getEpfForm2Doc().isBlank() ? null : dto.getEpfForm2Doc());
+        }
+        if (dto.getEsicPehchanDoc() != null) {
+            benefit.setEsicPehchanDoc(dto.getEsicPehchanDoc().isBlank() ? null : dto.getEsicPehchanDoc());
+        }
 
         employee.setBenefitDetail(benefit);
     }

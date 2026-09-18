@@ -14,7 +14,7 @@ public interface EmpWorkGradeAssignmentMapper {
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "employee", ignore = true)
     @Mapping(target = "workGrade", ignore = true)
-    @Mapping(target = "additionalWorkGrade", ignore = true)
+    @Mapping(target = "additionalWorkGrades", ignore = true)
     @Mapping(target = "totalSalary", ignore = true)
     EmpWorkGradeAssignment toEntity(EmpWorkGradeAssignmentRequest request);
 
@@ -22,9 +22,21 @@ public interface EmpWorkGradeAssignmentMapper {
     @Mapping(source = "employee.firstName", target = "empName")
     @Mapping(source = "workGrade.workGradeId", target = "workGradeId")
     @Mapping(source = "workGrade.grade", target = "gradeName")
-    @Mapping(source = "additionalWorkGrade.workGradeId", target = "additionalWorkGradeId")
-    @Mapping(source = "additionalWorkGrade.grade", target = "additionalGradeName")
+    @Mapping(target = "additionalWorkGradeIds", ignore = true)
+    @Mapping(target = "additionalGradeNames", ignore = true)
     EmpWorkGradeAssignmentResponse toResponse(EmpWorkGradeAssignment entity);
+
+    @org.mapstruct.AfterMapping
+    default void mapAdditionalGrades(EmpWorkGradeAssignment entity, @org.mapstruct.MappingTarget EmpWorkGradeAssignmentResponse response) {
+        if (entity.getAdditionalWorkGrades() != null && !entity.getAdditionalWorkGrades().isEmpty()) {
+            response.setAdditionalWorkGradeIds(entity.getAdditionalWorkGrades().stream()
+                    .map(com.jeevantech.payroll.entity.master.MasterWorkGrade::getWorkGradeId)
+                    .collect(java.util.stream.Collectors.toList()));
+            response.setAdditionalGradeNames(entity.getAdditionalWorkGrades().stream()
+                    .map(com.jeevantech.payroll.entity.master.MasterWorkGrade::getGrade)
+                    .collect(java.util.stream.Collectors.toList()));
+        }
+    }
 
     List<EmpWorkGradeAssignmentResponse> toResponseList(List<EmpWorkGradeAssignment> entities);
 }

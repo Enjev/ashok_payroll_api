@@ -9,6 +9,8 @@
 
 -- Drop old single-column duplicate if it exists (non-fatal)
 DO $$
+DECLARE
+    dup_count INTEGER;
 BEGIN
     IF NOT EXISTS (
         SELECT 1
@@ -16,8 +18,28 @@ BEGIN
         WHERE tablename = 'emp_attend_raw_punch'
           AND indexname = 'uq_punch_emp_device_time'
     ) THEN
-        CREATE UNIQUE INDEX uq_punch_emp_device_time
-            ON emp_attend_raw_punch (emp_no, device_id, punch_time);
+        -- Some environments carry real duplicate rows on (emp_no, device_id,
+        -- punch_time) — e.g. staging has leftover load-test data under
+        -- device_id 'K6-TEST' — which would make the unique index below fail
+        -- outright. Rather than a migration silently deleting rows on a
+        -- heuristic, skip enforcing the constraint wherever duplicates exist
+        -- and leave a clear signal; app-level dedup (the previous behavior)
+        -- still applies either way. Once the data is cleaned up (manually,
+        -- by whoever owns that decision), the next boot creates the index.
+        SELECT COUNT(*) INTO dup_count
+        FROM (
+            SELECT emp_no, device_id, punch_time
+            FROM emp_attend_raw_punch
+            GROUP BY emp_no, device_id, punch_time
+            HAVING COUNT(*) > 1
+        ) d;
+
+        IF dup_count = 0 THEN
+            CREATE UNIQUE INDEX uq_punch_emp_device_time
+                ON emp_attend_raw_punch (emp_no, device_id, punch_time);
+        ELSE
+            RAISE NOTICE 'Skipping uq_punch_emp_device_time: % duplicate (emp_no, device_id, punch_time) group(s) still present in emp_attend_raw_punch. Clean those up, then this index will be created on the next deploy.', dup_count;
+        END IF;
     END IF;
 END;
 $$;

@@ -91,16 +91,32 @@ private String familyPhoto; // GCS URL
     @Column(name = "recommendation_id")
     private Integer recommendationId;
 
+    /**
+     * LAZY deliberately. JPA defaults {@code @OneToOne} to EAGER, which made every employee list or
+     * search issue an extra SELECT per row for a detail nothing on those screens reads. Fetch it
+     * explicitly where it is actually needed.
+     */
     @NotAudited
-    @OneToOne(mappedBy = "employee", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OneToOne(mappedBy = "employee", cascade = CascadeType.ALL, orphanRemoval = true,
+              fetch = FetchType.LAZY)
     private EmpFitnessDetail fitnessDetail;
 
     @NotAudited
     @OneToOne(mappedBy = "employee", cascade = CascadeType.ALL, orphanRemoval = true)
     private EmpJobDetail jobDetail;
 
+    /**
+     * LAZY deliberately — same reason as {@link #fitnessDetail}.
+     *
+     * <p>The salary engine needs {@code is_pf} / {@code is_esi} from here for every employee in a
+     * payroll run, and fetches them with one bulk query
+     * ({@code EmpBenefitDetailRepository.findByEmployee_EmpNoIn}) rather than relying on this
+     * association. Keeping it EAGER cost an extra SELECT per row on every employee list in the app
+     * for no benefit.</p>
+     */
     @NotAudited
-    @OneToOne(mappedBy = "employee", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OneToOne(mappedBy = "employee", cascade = CascadeType.ALL, orphanRemoval = true,
+              fetch = FetchType.LAZY)
     private EmpBenefitDetail benefitDetail;
 
     // One-to-Many relationships (not audited - they have their own audit)
@@ -108,7 +124,16 @@ private String familyPhoto; // GCS URL
     @OneToMany(mappedBy = "employee", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<EmpBankDetail> bankDetails; // Multiple bank accounts (SALARY, REIMBURSEMENT)
 
+    /**
+     * Batched: read once per employee by the list summary (for the primary contact), which was one
+     * SELECT per row. @BatchSize loads it for up to 50 employees in a single IN query.
+     *
+     * <p>Not added to the search @EntityGraph on purpose — a collection in an entity graph combined
+     * with pagination makes Hibernate fetch every matching row and paginate in memory
+     * (HHH000104).</p>
+     */
     @NotAudited
+    @org.hibernate.annotations.BatchSize(size = 50)
     @OneToMany(mappedBy = "employee", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<EmpContactDetail> contactDetails; // Multiple addresses (PERMANENT, CURRENT)
 

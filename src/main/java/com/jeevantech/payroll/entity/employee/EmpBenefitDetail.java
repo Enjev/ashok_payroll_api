@@ -61,5 +61,21 @@ public class EmpBenefitDetail extends BaseAuditEntity {
 
     @Column(name = "uh_id_no", length = 50)
     private String uhIdNo;
+
+    /**
+     * Object key of the uploaded EPF Form 2 (Revised) nomination PDF.
+     * Issued/filed via the EPFO portal, so it is uploaded rather than generated.
+     * Only collected when {@link #isPf} is true.
+     */
+    @Column(name = "epf_form2_doc", length = 500)
+    private String epfForm2Doc;
+
+    /**
+     * Object key of the uploaded ESIC e-Pehchan card PDF.
+     * Printed by the ESIC portal, so it is uploaded rather than generated.
+     * Only collected when {@link #isEsi} is true.
+     */
+    @Column(name = "esic_pehchan_doc", length = 500)
+    private String esicPehchanDoc;
 }
 

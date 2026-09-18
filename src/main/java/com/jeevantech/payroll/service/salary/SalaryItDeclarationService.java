@@ -18,6 +18,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+/**
+ * Service managing Income Tax Declarations (Section 80C, 80D, HRA, Home Loan Interest, NPS, etc.).
+ *
+ * NOTE ON CLIENT REQUIREMENTS:
+ * Income Tax Declarations are stored for employee declaration/compliance records and are NOT wired
+ * to the monthly salary engine calculation (SalaryCalculationService / PayrollRunService).
+ * TDS/tax computation based on declarations is handled externally/deferred as per client requirements.
+ */
 @Service
 @RequiredArgsConstructor
 public class SalaryItDeclarationService {

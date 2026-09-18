@@ -1,4 +1,4 @@
-CREATE TABLE master_recommendation (
+CREATE TABLE IF NOT EXISTS master_recommendation (
     recommendation_id SERIAL PRIMARY KEY,
     name VARCHAR(200) NOT NULL,
     phone_number VARCHAR(50) NOT NULL,
@@ -9,4 +9,4 @@ CREATE TABLE master_recommendation (
     updated_by VARCHAR(100)
 );
 
-CREATE UNIQUE INDEX idx_master_recommendation_name ON master_recommendation(LOWER(name));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_master_recommendation_name ON master_recommendation(LOWER(name));

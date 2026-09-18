@@ -1,0 +1,169 @@
+<th:block th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+
+  <!-- ══════════ EPF FORM 2 (REVISED) · p1 · PART A (EPF) / PART (EPS) ══════════ -->
+  <div class="page tight" th:with="nom=${data.nominee}">
+    <div class="right b" style="font-size:10pt;">(FORM 2 REVISED)</div>
+    <div class="center b" style="font-size:11pt; margin:3mm 0 2mm;">NOMINATION AND DECLARATION FORM FOR UNEXEMPTED/EXEMPTED ESTABLISHMENTS</div>
+    <div class="center" style="font-size:9pt;">Declaration and Nomination Form under the Employees Provident Funds and Employees Pension Schemes</div>
+    <div class="center" style="font-size:9pt; margin-bottom:5mm;">(Paragraph 33 and 61 (1) of the Employees Provident Fund Scheme 1952 and Paragraph 18 of the Employees<br/>Pension Scheme 1995)</div>
+
+    <div style="font-size:9.5pt; margin-left:6mm;">
+      <div style="display:flex; align-items:flex-end;">
+        <span style="flex:0 0 auto;">1. Name (IN BLOCK LETTERS) :&nbsp;</span>
+        <span class="b" style="flex:1; border-bottom:.7pt solid #000; padding-left:3mm;"><span th:text="${data.employee.name}"></span><th:block th:if="${data.employee.fatherOrHusbandName != null}">&nbsp;&nbsp;·&nbsp;&nbsp;<span th:text="${data.employee.fatherOrHusbandName}"></span></th:block></span>
+      </div>
+      <div style="display:flex; margin:.6mm 0 3.5mm; padding-left:44mm; font-size:8pt;">
+        <span style="flex:1; text-align:center;">Name</span>
+        <span style="flex:1; text-align:center;">Father's / Husband's Name</span>
+        <span style="flex:1; text-align:center;">Surname</span>
+      </div>
+
+      <div style="display:flex; gap:8mm; margin-bottom:3.5mm;">
+        <div>2. Date of Birth : <span class="b" style="border-bottom:.7pt solid #000; display:inline-block; min-width:30mm;" th:text="${data.employee.dob != null ? #temporals.format(data.employee.dob, 'dd/MM/yyyy') : ''}"></span></div>
+        <div>3. Account No. <span class="b" style="border-bottom:.7pt solid #000; display:inline-block; min-width:44mm; font-size:9pt;" th:text="${data.benefit.pfNo}"></span></div>
+      </div>
+
+      <div style="display:flex; gap:8mm; margin-bottom:3.5mm;">
+        <div th:with="g=${data.employee.gender != null ? #strings.toUpperCase(data.employee.gender) : ''}">4. *Sex : <span th:classappend="${g.startsWith('M')} ? 'b u'">MALE</span>/<span th:classappend="${g.startsWith('F')} ? 'b u'">FEMALE</span>: <span class="b" style="border-bottom:.7pt solid #000; display:inline-block; min-width:22mm;" th:text="${data.employee.gender}"></span></div>
+        <div>5. Marital Status <span class="b" style="border-bottom:.7pt solid #000; display:inline-block; min-width:40mm;" th:text="${data.employee.maritalStatus}"></span></div>
+      </div>
+
+      <div style="display:flex; align-items:flex-end; margin-bottom:1mm;">
+        <span style="flex:0 0 auto;">6. Address Permanent / Temporary :&nbsp;</span>
+        <span class="b" style="flex:1; border-bottom:.7pt solid #000; font-size:8.5pt; padding-left:2mm;" th:text="${data.address.permanent}"></span>
+      </div>
+      <div style="padding-left:44mm;"><span class="b" style="display:block; border-bottom:.7pt solid #000; font-size:8.5pt;">&nbsp;</span></div>
+    </div>
+
+    <div class="center b" style="font-size:10.5pt; margin:6mm 0 2mm;">PART – A (EPF)</div>
+    <div style="font-size:8.5pt; line-height:1.45; margin-bottom:2mm;">
+      I hereby nominate the person(s)/cancel the nomination made by me previously and nominate the person(s) mentioned below<br/>
+      to receive the amount standing to my credit in the Employees Provident Fund, in the event of my death.
+    </div>
+
+    <table class="grid dense" style="table-layout:fixed;">
+      <thead>
+        <tr>
+          <th>Name of the<br/>Nominee (s)</th><th>Address</th>
+          <th>Nominee's<br/>relationship with<br/>the member</th>
+          <th style="width:18mm;">Date of<br/>Birth</th>
+          <th>Total amount or share of<br/>accumulations in<br/>Provident Funds to be<br/>paid to each nominee</th>
+          <th>If the nominee is minor<br/>name and address of the<br/>guardian who may receive<br/>the amount during the<br/>minority of the nominee</th>
+        </tr>
+        <tr><th style="font-weight:400;">1</th><th style="font-weight:400;">2</th><th style="font-weight:400;">3</th>
+            <th style="font-weight:400;">4</th><th style="font-weight:400;">5</th><th style="font-weight:400;">6</th></tr>
+      </thead>
+      <tbody>
+        <tr style="height:12mm;">
+          <td class="center b" th:text="${nom != null ? nom.name : ''}"></td>
+          <td class="b" style="font-size:7pt;" th:text="${nom != null ? nom.address : ''}"></td>
+          <td class="center b" th:text="${nom != null ? nom.relation : ''}"></td>
+          <td class="center b" th:text="${nom != null and nom.dob != null ? #temporals.format(nom.dob, 'dd/MM/yyyy') : ''}"></td>
+          <td class="center b" th:text="${nom != null and nom.sharePct != null ? #numbers.formatDecimal(nom.sharePct, 1, 0) + '%' : ''}"></td>
+          <td></td></tr>
+        <tr style="height:8mm;"><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr style="height:8mm;"><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr style="height:8mm;"><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr style="height:8mm;"><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+      </tbody>
+    </table>
+
+    <div style="font-size:8.5pt; line-height:1.45; margin-top:3mm;">
+      <div style="display:flex; gap:4mm; margin-bottom:2mm;">
+        <span>1</span><span>*Certified that I have no family as defined in para 2 (g) of the Employees Provident Fund Scheme 1952 and should I acquire a family hereafter the above nomination should be deemed as cancelled.</span>
+      </div>
+      <div style="display:flex; gap:4mm;">
+        <span>2.</span><span>* Certified that my father/mother is/are dependent upon me.</span>
+      </div>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; font-size:9pt; margin-top:6mm;">
+      <div>Strike out whichever is not applicable</div>
+      <div style="width:66mm;"><div class="sign-line" style="margin-top:7mm;"></div>
+        <div>Signature/or thumb impression<br/>of the subscriber</div></div>
+    </div>
+
+    <div class="center b" style="font-size:10.5pt; margin:5mm 0 0;">PART – (EPS)</div>
+    <div class="center" style="font-size:9.5pt; margin-bottom:1.5mm;">Para 18</div>
+    <div style="font-size:8.5pt; line-height:1.45; margin-bottom:2mm;">
+      I hereby furnish below particulars of the members of my family who would be eligible to receive Widow/Children Pension in
+      the event of my premature death in service.
+    </div>
+    <table class="grid dense" style="table-layout:fixed;">
+      <thead>
+        <tr><th style="width:14mm;">Sr. No</th><th>Name &amp; Address of the Family Member</th>
+            <th style="width:18mm;">Age</th><th style="width:52mm;">Relationship with the member</th></tr>
+        <tr><th style="font-weight:400;">(1)</th><th style="font-weight:400;">(2)</th>
+            <th style="font-weight:400;">(3)</th><th style="font-weight:400;">(4)</th></tr>
+      </thead>
+      <tbody>
+        <tr style="height:9mm;"><td class="center b">1</td>
+          <td class="b" style="font-size:7.5pt;"><th:block th:if="${nom != null}"><span th:text="${nom.name}"></span><th:block th:if="${nom.address != null}"> — <span th:text="${nom.address}"></span></th:block></th:block></td>
+          <td class="center b" th:text="${nom != null and nom.age != null ? nom.age : ''}"></td>
+          <td class="center b" th:text="${nom != null ? nom.relation : ''}"></td></tr>
+        <tr style="height:7mm;"><td></td><td></td><td></td><td></td></tr>
+        <tr style="height:7mm;"><td></td><td></td><td></td><td></td></tr>
+      </tbody>
+    </table>
+
+    <div class="pageno"></div>
+  </div>
+
+  <!-- ══════════ EPF FORM 2 (REVISED) · p2 · WIDOW PENSION NOMINEE / EMPLOYER CERTIFICATE ══════════ -->
+  <div class="page">
+    <p class="body sm" style="margin-top:2mm;">Certified that I have no family as defined in para 2 (vii) of the
+      Employees's Family Pension Scheme 1995 and should I acquire a family hereafter I shall furnish Particulars
+      there on in the above form.</p>
+
+    <p class="body sm" style="margin-top:6mm;">I hereby nominate the following person for receiving the monthly
+      widow pension (admissible under para 16 2 (a) (i) &amp; (ii) in the event of my death without leaving any
+      eligible family member for receiving pension.</p>
+
+    <table class="grid" style="margin-top:4mm; table-layout:fixed;">
+      <thead><tr>
+        <th>Name and Address of<br/>the nominee</th>
+        <th style="width:42mm;">Date of Birth</th>
+        <th style="width:52mm;">Relationship with member</th>
+      </tr></thead>
+      <tbody><tr style="height:48mm;"><td></td><td></td><td></td></tr></tbody>
+    </table>
+
+    <div style="font-size:10pt; margin-top:5mm;">Date <span class="fill w50"></span></div>
+
+    <div class="right" style="margin-top:14mm;">
+      <div class="sign-line" style="width:68mm; margin-left:auto; margin-top:8mm;"></div>
+      <div style="font-size:10pt;">Signature or thumb impression<br/>of the subscriber</div>
+    </div>
+
+    <div class="hrule" style="margin-top:10mm;"></div>
+    <div class="sec-h">CERTIFICATE BY EMPLOYER</div>
+    <p class="body sm" style="margin-top:0;">Certified that the above declaration and nomination has been signed /
+      thumb impressed before me by Shri / Smt./ Miss
+      <span class="b" style="border-bottom:.7pt solid #000; display:inline-block; min-width:72mm;" th:text="${data.employee.name}"></span>
+      employed in my establishment after he/she has read the entries / the entries have been read over to him/her
+      by me and got confirmed by him/her.</p>
+
+    <div style="display:flex; justify-content:space-between; font-size:10pt; margin-top:12mm;">
+      <div>Date : <span class="fill w50"></span></div>
+      <div style="width:82mm;">
+        <div class="sign-line" style="margin-top:6mm;"></div>
+        <div>Signature of the employer or other authorised officer of the<br/>establishment</div>
+      </div>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; font-size:10pt; margin-top:14mm;">
+      <div style="width:82mm;">
+        <div style="margin-bottom:1.5mm;">Name &amp; address of the Factory /Establishment</div>
+        <div class="b" style="font-size:9.5pt;" th:text="${data.company.name}"></div>
+        <div style="font-size:9pt;" th:text="${data.company.address}"></div>
+      </div>
+      <div style="width:70mm;">
+        <div style="margin-bottom:5mm;">Place : <span class="b" style="border-bottom:.7pt solid #000; display:inline-block; min-width:34mm;" th:text="${data.company.place}"></span></div>
+        <div>Date : <span class="fill w30"></span></div>
+      </div>
+    </div>
+
+    <div class="pageno"></div>
+  </div>
+
+</th:block>

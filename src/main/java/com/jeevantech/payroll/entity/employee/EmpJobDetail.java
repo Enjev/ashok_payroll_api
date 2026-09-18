@@ -72,6 +72,16 @@ public class EmpJobDetail extends BaseAuditEntity {
 
     @OneToMany(mappedBy = "jobDetail", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("priority ASC")
+    /**
+     * Batched deliberately. This collection is read once per employee by the employee-list summary,
+     * which meant one SELECT per row — and against the remote staging database each round trip is
+     * ~50 ms. @BatchSize makes Hibernate load it for up to 50 employees in a single IN query, so a
+     * 100-row page costs 2 queries instead of 100.
+     *
+     * <p>Batching rather than an @EntityGraph fetch join, because a collection in an entity graph
+     * combined with pagination forces Hibernate to paginate in memory (HHH000104).</p>
+     */
+    @org.hibernate.annotations.BatchSize(size = 50)
     private List<EmpReportingManager> reportingManagers;
 
 
@@ -102,4 +112,22 @@ public class EmpJobDetail extends BaseAuditEntity {
     @JoinColumn(name = "accommodation_fk", referencedColumnName = "lookup_id")
     @Audited(targetAuditMode = RelationTargetAuditMode.NOT_AUDITED)
     private MasterCommonLookup accommodation;
+
+    @Column(name = "certificate_number", length = 100)
+    private String certificateNumber;
+
+    @Column(name = "certificate_upload_url", length = 1000)
+    private String certificateUploadUrl;
+
+    @Column(name = "certificate_date")
+    private LocalDate certificateDate;
+
+    @Column(name = "certificate_validity_days")
+    private Integer certificateValidityDays;
+
+    @Column(name = "certificate_expiry_date")
+    private LocalDate certificateExpiryDate;
+
+    @Column(name = "certificate_status", length = 20)
+    private String certificateStatus;
 }

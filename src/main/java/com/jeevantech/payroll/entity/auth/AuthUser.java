@@ -73,6 +73,17 @@ public class AuthUser extends BaseAuditEntity {
     @Column(name = "last_active_at")
     private LocalDateTime lastActiveAt;
 
+    @Column(name = "is_2fa_enabled", nullable = false)
+    @Builder.Default
+    private Boolean is2faEnabled = true;
+
+    @Column(name = "failed_otp_attempts", nullable = false)
+    @Builder.Default
+    private Integer failedOtpAttempts = 0;
+
+    @Column(name = "otp_lockout_until")
+    private LocalDateTime otpLockoutUntil;
+
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
         name = "auth_user_role",

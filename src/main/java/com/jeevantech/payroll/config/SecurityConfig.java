@@ -68,7 +68,14 @@ public class SecurityConfig {
         
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "Accept", "X-Requested-With", "X-API-Key"));
-        configuration.setExposedHeaders(Arrays.asList("Authorization", "Content-Type", "X-Total-Count"));
+        // Content-Disposition must be exposed or the browser hides it from JavaScript: the
+        // client and the API sit on different subdomains, so every download is a
+        // cross-origin request and only a short safelist of response headers is readable
+        // by default. Without this the report and bulk-export downloads could not read the
+        // file name the server had chosen and fell back to a generic one — losing the
+        // FirstName_EmpNo_Language.pdf convention entirely.
+        configuration.setExposedHeaders(Arrays.asList(
+                "Authorization", "Content-Type", "Content-Disposition", "X-Total-Count"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 
@@ -91,8 +98,16 @@ public class SecurityConfig {
                             // Auth endpoints — always public
                             "/api/v1/auth/**",
                             "/api/v1/device-auth/**",
-                            // File serving — public
-                            "/api/v1/files/**",
+                            // NOTE: /api/v1/files/** used to be listed here as "File serving —
+                            // public". It is not file serving: the only controller on that path
+                            // uploads files and mints presigned storage URLs. Public access meant
+                            // POST /files/refresh-url would turn any object key into a working
+                            // download link for anyone who could reach the API — scanned Aadhaar
+                            // cards, bank passbooks, PF forms. It now falls through to
+                            // anyRequest().authenticated() below. Nothing legitimate relied on the
+                            // exemption: /files/upload already carried @PreAuthorize, the client
+                            // sends a Bearer token on both calls, and the public candidate flow has
+                            // its own endpoints under /api/v1/mobile/applications.
                             // Public job board — candidates can browse without login
                             "/api/v1/mobile/jobs",
                             "/api/v1/mobile/jobs/{id}",
@@ -106,7 +121,20 @@ public class SecurityConfig {
                             // Actuator health probes
                             "/actuator/health",
                             "/actuator/health/**",
-                            "/actuator/info"
+                            "/actuator/info",
+                            // Spring Boot's internal error dispatcher — MUST be public.
+                            // When a handler throws (e.g. ResourceNotFoundException → 404, or a
+                            // content-negotiation failure on the payslip PDF endpoint), the
+                            // servlet container forwards the request internally to /error so
+                            // BasicErrorController can write the structured JSON error body.
+                            // Without this exemption Spring Security intercepts that forward,
+                            // finds no authenticated principal, and responds with 401 instead of
+                            // the real error code — causing the frontend's Axios interceptor to
+                            // treat every 4xx/5xx from a binary-response endpoint as a
+                            // token-expiry and force-logout the user. Industry standard: any
+                            // Spring Boot application with a custom security config should
+                            // include /error here (see Spring Security reference docs §9.2).
+                            "/error"
                         ).permitAll()
                         // POST to /api/v1/mobile/applications is public (candidate submit)
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/mobile/applications").permitAll()

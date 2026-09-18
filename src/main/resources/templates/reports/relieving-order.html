@@ -1,0 +1,178 @@
+﻿<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8"/>
+  <title th:text="'Relieving Order - ' + ${r.empNo} + ' - ' + ${r.employeeName}">Relieving Order</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 20mm 20mm 20mm 20mm;
+    }
+
+    body {
+      font-family: "Liberation Sans", Arial, Helvetica, sans-serif;
+      font-size: 12pt;
+      line-height: 1.6;
+      color: #1a1a1a;
+      margin: 0;
+      padding: 0;
+    }
+
+    .header-company {
+      text-align: center;
+      margin-bottom: 25px;
+      padding-bottom: 12px;
+      border-bottom: 2px solid #333;
+    }
+
+    .company-title {
+      font-size: 18pt;
+      font-weight: bold;
+      color: #111;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin: 0 0 4px 0;
+    }
+
+    .company-sub {
+      font-size: 10pt;
+      color: #555;
+    }
+
+    .date-row {
+      display: flex;
+      justify-content: flex-end;
+      text-align: right;
+      font-size: 11pt;
+      font-weight: 500;
+      margin-top: 15px;
+      margin-bottom: 30px;
+    }
+
+    .document-title-container {
+      text-align: center;
+      margin: 25px 0 35px 0;
+    }
+
+    .document-title {
+      display: inline-block;
+      font-size: 15pt;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      border-bottom: 1.5pt solid #111;
+      padding-bottom: 3px;
+    }
+
+    .content-section {
+      text-align: justify;
+      margin-bottom: 24px;
+      font-size: 11.5pt;
+      line-height: 1.8;
+    }
+
+    .content-section p {
+      margin-bottom: 20px;
+      text-indent: 0;
+    }
+
+    .highlight {
+      font-weight: bold;
+    }
+
+    .signatory-section {
+      margin-top: 45px;
+      margin-bottom: 40px;
+    }
+
+    .signatory-company {
+      font-weight: bold;
+      font-size: 11.5pt;
+      margin-bottom: 55px;
+    }
+
+    .signatory-title {
+      font-weight: bold;
+      font-size: 11pt;
+    }
+
+    .recipient-section {
+      margin-top: 30px;
+      font-size: 11pt;
+      line-height: 1.5;
+    }
+
+    .recipient-heading {
+      font-weight: bold;
+      margin-bottom: 6px;
+    }
+
+    .recipient-name {
+      font-weight: bold;
+    }
+
+    .recipient-address {
+      color: #222;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="header-company">
+    <div class="company-title" th:text="${r.companyName}">Ashok Textile Mills (P) Ltd</div>
+    <div class="company-sub">Mill Premises, Registered & Administrative Office</div>
+  </div>
+
+  <div class="date-row">
+    <span><b>Date :</b> <span th:text="${r.relievingLetterDate}">31-07-2023</span></span>
+  </div>
+
+  <div class="document-title-container">
+    <span class="document-title">RELIEVING ORDER</span>
+  </div>
+
+  <div class="content-section">
+    <p>
+      With reference to <span th:text="${r.pronounPossessive}">his</span> letter of resignation dated 
+      <span class="highlight" th:text="${r.resignationDate}">25-07-2023</span>, 
+      <span class="highlight" th:text="${r.employeePrefix} + ' ' + ${r.employeeName}">Mr. MUBARAK.B</span>, 
+      <span class="highlight" th:text="${r.designation}">Packing Supervisor</span> 
+      is relieved from service on the close of business hours 
+      <span class="highlight" th:text="${r.workingDate}">31-07-2023</span>.
+    </p>
+
+    <p>
+      <span th:text="${r.pronounSubject}">He</span> has worked in our Company from 
+      <span class="highlight" th:text="${r.dateOfJoining}">01-04-2013</span> to 
+      <span class="highlight" th:text="${r.dateOfRelieving}">31-07-2023</span> 
+      and <span th:text="${r.pronounPossessive}">his</span> service was satisfactory.
+    </p>
+
+    <p>
+      <span th:text="${r.pronounSubject}">He</span> has drawn a salary of Rs. 
+      <span class="highlight" th:text="${r.salary}">17500</span>/- for the month of 
+      <span class="highlight" th:text="${r.lastMonth}">July-23</span>.
+    </p>
+  </div>
+
+  <div class="signatory-section">
+    <div class="signatory-company">
+      For <span th:text="${r.companyName}">Ashok Textile Mills (P) Ltd</span>,
+    </div>
+    <div class="signatory-title" th:text="${r.signatoryTitle}">
+      Authorized Signatory
+    </div>
+  </div>
+
+  <div class="recipient-section">
+    <div class="recipient-heading">To</div>
+    <div class="recipient-name" th:text="${r.employeePrefix} + ' ' + ${r.employeeName}">
+      Mr. MUBARAK.B
+    </div>
+    <div class="recipient-address" th:each="line : ${r.recipientAddressLines}">
+      <span th:text="${line}">No:7/369, Mettupatti</span>
+    </div>
+  </div>
+
+</body>
+</html>

@@ -22,6 +22,9 @@ import java.util.LinkedHashMap;
 import java.util.Set;
 import java.util.stream.Collectors;
 import com.jeevantech.payroll.repository.master.MasterMachineRepository;
+import com.jeevantech.payroll.repository.master.MasterWorkGradeRepository;
+import com.jeevantech.payroll.repository.employee.EmpWorkGradeAssignmentRepository;
+import com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment;
 import java.util.Objects;
 
 @Service
@@ -32,11 +35,42 @@ public class EmpMachineAssignmentService {
     private final MasterWorkCapacityRepository workCapacityRepository;
     private final MasterJobDetailRepository jobDetailRepository;
     private final MasterMachineRepository machineRepository;
+    private final MasterWorkGradeRepository masterWorkGradeRepository;
+    private final EmpWorkGradeAssignmentRepository empWorkGradeAssignmentRepository;
+
+    private void populateAvailableGrades(List<MachineAssignmentResponse> responses) {
+        if (responses.isEmpty()) return;
+        List<String> empNos = responses.stream().map(MachineAssignmentResponse::getEmpNo).distinct().collect(Collectors.toList());
+        List<EmpWorkGradeAssignment> grades = empWorkGradeAssignmentRepository.findAllByEmployee_EmpNoInAndStatus(empNos, "ACTIVE");
+        Map<String, List<MachineAssignmentResponse.GradeOption>> gradesMap = new HashMap<>();
+        
+        for (EmpWorkGradeAssignment ga : grades) {
+            List<MachineAssignmentResponse.GradeOption> options = new ArrayList<>();
+            if (ga.getWorkGrade() != null) {
+                options.add(new MachineAssignmentResponse.GradeOption(ga.getWorkGrade().getWorkGradeId(), ga.getWorkGrade().getGrade()));
+            }
+            if (ga.getAdditionalWorkGrades() != null) {
+                ga.getAdditionalWorkGrades().forEach(ag -> {
+                    if (ag != null) options.add(new MachineAssignmentResponse.GradeOption(ag.getWorkGradeId(), ag.getGrade()));
+                });
+            }
+            gradesMap.put(ga.getEmployee().getEmpNo(), options);
+        }
+        
+        for (MachineAssignmentResponse r : responses) {
+            r.setAvailableGrades(gradesMap.getOrDefault(r.getEmpNo(), Collections.emptyList()));
+        }
+    }
 
 
     public List<MachineAssignmentResponse> getUnassignedEmployees(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
         List<Object[]> results = repository.findPunchedInEmployeesForDate(date);
-        List<EmpMachineAssignment> assigned = repository.findActiveAssignmentsForDate(date);
+        List<EmpMachineAssignment> assigned;
+        if (shiftId != null) {
+            assigned = repository.findActiveAssignmentsForDateAndShift(date, shiftId);
+        } else {
+            assigned = repository.findActiveAssignmentsForDate(date);
+        }
         
         Set<String> assignedEmpNos = assigned.stream()
                 .map(EmpMachineAssignment::getEmpNo)
@@ -99,21 +133,26 @@ public class EmpMachineAssignmentService {
                 }
             }
         }
-        return new ArrayList<>(map.values());
+        List<MachineAssignmentResponse> finalResponses = new ArrayList<>(map.values());
+        populateAvailableGrades(finalResponses);
+        return finalResponses;
     }
 
     @Transactional(readOnly = true)
     public List<MachineAssignmentResponse> getPendingPerformanceAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
-        List<EmpMachineAssignment> assignments = repository.findAllPendingPerformanceAssignments();
-        List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, date);
+        LocalDate queryDate = date != null ? date : LocalDate.now();
+        List<EmpMachineAssignment> assignments = repository.findPendingPerformanceAssignmentsForDate(queryDate);
+        List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, queryDate);
+        populateAvailableGrades(responses);
         return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
     }
 
     @Transactional(readOnly = true)
     public List<MachineAssignmentResponse> getCompletedAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
-        java.time.LocalDateTime cutoffTime = java.time.LocalDateTime.now().minusHours(12);
-        List<EmpMachineAssignment> assignments = repository.findCompletedAssignmentsSince(cutoffTime);
-        List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, date);
+        LocalDate queryDate = date != null ? date : LocalDate.now();
+        List<EmpMachineAssignment> assignments = repository.findCompletedAssignmentsForDate(queryDate);
+        List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, queryDate);
+        populateAvailableGrades(responses);
         return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
     }
 
@@ -123,6 +162,7 @@ public class EmpMachineAssignmentService {
         List<MachineAssignmentResponse> responses = assignments.stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
+        populateAvailableGrades(responses);
         return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
     }
 
@@ -175,6 +215,17 @@ public class EmpMachineAssignmentService {
         Map<Integer, String> machineMap = new HashMap<>();
         if (!machineIds.isEmpty()) {
             machineRepository.findAllById(machineIds).forEach(m -> machineMap.put(m.getMachineId(), m.getMachineName()));
+        }
+
+        // Bulk load Work Grades
+        List<Integer> workGradeIds = assignments.stream()
+                .map(EmpMachineAssignment::getWorkGradeId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        Map<Integer, com.jeevantech.payroll.entity.master.MasterWorkGrade> workGradeMap = new HashMap<>();
+        if (!workGradeIds.isEmpty()) {
+            masterWorkGradeRepository.findAllById(workGradeIds).forEach(wg -> workGradeMap.put(wg.getWorkGradeId(), wg));
         }
 
         return assignments.stream().map(assignment -> {
@@ -241,7 +292,16 @@ public class EmpMachineAssignmentService {
                         .collect(Collectors.joining(", "));
                 response.setMachineNo(machineNames);
             }
-            
+            if (assignment.getWorkGrade() != null) {
+                response.setWorkGradeId(assignment.getWorkGradeId());
+                response.setWorkGradeName(assignment.getWorkGrade().getGrade());
+                response.setGrade(assignment.getWorkGrade().getGrade());
+            } else if (assignment.getWorkGradeId() != null && workGradeMap.containsKey(assignment.getWorkGradeId())) {
+                com.jeevantech.payroll.entity.master.MasterWorkGrade wg = workGradeMap.get(assignment.getWorkGradeId());
+                response.setWorkGradeId(wg.getWorkGradeId());
+                response.setWorkGradeName(wg.getGrade());
+                response.setGrade(wg.getGrade());
+            }
             return response;
         }).collect(Collectors.toList());
     }
@@ -251,9 +311,14 @@ public class EmpMachineAssignmentService {
         LocalDate assignmentDate = request.getDate() != null ? request.getDate() : LocalDate.now();
 
         if (request.getMachineIds() != null && !request.getMachineIds().isEmpty()) {
-            List<EmpMachineAssignment> existingAssignments = repository.findActiveAssignmentsForDate(assignmentDate);
+            List<EmpMachineAssignment> existingAssignments;
+            if (request.getShiftId() != null) {
+                existingAssignments = repository.findActiveAssignmentsForDateAndShift(assignmentDate, request.getShiftId());
+            } else {
+                existingAssignments = repository.findActiveAssignmentsForDate(assignmentDate);
+            }
+            
             List<Integer> assignedMachineIds = existingAssignments.stream()
-                    .filter(a -> a.getShiftId() != null && a.getShiftId().equals(request.getShiftId()))
                     .filter(a -> a.getMachineIds() != null)
                     .flatMap(a -> a.getMachineIds().stream())
                     .collect(Collectors.toList());
@@ -272,6 +337,7 @@ public class EmpMachineAssignmentService {
                 .workCapacityIds(request.getWorkCapacityIds())
                 .jobDetailIds(request.getJobDetailIds())
                 .effectiveFrom(assignmentDate)
+                .workGradeId(request.getWorkGradeId())
                 .status("ACTIVE")
                 .build();
         repository.save(assignment);
@@ -353,6 +419,9 @@ public class EmpMachineAssignmentService {
                 .departmentId(departmentId)
                 .workCapacityIds(assignment.getWorkCapacityIds())
                 .jobDetailIds(assignment.getJobDetailIds())
+                .workGradeId(assignment.getWorkGradeId())
+                .workGradeName(assignment.getWorkGrade() != null ? assignment.getWorkGrade().getGrade() : null)
+                .grade(assignment.getWorkGrade() != null ? assignment.getWorkGrade().getGrade() : null)
                 .build();
     }
 
@@ -362,9 +431,8 @@ public class EmpMachineAssignmentService {
             return allMachines;
         }
 
-        List<EmpMachineAssignment> assignments = repository.findActiveAssignmentsForDate(date);
+        List<EmpMachineAssignment> assignments = repository.findActiveAssignmentsForDateAndShift(date, shiftId);
         Set<Integer> assignedMachineIds = assignments.stream()
-                .filter(a -> a.getShiftId() != null && a.getShiftId().equals(shiftId))
                 .filter(a -> a.getMachineIds() != null)
                 .flatMap(a -> a.getMachineIds().stream())
                 .collect(Collectors.toSet());

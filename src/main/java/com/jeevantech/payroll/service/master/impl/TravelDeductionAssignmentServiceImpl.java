@@ -1,0 +1,201 @@
+package com.jeevantech.payroll.service.master.impl;
+
+import com.jeevantech.payroll.dto.request.employee.TravelDeductionAssignmentRequest;
+import com.jeevantech.payroll.dto.response.employee.TravelDeductionAssignmentResponse;
+import com.jeevantech.payroll.entity.employee.EmpJobDetail;
+import com.jeevantech.payroll.entity.employee.EmpMaster;
+import com.jeevantech.payroll.entity.employee.EmpTravelDeductionAssignment;
+import com.jeevantech.payroll.entity.master.MasterTravelDeduction;
+import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
+import com.jeevantech.payroll.repository.employee.EmpTravelDeductionAssignmentRepository;
+import com.jeevantech.payroll.repository.master.MasterTravelDeductionRepository;
+import com.jeevantech.payroll.service.master.TravelDeductionAssignmentService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class TravelDeductionAssignmentServiceImpl implements TravelDeductionAssignmentService {
+
+    private final MasterTravelDeductionRepository travelDeductionRepository;
+    private final EmpTravelDeductionAssignmentRepository assignmentRepository;
+    private final EmpMasterRepository empMasterRepository;
+
+    @Override
+    @Transactional
+    public List<TravelDeductionAssignmentResponse> assignEmployees(
+            Integer travelDeductionId,
+            TravelDeductionAssignmentRequest request) {
+
+        MasterTravelDeduction tdRule = travelDeductionRepository.findById(travelDeductionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Travel deduction rule not found: " + travelDeductionId));
+
+        if (request.getEmpNos() == null || request.getEmpNos().isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<String> trimmedEmpNos = request.getEmpNos().stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .distinct()
+                .toList();
+
+        if (trimmedEmpNos.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        // H-20: 1. Bulk fetch employees to eliminate N individual database queries
+        Map<String, EmpMaster> employeeMap = empMasterRepository.findAllById(trimmedEmpNos).stream()
+                .collect(Collectors.toMap(EmpMaster::getEmpNo, Function.identity()));
+
+        List<String> missing = trimmedEmpNos.stream().filter(n -> !employeeMap.containsKey(n)).toList();
+        if (!missing.isEmpty()) {
+            throw new ResourceNotFoundException("Employees not found: " + String.join(", ", missing));
+        }
+
+        // H-20: 2. Bulk fetch existing assignments for this rule to eliminate N individual lookups
+        Map<String, EmpTravelDeductionAssignment> existingMap = assignmentRepository
+                .findByTravelDeduction_IdAndEmployee_EmpNoIn(travelDeductionId, trimmedEmpNos).stream()
+                .collect(Collectors.toMap(a -> a.getEmployee().getEmpNo(), Function.identity()));
+
+        LocalDate effectiveFrom = request.getEffectiveFrom() != null ? request.getEffectiveFrom() : LocalDate.now();
+        String status = StringUtils.hasText(request.getStatus()) ? request.getStatus() : "ACTIVE";
+
+        List<EmpTravelDeductionAssignment> toSave = new ArrayList<>();
+        for (String empNo : trimmedEmpNos) {
+            EmpMaster emp = employeeMap.get(empNo);
+            EmpTravelDeductionAssignment assignment = existingMap.get(empNo);
+            if (assignment != null) {
+                assignment.setEffectiveFrom(effectiveFrom);
+                assignment.setEffectiveTo(request.getEffectiveTo());
+                assignment.setStatus(status);
+            } else {
+                assignment = EmpTravelDeductionAssignment.builder()
+                        .travelDeduction(tdRule)
+                        .employee(emp)
+                        .effectiveFrom(effectiveFrom)
+                        .effectiveTo(request.getEffectiveTo())
+                        .status(status)
+                        .build();
+            }
+            toSave.add(assignment);
+        }
+
+        // H-20: 3. Batch persist in a single bulk operation
+        List<EmpTravelDeductionAssignment> savedAssignments = assignmentRepository.saveAll(toSave);
+        log.info("Assigned {} employees to travel deduction rule {}", savedAssignments.size(), travelDeductionId);
+        return savedAssignments.stream().map(this::mapToResponse).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<TravelDeductionAssignmentResponse> getAssignments(
+            Integer travelDeductionId,
+            String searchTerm,
+            Integer departmentId,
+            Integer branchId,
+            String status,
+            Pageable pageable) {
+
+        String searchPattern = StringUtils.hasText(searchTerm)
+                ? "%" + searchTerm.trim().toLowerCase() + "%"
+                : null;
+
+        Page<EmpTravelDeductionAssignment> page = assignmentRepository.searchAssignments(
+                travelDeductionId,
+                searchPattern,
+                departmentId,
+                branchId,
+                StringUtils.hasText(status) ? status.trim() : null,
+                pageable);
+
+        return page.map(this::mapToResponse);
+    }
+
+    @Override
+    @Transactional
+    public void removeAssignment(Integer travelDeductionId, Long assignmentId) {
+        EmpTravelDeductionAssignment assignment = assignmentRepository.findById(assignmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Assignment not found: " + assignmentId));
+
+        if (!assignment.getTravelDeduction().getId().equals(travelDeductionId)) {
+            throw new IllegalArgumentException("Assignment does not belong to travel deduction rule: " + travelDeductionId);
+        }
+
+        assignmentRepository.delete(assignment);
+        log.info("Deleted travel deduction assignment: {} for rule {}", assignmentId, travelDeductionId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getAssignedEmpNos(Integer travelDeductionId) {
+        return assignmentRepository.findAssignedEmpNos(travelDeductionId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getAllAssignedEmpNos() {
+        return assignmentRepository.findAllAssignedEmpNos();
+    }
+
+    private TravelDeductionAssignmentResponse mapToResponse(EmpTravelDeductionAssignment entity) {
+        EmpMaster emp = entity.getEmployee();
+        EmpJobDetail job = emp != null ? emp.getJobDetail() : null;
+
+        String deptName = null;
+        Integer deptId = null;
+        String desigName = null;
+        String branchName = null;
+        Integer branchId = null;
+        String accomName = null;
+
+        if (job != null) {
+            if (job.getDepartment() != null) {
+                deptName = job.getDepartment().getLookupValue();
+                deptId = job.getDepartment().getLookupId();
+            }
+            if (job.getDesignation() != null) {
+                desigName = job.getDesignation().getLookupValue();
+            }
+            if (job.getBranch() != null) {
+                branchName = job.getBranch().getBranchName();
+                branchId = job.getBranch().getBranchId();
+            }
+            if (job.getAccommodation() != null) {
+                accomName = job.getAccommodation().getLookupValue();
+            }
+        }
+
+        return TravelDeductionAssignmentResponse.builder()
+                .id(entity.getId())
+                .travelDeductionId(entity.getTravelDeduction().getId())
+                .empNo(emp != null ? emp.getEmpNo() : null)
+                .empName(emp != null ? emp.getEmpName() : null)
+                .department(deptName)
+                .departmentId(deptId)
+                .designation(desigName)
+                .branchName(branchName)
+                .branchId(branchId)
+                .accommodation(accomName)
+                .effectiveFrom(entity.getEffectiveFrom())
+                .effectiveTo(entity.getEffectiveTo())
+                .status(entity.getStatus())
+                .build();
+    }
+}

@@ -5,6 +5,7 @@ import com.jeevantech.payroll.dto.response.master.WorkGradeResponse;
 import com.jeevantech.payroll.entity.master.MasterJobDetail;
 import com.jeevantech.payroll.entity.master.MasterWorkCapacity;
 import com.jeevantech.payroll.entity.master.MasterWorkGrade;
+import com.jeevantech.payroll.exception.DuplicateResourceException;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.mapper.master.MasterDataMapper;
 import com.jeevantech.payroll.repository.master.MasterJobDetailRepository;
@@ -36,6 +37,9 @@ public class MasterWorkGradeServiceImpl implements MasterWorkGradeService {
     @Override
     @Transactional
     public WorkGradeResponse createWorkGrade(WorkGradeRequest request) {
+        if (request.getGrade() != null && repository.existsByGradeIgnoreCase(request.getGrade().trim())) {
+            throw new DuplicateResourceException("Value already exists");
+        }
         MasterWorkGrade entity = mapper.toWorkGradeEntity(request);
         applyRelations(entity, request);
         repository.save(entity);
@@ -47,6 +51,9 @@ public class MasterWorkGradeServiceImpl implements MasterWorkGradeService {
     public WorkGradeResponse updateWorkGrade(Integer id, WorkGradeRequest request) {
         MasterWorkGrade entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Work Grade not found with id: " + id));
+        if (request.getGrade() != null && repository.existsByGradeIgnoreCaseAndWorkGradeIdNot(request.getGrade().trim(), id)) {
+            throw new DuplicateResourceException("Value already exists");
+        }
         mapper.updateWorkGradeFromRequest(request, entity);
         applyRelations(entity, request);
         repository.save(entity);

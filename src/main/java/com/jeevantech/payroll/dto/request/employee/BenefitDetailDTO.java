@@ -29,6 +29,12 @@ public class BenefitDetailDTO {
     private String esiNo;
     private String uhIdNo;
 
+    /** Object key from POST /files/upload?type=epfForm2 — only collected when isPf is true. */
+    private String epfForm2Doc;
+
+    /** Object key from POST /files/upload?type=esicPehchan — only collected when isEsi is true. */
+    private String esicPehchanDoc;
+
     public static BenefitDetailDTO fromJson(String json) {
         // Assuming you have a JSON library to parse the JSON string
         // This is just a placeholder for the actual implementation

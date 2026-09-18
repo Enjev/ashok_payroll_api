@@ -36,7 +36,14 @@ public class AttendanceMonthlySummaryResponse {
     private BigDecimal presentDays;
     private BigDecimal absentDays;
     private BigDecimal leaveDays;
+    private BigDecimal elDays;
     private Integer    holidayDays;
+
+    /**
+     * Holidays the employee actually WORKED — paid at 2x (double wages) by the salary engine, with
+     * the premium counting towards both the PF and ESI bases.
+     */
+    private Integer    holidayWorkedDays;
     private Integer    weekOffDays;
     private BigDecimal onDutyDays;
     private Integer    halfDayCount;

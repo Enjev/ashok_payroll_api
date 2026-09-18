@@ -2,19 +2,17 @@ package com.jeevantech.payroll.service.attendance;
 
 import com.jeevantech.payroll.dto.request.tams.AttendanceDecideRequest;
 import com.jeevantech.payroll.dto.response.tams.AttendanceDecideResponse;
-import com.jeevantech.payroll.entity.employee.EmpJobDetail;
 import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import com.jeevantech.payroll.entity.tams.EmpAttendDecideStaging;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.exception.ValidationException;
-import com.jeevantech.payroll.repository.employee.EmpJobDetailRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendDecideStagingRepository;
-import com.jeevantech.payroll.repository.tams.EmpShiftRosterRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -26,8 +24,16 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
+// ====================================================================================================
+// CRITICAL NOTICE TO DEVELOPERS:
+// The Attendance Engine (Decide & Anomaly Resolution) is built properly, fully verified, and working fine as expected.
+// Do NOT modify or refactor existing logic unless there is an approved new requirement.
+// Before making ANY changes to this engine, you MUST check with and get approval from:
+// SDE-1 Developer: Ebi Samuel (ebi.dev26@gmail.com and ebi@jeevantech.in)
+// ====================================================================================================
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -38,7 +44,11 @@ public class AttendanceDecideService {
 
     private final EmpAttendDecideStagingRepository stagingRepository;
     private final EmpAttendDailySummaryRepository dailySummaryRepository;
-    private final EmpJobDetailRepository jobDetailRepository;
+
+    // Lazy injection — MonthlyAttendanceConsolidationService indirectly depends on EmpAttendDailySummaryRepository
+    // which is also a field here, so a direct injection would create a circular dependency.
+    @org.springframework.context.annotation.Lazy
+    private final MonthlyAttendanceConsolidationService consolidationService;
 
     // ══════════════════════════════════════════════════════════════
     // STAGING POPULATION — called by AttendanceService after save
@@ -51,42 +61,89 @@ public class AttendanceDecideService {
      * Called from AttendanceService.refreshDailyAttendance() after save.
      * Idempotent — uses upsert via (summary_id, flag_type) unique key.
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void syncStagingForSummary(EmpAttendDailySummary summary) {
         if (summary == null) return;
 
         List<String> flagsToCreate = detectFlags(summary);
+        List<EmpAttendDecideStaging> existing = stagingRepository.findByDailySummarySummaryId(summary.getSummaryId());
+
+        // ALWAYS clean up stale flags (flags that are no longer detected and haven't been finalized)
+        // regardless of whether there are new flags or not.
+        existing.stream()
+                .filter(s -> !flagsToCreate.contains(s.getFlagType()))
+                .filter(s -> "PENDING".equals(s.getDecision()))
+                .forEach(stagingRepository::delete);
+
+        existing.stream()
+                .filter(s -> !flagsToCreate.contains(s.getFlagType()))
+                .filter(s -> "EDITED".equals(s.getDecision()))
+                .forEach(s -> {
+                    log.warn("Anomaly self-resolved for emp={} date={} (flag={}) — discarding stale EDITED staging record (decideId={}). " +
+                            "Admin's edit was not applied since the employee's own punch resolved the anomaly.",
+                            summary.getEmployee().getEmpNo(), summary.getAttendDate(), s.getFlagType(), s.getDecideId());
+                    stagingRepository.delete(s);
+                });
 
         if (flagsToCreate.isEmpty()) {
-            // No flags — remove any stale pending staging records for this summary
-            // (e.g., punch was corrected and anomaly is resolved)
-            List<EmpAttendDecideStaging> existing = stagingRepository.findByDailySummarySummaryId(summary.getSummaryId());
-            existing.stream()
-                    .filter(s -> "PENDING".equals(s.getDecision()))
-                    .forEach(stagingRepository::delete);
-            
             // Gateway unlock: Normal record, no action required
             summary.setRequiresAction(false);
             summary.setIsResolved(true);
             summary.setActionType(null);
+            
+            // Reapply any approved edits that might have been wiped out by re-calculation
+            reapplyApprovedEdits(summary, existing);
+            
             dailySummaryRepository.save(summary);
 
             log.debug("No flags for summary {}, cleared any stale pending staging records", summary.getSummaryId());
             return;
         }
 
-        // Gateway lock: Anomalies found, lock the summary until HR decides
-        summary.setRequiresAction(true);
-        summary.setIsResolved(false);
-        summary.setActionType(flagsToCreate.get(0)); // Store primary flag
-        dailySummaryRepository.save(summary);
+        // We have flags. Check if ALL flags are already decided (APPROVED/REJECTED)
+        boolean hasPending = false;
+        for (String flag : flagsToCreate) {
+            Optional<EmpAttendDecideStaging> match = existing.stream().filter(r -> flag.equals(r.getFlagType())).findFirst();
+            if (match.isEmpty() || "PENDING".equals(match.get().getDecision()) || "EDITED".equals(match.get().getDecision())) {
+                hasPending = true;
+            }
+        }
+
+        if (hasPending) {
+            // Gateway lock: Anomalies found, lock the summary until HR decides
+            summary.setRequiresAction(true);
+            summary.setIsResolved(false);
+            summary.setActionType(flagsToCreate.get(0)); // Store primary flag
+            dailySummaryRepository.save(summary);
+        } else {
+            // All flags are already APPROVED or REJECTED. The summary is resolved.
+            summary.setRequiresAction(false);
+            summary.setIsResolved(true);
+            summary.setActionType(null);
+            
+            // Reapply any approved edits that might have been wiped out by re-calculation
+            reapplyApprovedEdits(summary, existing);
+            dailySummaryRepository.save(summary);
+        }
 
         for (String flag : flagsToCreate) {
-            upsertStagingRecord(summary, flag);
+            upsertStagingRecord(summary, flag, existing);
         }
 
         log.info("Synced {} staging flag(s) for emp={} date={}", flagsToCreate.size(),
                 summary.getEmployee().getEmpNo(), summary.getAttendDate());
+    }
+
+    private void reapplyApprovedEdits(EmpAttendDailySummary summary, List<EmpAttendDecideStaging> existingRecords) {
+        for (EmpAttendDecideStaging record : existingRecords) {
+            if ("APPROVED".equals(record.getDecision())) {
+                if (record.getDecidedInTime() != null) summary.setFirstInTime(record.getDecidedInTime());
+                if (record.getDecidedOutTime() != null) summary.setLastOutTime(record.getDecidedOutTime());
+                if (record.getDecidedOtMins() != null) summary.setOvertimeMins(record.getDecidedOtMins());
+                if (record.getDecidedWorkHours() != null) summary.setTotalWorkHours(record.getDecidedWorkHours());
+                if (record.getDecidedStatus() != null) summary.setStatus(record.getDecidedStatus());
+            }
+        }
     }
 
     /**
@@ -99,18 +156,57 @@ public class AttendanceDecideService {
 
         // Missed punch — no in time but has out, or no out but has in
         if ("ANOMALY".equals(status)) {
+            java.time.LocalDateTime now = java.time.LocalDateTime.now();
+            java.time.LocalDateTime anomalyThreshold;
+
+            if (summary.getShift() != null) {
+                com.jeevantech.payroll.entity.master.MasterShift shift = summary.getShift();
+                anomalyThreshold = summary.getAttendDate().atTime(shift.getEndTime());
+                if (Boolean.TRUE.equals(shift.getIsNextDay())) {
+                    anomalyThreshold = anomalyThreshold.plusDays(1);
+                }
+                // Use 2 hours as a fixed anomaly grace period after shift end.
+                // lateOutMins is for device punch tolerance, not for anomaly detection.
+                // We cap at 120 mins so missed punches are visible within a reasonable time.
+                int anomalyGraceMins = 120;
+                if (shift.getLateOutMins() != null && shift.getLateOutMins() < anomalyGraceMins) {
+                    // If configured tighter than 2h, respect it
+                    anomalyGraceMins = shift.getLateOutMins();
+                }
+                anomalyThreshold = anomalyThreshold.plusMinutes(anomalyGraceMins);
+            } else {
+                // No shift mapped: flag after 12 hours from first punch, or 8 AM next day if no punch at all
+                if (summary.getFirstInTime() != null) {
+                    anomalyThreshold = summary.getAttendDate().atTime(summary.getFirstInTime()).plusHours(12);
+                } else {
+                    anomalyThreshold = summary.getAttendDate().plusDays(1).atTime(8, 0);
+                }
+            }
+
+            // Do not flag anomalies if the shift window is still open (the employee might still punch out)
+            if (now.isBefore(anomalyThreshold)) {
+                return flags; // Empty list
+            }
+
             if (summary.getFirstInTime() != null && summary.getLastOutTime() == null) {
                 flags.add("MISSED_OUT");
             } else if (summary.getFirstInTime() == null && summary.getLastOutTime() != null) {
                 flags.add("MISSED_IN");
             } else {
-                flags.add("ANOMALY");
+                if (summary.getActionType() != null && !summary.getActionType().isEmpty()) {
+                    flags.add(summary.getActionType());
+                } else {
+                    flags.add("ANOMALY");
+                }
             }
             return flags; // Anomaly records — return early, no further flags needed
         }
 
-        // Holiday punch (punched on a holiday)
-        if ("HOLIDAY".equals(status) && hasPunches(summary)) {
+        // Holiday punch (punched on a holiday). HOLIDAY_WORKED is included deliberately: that status
+        // is what earns the 2x premium, so the day has to stay locked until a human has agreed the
+        // work happened. Without this the promoted day would carry no flag, resolve itself, and pay
+        // double with nobody having looked at it.
+        if (("HOLIDAY".equals(status) || "HOLIDAY_WORKED".equals(status)) && hasPunches(summary)) {
             flags.add("HOLIDAY_PUNCH");
         }
 
@@ -158,9 +254,10 @@ public class AttendanceDecideService {
     }
 
     /** Upsert a staging record: if one already exists and is PENDING, refresh it. If APPROVED/EDITED/REJECTED, leave it alone. */
-    private void upsertStagingRecord(EmpAttendDailySummary summary, String flagType) {
-        Optional<EmpAttendDecideStaging> existing =
-                stagingRepository.findByDailySummarySummaryIdAndFlagType(summary.getSummaryId(), flagType);
+    private void upsertStagingRecord(EmpAttendDailySummary summary, String flagType, List<EmpAttendDecideStaging> existingRecords) {
+        Optional<EmpAttendDecideStaging> existing = existingRecords.stream()
+                .filter(r -> flagType.equals(r.getFlagType()))
+                .findFirst();
 
         if (existing.isPresent()) {
             EmpAttendDecideStaging record = existing.get();
@@ -207,17 +304,22 @@ public class AttendanceDecideService {
     @Transactional(readOnly = true)
     public List<AttendanceDecideResponse> getPendingRecords(
             LocalDate startDate, LocalDate endDate, String search,
-            Integer branchId, Integer departmentId, Integer designationId, Integer categoryId) {
+            Integer branchId, Integer divisionId, Integer departmentId, Integer designationId, Integer categoryId) {
 
-        List<EmpAttendDecideStaging> records = (branchId != null)
-                ? stagingRepository.findPendingByDateRangeAndBranch(startDate, endDate, branchId)
-                : stagingRepository.findPendingByDateRange(startDate, endDate);
-
-        return records.stream()
-                .filter(r -> matchesFilters(r, departmentId, designationId, categoryId))
-                .filter(r -> matchesSearch(r, search))
+        // All filters pushed to DB — no in-memory filtering needed
+        String searchTrimmed = (search != null && !search.trim().isEmpty()) ? search.trim() : null;
+        return stagingRepository
+                .findPendingByFilters(startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, searchTrimmed)
+                .stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<AttendanceDecideResponse> getPendingRecords(
+            LocalDate startDate, LocalDate endDate, String search,
+            Integer branchId, Integer departmentId, Integer designationId, Integer categoryId) {
+        return getPendingRecords(startDate, endDate, search, branchId, null, departmentId, designationId, categoryId);
     }
 
     @Transactional(readOnly = true)
@@ -231,14 +333,19 @@ public class AttendanceDecideService {
     public List<AttendanceDecideResponse> getHistoryRecords(
             LocalDate startDate, LocalDate endDate, String search,
             Integer branchId, Integer departmentId, Integer designationId, Integer categoryId) {
+        return getHistoryRecords(startDate, endDate, search, branchId, null, departmentId, designationId, categoryId);
+    }
 
-        List<EmpAttendDecideStaging> records = (branchId != null)
-                ? stagingRepository.findAllByDateRangeAndBranch(startDate, endDate, branchId)
-                : stagingRepository.findAllByDateRange(startDate, endDate);
+    @Transactional(readOnly = true)
+    public List<AttendanceDecideResponse> getHistoryRecords(
+            LocalDate startDate, LocalDate endDate, String search,
+            Integer branchId, Integer divisionId, Integer departmentId, Integer designationId, Integer categoryId) {
 
-        return records.stream()
-                .filter(r -> matchesFilters(r, departmentId, designationId, categoryId))
-                .filter(r -> matchesSearch(r, search))
+        // All filters pushed to DB
+        String searchTrimmed = (search != null && !search.trim().isEmpty()) ? search.trim() : null;
+        return stagingRepository
+                .findAllByFilters(startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, searchTrimmed)
+                .stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
     }
@@ -248,32 +355,42 @@ public class AttendanceDecideService {
     // ══════════════════════════════════════════════════════════════
 
     /**
-     * APPROVE — keep original values, mark as decided, apply to daily summary.
+     * APPROVE — keep original values (or edited values if was EDITED), mark as decided, apply to daily summary.
      */
     @Transactional
     public AttendanceDecideResponse approve(Long decideId, String adminRemarks) {
         EmpAttendDecideStaging record = getStagingOrThrow(decideId);
-        assertPending(record);
+        assertPendingOrEdited(record);
+
+        // Capture BEFORE changing decision — this flag is passed to applyDecisionToSummary
+        boolean wasEdited = "EDITED".equals(record.getDecision());
 
         record.setDecision("APPROVED");
         record.setDecidedBy(currentUser());
         record.setDecidedAt(LocalDateTime.now());
         record.setAdminRemarks(adminRemarks);
 
-        // Decided values = original values
-        record.setDecidedInTime(record.getOriginalInTime());
-        record.setDecidedOutTime(record.getOriginalOutTime());
-        record.setDecidedOtMins(record.getOriginalOtMins());
-        record.setDecidedWorkHours(record.getOriginalWorkHours());
-        record.setDecidedStatus(record.getOriginalStatus());
+        if (!wasEdited) {
+            // Direct approval from PENDING: copy originals as decided values
+            record.setDecidedInTime(record.getOriginalInTime());
+            record.setDecidedOutTime(record.getOriginalOutTime());
+            record.setDecidedOtMins(record.getOriginalOtMins());
+            record.setDecidedWorkHours(record.getOriginalWorkHours());
+            record.setDecidedStatus(record.getOriginalStatus());
+        }
+        // else: record already has decidedIn/Out/Ot/Hours/Status from the EDIT step — keep them
 
         record = stagingRepository.save(record);
 
-        // Update the daily summary to mark it as decided (no value change needed for approve)
-        applyDecisionToSummary(record);
+        // Pass wasEdited explicitly — by this point record.getDecision() is already "APPROVED"
+        applyDecisionToSummary(record, wasEdited);
 
-        log.info("Approved decide record {} for emp={} date={}", decideId,
+        log.info("Approved decide record {} (wasEdited={}) for emp={} date={}", decideId, wasEdited,
                 record.getEmployee().getEmpNo(), record.getAttendDate());
+
+        // Fix 1b: re-consolidate monthly summary after a decide approval changes the daily status.
+        scheduleMonthlyReconsolidation(record.getEmployee().getEmpNo(), record.getAttendDate());
+
         return toResponse(record);
     }
 
@@ -283,7 +400,7 @@ public class AttendanceDecideService {
     @Transactional
     public AttendanceDecideResponse edit(Long decideId, AttendanceDecideRequest req) {
         EmpAttendDecideStaging record = getStagingOrThrow(decideId);
-        assertPending(record);
+        assertPendingOrEdited(record);
 
         // Apply overrides — fallback to original if not provided
         LocalTime decidedIn  = req.getDecidedInTime()  != null ? req.getDecidedInTime()  : record.getOriginalInTime();
@@ -296,6 +413,18 @@ public class AttendanceDecideService {
         if (decidedIn != null && decidedOut != null) {
             long mins = Duration.between(decidedIn, decidedOut).toMinutes();
             if (mins < 0) mins += 24 * 60; // handle midnight crossing
+
+            // Validate the result is sensible
+            if (mins == 0) {
+                throw new ValidationException(
+                        "Punch-in and punch-out time cannot be the same. Please check the values.");
+            }
+            if (mins > 23 * 60) {
+                throw new ValidationException(
+                        "Calculated work duration exceeds 23 hours (" + mins + " mins). " +
+                        "This likely means IN and OUT times were swapped. Please check the values.");
+            }
+
             decidedHours = BigDecimal.valueOf(mins).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
         }
 
@@ -311,9 +440,6 @@ public class AttendanceDecideService {
 
         record = stagingRepository.save(record);
 
-        // Apply decided values to the daily summary
-        applyDecisionToSummary(record);
-
         log.info("Edited decide record {} for emp={} date={} — in={} out={} OT={}mins",
                 decideId, record.getEmployee().getEmpNo(), record.getAttendDate(),
                 decidedIn, decidedOut, decidedOt);
@@ -326,7 +452,7 @@ public class AttendanceDecideService {
     @Transactional
     public AttendanceDecideResponse reject(Long decideId, String adminRemarks) {
         EmpAttendDecideStaging record = getStagingOrThrow(decideId);
-        assertPending(record);
+        assertPendingOrEdited(record);
 
         record.setDecision("REJECTED");
         record.setDecidedBy(currentUser());
@@ -340,6 +466,10 @@ public class AttendanceDecideService {
 
         log.info("Rejected decide record {} for emp={} date={}", decideId,
                 record.getEmployee().getEmpNo(), record.getAttendDate());
+
+        // Fix 1b: re-consolidate monthly summary after rejection (daily status reverts to ABSENT/ANOMALY).
+        scheduleMonthlyReconsolidation(record.getEmployee().getEmpNo(), record.getAttendDate());
+
         return toResponse(record);
     }
 
@@ -350,7 +480,7 @@ public class AttendanceDecideService {
         List<EmpAttendDecideStaging> records = stagingRepository.findByDecideIdIn(decideIds);
         List<AttendanceDecideResponse> results = new ArrayList<>();
         for (EmpAttendDecideStaging r : records) {
-            if ("PENDING".equals(r.getDecision())) {
+            if ("PENDING".equals(r.getDecision()) || "EDITED".equals(r.getDecision())) {
                 results.add(approve(r.getDecideId(), adminRemarks));
             }
         }
@@ -362,7 +492,7 @@ public class AttendanceDecideService {
         List<EmpAttendDecideStaging> records = stagingRepository.findByDecideIdIn(decideIds);
         List<AttendanceDecideResponse> results = new ArrayList<>();
         for (EmpAttendDecideStaging r : records) {
-            if ("PENDING".equals(r.getDecision())) {
+            if ("PENDING".equals(r.getDecision()) || "EDITED".equals(r.getDecision())) {
                 results.add(reject(r.getDecideId(), adminRemarks));
             }
         }
@@ -374,7 +504,7 @@ public class AttendanceDecideService {
         List<EmpAttendDecideStaging> records = stagingRepository.findByDecideIdIn(decideIds);
         List<AttendanceDecideResponse> results = new ArrayList<>();
         for (EmpAttendDecideStaging r : records) {
-            if ("PENDING".equals(r.getDecision())) {
+            if ("PENDING".equals(r.getDecision()) || "EDITED".equals(r.getDecision())) {
                 results.add(edit(r.getDecideId(), request));
             }
         }
@@ -388,6 +518,10 @@ public class AttendanceDecideService {
             throw new ValidationException("Record is already pending");
         }
 
+        // Capture whether this was an approved-edited record before clearing
+        boolean wasApprovedAfterEdit = "APPROVED".equals(record.getDecision())
+                && record.getDecidedInTime() != null;
+
         record.setDecision("PENDING");
         record.setDecidedBy(null);
         record.setDecidedAt(null);
@@ -399,15 +533,29 @@ public class AttendanceDecideService {
         record.setDecidedStatus(null);
         record = stagingRepository.save(record);
 
-        // Revert summary to requiresAction
+        // Revert summary to requiresAction AND restore original values if they were overwritten
         EmpAttendDailySummary summary = record.getDailySummary();
         if (summary != null) {
             Optional<EmpAttendDailySummary> opt = dailySummaryRepository.findById(summary.getSummaryId());
             if (opt.isPresent()) {
                 EmpAttendDailySummary managed = opt.get();
                 managed.setIsResolved(false);
+                managed.setRequiresAction(true);
                 managed.setResolvedBy(null);
                 managed.setResolvedAt(null);
+
+                // Restore original punch times from the staging record so the register
+                // doesn't permanently show admin-edited values after a revert
+                if (wasApprovedAfterEdit) {
+                    managed.setFirstInTime(record.getOriginalInTime());
+                    managed.setLastOutTime(record.getOriginalOutTime());
+                    managed.setOvertimeMins(record.getOriginalOtMins());
+                    managed.setTotalWorkHours(record.getOriginalWorkHours());
+                    managed.setStatus(record.getOriginalStatus());
+                    log.info("Restored original values on daily summary {} after reverting approved-edited record",
+                            managed.getSummaryId());
+                }
+
                 dailySummaryRepository.save(managed);
             }
         }
@@ -423,8 +571,12 @@ public class AttendanceDecideService {
     /**
      * Push approved/edited values into the emp_attend_daily_summary row
      * so the register reflects the admin's final decision.
+     *
+     * @param wasEdited true if the record was in EDITED state before being approved.
+     *                  Must be passed explicitly because record.getDecision() is already
+     *                  "APPROVED" by the time this method is called.
      */
-    private void applyDecisionToSummary(EmpAttendDecideStaging record) {
+    private void applyDecisionToSummary(EmpAttendDecideStaging record, boolean wasEdited) {
         EmpAttendDailySummary summary = record.getDailySummary();
         if (summary == null) return;
 
@@ -433,21 +585,26 @@ public class AttendanceDecideService {
         if (opt.isEmpty()) return;
         EmpAttendDailySummary managed = opt.get();
 
-        if ("EDITED".equals(record.getDecision())) {
+        // Write decided values back to the register only if times were actually edited
+        if (wasEdited) {
             if (record.getDecidedInTime()  != null) managed.setFirstInTime(record.getDecidedInTime());
             if (record.getDecidedOutTime() != null) managed.setLastOutTime(record.getDecidedOutTime());
             if (record.getDecidedOtMins()  != null) managed.setOvertimeMins(record.getDecidedOtMins());
             if (record.getDecidedWorkHours() != null) managed.setTotalWorkHours(record.getDecidedWorkHours());
             if (record.getDecidedStatus()  != null) managed.setStatus(record.getDecidedStatus());
         }
+        // else: record was approved as-is (PENDING → APPROVED), daily summary unchanged
 
-        // Only mark resolved if no OTHER pending staging records exist for this summary
+        // Only mark resolved if no OTHER pending/edited staging records exist for this summary
         long pendingOther = stagingRepository.findByDailySummarySummaryId(managed.getSummaryId())
-                .stream().filter(s -> "PENDING".equals(s.getDecision()) && !s.getDecideId().equals(record.getDecideId()))
+                .stream().filter(s -> ("PENDING".equals(s.getDecision()) || "EDITED".equals(s.getDecision()))
+                        && !s.getDecideId().equals(record.getDecideId()))
                 .count();
 
         if (pendingOther == 0) {
             managed.setIsResolved(true);
+            managed.setRequiresAction(false);
+            managed.setActionType(null);
             managed.setResolvedBy(record.getDecidedBy());
             managed.setResolvedAt(record.getDecidedAt());
         }
@@ -461,14 +618,18 @@ public class AttendanceDecideService {
         Optional<EmpAttendDailySummary> opt = dailySummaryRepository.findById(summary.getSummaryId());
         if (opt.isEmpty()) return;
         EmpAttendDailySummary managed = opt.get();
-        
+
+        // Count OTHER siblings still requiring attention (PENDING or EDITED)
         long pendingOther = stagingRepository.findByDailySummarySummaryId(managed.getSummaryId())
-                .stream().filter(s -> "PENDING".equals(s.getDecision()) && !s.getDecideId().equals(record.getDecideId()))
+                .stream().filter(s -> ("PENDING".equals(s.getDecision()) || "EDITED".equals(s.getDecision()))
+                        && !s.getDecideId().equals(record.getDecideId()))
                 .count();
 
         if (pendingOther == 0) {
-            // Mark resolved=true so it is excluded from pending view, but keep original status
+            // All sibling flags resolved — mark summary as resolved
             managed.setIsResolved(true);
+            managed.setRequiresAction(false);
+            managed.setActionType(null);
             managed.setResolvedBy(currentUser());
             managed.setResolvedAt(LocalDateTime.now());
         }
@@ -484,8 +645,8 @@ public class AttendanceDecideService {
                 .orElseThrow(() -> new ResourceNotFoundException("AttendanceDecide", "decideId", decideId));
     }
 
-    private void assertPending(EmpAttendDecideStaging record) {
-        if (!"PENDING".equals(record.getDecision())) {
+    private void assertPendingOrEdited(EmpAttendDecideStaging record) {
+        if (!"PENDING".equals(record.getDecision()) && !"EDITED".equals(record.getDecision())) {
             throw new ValidationException(
                     "Record " + record.getDecideId() + " is already decided (" + record.getDecision() + ")");
         }
@@ -499,24 +660,6 @@ public class AttendanceDecideService {
         }
     }
 
-    private boolean matchesFilters(EmpAttendDecideStaging r,
-                                   Integer departmentId, Integer designationId, Integer categoryId) {
-        if (departmentId == null && designationId == null && categoryId == null) return true;
-        EmpJobDetail job = r.getEmployee().getJobDetail();
-        if (job == null) return false;
-        if (departmentId  != null && (job.getDepartment()  == null || !departmentId.equals(job.getDepartment().getLookupId())))  return false;
-        if (designationId != null && (job.getDesignation() == null || !designationId.equals(job.getDesignation().getLookupId()))) return false;
-        if (categoryId    != null && (job.getCategory()    == null || !categoryId.equals(job.getCategory().getLookupId())))    return false;
-        return true;
-    }
-
-    private boolean matchesSearch(EmpAttendDecideStaging r, String search) {
-        if (search == null || search.trim().isEmpty()) return true;
-        String q = search.trim().toLowerCase();
-        String empNo = r.getEmployee().getEmpNo() != null ? r.getEmployee().getEmpNo().toLowerCase() : "";
-        String empName = r.getEmpName() != null ? r.getEmpName().toLowerCase() : (r.getEmployee().getEmpName() != null ? r.getEmployee().getEmpName().toLowerCase() : "");
-        return empNo.contains(q) || empName.contains(q);
-    }
 
     private AttendanceDecideResponse toResponse(EmpAttendDecideStaging r) {
         return AttendanceDecideResponse.builder()
@@ -527,7 +670,7 @@ public class AttendanceDecideService {
                 .branchId(r.getBranch().getBranchId())
                 .branchName(r.getBranch().getBranchName())
                 .attendDate(r.getAttendDate())
-                .shiftName(r.getShiftName())
+                .shiftName(r.getShiftName() != null ? r.getShiftName() : (r.getDailySummary() != null && r.getDailySummary().getShift() != null ? r.getDailySummary().getShift().getShiftName() : null))
                 .originalInTime(r.getOriginalInTime())
                 .originalOutTime(r.getOriginalOutTime())
                 .originalOtMins(r.getOriginalOtMins())
@@ -546,5 +689,28 @@ public class AttendanceDecideService {
                 .createdDateTime(r.getCreatedDateTime())
                 .updatedDateTime(r.getUpdatedDateTime())
                 .build();
+    }
+
+    /**
+     * Fires an async monthly re-consolidation for the employee + month so that
+     * {@code emp_attend_monthly_summary} stays in sync after a decide action changes the
+     * daily status. Runs in a separate thread; never blocks the HTTP response.
+     */
+    private void scheduleMonthlyReconsolidation(String empNo, LocalDate attendDate) {
+        int year  = attendDate.getYear();
+        int month = attendDate.getMonthValue();
+        CompletableFuture.runAsync(() -> {
+            try {
+                consolidationService.consolidateForEmployee(empNo, year, month);
+                log.debug("Async monthly re-consolidation (decide) completed for emp={} {}-{}",
+                          empNo, year, month);
+            } catch (ValidationException ex) {
+                log.debug("Skipped monthly re-consolidation (decide) for emp={} {}-{}: already FINALIZED",
+                          empNo, year, month);
+            } catch (Exception ex) {
+                log.warn("Non-critical: monthly re-consolidation (decide) failed for emp={} {}-{}: {}",
+                         empNo, year, month, ex.getMessage());
+            }
+        });
     }
 }

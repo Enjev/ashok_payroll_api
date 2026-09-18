@@ -16,11 +16,15 @@ import com.jeevantech.payroll.repository.employee.*;
 import com.jeevantech.payroll.repository.master.*;
 import com.jeevantech.payroll.repository.auth.AuthUserRepository;
 import com.jeevantech.payroll.service.employee.*;
+import com.jeevantech.payroll.service.storage.FileStorageService;
 import com.jeevantech.payroll.dto.request.auth.CreateUserRequest;
 import com.jeevantech.payroll.dto.response.auth.UserResponse;
 import com.jeevantech.payroll.repository.auth.AuthRoleRepository;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import com.jeevantech.payroll.security.SessionVersionCacheService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Limit;
@@ -70,6 +74,7 @@ public class EmployeeService {
     private final UserManagementService userManagementService;
     private final AuthUserRepository authUserRepository;
     private final AuthRoleRepository roleRepository;
+    private final FileStorageService fileStorageService;
 
     // Validation
     private final EmployeeValidationService employeeValidationService;
@@ -77,11 +82,15 @@ public class EmployeeService {
     // Grade assignment — used to populate gradeSalary for Worker category
     private final EmpWorkGradeAssignmentRepository workGradeAssignmentRepository;
 
+    private final PasswordEncoder passwordEncoder;
+    private final SessionVersionCacheService sessionVersionCacheService;
+    private final ApplicationEventPublisher eventPublisher;
+
     /**
      * Create or update a complete employee record.
      */
     @Transactional
-    public void updateUserAccess(String empNo, boolean enable) {
+    public void updateUserAccess(String empNo, boolean enable, String password) {
         log.info("Updating user access for employee: {}, enable: {}", empNo, enable);
         if (!empMasterRepository.existsByEmpNo(empNo)) {
             throw new EmployeeNotFoundException(empNo, "emp_no");
@@ -89,11 +98,23 @@ public class EmployeeService {
 
         if (enable) {
             // Check if user exists
-            if (authUserRepository.findByEmployee_EmpNo(empNo).isEmpty()) {
+            Optional<AuthUser> existingUserOpt = authUserRepository.findByEmployee_EmpNo(empNo);
+            if (existingUserOpt.isEmpty()) {
                 // Create user
                 EmpMaster employee = empMasterRepository.findById(empNo)
                         .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
-                createUserAccountForEmployee(employee, false, null);
+                createUserAccountForEmployee(employee, false, null, password);
+            } else {
+                AuthUser user = existingUserOpt.get();
+                user.setCanLogin(true);
+                user.setIsActive(true);
+                if (password != null && !password.trim().isEmpty()) {
+                    user.setPasswordHash(passwordEncoder.encode(password));
+                    user.setForcePwChange(true);
+                    authUserRepository.incrementSessionVersion(user.getUserId());
+                    sessionVersionCacheService.evictForUser(user.getUserId());
+                }
+                authUserRepository.save(user);
             }
         } else {
             // Remove user
@@ -107,6 +128,15 @@ public class EmployeeService {
                 });
             });
         }
+    }
+
+    @Transactional
+    public void unlockEmployeeOtp(String empNo) {
+        log.info("Admin unlocking OTP for employee: {}", empNo);
+        AuthUser user = authUserRepository.findByEmployee_EmpNo(empNo)
+                .orElseThrow(() -> new ResourceNotFoundException("User", "empNo", empNo));
+
+        userManagementService.unlockOtp(user.getUserId());
     }
 
     @Transactional
@@ -154,11 +184,15 @@ public class EmployeeService {
             final String empNo = employee.getEmpNo();
             EmpMaster refreshedEmployee = empMasterRepository.findById(empNo)
                     .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
-            createUserAccountForEmployee(refreshedEmployee, isExplicitUpdate, request.getRoleIds());
+            createUserAccountForEmployee(refreshedEmployee, isExplicitUpdate, request.getRoleIds(), null);
             employee = refreshedEmployee; // Update reference for response building
         }
 
         log.info("Employee saved successfully: {}", employee.getEmpNo());
+
+        // Auto-reconcile any pending staged punches for this employee asynchronously
+        eventPublisher.publishEvent(new EmployeeRegisteredEvent(employee.getEmpNo()));
+
         return buildEmployeeResponse(employee);
     }
 
@@ -195,25 +229,30 @@ public class EmployeeService {
     }
 
     /**
-     * Search employees with pagination.
-     * Supports filtering by job details, geographic location, accommodation, and shift.
+     * Search employees with pagination using an EmployeeSearchCriteria object.
      */
     @Transactional(readOnly = true)
-    public Page<EmployeeSummaryResponse> searchEmployees(String searchTerm, Integer departmentId,
-            Integer designationId, Integer branchId, Integer divisionId, Integer categoryId, String gender,
-            String status, Integer countryId, Integer stateId, Integer districtId, Integer accommodationId,
-            Integer shiftId, Boolean unassignedSalaryOnly, Boolean assignedSalaryOnly, Boolean unassignedGradeOnly, Pageable pageable) {
-        // Trim and normalize search term
-        String normalizedSearchTerm = (searchTerm != null && !searchTerm.trim().isEmpty())
-                ? searchTerm.trim()
+    public Page<EmployeeSummaryResponse> searchEmployees(EmployeeSearchCriteria criteria, Pageable pageable) {
+        if (criteria == null) {
+            criteria = new EmployeeSearchCriteria();
+        }
+
+        String normalizedSearchTerm = (criteria.getSearchTerm() != null && !criteria.getSearchTerm().trim().isEmpty())
+                ? criteria.getSearchTerm().trim()
                 : null;
 
-        log.info("Searching employees with term: {}, dept: {}, desg: {}, branch: {}, div: {}, cat: {}, gender: {}, status: {}, country: {}, state: {}, district: {}, accommodation: {}, shift: {}", 
-                normalizedSearchTerm, departmentId, designationId, branchId, divisionId, categoryId, gender, status, countryId, stateId, districtId, accommodationId, shiftId);
+        log.info("Searching employees with term: {}, dept: {}, desg: {}, branch: {}, div: {}, cat: {}, gender: {}, status: {}, country: {}, state: {}, district: {}, accommodation: {}, shift: {}, unassignedTD: {}", 
+                normalizedSearchTerm, criteria.getDepartmentId(), criteria.getDesignationId(), criteria.getBranchId(), 
+                criteria.getDivisionId(), criteria.getCategoryId(), criteria.getGender(), criteria.getStatus(), 
+                criteria.getCountryId(), criteria.getStateId(), criteria.getDistrictId(), criteria.getAccommodationId(), 
+                criteria.getShiftId(), criteria.getUnassignedTravelDeductionRuleId());
 
-        Page<EmpMaster> employees = empMasterRepository.searchEmployees(normalizedSearchTerm, departmentId,
-                designationId, branchId, divisionId, categoryId, gender, status,
-                countryId, stateId, districtId, accommodationId, shiftId, unassignedSalaryOnly, assignedSalaryOnly, unassignedGradeOnly, pageable);
+        Page<EmpMaster> employees = empMasterRepository.searchEmployees(normalizedSearchTerm, criteria.getDepartmentId(),
+                criteria.getDesignationId(), criteria.getBranchId(), criteria.getDivisionId(), criteria.getCategoryId(), criteria.getGender(), criteria.getStatus(),
+                criteria.getCountryId(), criteria.getStateId(), criteria.getDistrictId(), criteria.getAccommodationId(), criteria.getShiftId(), 
+                criteria.getUnassignedShiftOnly(),
+                criteria.getUnassignedSalaryOnly(), criteria.getAssignedSalaryOnly(), criteria.getUnassignedGradeOnly(),
+                criteria.getUnassignedTravelDeductionRuleId(), criteria.getUnassignedTravelDeductionOnly(), pageable);
 
         if (employees.isEmpty()) {
             return employees.map(emp -> buildEmployeeSummary(emp, null));
@@ -235,6 +274,37 @@ public class EmployeeService {
                 ));
 
         return employees.map(emp -> buildEmployeeSummary(emp, latestGrades.get(emp.getEmpNo())));
+    }
+
+    /**
+     * Search employees with pagination.
+     * Overload provided for backwards-compatibility.
+     */
+    @Transactional(readOnly = true)
+    public Page<EmployeeSummaryResponse> searchEmployees(String searchTerm, Integer departmentId,
+            Integer designationId, Integer branchId, Integer divisionId, Integer categoryId, String gender,
+            String status, Integer countryId, Integer stateId, Integer districtId, Integer accommodationId,
+            Integer shiftId, Boolean unassignedSalaryOnly, Boolean assignedSalaryOnly, Boolean unassignedGradeOnly,
+            Integer unassignedTravelDeductionRuleId, Pageable pageable) {
+        return searchEmployees(EmployeeSearchCriteria.builder()
+                .searchTerm(searchTerm)
+                .departmentId(departmentId)
+                .designationId(designationId)
+                .branchId(branchId)
+                .divisionId(divisionId)
+                .categoryId(categoryId)
+                .gender(gender)
+                .status(status)
+                .countryId(countryId)
+                .stateId(stateId)
+                .districtId(districtId)
+                .accommodationId(accommodationId)
+                .shiftId(shiftId)
+                .unassignedSalaryOnly(unassignedSalaryOnly)
+                .assignedSalaryOnly(assignedSalaryOnly)
+                .unassignedGradeOnly(unassignedGradeOnly)
+                .unassignedTravelDeductionRuleId(unassignedTravelDeductionRuleId)
+                .build(), pageable);
     }
 
     /**
@@ -439,7 +509,7 @@ public class EmployeeService {
         handleEmployeeRoles(employee, basicInfo.getRoleIds());
 
         if (basicInfo.getIsUser() != null) {
-            updateUserAccess(empNo, basicInfo.getIsUser());
+            updateUserAccess(empNo, basicInfo.getIsUser(), null);
         }
 
         if (basicInfo.getPhoto() != null) {
@@ -881,7 +951,7 @@ public class EmployeeService {
      * @param isUpdate Whether this is an update operation
      * @throws IllegalStateException if email ID is not available
      */
-    private void createUserAccountForEmployee(EmpMaster employee, boolean isUpdate, List<Integer> roleIds) {
+    private void createUserAccountForEmployee(EmpMaster employee, boolean isUpdate, List<Integer> roleIds, String password) {
         // Resolve roleIds: prioritize employee.getRoles(), fallback to request roleIds,
         // then default to EMPLOYEE
         List<Integer> resolvedRoleIds = new ArrayList<>();
@@ -949,11 +1019,13 @@ public class EmployeeService {
         // Use email as username directly
         String username = emailId;
 
+        String finalPassword = (password != null && !password.trim().isEmpty()) ? password : "Welcome@123";
+
         // Create user request with default password and resolved roles
         CreateUserRequest userRequest = CreateUserRequest.builder()
                 .empNo(employee.getEmpNo())
                 .username(username)
-                .password("Welcome@123") // Default password - user will be forced to change
+                .password(finalPassword) // User will be forced to change
                 .roleIds(resolvedRoleIds.isEmpty() ? null : resolvedRoleIds)
                 .build();
 
@@ -1095,7 +1167,7 @@ public class EmployeeService {
                 .status(employee.getStatus())
                 .firstName(fName)
                 .lastName(lName)
-                .photo(employee.getPhoto())
+                .photo(fileStorageService.toPresignedUrl(employee.getPhoto()))
                 .gender(employee.getGender())
                 .dob(employee.getDob())
                 .maritalStatus(employee.getMaritalStatus())
@@ -1188,22 +1260,37 @@ public class EmployeeService {
         return response;
     }
 
-    private EmployeeSummaryResponse buildEmployeeSummary(EmpMaster employee, com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment grade) {
+    /** Recommendation name for a single employee. Only used on single-employee view paths. */
+    private String resolveRecommendationName(Integer recommendationId) {
+        if (recommendationId == null) return null;
+        return recommendationRepository.findById(recommendationId)
+                .map(com.jeevantech.payroll.entity.master.MasterRecommendation::getName)
+                .orElse(null);
+    }
+
+    private EmployeeSummaryResponse buildEmployeeSummary(EmpMaster employee,
+            com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment grade) {
         EmployeeSummaryResponse.EmployeeSummaryResponseBuilder builder = EmployeeSummaryResponse.builder()
                 .empNo(employee.getEmpNo())
                 .empName(employee.getEmpName())
                 .status(employee.getStatus())
                 .gender(employee.getGender())
                 .dob(employee.getDob())
-                .photo(employee.getPhoto());
+                .photo(fileStorageService.toPresignedUrl(employee.getPhoto()));
 
         if (employee.getJobDetail() != null) {
             builder.dateOfJoining(employee.getJobDetail().getDateOfJoining());
             if (employee.getJobDetail().getDepartment() != null) {
                 builder.department(employee.getJobDetail().getDepartment().getLookupValue());
             }
+            if (employee.getJobDetail().getDivision() != null) {
+                builder.division(employee.getJobDetail().getDivision().getLookupValue());
+            }
             if (employee.getJobDetail().getDesignation() != null) {
                 builder.designation(employee.getJobDetail().getDesignation().getLookupValue());
+            }
+            if (employee.getJobDetail().getAccommodation() != null) {
+                builder.accommodation(employee.getJobDetail().getAccommodation().getLookupValue());
             }
             if (employee.getJobDetail().getBranch() != null) {
                 builder.branchName(employee.getJobDetail().getBranch().getBranchName())
@@ -1252,9 +1339,10 @@ public class EmployeeService {
 
         ViewEmployeeResponse.EmployeeBasicView basic = ViewEmployeeResponse.EmployeeBasicView.builder()
                 .employeeNo(employee.getEmpNo())
+                .empName(employee.getEmpName())
                 .status(employee.getStatus())
-                .employeePhotoId(employee.getPhoto())
-                .familyPhoto(employee.getFamilyPhoto())
+                .employeePhotoId(fileStorageService.toPresignedUrl(employee.getPhoto()))
+                .familyPhoto(fileStorageService.toPresignedUrl(employee.getFamilyPhoto()))
                 .firstName(employee.getFirstName())
                 .middleName(employee.getMiddleName())
                 .lastName(employee.getLastName())
@@ -1267,8 +1355,7 @@ public class EmployeeService {
                 .maritalStatusId(null) // Not stored in entity as ID
                 .nationalityId(employee.getNationality() != null ? employee.getNationality().getLookupId() : null)
                 .recommendationId(employee.getRecommendationId())
-                .recommendation(employee.getRecommendationId() != null ? 
-                    recommendationRepository.findById(employee.getRecommendationId()).map(com.jeevantech.payroll.entity.master.MasterRecommendation::getName).orElse(null) : null)
+                .recommendation(resolveRecommendationName(employee.getRecommendationId()))
                 .motherTongueId(employee.getMotherTongue() != null ? employee.getMotherTongue().getLookupId() : null)
                 .religionId(employee.getReligionLookup() != null ? employee.getReligionLookup().getLookupId() : null)
                 .religion(employee.getReligionLookup() != null ? employee.getReligionLookup().getLookupValue() : null)
@@ -1455,6 +1542,8 @@ public class EmployeeService {
                     .travel(Boolean.TRUE.equals(bd.getIsTravel()) ? "Yes" : "No")
                     .food(Boolean.TRUE.equals(bd.getIsFood()) ? "Yes" : "No")
                     .residence(Boolean.TRUE.equals(bd.getIsResidence()) ? "Yes" : "No")
+                    .epfForm2Doc(fileStorageService.toPresignedUrl(bd.getEpfForm2Doc()))
+                    .esicPehchanDoc(fileStorageService.toPresignedUrl(bd.getEsicPehchanDoc()))
                     .build();
         }
 
@@ -1544,6 +1633,18 @@ public class EmployeeService {
                     .collect(Collectors.toList());
         }
 
+        java.math.BigDecimal gradeSalary = null;
+        String gradeAssigned = null;
+        java.util.Optional<com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment> activeGradeOpt =
+                workGradeAssignmentRepository.findTopByEmployee_EmpNoAndStatusOrderByEffectiveDateDesc(employee.getEmpNo(), "ACTIVE");
+        if (activeGradeOpt.isPresent()) {
+            com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment grade = activeGradeOpt.get();
+            gradeSalary = grade.getTotalSalary();
+            if (grade.getWorkGrade() != null) {
+                gradeAssigned = grade.getWorkGrade().getGrade();
+            }
+        }
+
         return ViewEmployeeResponse.builder()
                 .employee(basic)
                 .employeeFitness(fitness)
@@ -1555,6 +1656,8 @@ public class EmployeeService {
                 .employeeIdProof(idProof)
                 .employeeBankAcc(bankAcc)
                 .employeeFamilyData(family)
+                .gradeSalary(gradeSalary)
+                .gradeAssigned(gradeAssigned)
                 .build();
     }
 
@@ -1591,7 +1694,7 @@ public class EmployeeService {
      * Returns a map with boolean values for each requested check.
      */
     @Transactional(readOnly = true)
-    public Map<String, Boolean> checkUniqueness(String empNo, String email,
+    public Map<String, Boolean> checkUniqueness(String empNo, String email, String mobile,
                                                  String firstName, String middleName, String lastName,
                                                  String dob, String excludeEmpNo) {
         Map<String, Boolean> result = new HashMap<>();
@@ -1602,6 +1705,10 @@ public class EmployeeService {
 
         if (email != null && !email.trim().isEmpty()) {
             result.put("emailExists", contactDetailRepository.existsByEmailId(email.trim().toLowerCase()));
+        }
+
+        if (mobile != null && !mobile.trim().isEmpty()) {
+            result.put("mobileExists", contactDetailRepository.existsByMobileNo(mobile.trim()));
         }
 
         if (firstName != null && !firstName.trim().isEmpty() && lastName != null && !lastName.trim().isEmpty() && dob != null && !dob.trim().isEmpty()) {

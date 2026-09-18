@@ -14,8 +14,8 @@ public class EmpWorkGradeAssignmentResponse {
     private LocalDate effectiveDate;
     private String status;
     private String skill;
-    private Integer additionalWorkGradeId;
-    private String additionalGradeName;
+    private java.util.List<Integer> additionalWorkGradeIds;
+    private java.util.List<String> additionalGradeNames;
     private BigDecimal incrementSalary;
     private BigDecimal totalSalary;
 }

@@ -32,7 +32,16 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "fitnessDetail.handicapCategory",
                         "benefitDetail",
                         "nationality",
-                        "motherTongue"
+                        "motherTongue",
+                        "religionLookup",
+                        // These two are fetch-JOINED deliberately, even though they are marked LAZY
+                        // on the entity. An inverse @OneToOne(mappedBy = ...) CANNOT be proxied:
+                        // Hibernate has to run a query per row just to discover whether the row
+                        // exists, so "lazy" still costs one SELECT per employee. Measured on a
+                        // 5-employee page it was 7 queries each for these two alone. Joining them
+                        // here costs nothing extra and removes 2N round trips.
+                        "fitnessDetail",
+                        "benefitDetail"
         })
         @Query("SELECT e FROM EmpMaster e WHERE e.empNo = :empNo")
         Optional<EmpMaster> findByIdWithAllDetails(@Param("empNo") String empNo);
@@ -95,11 +104,27 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
          * Uses LOWER() for case-insensitive search across name, empNo, department, and
          * designation.
          */
+        /*
+         * These are the TO-ONE associations buildEmployeeSummary() actually reads. Each one missing
+         * from this graph was a separate SELECT per employee, and against the remote staging
+         * database each round trip costs ~50 ms — so five missing paths turned a 100-row page into
+         * a ~24 second request.
+         *
+         * Deliberately NO collections here (contactDetails, reportingManagers): a collection in an
+         * @EntityGraph combined with pagination makes Hibernate fetch every row and paginate in
+         * memory (HHH000104), which would be worse than the N+1 it fixes. Collections are handled
+         * with @BatchSize instead.
+         */
         @EntityGraph(attributePaths = {
                         "jobDetail",
                         "jobDetail.department",
                         "jobDetail.designation",
-                        "jobDetail.branch"
+                        "jobDetail.branch",
+                        "jobDetail.division",
+                        "jobDetail.salaryCategory",
+                        "jobDetail.accommodation",
+                        "nationality",
+                        "motherTongue"
         })
         @Query("SELECT DISTINCT e FROM EmpMaster e " +
                         "LEFT JOIN e.jobDetail j " +
@@ -124,17 +149,19 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "AND (:divisionId IS NULL OR (div IS NOT NULL AND div.lookupId = :divisionId)) " +
                         "AND (:categoryId IS NULL OR (salCat IS NOT NULL AND salCat.id = :categoryId)) " +
                         "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender)) " +
-                        "AND (:status IS NULL OR :status = '' OR e.status = :status) " +
+                        "AND (:status IS NULL OR :status = '' OR (:status = 'ACTIVE' AND (e.status = 'ACTIVE' OR e.status IS NULL)) OR (:status = 'INACTIVE' AND (e.status = 'INACTIVE' OR e.status = 'RESIGNED' OR e.status = 'EXITED')) OR (:status NOT IN ('ACTIVE', 'INACTIVE') AND e.status = :status)) " +
                         "AND (:countryId IS NULL OR (country IS NOT NULL AND country.geoId = :countryId)) " +
                         "AND (:stateId IS NULL OR (state IS NOT NULL AND state.geoId = :stateId)) " +
                         "AND (:districtId IS NULL OR (district IS NOT NULL AND district.geoId = :districtId)) " +
                         "AND (:accommodationId IS NULL OR (accom IS NOT NULL AND accom.lookupId = :accommodationId)) " +
                         "AND (:shiftId IS NULL OR EXISTS (SELECT 1 FROM EmpShiftRoster sr WHERE sr.employee = e AND sr.shift.shiftId = :shiftId)) "
                         +
+                        "AND (:unassignedShiftOnly IS NULL OR :unassignedShiftOnly = false OR NOT EXISTS (SELECT 1 FROM EmpShiftRoster sr WHERE sr.employee = e AND (sr.effectiveTo IS NULL OR sr.effectiveTo >= CURRENT_DATE))) "
+                        +
                         "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) "
                         +
-                        "AND (:assignedSalaryOnly IS NULL OR :assignedSalaryOnly = false OR EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status = 'ACTIVE' AND sa.effectiveTo IS NULL)) " +
-                        "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status = 'ACTIVE'))")
+                        "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status IN ('ACTIVE', 'PENDING_APPROVAL'))) " +
+                        "AND ((:unassignedTravelDeductionOnly IS NULL OR :unassignedTravelDeductionOnly = false) AND :unassignedTravelDeductionRuleId IS NULL OR NOT EXISTS (SELECT 1 FROM EmpTravelDeductionAssignment tda WHERE tda.employee = e AND tda.status = 'ACTIVE')) ")
         Page<EmpMaster> searchEmployees(
                         @Param("searchTerm") String searchTerm,
                         @Param("departmentId") Integer departmentId,
@@ -149,9 +176,12 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         @Param("districtId") Integer districtId,
                         @Param("accommodationId") Integer accommodationId,
                         @Param("shiftId") Integer shiftId,
+                        @Param("unassignedShiftOnly") Boolean unassignedShiftOnly,
                         @Param("unassignedSalaryOnly") Boolean unassignedSalaryOnly,
                         @Param("assignedSalaryOnly") Boolean assignedSalaryOnly,
                         @Param("unassignedGradeOnly") Boolean unassignedGradeOnly,
+                        @Param("unassignedTravelDeductionRuleId") Integer unassignedTravelDeductionRuleId,
+                        @Param("unassignedTravelDeductionOnly") Boolean unassignedTravelDeductionOnly,
                         Pageable pageable);
 
         @Query("SELECT new com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse(" +
@@ -184,6 +214,18 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
 
         @Query("SELECT COUNT(e) > 0 FROM EmpMaster e WHERE e.empNo = :empNo")
         boolean existsByEmpNo(@Param("empNo") String empNo);
+
+        /**
+         * Just the employee numbers with a given status — <b>no entity loading</b>.
+         *
+         * <p>Use this wherever only the identities are needed. {@code EmpMaster} declares three
+         * {@code @OneToOne} associations with no explicit fetch type, and JPA defaults
+         * {@code @OneToOne} to EAGER — so loading N employees as entities fires roughly 3N extra
+         * selects. On 595 active employees that turned a should-be-instant eligibility check into a
+         * 90-second request that starved the rest of the page.</p>
+         */
+        @Query("SELECT e.empNo FROM EmpMaster e WHERE e.status = :status")
+        List<String> findEmpNosByStatus(@Param("status") String status);
 
         @Query("SELECT e.empNo FROM EmpMaster e WHERE e.empNo IN :empNos")
         java.util.Set<String> findExistingEmpNos(@Param("empNos") java.util.Set<String> empNos);
@@ -219,4 +261,73 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
 
         org.springframework.data.domain.Page<EmpMaster> findByStatus(String status,
                         org.springframework.data.domain.Pageable pageable);
+
+        /**
+         * Flat identity rows for report headers: empNo, first, middle, last, department, designation.
+         *
+         * <p>A projection rather than entities on purpose. A full-company attendance register needs
+         * the name and department of ~600 employees, and loading EmpMaster for that pulls its EAGER
+         * to-one associations with it — the exact N+1 that made the employee search take 23 seconds.
+         * Here nothing but these six columns crosses the wire.</p>
+         */
+        @Query("""
+                SELECT e.empNo, e.firstName, e.middleName, e.lastName,
+                       jd.department.lookupValue, jd.designation.lookupValue
+                FROM EmpMaster e LEFT JOIN e.jobDetail jd
+                WHERE e.empNo IN :empNos
+                """)
+        List<Object[]> findIdentityRowsByEmpNos(@Param("empNos") List<String> empNos);
+
+        /** Same projection for every employee in a status, for "export all" report runs. */
+        @Query("""
+                SELECT e.empNo, e.firstName, e.middleName, e.lastName,
+                       jd.department.lookupValue, jd.designation.lookupValue
+                FROM EmpMaster e LEFT JOIN e.jobDetail jd
+                WHERE e.status = :status
+                """)
+        List<Object[]> findIdentityRowsByStatus(@Param("status") String status);
+
+
+        @Query("SELECT e FROM EmpMaster e LEFT JOIN FETCH e.jobDetail j " +
+               "LEFT JOIN FETCH j.department " +
+               "LEFT JOIN FETCH j.branch " +
+               "LEFT JOIN FETCH j.division " +
+               "LEFT JOIN FETCH j.designation " +
+               "LEFT JOIN FETCH j.salaryCategory " +
+               "LEFT JOIN FETCH j.accommodation " +
+               "WHERE e.dob IS NOT NULL AND e.dob > :cutoffDob AND e.dob <= :today " +
+               "AND (:searchPattern IS NULL OR LOWER(e.empName) LIKE :searchPattern OR LOWER(e.empNo) LIKE :searchPattern) " +
+               "AND (:departmentId IS NULL OR j.department.lookupId = :departmentId) " +
+               "AND (:branchId IS NULL OR j.branch.branchId = :branchId) " +
+               "AND (:divisionId IS NULL OR j.division.lookupId = :divisionId) " +
+               "AND (:designationId IS NULL OR j.designation.lookupId = :designationId) " +
+               "AND (:salaryCategoryId IS NULL OR j.salaryCategory.id = :salaryCategoryId)")
+        List<EmpMaster> findMinors(
+                @Param("cutoffDob") java.time.LocalDate cutoffDob,
+                @Param("today") java.time.LocalDate today,
+                @Param("searchPattern") String searchPattern,
+                @Param("departmentId") Integer departmentId,
+                @Param("branchId") Integer branchId,
+                @Param("divisionId") Integer divisionId,
+                @Param("designationId") Integer designationId,
+                @Param("salaryCategoryId") Integer salaryCategoryId);
+
+        @EntityGraph(attributePaths = {
+                "jobDetail",
+                "jobDetail.category",
+                "jobDetail.salaryCategory"
+        })
+        @Query("SELECT e FROM EmpMaster e WHERE e.status = 'ACTIVE' OR e.status IS NULL")
+        List<EmpMaster> findAllActiveForEarnedLeave();
+
+        @EntityGraph(attributePaths = {
+                "jobDetail",
+                "jobDetail.branch",
+                "jobDetail.branch.company",
+                "jobDetail.salaryCategory",
+                "jobDetail.department",
+                "jobDetail.designation"
+        })
+        @Query("SELECT e FROM EmpMaster e WHERE (e.status = 'ACTIVE' OR e.status IS NULL) AND e.jobDetail.branch.company.companyId = :companyId")
+        List<EmpMaster> findActiveByCompanyIdForBonus(@Param("companyId") Integer companyId);
 }

@@ -33,6 +33,7 @@ public class MasterWorkCapacityServiceImpl implements MasterWorkCapacityService 
         entity.setCapacityName(dto.getCapacityName());
         entity.setDescription(dto.getDescription());
         entity.setIsActive(dto.getIsActive() != null ? dto.getIsActive() : 1);
+        entity.setMachineCount(dto.getMachineCount() != null ? dto.getMachineCount() : 0);
 
         MasterWorkCapacity saved = repository.save(entity);
         return mapToDto(saved);
@@ -54,6 +55,9 @@ public class MasterWorkCapacityServiceImpl implements MasterWorkCapacityService 
         entity.setDescription(dto.getDescription());
         if (dto.getIsActive() != null) {
             entity.setIsActive(dto.getIsActive());
+        }
+        if (dto.getMachineCount() != null) {
+            entity.setMachineCount(dto.getMachineCount());
         }
 
         MasterWorkCapacity updated = repository.save(entity);
@@ -91,6 +95,7 @@ public class MasterWorkCapacityServiceImpl implements MasterWorkCapacityService 
                 .capacityName(entity.getCapacityName())
                 .description(entity.getDescription())
                 .isActive(entity.getIsActive())
+                .machineCount(entity.getMachineCount())
                 .createdAt(entity.getCreatedDateTime())
                 .updatedAt(entity.getUpdatedDateTime())
                 .createdBy(entity.getCreatedBy())

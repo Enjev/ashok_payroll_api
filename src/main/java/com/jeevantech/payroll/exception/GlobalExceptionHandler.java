@@ -3,6 +3,8 @@ package com.jeevantech.payroll.exception;
 import com.jeevantech.payroll.dto.response.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -55,6 +57,22 @@ public class GlobalExceptionHandler {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
         }
 
+        @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+        public ResponseEntity<ErrorResponse> handleNoResourceFoundException(
+                        org.springframework.web.servlet.resource.NoResourceFoundException ex,
+                        HttpServletRequest request) {
+                log.warn("Resource not found at {}: {}", request.getRequestURI(), ex.getMessage());
+
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(ex.getMessage())
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
+        }
+
         @ExceptionHandler(PayrollRunStateException.class)
         public ResponseEntity<ErrorResponse> handlePayrollRunStateException(
                         PayrollRunStateException ex,
@@ -87,15 +105,52 @@ public class GlobalExceptionHandler {
                 return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
         }
 
+        @ExceptionHandler(DataIntegrityViolationException.class)
+        public ResponseEntity<ErrorResponse> handleDataIntegrityViolationException(
+                        DataIntegrityViolationException ex,
+                        HttpServletRequest request) {
+                log.error("Data integrity violation at {}: {}", request.getRequestURI(), ex.getMessage());
+
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message("Value already exists")
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+        }
+
+        @ExceptionHandler(OptimisticLockingFailureException.class)
+        public ResponseEntity<ErrorResponse> handleOptimisticLockingFailureException(
+                        OptimisticLockingFailureException ex,
+                        HttpServletRequest request) {
+                log.warn("Optimistic locking conflict: {}", ex.getMessage());
+
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message("This record was modified or approved by another user. Please refresh and try again.")
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+        }
+
         @ExceptionHandler({ InvalidCredentialsException.class, BadCredentialsException.class })
         public ResponseEntity<ErrorResponse> handleInvalidCredentialsException(
                         Exception ex,
                         HttpServletRequest request) {
                 log.error("Invalid credentials: {}", ex.getMessage());
 
+                String message = ex.getMessage();
+                if (message == null || message.equals("Bad credentials")) {
+                        message = "Invalid username or password";
+                }
+
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
-                                .message("Invalid username or password")
+                                .message(message)
                                 .timestamp(LocalDateTime.now())
                                 .path(request.getRequestURI())
                                 .build();

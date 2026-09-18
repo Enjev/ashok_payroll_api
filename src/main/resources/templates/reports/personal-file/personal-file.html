@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+<meta charset="utf-8"/>
+<title>Personal File Form Pack</title>
+<style>
+
+  /* Tamil shaping is handled by the browser's own text engine (HarfBuzz) — the reason
+     this pack is rendered through Chromium rather than drawn with jsPDF. */
+  @font-face { font-family:"NotoTamil"; src:url("NotoSansTamil-Regular.ttf") format("truetype"); font-weight:400; }
+  @font-face { font-family:"NotoDeva"; src:url("NotoSansDevanagari-Regular.ttf") format("truetype"); font-weight:400; }
+  @font-face { font-family:"NotoTamil"; src:url("NotoSansTamil-Bold.ttf")   format("truetype"); font-weight:700; }
+  @font-face { font-family:"NotoDeva"; src:url("NotoSansDevanagari-Bold.ttf") format("truetype"); font-weight:700; }
+
+  @page { size: A4; margin: 0; }
+
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; }
+  body {
+    font-family:"Times New Roman", Times, serif; color:#000; background:#fff;
+    -webkit-print-color-adjust:exact; print-color-adjust:exact;
+  }
+  .page {
+    width:210mm; height:297mm; padding:14mm 17mm;
+    page-break-after:always; position:relative; overflow:hidden;
+  }
+  .page:last-child { page-break-after:auto; }
+  .page.tight { padding:11mm 15mm; }
+
+  .ta { font-family:"NotoTamil","Times New Roman",serif; }
+  .hi { font-family:"NotoDeva","Times New Roman",serif; }
+  .sans { font-family:Arial, Helvetica, sans-serif; }
+
+  /* The statutory forms print the establishment name in caps, as the scanned
+     originals do; master_company stores it in title case. */
+  .company { text-align:center; font-size:15pt; font-weight:700; letter-spacing:.06em;
+             margin:0 0 2mm; text-transform:uppercase; }
+  .company-sub { text-align:center; font-size:10.5pt; margin:0 0 1mm; }
+  .doc-title-ta { text-align:center; font-weight:700; font-size:11pt; margin:0 0 4mm; }
+  .center{text-align:center} .right{text-align:right} .b{font-weight:700} .u{text-decoration:underline}
+  .small{font-size:8.5pt} .xs{font-size:7.5pt}
+
+  .meta { margin:6mm 0 5mm; font-size:11pt; }
+  .meta-row { display:flex; margin-bottom:2.6mm; }
+  .meta-label { width:62mm; text-align:right; font-weight:700; padding-right:3mm; letter-spacing:.04em; }
+  .meta-val { font-weight:700; }
+
+  table { border-collapse:collapse; width:100%; }
+  /* overflow-wrap is load-bearing, not cosmetic: the statutory grids are table-layout:fixed,
+     so a long unbroken value (an address stored as "4/B,,Thuraiyur Main Road,,Erumapatti,,..."
+     with no spaces after the commas) is one giant "word" that Chromium will not break. It
+     overflows the cell and paints straight over the next column's text.
+     break-word rather than anywhere: anywhere also breaks words that would have fitted on
+     their own line, which chopped the "Other Allowance" column heading into "Allowa/nce".
+     break-word only steps in when a word genuinely cannot fit. */
+  .grid th, .grid td { border:.7pt solid #000; padding:1.6mm 2mm; font-size:9.5pt; vertical-align:middle;
+                       overflow-wrap:break-word; }
+  .grid th { text-align:center; font-weight:700; }
+  .grid.dense th, .grid.dense td { padding:1.1mm 1.6mm; font-size:8.5pt; }
+  .tick { text-align:center; font-size:12pt; font-weight:700; }
+  .rowh { height:8mm; }
+
+  .app-row { display:flex; margin-bottom:3.4mm; font-size:10.5pt; align-items:flex-start; }
+  .app-no { width:8mm; flex:0 0 8mm; }
+  .app-label { width:74mm; flex:0 0 74mm; padding-right:2mm; }
+  .app-colon { width:4mm; flex:0 0 4mm; }
+  .app-val { flex:1; font-weight:700; min-width:0; word-break:break-word; }
+  .app-label .en, .app-label .ta, .app-label .hi { display:block; }
+
+  .photo-box {
+    position:absolute; top:14mm; right:17mm; width:30mm; height:38mm;
+    border:.7pt solid #444; display:flex; align-items:center; justify-content:center;
+    font-size:7.5pt; color:#666; text-align:center; background:#f2f2f2;
+  }
+
+  ol.clauses { margin:4mm 0 0; padding-left:9mm; font-size:10.5pt; }
+  ol.clauses > li { margin-bottom:3.2mm; text-align:justify; line-height:1.55; }
+  ul.bullets { margin:3mm 0; padding-left:7mm; font-size:10.5pt; }
+  ul.bullets > li { margin-bottom:2.8mm; text-align:justify; line-height:1.55; }
+  ol.sub { margin:2mm 0 0; padding-left:8mm; font-size:10pt; }
+  ol.sub > li { margin-bottom:1.4mm; }
+  #rules-list > li { margin-bottom:2.1mm; }
+  #rules-list ol.sub > li { margin-bottom:.9mm; }
+
+  p.body { font-size:10.5pt; line-height:1.6; text-align:justify; margin:3mm 0; }
+  p.body.sm { font-size:9.5pt; line-height:1.5; }
+  .indent { text-indent:10mm; }
+
+  .sign-row { display:flex; justify-content:space-between; margin-top:12mm; font-size:10pt; }
+  .sign-box { width:70mm; }
+  .sign-line { border-top:.7pt solid #000; margin-top:14mm; padding-top:1.2mm; }
+
+  .addr-to { font-size:10.5pt; margin-bottom:4mm; }
+  .shift-table td { font-size:10.5pt; padding:1mm 0; }
+
+  /* ── manual-fill blank: a ruled space the clerk writes on ── */
+  .fill {
+    display:inline-block; border-bottom:.7pt solid #000;
+    min-width:38mm; height:4.6mm; vertical-align:bottom;
+  }
+  .fill.w20{min-width:20mm} .fill.w30{min-width:30mm} .fill.w50{min-width:50mm}
+  .fill.w60{min-width:60mm} .fill.w80{min-width:80mm} .fill.grow{min-width:0;width:100%}
+  .ruleline { border-bottom:.7pt solid #000; height:5.5mm; margin-bottom:2.5mm; }
+
+  /* section separators used by the statutory forms */
+  .hrule { border-top:1.2pt solid #000; margin:4mm 0 3mm; }
+  .sec-h { text-align:center; font-weight:700; font-size:11pt; margin:0 0 3mm; }
+
+  /* p.body sets text-align:justify, which outranks a bare .center on the same
+     element — so alignment helpers need to win on specificity, not order. */
+  p.body.center, .body.center { text-align:center; }
+  p.body.right, .body.right { text-align:right; }
+
+  .val { font-weight:700; }
+  .gap { font-weight:700; }
+  .legend {
+    position:absolute; bottom:7mm; left:17mm; right:17mm;
+    font-size:6.8pt; color:#777; border-top:.5pt solid #ccc; padding-top:1.2mm;
+    font-family:Arial, Helvetica, sans-serif;
+  }
+  .pageno { position:absolute; bottom:7mm; right:17mm; font-size:8pt; color:#666; }
+
+  /* Automatic page numbering — the pack length varies with the number of
+     scanned attachments on file, so the total can't be hardcoded the way the
+     static prototype did it. */
+  body { counter-reset: pageno; }
+  .page { counter-increment: pageno; }
+  .pageno::after { content: counter(pageno); }
+</style>
+</head>
+<body>
+
+  <!-- 01 · Cover checklist -->
+  <th:block th:replace="~{reports/personal-file/fragments/checklist :: page}"></th:block>
+  <!-- 02 · Application form + photo -->
+  <th:block th:replace="~{reports/personal-file/fragments/application-form :: page}"></th:block>
+  <!-- 03 · For office use only -->
+  <th:block th:replace="~{reports/personal-file/fragments/office-use :: page}"></th:block>
+  <!-- 04 · Appointment order (2pp) -->
+  <th:block th:replace="~{reports/personal-file/fragments/appointment-letter :: page}"></th:block>
+  <!-- 05 · Wages history ledger -->
+  <th:block th:replace="~{reports/personal-file/fragments/wages-history :: page}"></th:block>
+  <!-- 06 · Terms & conditions / works rules -->
+  <th:block th:replace="~{reports/personal-file/fragments/works-rules :: page}"></th:block>
+  <!-- 07 · Employee's declaration -->
+  <th:block th:replace="~{reports/personal-file/fragments/declaration :: page}"></th:block>
+  <!-- 08 · Non-disclosure form -->
+  <th:block th:replace="~{reports/personal-file/fragments/nda :: page}"></th:block>
+  <!-- 09 · Induction training details -->
+  <th:block th:replace="~{reports/personal-file/fragments/induction-training :: page}"></th:block>
+  <!-- 10 · Induction training programme / CT-PAT -->
+  <th:block th:replace="~{reports/personal-file/fragments/ctpat :: page}"></th:block>
+  <!-- 11 · Supply chain security training -->
+  <th:block th:replace="~{reports/personal-file/fragments/supply-chain :: page}"></th:block>
+  <!-- 12 · Nomination form no. 34 -->
+  <th:block th:replace="~{reports/personal-file/fragments/form34 :: page}"></th:block>
+  <!-- 13 · Gratuity Form 'F' (3pp) -->
+  <th:block th:replace="~{reports/personal-file/fragments/form-f :: page}"></th:block>
+  <!-- 14 · EPF Form 2 revised (2pp) — NOT RENDERED.
+       The signed Form 2 is now uploaded as a scanned attachment (benefit-docs/epf-form2)
+       and merged onto the end of the pack, so rendering it here printed the same form
+       twice: once typeset from the database, once as the scan. The fragment is kept
+       rather than deleted while it is still undecided whether the typeset version is
+       wanted for employees who have no scan on file. Re-enabling it means restoring
+       this include, nothing else — the fragment and its data are untouched. -->
+  <!--/*
+  <th:block th:replace="~{reports/personal-file/fragments/epf-form2 :: page}"></th:block>
+  */-->
+  <!-- 15 · Background & address verification -->
+  <th:block th:replace="~{reports/personal-file/fragments/bg-verification :: page}"></th:block>
+  <!-- 16 · Identity card -->
+  <th:block th:replace="~{reports/personal-file/fragments/id-card :: page}"></th:block>
+  <!-- 17 · Scanned supporting documents / placeholders -->
+  <th:block th:replace="~{reports/personal-file/fragments/attachments :: page}"></th:block>
+
+</body>
+</html>

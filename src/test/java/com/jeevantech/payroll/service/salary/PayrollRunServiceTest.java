@@ -6,19 +6,22 @@ import com.jeevantech.payroll.entity.auth.AuthUser;
 import com.jeevantech.payroll.entity.salary.PayrollRun;
 import com.jeevantech.payroll.exception.DuplicateResourceException;
 import com.jeevantech.payroll.exception.PayrollRunStateException;
+import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.auth.AuthUserRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
-import com.jeevantech.payroll.repository.master.BenefitsNormsRepository;
 import com.jeevantech.payroll.repository.salary.EmpPayslipRepository;
+import com.jeevantech.payroll.repository.salary.PayrollRunAuditRepository;
 import com.jeevantech.payroll.repository.salary.PayrollRunEntryRepository;
 import com.jeevantech.payroll.repository.salary.PayrollRunRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.Optional;
 
@@ -38,11 +41,11 @@ class PayrollRunServiceTest {
     @Mock
     private AuthUserRepository authUserRepository;
     @Mock
-    private BenefitsNormsRepository benefitsNormsRepository;
-    @Mock
     private SalaryCalculationService salaryCalculationService;
     @Mock
     private EmpPayslipRepository payslipRepository;
+    @Mock
+    private PayrollRunAuditRepository auditRepository;
 
     @InjectMocks
     private PayrollRunService payrollRunService;
@@ -61,52 +64,128 @@ class PayrollRunServiceTest {
     }
 
     @Test
-    void createRun_ThrowsException_WhenActiveRunExists() {
+    void createRun_ThrowsException_WhenAnActiveRunAlreadyExists() {
         PayrollRun existingRun = new PayrollRun();
         existingRun.setStatus("DRAFT");
         existingRun.setPayMonth(request.getPayMonth());
         existingRun.setRunType(request.getRunType());
+        existingRun.setIsActive(true);
 
-        when(payrollRunRepository.findByPayMonthAndRunType(request.getPayMonth(), request.getRunType()))
+        when(payrollRunRepository.findActiveByPayMonthAndRunType(request.getPayMonth(), request.getRunType()))
                 .thenReturn(Optional.of(existingRun));
 
-        assertThrows(DuplicateResourceException.class, () -> 
+        assertThrows(DuplicateResourceException.class, () ->
                 payrollRunService.createRun(request, "admin"));
-        
+
         verify(payrollRunRepository, never()).save(any());
     }
 
     @Test
-    void createRun_Succeeds_WhenPreviousRunIsReverted() {
-        PayrollRun revertedRun = new PayrollRun();
-        revertedRun.setStatus("REVERTED");
-        
-        when(payrollRunRepository.findByPayMonthAndRunType(request.getPayMonth(), request.getRunType()))
-                .thenReturn(Optional.of(revertedRun));
-        
+    void createRun_Succeeds_WhenThePreviousAttemptWasRecalled() {
+        // A recalled run is INACTIVE, so it does not block a new attempt.
+        when(payrollRunRepository.findActiveByPayMonthAndRunType(request.getPayMonth(), request.getRunType()))
+                .thenReturn(Optional.empty());
+        when(payrollRunRepository.findMaxAttemptNo(request.getPayMonth(), request.getRunType()))
+                .thenReturn(1);
         when(authUserRepository.findByUsername("admin")).thenReturn(Optional.of(authUser));
-        
+
         PayrollRun savedRun = new PayrollRun();
         savedRun.setId(1L);
         savedRun.setStatus("DRAFT");
+        savedRun.setAttemptNo(2);
         when(payrollRunRepository.save(any(PayrollRun.class))).thenReturn(savedRun);
 
         PayrollRunResponse response = payrollRunService.createRun(request, "admin");
 
         assertNotNull(response);
         assertEquals("DRAFT", response.getStatus());
-        verify(payrollRunRepository).save(any(PayrollRun.class));
+        assertEquals(2, response.getAttemptNo(), "a rerun must become a NEW attempt");
+
+        ArgumentCaptor<PayrollRun> captor = ArgumentCaptor.forClass(PayrollRun.class);
+        verify(payrollRunRepository).save(captor.capture());
+        assertEquals(2, captor.getValue().getAttemptNo());
+        assertTrue(captor.getValue().getIsActive(), "the new attempt becomes the active one");
+    }
+
+    /**
+     * Regression test for the defect that made a month rerunnable exactly once.
+     *
+     * <p>{@code createRun} used to call {@code findByPayMonthAndRunType}, which returns
+     * {@link Optional} on a key that is NOT unique. After one recall plus one rerun there were two
+     * rows for the month, so the third attempt threw
+     * {@code IncorrectResultSizeDataAccessException} and surfaced as HTTP 500 — permanently.</p>
+     *
+     * <p>The fix queries only the ACTIVE run, of which the database guarantees at most one. This test
+     * proves a third attempt succeeds when the first two are inactive.</p>
+     */
+    @Test
+    void createRun_Succeeds_OnTheThirdAttempt_AfterTwoRecalls() {
+        when(payrollRunRepository.findActiveByPayMonthAndRunType(request.getPayMonth(), request.getRunType()))
+                .thenReturn(Optional.empty());   // both earlier attempts are inactive
+        when(payrollRunRepository.findMaxAttemptNo(request.getPayMonth(), request.getRunType()))
+                .thenReturn(2);
+        when(authUserRepository.findByUsername("admin")).thenReturn(Optional.of(authUser));
+
+        PayrollRun savedRun = new PayrollRun();
+        savedRun.setId(3L);
+        savedRun.setStatus("DRAFT");
+        savedRun.setAttemptNo(3);
+        when(payrollRunRepository.save(any(PayrollRun.class))).thenReturn(savedRun);
+
+        PayrollRunResponse response = payrollRunService.createRun(request, "admin");
+
+        assertEquals(3, response.getAttemptNo(),
+                "a month must be rerunnable without limit — this used to throw HTTP 500");
     }
 
     @Test
-    void revertRun_ThrowsException_WhenStatusNotRevertible() {
+    void recall_ThrowsStateException_WhenRunIsNotPublished() {
         PayrollRun run = new PayrollRun();
         run.setId(1L);
-        run.setStatus("DRAFT"); // DRAFT cannot be reverted, only PUBLISHED
+        run.setStatus("DRAFT");   // only PUBLISHED runs can be recalled
 
         when(payrollRunRepository.findById(1L)).thenReturn(Optional.of(run));
 
-        assertThrows(PayrollRunStateException.class, () -> 
-                payrollRunService.revertRun(1L, "admin"));
+        // The STATE check fires before the reason check, so the message names the real problem.
+        assertThrows(PayrollRunStateException.class, () ->
+                payrollRunService.revertRun(1L, "admin", "wrong attendance", false));
+    }
+
+    @Test
+    void recall_RequiresAReason() {
+        PayrollRun run = new PayrollRun();
+        run.setId(1L);
+        run.setStatus("PUBLISHED");
+        run.setPublishedAt(LocalDateTime.now());
+
+        when(payrollRunRepository.findById(1L)).thenReturn(Optional.of(run));
+
+        // An irreversible action with no recorded justification is not auditable, so it is refused.
+        assertThrows(ValidationException.class, () ->
+                payrollRunService.revertRun(1L, "admin", "   ", false));
+    }
+
+    @Test
+    void discard_ThrowsStateException_WhenRunIsPublished() {
+        PayrollRun run = new PayrollRun();
+        run.setId(1L);
+        run.setStatus("PUBLISHED");
+
+        when(payrollRunRepository.findById(1L)).thenReturn(Optional.of(run));
+
+        assertThrows(PayrollRunStateException.class, () ->
+                payrollRunService.discardRun(1L, "admin", "created by mistake"));
+    }
+
+    @Test
+    void unapprove_ThrowsStateException_WhenRunIsNotApproved() {
+        PayrollRun run = new PayrollRun();
+        run.setId(1L);
+        run.setStatus("COMPUTED");
+
+        when(payrollRunRepository.findById(1L)).thenReturn(Optional.of(run));
+
+        assertThrows(PayrollRunStateException.class, () ->
+                payrollRunService.unapproveRun(1L, "admin", "figures need review"));
     }
 }

@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -21,5 +22,15 @@ public interface EmpJobDetailRepository extends JpaRepository<EmpJobDetail, Inte
     List<EmpJobDetail> findByDepartment(@Param("departmentId") Integer departmentId);
 
     void deleteByEmployee_EmpNo(String empNo);
-}
 
+    @Query("SELECT j FROM EmpJobDetail j " +
+           "JOIN FETCH j.employee emp " +
+           "LEFT JOIN FETCH j.division " +
+           "LEFT JOIN FETCH j.department " +
+           "LEFT JOIN FETCH j.branch " +
+           "WHERE j.dateOfJoining BETWEEN :startDate AND :endDate")
+    List<EmpJobDetail> findJoiningsBetweenDates(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+
+}

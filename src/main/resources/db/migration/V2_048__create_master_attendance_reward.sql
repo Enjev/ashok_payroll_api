@@ -1,4 +1,4 @@
-CREATE TABLE master_attendance_reward (
+CREATE TABLE IF NOT EXISTS master_attendance_reward (
     id SERIAL PRIMARY KEY,
     description VARCHAR(255) NOT NULL,
     min_leaves DECIMAL(5, 2) NOT NULL,
@@ -11,4 +11,4 @@ CREATE TABLE master_attendance_reward (
     updated_by VARCHAR(100)
 );
 
-CREATE INDEX idx_att_reward_status ON master_attendance_reward(status);
+CREATE INDEX IF NOT EXISTS idx_att_reward_status ON master_attendance_reward(status);

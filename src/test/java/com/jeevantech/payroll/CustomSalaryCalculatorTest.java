@@ -1,5 +1,6 @@
 package com.jeevantech.payroll;
 
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.master.BenefitsNorms;
 import com.jeevantech.payroll.entity.salary.EmpAllowanceDeduction;
@@ -27,7 +28,14 @@ import java.time.YearMonth;
 import java.util.List;
 import java.util.Optional;
 
+import org.springframework.test.context.ActiveProfiles;
+
+// Manual investigation harness, not a unit test: needs a populated database. Gated on the
+// same variable as the other database-backed tests so a plain `mvn test` stays green.
+@EnabledIfEnvironmentVariable(named = "SPRING_DATASOURCE_PASSWORD", matches = ".+",
+        disabledReason = "needs a populated database; set SPRING_DATASOURCE_* to run")
 @SpringBootTest
+@ActiveProfiles("dev")
 public class CustomSalaryCalculatorTest {
 
     @Autowired

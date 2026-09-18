@@ -30,6 +30,12 @@
         <gcs.version>2.30.0</gcs.version>
         <pdfbox.version>3.0.1</pdfbox.version>
         <testcontainers.version>1.19.3</testcontainers.version>
+        <sonar.version>5.0.0.4389</sonar.version>
+        <jacoco.version>0.8.12</jacoco.version>
+        <sonar.projectKey>ashok_payroll_api</sonar.projectKey>
+        <sonar.projectName>ashok_payroll_api</sonar.projectName>
+        <sonar.host.url>http://localhost:9000</sonar.host.url>
+        <sonar.coverage.jacoco.xmlReportPaths>${project.build.directory}/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
     </properties>
 
     <dependencies>
@@ -89,10 +95,22 @@
             <scope>runtime</scope>
         </dependency>
 
-        <!-- Flyway Migration -->
+        <!-- Thymeleaf for personal-file report templates -->
         <dependency>
-            <groupId>org.flywaydb</groupId>
-            <artifactId>flyway-core</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-thymeleaf</artifactId>
+        </dependency>
+
+        <!-- Flyway Migration.
+             Spring Boot 4 moved Flyway's auto-configuration out of the JPA starter into
+             its own module. Depending on flyway-core alone puts Flyway on the classpath
+             with nothing to trigger it, so migrations silently never run — which is why
+             no flyway_schema_history table existed on any environment. The starter below
+             pulls flyway-core plus that auto-configuration; keep it rather than the bare
+             flyway-core dependency. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-flyway</artifactId>
         </dependency>
 
         <dependency>
@@ -287,6 +305,34 @@
             <plugin>
                 <groupId>org.flywaydb</groupId>
                 <artifactId>flyway-maven-plugin</artifactId>
+            </plugin>
+
+            <!-- JaCoCo plugin for test coverage generation -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- SonarQube Scanner plugin -->
+            <plugin>
+                <groupId>org.sonarsource.scanner.maven</groupId>
+                <artifactId>sonar-maven-plugin</artifactId>
+                <version>${sonar.version}</version>
             </plugin>
         </plugins>
     </build>
