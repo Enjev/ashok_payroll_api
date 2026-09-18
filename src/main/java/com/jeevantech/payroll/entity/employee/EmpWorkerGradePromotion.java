@@ -77,6 +77,17 @@ public class EmpWorkerGradePromotion extends BaseAuditEntity {
     @Builder.Default
     private Set<MasterWorkGrade> additionalProposedWorkGrades = new HashSet<>();
 
+    // Snapshot of the worker's additional (multiskill) grades at request time
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+        name = "emp_worker_promotion_current_grades",
+        joinColumns = @JoinColumn(name = "promotion_id"),
+        inverseJoinColumns = @JoinColumn(name = "work_grade_id")
+    )
+    @org.hibernate.annotations.BatchSize(size = 50)
+    @Builder.Default
+    private Set<MasterWorkGrade> additionalCurrentWorkGrades = new HashSet<>();
+
     // 90-Day Evidence Metrics
     @Column(name = "attendance_90d_pct", precision = 5, scale = 2)
     private BigDecimal attendance90dPct;

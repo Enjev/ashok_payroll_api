@@ -47,6 +47,9 @@ public class JobRunService {
     @Value("${payroll.scheduling.shift-rotation-cron:0 30 0 * * *}")
     private String shiftRotationCron;
 
+    @Value("${payroll.scheduling.resignation-inactivation-cron:0 0 1 * * *}")
+    private String resignationInactivationCron;
+
     @Value("${payroll.scheduling.enabled:true}")
     private boolean schedulingEnabled;
 
@@ -283,7 +286,7 @@ public class JobRunService {
                 .lastPeriod(lastMonthly.map(JobRun::getPeriod).orElse(null))
                 .build());
 
-        // 3. Password Reset Token Purge
+        // 4. Password Reset Token Purge
         schedulers.add(SchedulerInfoDTO.builder()
                 .jobType("TOKEN_CLEANUP")
                 .name("Password Reset Token Cleanup")
@@ -294,6 +297,20 @@ public class JobRunService {
                 .lastRunStatus("SCHEDULED")
                 .lastRunTime(null)
                 .lastPeriod(null)
+                .build());
+
+        // 5. Resignation Inactivation
+        Optional<JobRun> lastResignationInactivation = jobRunRepository.findFirstByJobTypeOrderByStartedAtDesc("RESIGNATION_INACTIVATION");
+        schedulers.add(SchedulerInfoDTO.builder()
+                .jobType("RESIGNATION_INACTIVATION")
+                .name("Resignation Inactivation")
+                .cronExpression(resignationInactivationCron)
+                .humanSchedule("Daily at 01:00 AM")
+                .description("Inactivates employees whose approved resignation has a last working day in the past")
+                .enabled(schedulingEnabled)
+                .lastRunStatus(lastResignationInactivation.map(JobRun::getStatus).orElse("NEVER_RUN"))
+                .lastRunTime(lastResignationInactivation.map(JobRun::getStartedAt).orElse(null))
+                .lastPeriod(lastResignationInactivation.map(JobRun::getPeriod).orElse(null))
                 .build());
 
         return JobHealthResponseDTO.builder()

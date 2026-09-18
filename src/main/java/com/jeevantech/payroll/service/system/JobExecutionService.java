@@ -9,6 +9,7 @@ import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.service.attendance.AttendanceProcessingService;
 import com.jeevantech.payroll.service.attendance.AttendanceService;
 import com.jeevantech.payroll.service.attendance.MonthlyAttendanceConsolidationService;
+import com.jeevantech.payroll.service.employee.EmployeeExitService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -30,6 +31,7 @@ public class JobExecutionService {
     private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final AttendanceService attendanceService;
     private final EmpMasterRepository empMasterRepository;
+    private final EmployeeExitService employeeExitService;
 
     /**
      * Trigger a job asynchronously based on the request configuration.
@@ -63,6 +65,9 @@ public class JobExecutionService {
 
             case "TOKEN_CLEANUP":
                 return triggerTokenCleanup(username);
+
+            case "RESIGNATION_INACTIVATION":
+                return triggerResignationInactivation(username);
 
             default:
                 throw new IllegalArgumentException("Unsupported job type: " + request.getJobType());
@@ -237,6 +242,25 @@ public class JobExecutionService {
                 jobRunService.finishJobRun(run.getId(), "COMPLETED", 0, 0, 0, 0, "Expired tokens cleaned up successfully");
             } catch (Exception e) {
                 jobRunService.finishJobRun(run.getId(), "FAILED", 0, 0, 0, 0, "Token cleanup error: " + e.getMessage());
+            }
+        });
+
+        return jobRunService.toResponseDTO(run);
+    }
+
+    private JobRunResponseDTO triggerResignationInactivation(String username) {
+        String period = LocalDate.now().toString();
+        JobRun run = jobRunService.startJobRun("RESIGNATION_INACTIVATION", period, "MANUAL", username);
+
+        CompletableFuture.runAsync(() -> {
+            try {
+                int count = employeeExitService.inactivateOverdueResignedEmployees();
+                jobRunService.finishJobRun(run.getId(), "COMPLETED", count, count, 0, 0,
+                        count + " employee(s) inactivated");
+                log.info("Manual resignation inactivation finished: {} employees inactivated", count);
+            } catch (Exception e) {
+                log.error("Manual resignation inactivation failed: {}", e.getMessage(), e);
+                jobRunService.finishJobRun(run.getId(), "FAILED", 0, 0, 0, 0, "Error: " + e.getMessage());
             }
         });
 

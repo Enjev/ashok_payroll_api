@@ -124,7 +124,7 @@ public class SalaryAssignmentService {
             java.util.Map<String, Object> log = new java.util.HashMap<>();
             log.put("revType", revType.name());
             log.put("assignmentId", entity.getId());
-            log.put("basicSalary", entity.getBasicSalary());
+            log.put("totalSalary", entity.getBasicSalary());
             log.put("incrementAmount", entity.getIncrementAmount());
             log.put("effectiveDate", entity.getEffectiveDate());
             log.put("effectiveTo", entity.getEffectiveTo());
@@ -437,7 +437,7 @@ public class SalaryAssignmentService {
                 .designationName(desigName)
                 .salaryCategoryId(a.getSalaryCategory().getId())
                 .salaryCategoryName(a.getSalaryCategory().getCategoryName())
-                .basicSalary(a.getBasicSalary())
+                .totalSalary(a.getBasicSalary())
                 .incrementAmount(a.getIncrementAmount())
                 .effectiveDate(a.getEffectiveDate())
                 .effectiveTo(a.getEffectiveTo())

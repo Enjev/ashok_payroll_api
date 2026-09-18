@@ -29,6 +29,8 @@ public class WorkerPromotionResponseDTO {
     private BigDecimal currentBaseSalary;
     private BigDecimal currentIncrement;
     private BigDecimal currentTotalSalary;
+    private List<Integer> currentAdditionalGradeIds;
+    private List<String> currentAdditionalGradeNames;
 
     // Proposed State
     private Integer proposedGradeId;

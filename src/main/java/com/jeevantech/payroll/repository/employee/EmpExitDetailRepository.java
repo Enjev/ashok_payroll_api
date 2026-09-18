@@ -37,4 +37,7 @@ public interface EmpExitDetailRepository extends JpaRepository<EmpExitDetail, In
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
 
+    @Query("SELECT e FROM EmpExitDetail e WHERE e.status = 'APPROVED' AND e.lastWorkingDay < :today")
+    List<EmpExitDetail> findApprovedResignationsWithPastLastWorkingDay(@Param("today") LocalDate today);
+
 }
