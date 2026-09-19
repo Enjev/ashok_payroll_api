@@ -15,7 +15,7 @@ import java.time.LocalDate;
 @AllArgsConstructor
 public class JobRunRequestDTO {
     @NotBlank(message = "Job type is required")
-    private String jobType; // ATTENDANCE_DAILY, ATTENDANCE_RANGE, ATTENDANCE_MONTHLY_CONSOLIDATION, TOKEN_CLEANUP
+    private String jobType; // ATTENDANCE_DAILY, ATTENDANCE_RANGE, ATTENDANCE_MONTHLY_CONSOLIDATION, TOKEN_CLEANUP, RESIGNATION_INACTIVATION
 
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     private LocalDate targetDate; // For ATTENDANCE_DAILY

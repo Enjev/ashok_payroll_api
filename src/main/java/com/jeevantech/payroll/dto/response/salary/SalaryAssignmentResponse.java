@@ -23,7 +23,7 @@ public class SalaryAssignmentResponse {
     private String designationName;
     private Integer salaryCategoryId;
     private String salaryCategoryName;
-    private BigDecimal basicSalary;
+    private BigDecimal totalSalary;
     private BigDecimal incrementAmount;
     private LocalDate effectiveDate;
     private LocalDate effectiveTo;

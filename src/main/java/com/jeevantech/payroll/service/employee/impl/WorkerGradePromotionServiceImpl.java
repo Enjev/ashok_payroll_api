@@ -382,6 +382,12 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
         BigDecimal currentIncrement = currentAssignment != null && currentAssignment.getIncrementSalary() != null ? currentAssignment.getIncrementSalary() : BigDecimal.ZERO;
         BigDecimal currentTotalSalary = currentAssignment != null && currentAssignment.getTotalSalary() != null ? currentAssignment.getTotalSalary() : currentBaseSalary.add(currentIncrement);
 
+        // Snapshot of the worker's additional (multiskill) grades at request time
+        Set<MasterWorkGrade> currentAdditionalGrades = new HashSet<>();
+        if (currentAssignment != null && currentAssignment.getAdditionalWorkGrades() != null) {
+            currentAdditionalGrades = new HashSet<>(currentAssignment.getAdditionalWorkGrades());
+        }
+
         // Proposed salary calculation
         BigDecimal proposedBaseSalary = proposedGrade.getSalary() != null ? proposedGrade.getSalary() : BigDecimal.ZERO;
         BigDecimal proposedIncrement = BigDecimal.ZERO;
@@ -413,6 +419,7 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
                 .currentTotalSalary(currentTotalSalary)
                 .proposedTotalSalary(proposedTotalSalary)
                 .additionalProposedWorkGrades(additionalGrades)
+                .additionalCurrentWorkGrades(currentAdditionalGrades)
                 .attendance90dPct(analytics.getAttendancePercentage())
                 .totalLoggedShifts(analytics.getTotalLoggedShifts())
                 .expectedShifts(analytics.getExpectedShifts())
@@ -582,6 +589,26 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
             }
         }
 
+        List<Integer> currentAdditionalIds = new ArrayList<>();
+        List<String> currentAdditionalNames = new ArrayList<>();
+        if (p.getAdditionalCurrentWorkGrades() != null && !p.getAdditionalCurrentWorkGrades().isEmpty()) {
+            for (MasterWorkGrade wg : p.getAdditionalCurrentWorkGrades()) {
+                currentAdditionalIds.add(wg.getWorkGradeId());
+                currentAdditionalNames.add(wg.getGrade());
+            }
+        } else if (p.getStatus() != null && p.getStatus().startsWith("PENDING_")) {
+            // Legacy requests created before the current-grade snapshot existed:
+            // while still under review, reflect the worker's live additional grades.
+            gradeAssignmentRepository.findByEmployeeEmpNo(emp.getEmpNo()).ifPresent(live -> {
+                if (live.getAdditionalWorkGrades() != null) {
+                    for (MasterWorkGrade wg : live.getAdditionalWorkGrades()) {
+                        currentAdditionalIds.add(wg.getWorkGradeId());
+                        currentAdditionalNames.add(wg.getGrade());
+                    }
+                }
+            });
+        }
+
         return WorkerPromotionResponseDTO.builder()
                 .id(p.getId())
                 .empNo(emp.getEmpNo())
@@ -598,6 +625,8 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
                 .currentBaseSalary(p.getCurrentBaseSalary())
                 .currentIncrement(p.getCurrentIncrement())
                 .currentTotalSalary(p.getCurrentTotalSalary())
+                .currentAdditionalGradeIds(currentAdditionalIds)
+                .currentAdditionalGradeNames(currentAdditionalNames)
                 .proposedGradeId(p.getProposedGrade() != null ? p.getProposedGrade().getWorkGradeId() : null)
                 .proposedGradeName(p.getProposedGrade() != null ? p.getProposedGrade().getGrade() : "-")
                 .proposedSkill(p.getProposedSkill())

@@ -78,9 +78,48 @@ public class EmployeeExitService {
         exitDetail.setApprovalDate(LocalDate.now());
 
         EmpExitDetail savedExitDetail = empExitDetailRepository.save(exitDetail);
-        
+
+        // Auto-inactivate employee if last working day is today or in the past
+        if (!exitDetail.getLastWorkingDay().isAfter(LocalDate.now())) {
+            EmpMaster emp = savedExitDetail.getEmployee();
+            emp.setStatus("INACTIVE");
+            empMasterRepository.save(emp);
+            log.info("Employee {} auto-inactivated: last working day {} is today or in the past",
+                    emp.getEmpNo(), exitDetail.getLastWorkingDay());
+        }
+
         log.info("Resignation approved successfully for employee: {}", savedExitDetail.getEmployee().getEmpNo());
         return convertToResponse(savedExitDetail);
+    }
+
+    /**
+     * Cron safety-net: inactivates employees whose approved resignation has a
+     * lastWorkingDay in the past but who are still marked ACTIVE.
+     *
+     * @return count of employees that were inactivated
+     */
+    @Transactional
+    public int inactivateOverdueResignedEmployees() {
+        LocalDate today = LocalDate.now();
+        log.info("Checking for approved resignations with past last working day (before {})", today);
+
+        List<EmpExitDetail> overdueExits = empExitDetailRepository
+                .findApprovedResignationsWithPastLastWorkingDay(today);
+
+        int count = 0;
+        for (EmpExitDetail exitDetail : overdueExits) {
+            EmpMaster emp = exitDetail.getEmployee();
+            if ("ACTIVE".equals(emp.getStatus())) {
+                emp.setStatus("INACTIVE");
+                empMasterRepository.save(emp);
+                count++;
+                log.info("Employee {} auto-inactivated by cron: approved resignation with last working day {}",
+                        emp.getEmpNo(), exitDetail.getLastWorkingDay());
+            }
+        }
+
+        log.info("Resignation inactivation cron finished: {} employees inactivated", count);
+        return count;
     }
 
     @Transactional
