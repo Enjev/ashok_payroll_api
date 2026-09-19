@@ -135,8 +135,9 @@ class AttendanceRegisterServiceTest {
                 "a present day must report a first IN time");
         assertFalse(aPresentDay.getOutTime().isBlank(),
                 "a present day must report a last OUT time");
-        assertTrue(aPresentDay.getInTime().matches("\\d{2}:\\d{2}"),
-                "IN time must be HH:mm, got " + aPresentDay.getInTime());
+        // 12-hour with a meridiem: the register is read on the floor, where "14:00" is not.
+        assertTrue(aPresentDay.getInTime().matches("\\d{2}:\\d{2} (AM|PM)"),
+                "IN time must be hh:mm AM/PM, got " + aPresentDay.getInTime());
     }
 
     @Test

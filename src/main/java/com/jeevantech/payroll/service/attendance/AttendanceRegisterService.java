@@ -75,7 +75,9 @@ public class AttendanceRegisterService {
     /** Hard ceiling on the window. Guards against a typo'd year turning into a decade-wide scan. */
     private static final long MAX_DAYS = 366;
 
-    private static final DateTimeFormatter TIME  = DateTimeFormatter.ofPattern("HH:mm");
+    // 12-hour with a meridiem, because the register is read on the floor and "14:00" is not.
+    // inTime/outTime are display strings only — nothing parses them back.
+    private static final DateTimeFormatter TIME  = DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH);
     private static final DateTimeFormatter DAY   = DateTimeFormatter.ofPattern("dd-MM-yyyy");
     private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH);
 

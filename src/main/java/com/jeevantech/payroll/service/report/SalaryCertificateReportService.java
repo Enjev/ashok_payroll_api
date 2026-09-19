@@ -313,7 +313,7 @@ public class SalaryCertificateReportService {
                 .totalDeductions(dfMoney.format(totalDeductions))
                 .netPaid(dfMoney.format(netPaid))
                 .companyName(companyName)
-                .signatoryName("(P. Ashok Kumar)")
+                .signatoryName("")
                 .signatoryTitle("Authorized Signatory")
                 .recipientAddressLines(addressLines)
                 .build();

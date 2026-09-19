@@ -18,34 +18,13 @@
       padding: 0;
     }
 
-    .header-company {
-      text-align: center;
-      margin-bottom: 25px;
-      padding-bottom: 12px;
-      border-bottom: 2px solid #333;
-    }
-
-    .company-title {
-      font-size: 18pt;
-      font-weight: bold;
-      color: #111;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      margin: 0 0 4px 0;
-    }
-
-    .company-sub {
-      font-size: 10pt;
-      color: #555;
-    }
-
     .date-row {
       display: flex;
       justify-content: flex-end;
       text-align: right;
       font-size: 11pt;
       font-weight: 500;
-      margin-top: 15px;
+      margin-top: 0;
       margin-bottom: 30px;
     }
 
@@ -117,11 +96,6 @@
   </style>
 </head>
 <body>
-
-  <div class="header-company">
-    <div class="company-title" th:text="${r.companyName}">Ashok Textile Mills (P) Ltd</div>
-    <div class="company-sub">Mill Premises, Registered & Administrative Office</div>
-  </div>
 
   <div class="date-row">
     <span><b>Date :</b> <span th:text="${r.relievingLetterDate}">31-07-2023</span></span>
