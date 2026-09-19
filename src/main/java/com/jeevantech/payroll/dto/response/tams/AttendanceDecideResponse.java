@@ -98,4 +98,18 @@ public class AttendanceDecideResponse {
 
     @Schema(description = "Record last updated timestamp")
     private LocalDateTime updatedDateTime;
+
+    // ── OT approval gate ──
+
+    @Schema(description = "Status of the overtime request this correction raised: PENDING, APPROVED, "
+            + "REJECTED, WITHDRAWN, or null when the day's OT has never been raised for approval",
+            example = "PENDING")
+    private String otApprovalStatus;
+
+    @Schema(description = "emp_overtime.overtime_id of the request raised for this day's OT", example = "12")
+    private Long otRequestId;
+
+    @Schema(description = "OT minutes the overtime approver has signed off, and therefore the only "
+            + "minutes that are payable for this day", example = "0")
+    private Integer otApprovedMins;
 }

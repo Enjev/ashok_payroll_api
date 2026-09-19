@@ -218,29 +218,7 @@ public class RelievingOrderReportService {
                 float y = 780;
                 float margin = 55;
 
-                // Company Header
-                cs.beginText();
-                cs.setFont(fontBold, 16);
-                cs.newLineAtOffset(margin + 90, y);
-                cs.showText(d.getCompanyName());
-                cs.endText();
-
-                y -= 18;
-                cs.beginText();
-                cs.setFont(fontRegular, 10);
-                cs.newLineAtOffset(margin + 120, y);
-                cs.showText("Mill Premises, Registered & Administrative Office");
-                cs.endText();
-
-                // Divider line
-                y -= 15;
-                cs.setLineWidth(1.5f);
-                cs.moveTo(margin, y);
-                cs.lineTo(PDRectangle.A4.getWidth() - margin, y);
-                cs.stroke();
-
                 // Date
-                y -= 35;
                 cs.beginText();
                 cs.setFont(fontBold, 11);
                 cs.newLineAtOffset(PDRectangle.A4.getWidth() - margin - 130, y);
