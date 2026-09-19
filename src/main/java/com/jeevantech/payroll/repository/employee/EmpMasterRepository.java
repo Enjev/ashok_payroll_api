@@ -119,6 +119,17 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
         List<EmpMaster> findAllByEmpNoInWithJobDetail(@Param("empNos") java.util.Collection<String> empNos);
 
         /**
+         * Employee numbers to names, nothing else.
+         *
+         * Screens that only need to label an approver ("who signed this off") were otherwise
+         * loading whole EmpMaster graphs, or one lookup per row. This keeps such a resolution to a
+         * single projection query — which matters on a paged list where four approvers per row
+         * would otherwise be four round trips per row.
+         */
+        @Query("SELECT e.empNo, e.empName FROM EmpMaster e WHERE e.empNo IN :empNos")
+        List<Object[]> findEmpNamesByEmpNoIn(@Param("empNos") java.util.Collection<String> empNos);
+
+        /**
          * Search employees with job detail for list views.
          * Uses EntityGraph for efficient fetching of summary data.
          * Uses LOWER() for case-insensitive search across name, empNo, department, and

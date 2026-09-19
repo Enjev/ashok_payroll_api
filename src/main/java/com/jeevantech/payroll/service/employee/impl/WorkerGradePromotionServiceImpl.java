@@ -12,6 +12,7 @@ import com.jeevantech.payroll.entity.master.MasterWorkGrade;
 import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import com.jeevantech.payroll.exception.EmployeeNotFoundException;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.employee.*;
 import com.jeevantech.payroll.repository.master.MasterMachineRepository;
 import com.jeevantech.payroll.repository.master.MasterWorkGradeRepository;
@@ -236,6 +237,20 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
         List<WorkerPromotionAnalyticsDTO.PerformanceLogDTO> merits = new ArrayList<>();
         List<WorkerPromotionAnalyticsDTO.PerformanceLogDTO> demerits = new ArrayList<>();
 
+        // Resolve every logger's name once rather than per row.
+        Set<String> loggerEmpNos = logsPage.getContent().stream()
+                .map(EmpPerformanceLog::getManagerEmpNo)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<String, String> loggerNames = new HashMap<>();
+        if (!loggerEmpNos.isEmpty()) {
+            for (Object[] row : empMasterRepository.findEmpNamesByEmpNoIn(loggerEmpNos)) {
+                if (row != null && row.length >= 2 && row[0] != null) {
+                    loggerNames.put((String) row[0], (String) row[1]);
+                }
+            }
+        }
+
         for (EmpPerformanceLog pl : logsPage.getContent()) {
             WorkerPromotionAnalyticsDTO.PerformanceLogDTO dto = WorkerPromotionAnalyticsDTO.PerformanceLogDTO.builder()
                     .id(pl.getId())
@@ -244,6 +259,7 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
                     .description(pl.getDescription())
                     .logDate(pl.getLogDate())
                     .managerEmpNo(pl.getManagerEmpNo())
+                    .managerName(loggerNames.get(pl.getManagerEmpNo()))
                     .build();
 
             if ("MERIT".equalsIgnoreCase(pl.getLogType())) {
@@ -450,6 +466,24 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
             throw new IllegalStateException("Promotion request " + id + " is already in finalized status: " + promotion.getStatus());
         }
 
+        int currentLevel = promotion.getCurrentLevel() != null ? promotion.getCurrentLevel() : 1;
+
+        // No level may be acted on out of turn, and no level may be skipped.
+        //
+        // The record's current_level is the source of truth; action.level is what the screen
+        // believed when the reviewer clicked. Previously nothing compared the two, so a reviewer
+        // signing off as HOD on a request that was still awaiting its supervisor was silently
+        // recorded AS the supervisor, with their remarks stored in supervisor_notes. The screen
+        // then advanced to a level the record had never reached, and snapped back on the next
+        // refresh. Rejecting the mismatch turns that silent corruption into a plain error.
+        if (action.getLevel() != null && action.getLevel() != currentLevel) {
+            throw new ValidationException(String.format(
+                    "This request is awaiting %s (level %d). You tried to act at level %d. "
+                            + "Reload the list to see its current stage — approval levels cannot be "
+                            + "taken out of order or skipped.",
+                    levelName(currentLevel), currentLevel, action.getLevel()));
+        }
+
         if ("REJECT".equalsIgnoreCase(action.getAction())) {
             if (action.getRejectionReason() == null || action.getRejectionReason().trim().isEmpty()) {
                 throw new IllegalArgumentException("Rejection reason is mandatory when rejecting a promotion request");
@@ -463,9 +497,7 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
             return mapToResponse(promotion);
         }
 
-        // Handle APPROVE across 4 levels
-        int currentLevel = promotion.getCurrentLevel() != null ? promotion.getCurrentLevel() : 1;
-
+        // Handle APPROVE across 4 levels (level already validated above)
         if (currentLevel == 1) { // Supervisor Approved -> Forward to Manager
             promotion.setSupervisorEmpNo(currentUserEmpNo);
             promotion.setSupervisorNotes(action.getNotes());
@@ -503,6 +535,17 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
 
         promotion = promotionRepository.save(promotion);
         return mapToResponse(promotion);
+    }
+
+    /** Human-readable name of a workflow level, for error messages and audit text. */
+    private String levelName(int level) {
+        switch (level) {
+            case 1:  return "Supervisor sign-off";
+            case 2:  return "Head of the Department review";
+            case 3:  return "General Manager review";
+            case 4:  return "Managing Director approval";
+            default: return "level " + level;
+        }
     }
 
     private void applyGradePromotionToWorker(EmpWorkerGradePromotion promotion) {
@@ -551,7 +594,11 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
     @Transactional(readOnly = true)
     public Page<WorkerPromotionResponseDTO> searchPromotions(String search, String status, Integer level, Integer branchId, Integer departmentId, Integer divisionId, Pageable pageable) {
         Page<EmpWorkerGradePromotion> page = promotionRepository.searchPromotions(search, status, level, branchId, departmentId, divisionId, pageable);
-        return page.map(this::mapToResponse);
+
+        // Resolve every approver name on the page up front. Four approvers per row resolved
+        // individually would be four round trips per row.
+        Map<String, String> approverNames = resolveApproverNames(page.getContent());
+        return page.map(p -> mapToResponse(p, approverNames));
     }
 
     @Override
@@ -570,7 +617,34 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
                 .build();
     }
 
+    /**
+     * Employee number to name for every approver referenced by these promotions, in one query.
+     */
+    private Map<String, String> resolveApproverNames(List<EmpWorkerGradePromotion> promotions) {
+        Set<String> empNos = new HashSet<>();
+        for (EmpWorkerGradePromotion p : promotions) {
+            if (p.getSupervisorEmpNo() != null) empNos.add(p.getSupervisorEmpNo());
+            if (p.getManagerEmpNo() != null)    empNos.add(p.getManagerEmpNo());
+            if (p.getGmEmpNo() != null)         empNos.add(p.getGmEmpNo());
+            if (p.getMdEmpNo() != null)         empNos.add(p.getMdEmpNo());
+            if (p.getRejectedBy() != null)      empNos.add(p.getRejectedBy());
+        }
+        if (empNos.isEmpty()) return Collections.emptyMap();
+
+        Map<String, String> names = new HashMap<>();
+        for (Object[] row : empMasterRepository.findEmpNamesByEmpNoIn(empNos)) {
+            if (row != null && row.length >= 2 && row[0] != null) {
+                names.put((String) row[0], (String) row[1]);
+            }
+        }
+        return names;
+    }
+
     private WorkerPromotionResponseDTO mapToResponse(EmpWorkerGradePromotion p) {
+        return mapToResponse(p, resolveApproverNames(List.of(p)));
+    }
+
+    private WorkerPromotionResponseDTO mapToResponse(EmpWorkerGradePromotion p, Map<String, String> approverNames) {
         EmpMaster emp = p.getEmployee();
         EmpJobDetail jd = emp.getJobDetail();
 
@@ -648,15 +722,19 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
                 .rejectedBy(p.getRejectedBy())
                 .rejectedAt(p.getRejectedAt())
                 .supervisorEmpNo(p.getSupervisorEmpNo())
+                .supervisorName(approverNames.get(p.getSupervisorEmpNo()))
                 .supervisorNotes(p.getSupervisorNotes())
                 .supervisorActionAt(p.getSupervisorActionAt())
                 .managerEmpNo(p.getManagerEmpNo())
+                .managerName(approverNames.get(p.getManagerEmpNo()))
                 .managerNotes(p.getManagerNotes())
                 .managerActionAt(p.getManagerActionAt())
                 .gmEmpNo(p.getGmEmpNo())
+                .gmName(approverNames.get(p.getGmEmpNo()))
                 .gmNotes(p.getGmNotes())
                 .gmActionAt(p.getGmActionAt())
                 .mdEmpNo(p.getMdEmpNo())
+                .mdName(approverNames.get(p.getMdEmpNo()))
                 .mdNotes(p.getMdNotes())
                 .mdActionAt(p.getMdActionAt())
                 .build();
