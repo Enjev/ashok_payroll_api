@@ -85,5 +85,7 @@ public class WorkerPromotionAnalyticsDTO {
         private String description;
         private LocalDate logDate;
         private String managerEmpNo;
+        /** Name of whoever logged it. The dossier's "Logged By" column showed a bare number. */
+        private String managerName;
     }
 }
