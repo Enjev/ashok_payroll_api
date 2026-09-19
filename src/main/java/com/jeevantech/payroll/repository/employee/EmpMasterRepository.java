@@ -99,6 +99,26 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
         Optional<EmpMaster> findByEmpNoWithJobDetail(@Param("empNo") String empNo);
 
         /**
+         * Batch-load employees with the job-detail graph the assign-preview calculation needs
+         * (salary category + accommodation, plus the display lookups).
+         *
+         * <p>Only to-one paths are in the graph — no collections — so this stays a single query
+         * with no in-memory pagination (the HHH000104 trap described on
+         * {@link #searchEmployees}).</p>
+         */
+        @EntityGraph(attributePaths = {
+                        "jobDetail",
+                        "jobDetail.salaryCategory",
+                        "jobDetail.accommodation",
+                        "jobDetail.department",
+                        "jobDetail.designation",
+                        "jobDetail.division",
+                        "jobDetail.branch"
+        })
+        @Query("SELECT e FROM EmpMaster e WHERE e.empNo IN :empNos")
+        List<EmpMaster> findAllByEmpNoInWithJobDetail(@Param("empNos") java.util.Collection<String> empNos);
+
+        /**
          * Search employees with job detail for list views.
          * Uses EntityGraph for efficient fetching of summary data.
          * Uses LOWER() for case-insensitive search across name, empNo, department, and
