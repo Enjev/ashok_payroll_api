@@ -80,4 +80,12 @@ public class OvertimeResponse {
 
     @Schema(description = "Updated timestamp")
     private LocalDateTime updatedDateTime;
+
+    @Schema(description = "Where the request came from: EMPLOYEE_REQUEST or ATTENDANCE_CORRECTION",
+            example = "ATTENDANCE_CORRECTION")
+    private String source;
+
+    @Schema(description = "Staging record that raised this request, when it came from an attendance correction",
+            example = "3485")
+    private Long decideId;
 }

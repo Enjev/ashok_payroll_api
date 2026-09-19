@@ -110,8 +110,8 @@
       <th style="width:14%">Date</th>
       <th style="width:8%">Day</th>
       <th style="width:10%">Status</th>
-      <th style="width:13%">In (first)</th>
-      <th style="width:13%">Out (last)</th>
+      <th style="width:15%">In (first)</th>
+      <th style="width:15%">Out (last)</th>
       <th style="width:9%">Hours</th>
       <th>Remark</th>
     </tr>
@@ -123,8 +123,8 @@
       <td class="c" th:text="${#temporals.format(c.date, 'dd-MM-yyyy')}">01-08-2026</td>
       <td class="c" th:text="${#temporals.format(c.date, 'EEE')}">Sat</td>
       <td class="c" th:text="${c.code}">P</td>
-      <td class="c" th:text="${c.inTime}">08:24</td>
-      <td class="c" th:text="${c.outTime}">17:33</td>
+      <td class="c" th:text="${c.inTime}">08:24 AM</td>
+      <td class="c" th:text="${c.outTime}">05:33 PM</td>
       <td class="n"  th:text="${c.workHours}">8.5</td>
       <td class="t" style="white-space:nowrap" th:text="${r.legend.get(c.code)}">Present</td>
     </tr>

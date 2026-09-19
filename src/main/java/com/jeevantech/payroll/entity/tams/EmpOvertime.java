@@ -17,7 +17,9 @@ import java.time.LocalTime;
         @Index(name = "idx_ot_branch", columnList = "branch_id"),
         @Index(name = "idx_ot_date", columnList = "overtime_date"),
         @Index(name = "idx_ot_status", columnList = "status"),
-        @Index(name = "idx_ot_approver", columnList = "approver_emp_no")
+        @Index(name = "idx_ot_approver", columnList = "approver_emp_no"),
+        @Index(name = "idx_ot_source", columnList = "source"),
+        @Index(name = "idx_ot_decide", columnList = "decide_id")
 })
 @Getter
 @Setter
@@ -75,4 +77,25 @@ public class EmpOvertime extends BaseAuditEntity {
 
     @Column(name = "comments", columnDefinition = "TEXT")
     private String comments;
+
+    /**
+     * Where this request came from.
+     * EMPLOYEE_REQUEST  — the employee applied for it themselves (Apply Overtime).
+     * ATTENDANCE_CORRECTION — the attendance correction (decide) page raised it on the
+     *   employee's behalf. These are the only rows whose approval writes minutes back onto
+     *   emp_attend_daily_summary.overtime_mins, which is what the payout engine reads.
+     */
+    @Column(name = "source", nullable = false, length = 30)
+    @Builder.Default
+    private String source = SOURCE_EMPLOYEE_REQUEST;
+
+    /**
+     * emp_attend_decide_staging.decide_id that raised this row. Plain column rather than a
+     * {@code @ManyToOne} so the two entities do not reference each other in a cycle.
+     */
+    @Column(name = "decide_id")
+    private Long decideId;
+
+    public static final String SOURCE_EMPLOYEE_REQUEST = "EMPLOYEE_REQUEST";
+    public static final String SOURCE_ATTENDANCE_CORRECTION = "ATTENDANCE_CORRECTION";
 }

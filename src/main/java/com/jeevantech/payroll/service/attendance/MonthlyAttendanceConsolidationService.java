@@ -99,7 +99,7 @@ public class MonthlyAttendanceConsolidationService {
         if (existing.isPresent() && "FINALIZED".equals(existing.get().getStatus())) {
             throw new ValidationException(
                     "Monthly attendance for [" + empNo + "] " + year + "-" + month +
-                    " is already FINALIZED. Unfinalize before re-consolidating.");
+                    " is already finalized. Revert it to draft before re-consolidating.");
         }
 
         List<EmpAttendDailySummary> rows = dailySummaryRepository.findByEmployeeAndMonth(empNo, year, month);
@@ -401,8 +401,8 @@ public class MonthlyAttendanceConsolidationService {
                 
         if (hasValidRun) {
             throw new ValidationException(
-                    "Cannot unfinalize attendance for " + payMonth + ". A valid Payroll Run already exists. " +
-                    "Revert the payroll run first before modifying attendance."
+                    "Cannot revert attendance for " + payMonth + " to draft: a payroll run already " +
+                    "exists for this month. Revert the payroll run first, then revert the attendance."
             );
         }
 
