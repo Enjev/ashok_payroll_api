@@ -97,6 +97,25 @@ payroll:
 
 # JWT Secret and Storage
 app:
+  attendance:
+    # ── Which shift measures a day ────────────────────────────────────────────────────────
+    # The mill moves workers between shifts to hold a minimum crew, and the shift roster does
+    # not follow them. When the roster measured the day, a Shift-1 worker who actually worked
+    # nights was recorded as fifteen hours late and pushed into the correction grid, even though
+    # the hours were correct. With this on, the day is measured by the shift its punch times
+    # actually match; the roster stays on the row as a record of the allocation.
+    #
+    # effective-from is what keeps this from rewriting history. A shift decides a day's expected
+    # minutes, which decide the half-day line and the overtime minutes — so changing the shift
+    # changes what the day is worth. Days BEFORE this date keep being measured by the roster, so
+    # re-running a closed month reproduces exactly what it was paid on. Dates on or after it use
+    # the matched shift.
+    #
+    # Set to the first day of the open month at cutover: earlier months stay untouched, and the
+    # current month picks the new behaviour up when its days are next processed.
+    shift-inference:
+      enabled: ${SHIFT_INFERENCE_ENABLED:true}
+      effective-from: ${SHIFT_INFERENCE_EFFECTIVE_FROM:2026-09-01}
   mail:
     # Defaults to the SMTP account itself. The previous default was a gmail.com address
     # while staging authenticates against Zoho, and a provider will not relay mail for a

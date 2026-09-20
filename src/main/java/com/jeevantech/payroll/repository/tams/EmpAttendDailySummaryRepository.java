@@ -104,5 +104,32 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
             @Param("empNos") List<String> empNos,
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
-}
 
+    /**
+     * Punched days in a range, as scalars, for the shift-inference comparison.
+     *
+     * <p>A projection rather than entities on purpose. The comparison reads a whole month at a
+     * time and needs each day's shift thresholds; loading entities would either lazy-load
+     * {@code s.shift} once per row or drag {@code EmpMaster} and its own relations along with it.
+     * Selecting the columns directly is one round-trip and cannot N+1.
+     *
+     * <p>Only days with at least one punch are returned: a day with no punch has nothing to match
+     * a shift against, so it can neither agree nor disagree with the matcher.
+     *
+     * <p>returns: empNo, attendDate, status, firstInTime, lastOutTime, permissionMins, onDutyMins,
+     * shiftId, workDurationMins, breakDurationMins, graceInTime, graceOutTime, isNextDay,
+     * isLateEntry, isEarlyExit, overtimeMins, rosteredShiftId
+     */
+    @Query("SELECT s.employee.empNo, s.attendDate, s.status, s.firstInTime, s.lastOutTime, " +
+           "s.permissionMins, s.onDutyMins, " +
+           "sh.shiftId, sh.workDurationMins, sh.breakDurationMins, sh.graceInTime, sh.graceOutTime, sh.isNextDay, " +
+           "s.isLateEntry, s.isEarlyExit, s.overtimeMins, s.rosteredShiftId " +
+           "FROM EmpAttendDailySummary s LEFT JOIN s.shift sh " +
+           "WHERE s.attendDate BETWEEN :startDate AND :endDate " +
+           "AND (s.firstInTime IS NOT NULL OR s.lastOutTime IS NOT NULL) " +
+           "AND (s.isManualOverride IS NULL OR s.isManualOverride = false) " +
+           "ORDER BY s.employee.empNo ASC, s.attendDate ASC")
+    List<Object[]> findPunchedDaysForShiftComparison(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+}
