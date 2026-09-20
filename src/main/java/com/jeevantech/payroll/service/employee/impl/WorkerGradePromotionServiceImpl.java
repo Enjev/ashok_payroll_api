@@ -443,8 +443,18 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
                 .worthinessPct(analytics.getWorthinessPercentage())
                 .notRecommendedPct(analytics.getNotRecommendedPercentage())
                 .recommendationStatus(analytics.getRecommendationStatus())
-                .status("PENDING_SUPERVISOR")
-                .currentLevel(1)
+                // Raising the request IS the supervisor's sign-off.
+                //
+                // The creator is the supervisor, and their emp no, justification and timestamp are
+                // recorded right here — so parking the request at PENDING_SUPERVISOR/L1 asked the
+                // same person to sign off a second time on something they had just authored, and
+                // the queue showed a "Supervisor Sign-off" button for a level that was already
+                // satisfied. It starts at the Head of the Department instead.
+                //
+                // Level 1 remains a legal state: rows created before this change are still sitting
+                // at PENDING_SUPERVISOR and must stay approvable.
+                .status("PENDING_MANAGER")
+                .currentLevel(2)
                 .supervisorEmpNo(currentUserEmpNo)
                 .supervisorNotes(request.getSupervisorNotes())
                 .supervisorActionAt(LocalDateTime.now())
@@ -492,8 +502,15 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
             promotion.setRejectionReason(action.getRejectionReason());
             promotion.setRejectedBy(currentUserEmpNo);
             promotion.setRejectedAt(LocalDateTime.now());
+            // Record the level explicitly. A rejection is not a sign-off, so we deliberately do
+            // not stamp this level's ...ActionAt, and current_level is deliberately left where
+            // it is. That left the dossier screen inferring the rejecting level from whichever
+            // ...ActionAt timestamps existed — which names the last level that APPROVED, always
+            // one below the level that actually rejected (an MD rejection at L4 read as L3).
+            promotion.setRejectedAtLevel(currentLevel);
             promotion = promotionRepository.save(promotion);
-            log.info("Worker grade promotion request ID {} rejected by {}", id, currentUserEmpNo);
+            log.info("Worker grade promotion request ID {} rejected by {} at level {} ({})",
+                    id, currentUserEmpNo, currentLevel, levelName(currentLevel));
             return mapToResponse(promotion);
         }
 
@@ -721,6 +738,8 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
                 .rejectionReason(p.getRejectionReason())
                 .rejectedBy(p.getRejectedBy())
                 .rejectedAt(p.getRejectedAt())
+                .rejectedAtLevel(p.getRejectedAtLevel())
+                .rejectedByName(approverNames.get(p.getRejectedBy()))
                 .supervisorEmpNo(p.getSupervisorEmpNo())
                 .supervisorName(approverNames.get(p.getSupervisorEmpNo()))
                 .supervisorNotes(p.getSupervisorNotes())

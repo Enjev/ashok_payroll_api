@@ -69,8 +69,24 @@ public class GotenbergReportRenderer implements ReportRenderer {
         HttpEntity<MultiValueMap<String, Object>> request = new HttpEntity<>(body, headers);
 
         log.info("Rendering PDF via Gotenberg at {} ({} asset file(s))", gotenbergUrl, assets.size());
-        ResponseEntity<byte[]> response = restTemplate.postForEntity(
-                gotenbergUrl + "/forms/chromium/convert/html", request, byte[].class);
+        ResponseEntity<byte[]> response;
+        try {
+            response = restTemplate.postForEntity(
+                    gotenbergUrl + "/forms/chromium/convert/html", request, byte[].class);
+        } catch (org.springframework.web.client.RestClientException e) {
+            // Say plainly that the renderer is unreachable, and where we looked.
+            //
+            // Gotenberg lives on the deployment's internal Docker network, so it is typically
+            // absent on a developer machine. The raw failure surfaced as a bare 500 carrying
+            // Gotenberg's own 404 HTML — and when the configured URL happened to point at
+            // something else that WAS listening (a dev server on the same port, say), the message
+            // was actively misleading about what had gone wrong.
+            throw new ReportRenderException(
+                    "PDF rendering service (Gotenberg) is not reachable at " + gotenbergUrl
+                            + ". This report is rendered from HTML by Gotenberg, which runs as a "
+                            + "sidecar in the deployed environments. Set app.gotenberg.url / "
+                            + "GOTENBERG_URL to a reachable instance to render it here.", e);
+        }
 
         byte[] pdf = response.getBody();
         if (pdf == null || pdf.length == 0) {
@@ -128,6 +144,11 @@ public class GotenbergReportRenderer implements ReportRenderer {
     public static class ReportRenderException extends RuntimeException {
         public ReportRenderException(String message) {
             super(message);
+        }
+
+        /** Keeps the underlying transport failure attached, so the cause survives into the log. */
+        public ReportRenderException(String message, Throwable cause) {
+            super(message, cause);
         }
     }
 }

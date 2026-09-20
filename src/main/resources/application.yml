@@ -120,7 +120,11 @@ app:
   # hood, same rendering pipeline validated locally for Tamil/Devanagari shaping —
   # not a separate engine with its own font behaviour to re-prove.
   gotenberg:
-    url: ${GOTENBERG_URL:http://localhost:3000}
+    # Default deliberately NOT 3000: that is the React dev server's port, so the old default
+    # made every local PDF POST into the frontend and come back as a puzzling 404 from CRA
+    # rather than a plain "nothing is listening". Deployments set GOTENBERG_URL explicitly
+    # (http://gotenberg-ashok-payroll:3000 on the shared Coolify network).
+    url: ${GOTENBERG_URL:http://localhost:3010}
     timeout-seconds: ${GOTENBERG_TIMEOUT_SECONDS:25}
   security:
     two-factor:

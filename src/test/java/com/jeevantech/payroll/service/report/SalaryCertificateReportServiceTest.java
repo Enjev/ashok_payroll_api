@@ -20,7 +20,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
+import org.thymeleaf.templatemode.TemplateMode;
+import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -251,5 +257,81 @@ class SalaryCertificateReportServiceTest {
         assertEquals('P', (char) pdf[1]);
         assertEquals('D', (char) pdf[2]);
         assertEquals('F', (char) pdf[3]);
+
+        // Regression guard: the disclaimer must also be present on the PDFBox fallback output
+        try (PDDocument doc = Loader.loadPDF(pdf)) {
+            assertEquals(1, doc.getNumberOfPages(), "Certificate must stay on a single page");
+            // Line-wrapped in the PDF, so compare on whitespace-normalised text
+            String text = new PDFTextStripper().getText(doc).replaceAll("\\s+", " ");
+            assertTrue(text.contains("Important Note / Disclaimer"),
+                    "Fallback PDF must contain the disclaimer heading");
+            assertTrue(text.contains(SalaryCertificateReportService.DISCLAIMER_BODY.replaceAll("\\s+", " ")),
+                    "Fallback PDF must contain the full disclaimer paragraph verbatim");
+        } catch (Exception e) {
+            fail("Failed to read back fallback PDF: " + e.getMessage());
+        }
+    }
+
+    @Test
+    @DisplayName("Rendered certificate template should carry the Important Note / Disclaimer block after the salary table")
+    void testTemplateRendersDisclaimerBlock() {
+        ClassLoaderTemplateResolver resolver = new ClassLoaderTemplateResolver();
+        resolver.setPrefix("templates/");
+        resolver.setSuffix(".html");
+        resolver.setTemplateMode(TemplateMode.HTML);
+        resolver.setCharacterEncoding("UTF-8");
+        resolver.setCacheable(false);
+
+        SpringTemplateEngine engine = new SpringTemplateEngine();
+        engine.setTemplateResolver(resolver);
+
+        SalaryCertificateData data = SalaryCertificateData.builder()
+                .certificateDate("08.07.2022")
+                .employeePrefix("Mrs.")
+                .employeeName("VALARMATHI.K")
+                .empNo("10063")
+                .designation("Preparatory Operator")
+                .worker(true)
+                .wageRateStatement("getting wages Rs.405/- Per Day.")
+                .earningsLines(List.of(
+                        SalaryCertificateData.LineItem.builder()
+                                .particulars("Basic+DA").scale("262").amount("6,812.0").build()))
+                .deductionLines(List.of(
+                        SalaryCertificateData.LineItem.builder()
+                                .particulars("ESI").scale("").amount("79.0").build()))
+                .totalScale("405")
+                .totalEarnings("10,530.0")
+                .totalDeductions("896.0")
+                .netPaid("9,634.0")
+                .companyName("Ashok Textile Mills (P) Ltd")
+                .signatoryName("")
+                .signatoryTitle("Authorized Signatory")
+                .recipientAddressLines(List.of("No:7/369,Mettupatti,"))
+                .build();
+
+        Context ctx = new Context();
+        ctx.setVariable("data", data);
+
+        String html = engine.process("reports/salary-certificate", ctx);
+
+        assertNotNull(html);
+        assertTrue(html.contains("Important Note / Disclaimer"),
+                "Rendered HTML must contain the disclaimer heading");
+        assertTrue(html.contains("This certificate is issued at the employee&rsquo;s request based on company records "
+                        + "as of the date of issue and is intended for salary/income verification only."),
+                "Rendered HTML must contain the first disclaimer sentence verbatim");
+        assertTrue(html.contains("It does not guarantee continued employment, future salary, benefits, or any other "
+                        + "payment, nor does it create any financial liability or obligation for the company."),
+                "Rendered HTML must contain the second disclaimer sentence verbatim");
+        assertTrue(html.contains("Any third party relying on this certificate should independently verify the "
+                        + "information with the company."),
+                "Rendered HTML must contain the third disclaimer sentence verbatim");
+        assertTrue(html.contains("disclaimer-box"), "Disclaimer must use the disclaimer-box styling");
+
+        int disclaimerIdx = html.indexOf("Important Note / Disclaimer");
+        assertTrue(disclaimerIdx > html.indexOf("</table>"),
+                "Disclaimer must appear after the salary details table");
+        assertTrue(disclaimerIdx < html.indexOf("footer-section clearfix"),
+                "Disclaimer must appear before the signatory block");
     }
 }

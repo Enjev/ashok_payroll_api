@@ -4,6 +4,7 @@ import com.jeevantech.payroll.entity.BaseAuditEntity;
 import jakarta.persistence.*;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
+import lombok.ToString;
 
 import java.math.BigDecimal;
 import java.util.HashSet;
@@ -30,6 +31,16 @@ public class MasterWorkGrade extends BaseAuditEntity {
     @Column(name = "department_id")
     private Long departmentId;
 
+    // Kept out of equals/hashCode/toString on purpose.
+    //
+    // Lombok's @Data generates equals/hashCode over every field, so touching either of these
+    // lazy collections in a HashSet — which is exactly what happens when a promotion's
+    // Set<MasterWorkGrade> is populated — dereferenced the proxy and fired a SELECT per grade.
+    // One page of ten promotions was issuing 22 extra queries for collections nothing on the
+    // screen reads. Identity for this entity is its work_grade_id; its join tables are not part
+    // of what makes two grades the same grade.
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
     @ManyToMany(fetch = FetchType.LAZY, cascade = {CascadeType.PERSIST, CascadeType.MERGE})
     @JoinTable(
         name = "master_work_grade_capacity",
@@ -38,6 +49,8 @@ public class MasterWorkGrade extends BaseAuditEntity {
     )
     private Set<MasterWorkCapacity> workCapacities = new HashSet<>();
 
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
     @ManyToMany(fetch = FetchType.LAZY, cascade = {CascadeType.PERSIST, CascadeType.MERGE})
     @JoinTable(
         name = "master_work_grade_job_detail",

@@ -77,12 +77,34 @@
         .text-right {
             text-align: right;
         }
+        .disclaimer-box {
+            border: 1px solid #000;
+            background-color: #f2f2f2;
+            padding: 7px 10px;
+            margin: 0;
+            font-size: 10.5px;
+            line-height: 1.45;
+            text-align: justify;
+        }
+        .disclaimer-title {
+            font-weight: bold;
+            margin-bottom: 2px;
+        }
+        .disclaimer-text {
+            margin: 0;
+        }
         .footer-section {
             width: 100%;
             margin-top: 40px;
         }
+        /* The addressee and the signatory are deliberately NOT on one line. They used to be
+           float:left / float:right, which put the employee's "To" address level with the
+           company's authorised signature — reading as though the employee were countersigning
+           the certificate. The addressee now sits on its own row and the signature block below
+           it, cleared, so the signature unambiguously belongs to the company alone. */
         .signatory-box {
-            float: right;
+            clear: both;
+            margin-left: auto;
             text-align: center;
             width: 280px;
         }
@@ -102,7 +124,7 @@
             font-size: 13.5px;
         }
         .to-box {
-            float: left;
+            clear: both;
             width: 320px;
             font-size: 13.5px;
             line-height: 1.5;
@@ -183,20 +205,25 @@
         </tbody>
     </table>
 
+    <div class="disclaimer-box">
+        <div class="disclaimer-title">Important Note / Disclaimer</div>
+        <div class="disclaimer-text">This certificate is issued at the employee&rsquo;s request based on company records as of the date of issue and is intended for salary/income verification only. It does not guarantee continued employment, future salary, benefits, or any other payment, nor does it create any financial liability or obligation for the company. Any third party relying on this certificate should independently verify the information with the company.</div>
+    </div>
+
+    <div class="to-box" style="margin-top: 28px;">
+        <div class="to-title">To</div>
+        <div class="to-address">
+            <div><strong th:text="${data.employeePrefix + ' ' + data.employeeName}">Mr. MUBARAK.B</strong></div>
+            <div th:each="addrLine : ${data.recipientAddressLines}" th:text="${addrLine}">No:7/369,Mettupatti,</div>
+        </div>
+    </div>
+
     <div class="footer-section clearfix">
         <div class="signatory-box">
             <div class="signatory-company">For <span th:text="${data.companyName}">Ashok Textile Mills (P) Ltd,</span></div>
             <div class="signature-space"></div>
             <div class="signatory-name" th:text="${data.signatoryName}"></div>
             <div class="signatory-title" th:text="${data.signatoryTitle}">Authorized Signatory</div>
-        </div>
-    </div>
-
-    <div class="to-box" style="margin-top: 10px;">
-        <div class="to-title">To</div>
-        <div class="to-address">
-            <div><strong th:text="${data.employeePrefix + ' ' + data.employeeName}">Mr. MUBARAK.B</strong></div>
-            <div th:each="addrLine : ${data.recipientAddressLines}" th:text="${addrLine}">No:7/369,Mettupatti,</div>
         </div>
     </div>
 

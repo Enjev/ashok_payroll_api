@@ -1,186 +1,268 @@
 <!DOCTYPE html>
-<!--
-  Attendance register — per employee, one row per calendar day, with first IN and last OUT.
+<!--/*
+  ════════════════════════════════════════════════════════════════════════════════════════════════
+  A THYMELEAF PARSER-LEVEL COMMENT (<!--/* ... *​/-->), so none of the following reaches the
+  rendered output. An ordinary HTML comment would be copied verbatim into the document posted to
+  Gotenberg on every single render — and, worse, the "no external resource" checks that guard this
+  template would keep tripping over the words <img> and url(...) used here to forbid them.
+  ════════════════════════════════════════════════════════════════════════════════════════════════
 
-  LAYOUT DECISION: days are ROWS, not columns.
+  Attendance register — the mill's paper muster grid: one ROW per employee, one COLUMN per day.
 
-  The obvious design is the muster-roll grid (employees down, days across). It does not survive
-  contact with A4: 31 day-columns that each have to show a code, an IN time and an OUT time need
-  roughly 550mm of width, and A4 landscape gives 277mm. Squeezing it produces either unreadable
-  4pt text or wrapped times that cannot be trusted at a glance — on a document used to settle pay
-  disputes.
+  ┌───────┬────────────────┬───┬───┬───┬─ … ─┬────┬─────────────┐
+  │ E.No  │ Employee Name  │ 1 │ 2 │ 3 │  …  │ 30 │ Sum(X) │Dept│
+  ├───────┼────────────────┼───┼───┼───┼─ … ─┼────┼─────────────┤
+  │ 11511 │ PANDIAN B      │ X │ X │WO │  …  │    │ 14.00  │HUM…│
+  └───────┴────────────────┴───┴───┴───┴─ … ─┴────┴─────────────┘
 
-  So the printable form is one block per employee with the month running downwards, which fits a
-  portrait page comfortably and reads like a bank statement. The wide grid still exists for
-  on-screen use, where horizontal scrolling is free.
+  LAYOUT DECISION: days are COLUMNS, and employees flow down the page continuously.
 
-  Each employee starts on a new page so a single person's register can be printed, signed or handed
-  over on its own.
--->
+  This replaces an earlier one-page-per-employee layout that ran the month DOWNWARDS with the punch
+  times beside each day. That form was more informative per employee but it was not the document
+  the mill actually uses: the register that gets signed is the wide grid above, and a 600-employee
+  month came out as 600 pages nobody could scan across. Anyone who needs a single employee's punch
+  times has the on-screen day view and the CSV, both of which keep them.
+
+  WHY IT FITS NOW, WHEN IT PREVIOUSLY DID NOT: the old note here was right that 31 day-columns each
+  showing a code, an IN time and an OUT time need ~550mm and A4 landscape gives 277mm. The paper
+  register solves that by printing ONE short code per day and nothing else, which is what this does
+  — the times are simply not on this document, and the width problem goes away with them.
+
+  ════════════════════════════════════════════════════════════════════════════════════════════════
+  PRINTED DAY CODES — the paper's vocabulary, not quite the application's
+  ════════════════════════════════════════════════════════════════════════════════════════════════
+
+    engine status              app code   printed here   why
+    ─────────────────────────────────────────────────────────────────────────────────────────────
+    PRESENT                    P          X              the paper is ticked with a cross, and the
+                                                         total column is headed "Sum(X)"
+    PRESENT (on duty mins)     OD         OD
+    WEEK_OFF                   WO         WO             as on the paper
+    (no attendance row)        -          (blank)        an empty box = "not filled in yet"; also
+                                                         unmistakable next to a cell border, which
+                                                         a dash is not at this column width
+    HALF_DAY                   HD         HD
+    HALF_DAY_LEAVE             HDL        HDL
+    HALF_DAY_ON_DUTY           HDO        HDO
+    HALF_DAY_PERMISSION        HDP        HDP
+    ABSENT                     A          A
+    HOLIDAY                    NH         NH
+    HOLIDAY_WORKED             HW         HW
+    LEAVE                      L          L
+    ON_DUTY                    OD         OD
+    ANOMALY                    AN         AN             absent WITH loss of pay, and it blocks
+                                                         salary for the period — see the footnote
+    unrecognised status        raw        first 3 chars   prints, so a new status looks odd rather
+                                                         than vanishing, but cannot break alignment
+
+  Every code is at most 3 characters. That is a hard constraint, not a style preference: a day
+  column is ~6mm wide and a 4th character wraps the cell, which pushes that one row taller than
+  every other row on the page and destroys the grid's readability.
+
+  The mapping lives in AttendanceRegisterService#printCodeFor and arrives on each cell as
+  `printCode`. This template does not translate anything — if it did, the PDF and the JSON could
+  disagree about what a day was.
+
+  ════════════════════════════════════════════════════════════════════════════════════════════════
+  GOTENBERG: NOTHING IS FETCHED
+  ════════════════════════════════════════════════════════════════════════════════════════════════
+
+  The renderer posts this file to Gotenberg as a single `index.html` part with no companion files,
+  so Chromium renders it from a directory containing only this document. Any external stylesheet,
+  webfont or image would resolve to nothing and be silently dropped — producing a PDF that looks
+  fine in a browser and broken on paper. Hence: all CSS in the <style> block below, no @font-face,
+  no <img>, no url(...) of any kind. Fonts are named from what the Gotenberg image actually has
+  installed ("Liberation Sans" / DejaVu), with generic fallbacks.
+
+  ORIENTATION: set here in @page, NOT in the renderer. GotenbergReportRenderer sends
+  `preferCssPageSize=true`, so this template's @page rule is what decides paper size and
+  orientation; the paperWidth/paperHeight it also sends are only the fallback for a template that
+  declares none. Landscape is mandatory for this report — 31 day columns plus four identity columns
+  do not fit 210mm.
+*/-->
 <html xmlns:th="http://www.thymeleaf.org">
 <head>
   <meta charset="utf-8"/>
-  <title th:text="'Attendance Register - ' + ${r.periodLabel}">Attendance Register</title>
+  <title th:text="'Attendance Register - ' + ${r.paperPeriodLabel}">Attendance Register</title>
   <style>
-    @page { size: A4; margin: 12mm; }
+    /* A4 LANDSCAPE. See the orientation note above — preferCssPageSize makes this authoritative. */
+    @page { size: A4 landscape; margin: 8mm; }
 
     body {
-      font-family: "Liberation Sans", Arial, Helvetica, sans-serif;
-      font-size: 9pt;
+      font-family: "Liberation Sans", "DejaVu Sans", Arial, Helvetica, sans-serif;
+      font-size: 7pt;
       color: #000;
       margin: 0;
     }
 
-    .emp { page-break-after: always; }
-    .emp:last-child { page-break-after: auto; }
+    h1 {
+      font-size: 12pt;
+      margin: 0;
+      text-align: center;
+      text-transform: uppercase;
+      letter-spacing: 0.3pt;
+    }
+    .sub { font-size: 9pt; font-weight: bold; text-align: center; margin: 2pt 0 6pt 0; }
 
-    h1 { font-size: 12.5pt; margin: 0; text-align: center; }
-    .sub { font-size: 9.5pt; font-weight: bold; text-align: center; margin: 2pt 0 8pt 0; }
-
-    table { border-collapse: collapse; width: 100%; }
-    th, td { border: 0.6pt solid #000; padding: 2.1pt 4pt; }
-    th { font-weight: bold; text-align: center; }
-    .t { text-align: left; }
-    .c { text-align: center; }
-    .n { text-align: right; }
-
-    /* Identity strip above each employee's month. */
-    .id td { border: 0.6pt solid #000; }
-    .id .lbl { width: 14%; }
-    .id .val { width: 36%; font-weight: bold; }
-
-    /* Non-working days are shaded so the working pattern is visible at a glance. Shading is a
-       READING AID only — the code column is authoritative, because a photocopy loses the grey. */
-    tr.off td { background: #ececec; }
-    tr.norec td { background: #f7f7f7; font-style: italic; }
-    /* An anomaly is an action item, not a rest day, so it is marked distinctly from .off. */
-    tr.anom td { background: #fbe9e7; font-weight: bold; }
-
-    .totals { margin-top: 8pt; }
-    .totals th, .totals td { padding: 2.1pt 3pt; font-size: 8pt; }
-
-    .legend { margin-top: 8pt; font-size: 7.5pt; }
-    .legend span { margin-right: 10pt; white-space: nowrap; display: inline-block; }
-
-    .warn {
-      border: 1pt solid #000; padding: 4pt 6pt; margin: 6pt 0;
-      font-size: 8.5pt; font-weight: bold;
+    /* table-layout:fixed is what makes the grid rectangular. Without it Chromium widens whichever
+       day column happens to contain "WO" and the day numbers stop lining up down the page. */
+    table.grid {
+      border-collapse: collapse;
+      width: 100%;
+      table-layout: fixed;
+    }
+    table.grid th, table.grid td {
+      border: 0.4pt solid #000;
+      padding: 1pt 0.5pt;
+      font-size: 5.8pt;
+      text-align: center;
+      vertical-align: middle;
+      overflow: hidden;
+    }
+    table.grid thead th {
+      font-weight: bold;
+      background: #e8e8e8;
     }
 
-    .sign { margin-top: 22pt; font-size: 9pt; }
-    .sign td { border: 0; padding-top: 20pt; }
+    /* Repeated on every page. A register that runs to six pages is unreadable from page two
+       onwards without this — a column of bare X's with no day numbers above it. */
+    table.grid thead { display: table-header-group; }
+    table.grid tbody tr { page-break-inside: avoid; }
+
+    /* Identity columns. The day columns are given no width on purpose: table-layout:fixed splits
+       whatever is left equally between them, so 28, 29, 30 and 31-day months all come out evenly
+       spaced with no per-month arithmetic anywhere. */
+    col.c-eno  { width: 14mm; }
+    col.c-name { width: 42mm; }
+    col.c-sum  { width: 12mm; }
+    col.c-dept { width: 26mm; }
+
+    td.eno  { text-align: left;  font-size: 6.2pt; white-space: nowrap; }
+    td.name { text-align: left;  font-size: 6.2pt; text-transform: uppercase;
+              overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    td.sum  { text-align: right; font-size: 6.2pt; font-weight: bold; white-space: nowrap; }
+    /* The department is clipped by the column, never shortened in code — the paper's truncated
+       "HUMAN" is the column width doing that, and a name the reader can widen beats a name the
+       server decided to cut. */
+    td.dept { text-align: left;  font-size: 5.8pt; overflow: hidden;
+              text-overflow: ellipsis; white-space: nowrap; }
+
+    /* A week off / holiday cell is shaded so the working pattern is visible across the row. The
+       CODE is authoritative — a photocopy or a mono printer loses the grey entirely. */
+    td.off  { background: #ededed; }
+    /* An anomaly is an action item, not a rest day, so it is marked distinctly from .off. */
+    td.anom { background: #f6ded9; font-weight: bold; }
+    /* Zebra striping: the only thing stopping the eye sliding onto the wrong row when tracing a
+       day column 250mm across the page. */
+    tbody tr:nth-child(even) td.eno,
+    tbody tr:nth-child(even) td.name,
+    tbody tr:nth-child(even) td.sum,
+    tbody tr:nth-child(even) td.dept { background: #f7f7f7; }
+
+    .legend { margin-top: 6pt; font-size: 6.5pt; }
+    .legend span.item { margin-right: 8pt; white-space: nowrap; display: inline-block; }
+    .note { margin-top: 3pt; font-size: 6.2pt; }
+
+    .warn {
+      border: 0.8pt solid #000; padding: 3pt 5pt; margin: 5pt 0;
+      font-size: 7pt; font-weight: bold;
+    }
+
+    .sign { width: 100%; margin-top: 14pt; font-size: 7.5pt; border-collapse: collapse; }
+    .sign td { border: 0; padding-top: 16pt; text-align: center; }
   </style>
 </head>
 <body>
 
-<div class="emp" th:each="e : ${r.employees}">
-
-  <h1 th:text="${r.companyName}">ASHOK TEXTILE MILLS (P) LTD</h1>
-  <div class="sub">
-    Attendance Register for <span th:text="${r.periodLabel}">August 2026</span>
-  </div>
-
-  <!-- Identity -->
-  <table class="id">
-    <tr>
-      <td class="lbl">Employee No.</td>
-      <td class="val" th:text="${e.empNo}">10063</td>
-      <td class="lbl">Department</td>
-      <td class="val" th:text="${e.department}">Warehouse &amp; Vendor</td>
-    </tr>
-    <tr>
-      <td class="lbl">Employee Name</td>
-      <td class="val" th:text="${e.empName}">Chandra Manivannan</td>
-      <td class="lbl">Designation</td>
-      <td class="val" th:text="${e.designation}">Fabric Roll Winding</td>
-    </tr>
-  </table>
-
-  <!-- An employee with no rows at all still gets a page. "No data" and "not included in the
-       report" must not look the same to whoever is reading it. -->
-  <div class="warn" th:if="${e.noRecordDays == e.cells.size()}">
-    No attendance was recorded for this employee anywhere in this period. This is NOT the same as
-    being absent — the days below were never processed by the attendance engine.
-  </div>
-
-  <!-- The month -->
-  <table style="margin-top:6pt">
-    <thead>
-    <tr>
-      <th style="width:14%">Date</th>
-      <th style="width:8%">Day</th>
-      <th style="width:10%">Status</th>
-      <th style="width:15%">In (first)</th>
-      <th style="width:15%">Out (last)</th>
-      <th style="width:9%">Hours</th>
-      <th>Remark</th>
-    </tr>
-    </thead>
-    <tbody>
-    <tr th:each="c : ${e.cells}"
-        th:classappend="${c.noRecord} ? 'norec' : (${c.code == 'AN'} ? 'anom' :
-                        (${c.code == 'WO' or c.code == 'NH'} ? 'off' : ''))">
-      <td class="c" th:text="${#temporals.format(c.date, 'dd-MM-yyyy')}">01-08-2026</td>
-      <td class="c" th:text="${#temporals.format(c.date, 'EEE')}">Sat</td>
-      <td class="c" th:text="${c.code}">P</td>
-      <td class="c" th:text="${c.inTime}">08:24 AM</td>
-      <td class="c" th:text="${c.outTime}">05:33 PM</td>
-      <td class="n"  th:text="${c.workHours}">8.5</td>
-      <td class="t" style="white-space:nowrap" th:text="${r.legend.get(c.code)}">Present</td>
-    </tr>
-    </tbody>
-  </table>
-
-  <!-- Period totals -->
-  <table class="totals">
-    <tr>
-      <th>Present</th><th>Half day</th><th>Absent</th><th>Week off</th>
-      <th>Holiday</th><th>Hol. worked</th><th>Leave</th><th>On duty</th><th>Anomaly</th>
-      <th>No record</th><th>Work hrs</th><th>Attended days</th>
-    </tr>
-    <tr>
-      <td class="c" th:text="${e.presentDays}">16</td>
-      <td class="c" th:text="${e.halfDays}">0</td>
-      <td class="c" th:text="${e.absentDays}">11</td>
-      <td class="c" th:text="${e.weekOffDays}">4</td>
-      <td class="c" th:text="${e.holidayDays}">0</td>
-      <td class="c" th:text="${e.holidayWorkedDays}">0</td>
-      <td class="c" th:text="${e.leaveDays}">0</td>
-      <td class="c" th:text="${e.onDutyDays}">0</td>
-      <td class="c" th:text="${e.anomalyDays}">0</td>
-      <td class="c" th:text="${e.noRecordDays}">0</td>
-      <td class="n" th:text="${e.totalWorkHours}">136</td>
-      <td class="c" th:text="${e.attendedDays}">16</td>
-    </tr>
-  </table>
-
-  <div class="legend">
-    <b>Legend:</b>
-    <span th:each="l : ${r.legend}">
-      <b th:text="${l.key}">P</b> = <span th:text="${l.value}">Present</span>
-    </span>
-    <div style="margin-top:3pt">
-      An <b>AN</b> (anomaly) day is one the attendance engine could not interpret, almost always an
-      IN punch with no matching OUT. It is treated as absent WITH loss of pay, and it blocks salary
-      for the whole period until corrected in Attendance &gt; Correction.
-      <br/>
-      Attended days = Present + (Half days x 0.5) + Holiday worked + On duty — days on which
-      service was actually rendered. Week offs, holidays and leave are counted separately and are
-      NOT included, because whether they are paid depends on the employee's salary type: monthly
-      staff are paid for week offs, daily-wage workers are not. This register reports attendance,
-      not pay; refer to the payslip for what was actually paid.
-    </div>
-  </div>
-
-  <table class="sign">
-    <tr>
-      <td class="c" style="width:33%">Employee Signature</td>
-      <td class="c" style="width:34%">Verified By</td>
-      <td class="c" style="width:33%">Manager</td>
-    </tr>
-  </table>
-
+<h1 th:text="${r.companyName}">ASHOK TEXTILE MILLS (P) LTD</h1>
+<div class="sub">
+  Attendance Register for the month of <span th:text="${r.paperPeriodLabel}">September-2026</span>
 </div>
+
+<!-- Asked for, but nothing came back. A blank page here would read as "the mill was empty". -->
+<div class="warn" th:if="${#lists.isEmpty(r.employees)}">
+  No employees matched this request, so there is nothing to report for this period. This is NOT a
+  statement that nobody attended — check the employee selection and the date range.
+</div>
+
+<table class="grid" th:unless="${#lists.isEmpty(r.employees)}">
+  <colgroup>
+    <col class="c-eno"/>
+    <col class="c-name"/>
+    <!-- One <col> per day, so the day columns are declared as explicitly as the identity ones. -->
+    <col th:each="d : ${r.dayLabels}" class="c-day"/>
+    <col class="c-sum"/>
+    <col class="c-dept"/>
+  </colgroup>
+  <thead>
+  <tr>
+    <th>E.No</th>
+    <th>Employee Name</th>
+    <!-- Day numbers come from the server's own day list, which is built by walking the requested
+         range. That is what makes a 28-, 29-, 30- or 31-day month correct without this template
+         (or the service) ever asking how long a month is. -->
+    <th th:each="label : ${r.dayLabels}" th:text="${label}">1</th>
+    <th>Sum(X)</th>
+    <th>Dept</th>
+  </tr>
+  </thead>
+  <tbody>
+  <tr th:each="e : ${r.employees}">
+    <!-- The employee number is printed RAW. The paper reference shows "11,511" because the old
+         spreadsheet formatted a text identifier as a number; a thousands separator in an employee
+         number is a formatting bug being reproduced, not a requirement. -->
+    <td class="eno" th:text="${e.empNo}">11511</td>
+    <td class="name" th:title="${e.empName}" th:text="${e.empName}">PANDIAN B</td>
+    <td th:each="c : ${e.cells}"
+        th:class="${c.code == 'AN' ? 'anom' : (c.code == 'WO' or c.code == 'NH' ? 'off' : '')}"
+        th:text="${c.printCode}">X</td>
+    <td class="sum" th:text="${e.sumPresentDays}">14.00</td>
+    <td class="dept" th:title="${e.department}" th:text="${e.department}">HUMAN RESOURCES</td>
+  </tr>
+  </tbody>
+</table>
+
+<div class="legend">
+  <b>Legend:</b>
+  <span class="item"><b>X</b> = Present</span>
+  <span class="item"><b>HD</b> = Half day</span>
+  <span class="item"><b>A</b> = Absent</span>
+  <span class="item"><b>WO</b> = Week off</span>
+  <span class="item"><b>NH</b> = National / declared holiday</span>
+  <span class="item"><b>HW</b> = Holiday worked</span>
+  <span class="item"><b>L</b> = Leave</span>
+  <span class="item"><b>OD</b> = On duty</span>
+  <span class="item"><b>AN</b> = Anomaly</span>
+  <span class="item"><b>(blank)</b> = No attendance record</span>
+
+  <div class="note">
+    <b>Sum(X)</b> counts the <b>X</b> days in the row, a half day counting 0.5. It is not a payable-
+    days figure: whether a week off, a holiday or a leave day is paid depends on the employee's
+    salary type, which attendance data cannot see. Refer to the payslip for what was actually paid.
+    <br/>
+    A <b>blank</b> cell means attendance was never processed for that day — it is NOT an absence.
+    An <b>AN</b> day is one the attendance engine could not interpret, almost always an IN punch
+    with no matching OUT; it counts as absent WITH loss of pay and blocks salary for the whole
+    period until corrected in Attendance &gt; Correction.
+  </div>
+</div>
+
+<!-- Employees asked for that returned nothing at all. Named rather than merely counted, because
+     the next question is always "which ones". -->
+<div class="note" th:if="${not #lists.isEmpty(r.employeesWithNoData)}">
+  <b>No attendance recorded anywhere in this period for:</b>
+  <span th:text="${#strings.listJoin(r.employeesWithNoData, ', ')}">10063, 10064</span>.
+  Their rows above are blank throughout. Again, this is not an absence — those days were never
+  processed.
+</div>
+
+<table class="sign">
+  <tr>
+    <td style="width:33%">Prepared By</td>
+    <td style="width:34%">Verified By</td>
+    <td style="width:33%">Authorised Signatory</td>
+  </tr>
+</table>
 
 </body>
 </html>
