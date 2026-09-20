@@ -72,6 +72,12 @@ public class AttendanceService {
     private final PunchDirectionResolver punchDirectionResolver;
     private final AttendanceDayResolver attendanceDayResolver;
 
+    // From the cutover date onward these decide which shift measures a day. Before it, the
+    // roster still does — see ShiftInferencePolicy for why the change is dated rather than a flag.
+    private final ShiftInferenceService shiftInferenceService;
+    private final ActiveShiftProvider activeShiftProvider;
+    private final ShiftInferencePolicy shiftInferencePolicy;
+
     // Lazy injection to avoid circular dependency (AttendanceDecideService → dailySummaryRepo)
     @org.springframework.context.annotation.Lazy
     private final AttendanceDecideService attendanceDecideService;
@@ -795,8 +801,16 @@ public class AttendanceService {
                 .onDutyLocation(odLocation)
                 .build();
 
-        // Flag Unmatched Punches for manual review
-        if (shift == null) {
+        // A punch no shift can account for is worth a human's time. A date with no punch at all
+        // is not: there is nothing to match, and nothing an admin could possibly correct.
+        //
+        // This used to fire on every shift-less day however the row was created, and the daily
+        // seeder creates a row per employee per date whether or not anybody turned up. On staging
+        // that produced 14,709 pending UNMATCHED_PUNCH rows — 99% of the entire correction queue —
+        // every one of them with first_in_time AND last_out_time null, spread over 568 employees
+        // of whom 548 have no roster row at all. The queue stopped being usable, and the flag's
+        // name described the opposite of what had happened: there was no punch to match.
+        if (shift == null && punchTime != null) {
             newSummary.setRequiresAction(true);
             newSummary.setActionType("UNMATCHED_PUNCH");
         }
@@ -848,6 +862,12 @@ public class AttendanceService {
         // All threshold comparisons below use the full LocalDateTime to be midnight-safe.
         summary.setFirstInTime(firstInTime != null ? firstInTime.toLocalTime() : null);
         summary.setLastOutTime(lastOutTime != null ? lastOutTime.toLocalTime() : null);
+
+        // The shift that measures this day is decided HERE, from the pair that was just resolved,
+        // and not from the roster. It has to happen at this exact point: every threshold below —
+        // the break, the expected minutes, grace in, grace out — is read off summary.shift, and
+        // none of them has been read yet.
+        applyInferredShift(summary);
 
         int rawPermMins   = summary.getPermissionMins() != null ? summary.getPermissionMins() : 0;
         int totalPermMins = Math.min(rawPermMins, MAX_PERMISSION_MINS_PER_DAY);
@@ -1111,6 +1131,12 @@ public class AttendanceService {
                 .findCurrentRosterByEmployee(summary.getEmployee().getEmpNo(), summary.getAttendDate())
                 .map(EmpShiftRoster::getShift)
                 .orElse(null);
+
+        // Recorded here because this is the one place the roster is already being read. The
+        // divergence report needs what was ALLOCATED even on days the allocation did not change
+        // the shift, and after the cutover shift_id will no longer be carrying it.
+        summary.setRosteredShiftId(rostered != null ? rostered.getShiftId() : null);
+
         if (rostered == null) {
             return;
         }
@@ -1122,9 +1148,89 @@ public class AttendanceService {
                 summary.getEmployee().getEmpNo(), summary.getAttendDate(),
                 current != null ? current.getShiftCode() : "none", rostered.getShiftCode());
         summary.setShift(rostered);
+        summary.setShiftSource(ShiftInferenceService.Source.ROSTER.name());
         if ("UNMATCHED_PUNCH".equals(summary.getActionType())) {
             summary.setRequiresAction(false);
             summary.setActionType(null);
+        }
+    }
+
+    /**
+     * Decides which shift measures this day, from the punches rather than the roster.
+     *
+     * <p>Called once the IN/OUT pair is resolved and before any threshold is read. The mill moves
+     * people between shifts to hold a minimum crew, and the roster does not follow them. Measuring
+     * such a day against the shift somebody was <em>allocated</em> to is not a labelling problem:
+     * a Shift-1 worker who works nights is recorded as fifteen hours late and the day lands in the
+     * correction grid, even though the hours themselves were fine.
+     *
+     * <p>The roster takes no part in the choice — not even as a tie-break. It stays on the row as
+     * {@code rostered_shift_id} so the divergence can be reported, which is what makes the
+     * allocation useful, but it no longer measures anything.
+     *
+     * <p>Three outcomes, each recorded in {@code shift_source}:</p>
+     * <ul>
+     *   <li><b>INFERRED</b> — the punches matched a shift. That shift now measures the day.</li>
+     *   <li><b>ROSTER</b> — before the cutover date, or no punch to match, so the roster stands.</li>
+     *   <li><b>FALLBACK</b> — inference applied but produced nothing, e.g. no active shift exists
+     *       at all. Whatever shift the day already had is kept rather than dropped, because a day
+     *       with no shift silently falls back to a hardcoded eight hours.</li>
+     * </ul>
+     *
+     * <p>Never throws into the caller. A day's attendance must not fail to save because the
+     * matcher could not run; leaving the rostered shift in place is the safe outcome.
+     */
+    private void applyInferredShift(EmpAttendDailySummary summary) {
+        try {
+            if (!shiftInferencePolicy.appliesTo(summary.getAttendDate())) {
+                // Before the cutover the roster measures the day, so re-running a closed month
+                // reproduces exactly what it was paid on. reResolveShiftFromRoster already set
+                // the shift and stamped ROSTER.
+                return;
+            }
+
+            java.util.Optional<ShiftInferenceService.Inference> opt = shiftInferenceService.infer(
+                    summary.getAttendDate(), summary.getFirstInTime(), summary.getLastOutTime(),
+                    activeShiftProvider.activeShifts());
+
+            if (opt.isEmpty()) {
+                // No punch to match, or no active shift to match against. A day with no punches
+                // does not need a shift at all: absence is settled by the calendar, leave and
+                // on-duty, none of which read one.
+                summary.setInferredShiftId(null);
+                summary.setInferenceScore(null);
+                if (summary.getShiftSource() == null) {
+                    summary.setShiftSource(summary.getShift() != null
+                            ? ShiftInferenceService.Source.FALLBACK.name()
+                            : null);
+                }
+                return;
+            }
+
+            ShiftInferenceService.Inference inf = opt.get();
+            MasterShift chosen = inf.shift();
+            MasterShift previous = summary.getShift();
+
+            summary.setInferredShiftId(chosen.getShiftId());
+            summary.setInferenceScore(inf.score());
+            summary.setShift(chosen);
+            summary.setShiftSource(ShiftInferenceService.Source.INFERRED.name());
+
+            boolean changed = previous == null
+                    || !java.util.Objects.equals(previous.getShiftId(), chosen.getShiftId());
+            if (changed) {
+                log.info("emp={} on {}: shift taken from punches, [{}] -> [{}] (score {} min, {}); "
+                                + "roster said [{}]",
+                        summary.getEmployee().getEmpNo(), summary.getAttendDate(),
+                        previous != null ? previous.getShiftCode() : "none",
+                        chosen.getShiftCode(), inf.score(), inf.basis(),
+                        summary.getRosteredShiftId());
+            }
+        } catch (Exception ex) {
+            log.warn("Non-critical: shift inference failed for emp={} date={}; keeping the rostered "
+                            + "shift. {}",
+                    summary.getEmployee() != null ? summary.getEmployee().getEmpNo() : "?",
+                    summary.getAttendDate(), ex.getMessage());
         }
     }
 
@@ -1164,6 +1270,20 @@ public class AttendanceService {
     }
 
     private void settleStatusWithoutPunches(EmpAttendDailySummary summary) {
+        // A day holding no punches cannot have an unmatched one, so drop the flag if an earlier
+        // run left it here.
+        //
+        // This is also what drains the rows already sitting in the queue, without a mass delete:
+        // syncStagingForSummary removes any PENDING staging row whose flag detectFlags no longer
+        // reports, and detectFlags only reports UNMATCHED_PUNCH while requiresAction and actionType
+        // still say so. Clearing them here means the backlog resolves itself as those days are
+        // next recomputed. Only this one flag is cleared — the missing-punch and insufficient-hours
+        // action types describe days that do have punches, so they can never be stale here.
+        if ("UNMATCHED_PUNCH".equals(summary.getActionType())) {
+            summary.setRequiresAction(false);
+            summary.setActionType(null);
+        }
+
         // Same reasoning as the punched path: derive the calendar rather than trusting a status an
         // earlier recompute may have overwritten, so a holiday stays a holiday however often the day
         // is reprocessed.

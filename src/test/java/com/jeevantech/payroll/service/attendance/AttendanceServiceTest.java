@@ -61,6 +61,9 @@ class AttendanceServiceTest {
     @Mock private com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository attendanceDeviceRepository;
     @Mock private PunchDirectionResolver punchDirectionResolver;
     @Mock private AttendanceDayResolver attendanceDayResolver;
+    @Mock private ActiveShiftProvider activeShiftProvider;
+    @Mock private ShiftInferencePolicy shiftInferencePolicy;
+    @org.mockito.Spy private ShiftInferenceService shiftInferenceService = new ShiftInferenceService();
 
     @InjectMocks
     private AttendanceService attendanceService;
@@ -264,5 +267,195 @@ class AttendanceServiceTest {
         // Late Entry should be false because the OD covers the shift completely,
         // and even though toTime (06:00) < fromTime (22:00) in LocalTime, the LocalDateTime conversion fixed it.
         assertThat(savedSummary.getIsLateEntry()).isFalse();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════════════════════
+    //  UNMATCHED_PUNCH describes a punch, not a date
+    //
+    //  The flag exists for a tap no shift can account for. It was being stamped on every
+    //  shift-less day the seeder created, punch or no punch, which on staging filled the
+    //  correction queue with 14,709 pending rows — 99% of everything in it — each one a day
+    //  where nobody had punched at all and 548 of the 568 employees involved had no roster row.
+    //  Nothing in that pile was actionable: there was no punch to match.
+    // ═══════════════════════════════════════════════════════════════════════════════════════════
+
+    @Test
+    void seededDayWithNoPunchIsNotFlagged() {
+        // A date row created by the daily seeder rather than by a tap: punchTime is null.
+        LocalDate date = LocalDate.of(2026, 9, 14);
+
+        EmpAttendDailySummary summary = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                attendanceService, "createDailySummary", employee, branch, date, null, null);
+
+        assertThat(summary).isNotNull();
+        assertThat(summary.getShift()).isNull();          // no roster, and no punch to match one from
+        assertThat(summary.getActionType()).isNull();
+        assertThat(summary.getRequiresAction()).isFalse();
+    }
+
+    @Test
+    void punchThatNoShiftAccountsForIsStillFlagged() {
+        // 03:20 falls outside every active shift's window, so the tap genuinely is unmatched —
+        // this is the case the flag was built for and it must survive.
+        LocalDate date = LocalDate.of(2026, 9, 14);
+        LocalDateTime punch = date.atTime(3, 20);
+
+        EmpAttendDailySummary summary = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                attendanceService, "createDailySummary", employee, branch, date, punch, "IN");
+
+        assertThat(summary).isNotNull();
+        assertThat(summary.getShift()).isNull();
+        assertThat(summary.getRequiresAction()).isTrue();
+        assertThat(summary.getActionType()).isEqualTo("UNMATCHED_PUNCH");
+    }
+
+    @Test
+    void recomputingAPunchlessDayClearsAStaleUnmatchedFlag() {
+        // What drains the existing backlog: detectFlags only reports UNMATCHED_PUNCH while these
+        // two fields say so, and syncStagingForSummary deletes any PENDING staging row whose flag
+        // is no longer reported. So clearing them here retires the queued row on the next recompute.
+        EmpAttendDailySummary summary = EmpAttendDailySummary.builder()
+                .employee(employee)
+                .branch(branch)
+                .attendDate(LocalDate.of(2026, 9, 14))
+                .status("ABSENT")
+                .requiresAction(true)
+                .actionType("UNMATCHED_PUNCH")
+                .build();
+
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                attendanceService, "settleStatusWithoutPunches", summary);
+
+        assertThat(summary.getRequiresAction()).isFalse();
+        assertThat(summary.getActionType()).isNull();
+        assertThat(summary.getStatus()).isEqualTo("ABSENT");   // the verdict itself is unchanged
+    }
+
+    @Test
+    void recomputingAPunchlessDayLeavesOtherActionTypesAlone() {
+        // Only the one flag is cleared. The others describe days that do have punches, so they
+        // cannot be stale here — and a blanket reset would silently retire real anomalies.
+        EmpAttendDailySummary summary = EmpAttendDailySummary.builder()
+                .employee(employee)
+                .branch(branch)
+                .attendDate(LocalDate.of(2026, 9, 14))
+                .status("ANOMALY")
+                .requiresAction(true)
+                .actionType("INSUFFICIENT_HOURS")
+                .build();
+
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                attendanceService, "settleStatusWithoutPunches", summary);
+
+        assertThat(summary.getRequiresAction()).isTrue();
+        assertThat(summary.getActionType()).isEqualTo("INSUFFICIENT_HOURS");
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════════════════════
+    //  The punches decide which shift measures the day
+    //
+    //  The mill moves workers between shifts to hold a minimum crew and the roster does not
+    //  follow them. Measured against the ALLOCATED shift, a Shift-1 worker who worked nights is
+    //  recorded as fifteen hours late and lands in the correction grid with correct hours. These
+    //  cover the switch-over itself: the matched shift wins, the roster is kept only as a record,
+    //  and dates before the cutover are left exactly as they were paid.
+    // ═══════════════════════════════════════════════════════════════════════════════════════════
+
+    private static final MasterShift DAY_SHIFT = MasterShift.builder()
+            .shiftId(1).shiftCode("ds").shiftName("Shift-1")
+            .startTime(LocalTime.of(6, 0)).endTime(LocalTime.of(14, 0)).isNextDay(false)
+            .graceInTime(LocalTime.of(6, 5)).graceOutTime(LocalTime.of(13, 55))
+            .workDurationMins(480).breakDurationMins(0).isActive(true).build();
+
+    private static final MasterShift NIGHT_SHIFT = MasterShift.builder()
+            .shiftId(5).shiftCode("FS").shiftName("Shift-3")
+            .startTime(LocalTime.of(22, 0)).endTime(LocalTime.of(6, 0)).isNextDay(true)
+            .graceInTime(LocalTime.of(22, 5)).graceOutTime(LocalTime.of(5, 55))
+            .workDurationMins(480).breakDurationMins(0).isActive(true).build();
+
+    /** A day the roster measured as Shift-1, carrying whatever punches the test needs. */
+    private EmpAttendDailySummary rosteredDayShiftDay(LocalTime in, LocalTime out) {
+        return EmpAttendDailySummary.builder()
+                .employee(employee)
+                .branch(branch)
+                .attendDate(LocalDate.of(2026, 9, 14))
+                .shift(DAY_SHIFT)
+                .rosteredShiftId(1)
+                .shiftSource("ROSTER")
+                .status("PRESENT")
+                .firstInTime(in)
+                .lastOutTime(out)
+                .build();
+    }
+
+    @Test
+    void theMatchedShiftReplacesTheRosteredOneOnOrAfterCutover() {
+        when(shiftInferencePolicy.appliesTo(any())).thenReturn(true);
+        when(activeShiftProvider.activeShifts()).thenReturn(java.util.List.of(DAY_SHIFT, NIGHT_SHIFT));
+
+        // Allocated to the day shift, actually worked the night shift.
+        EmpAttendDailySummary summary = rosteredDayShiftDay(LocalTime.of(21, 50), LocalTime.of(6, 5));
+
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                attendanceService, "applyInferredShift", summary);
+
+        // The night shift now measures the day, so grace in 22:05 and grace out 05:55 apply —
+        // which is what stops this day being flagged as a fifteen-hour late arrival.
+        assertThat(summary.getShift().getShiftCode()).isEqualTo("FS");
+        assertThat(summary.getShiftSource()).isEqualTo("INFERRED");
+        assertThat(summary.getInferredShiftId()).isEqualTo(5);
+        assertThat(summary.getInferenceScore()).isEqualTo(15);   // 10 early in + 5 late out
+
+        // The allocation is kept as a record, not discarded.
+        assertThat(summary.getRosteredShiftId()).isEqualTo(1);
+    }
+
+    @Test
+    void beforeTheCutoverTheRosterStillMeasuresTheDay() {
+        when(shiftInferencePolicy.appliesTo(any())).thenReturn(false);
+
+        EmpAttendDailySummary summary = rosteredDayShiftDay(LocalTime.of(21, 50), LocalTime.of(6, 5));
+
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                attendanceService, "applyInferredShift", summary);
+
+        // Untouched, so re-running a closed month reproduces what it was paid on.
+        assertThat(summary.getShift().getShiftCode()).isEqualTo("ds");
+        assertThat(summary.getShiftSource()).isEqualTo("ROSTER");
+        assertThat(summary.getInferredShiftId()).isNull();
+        verify(activeShiftProvider, never()).activeShifts();
+    }
+
+    @Test
+    void aDayWithNoPunchesKeepsTheRosteredShift() {
+        when(shiftInferencePolicy.appliesTo(any())).thenReturn(true);
+        when(activeShiftProvider.activeShifts()).thenReturn(java.util.List.of(DAY_SHIFT, NIGHT_SHIFT));
+
+        EmpAttendDailySummary summary = rosteredDayShiftDay(null, null);
+        summary.setStatus("ABSENT");
+
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                attendanceService, "applyInferredShift", summary);
+
+        // Nothing to match, and nothing that needs matching: an absent day is settled by the
+        // calendar, leave and on-duty, none of which read a shift.
+        assertThat(summary.getShift().getShiftCode()).isEqualTo("ds");
+        assertThat(summary.getInferredShiftId()).isNull();
+        assertThat(summary.getInferenceScore()).isNull();
+    }
+
+    @Test
+    void aFailingMatcherLeavesTheDayOnItsRosteredShift() {
+        when(shiftInferencePolicy.appliesTo(any())).thenReturn(true);
+        when(activeShiftProvider.activeShifts()).thenThrow(new RuntimeException("shift table unreachable"));
+
+        EmpAttendDailySummary summary = rosteredDayShiftDay(LocalTime.of(21, 50), LocalTime.of(6, 5));
+
+        // Must not propagate: a day's attendance cannot fail to save because the matcher broke.
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                attendanceService, "applyInferredShift", summary);
+
+        assertThat(summary.getShift().getShiftCode()).isEqualTo("ds");
+        assertThat(summary.getShiftSource()).isEqualTo("ROSTER");
     }
 }
