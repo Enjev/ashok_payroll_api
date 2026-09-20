@@ -562,8 +562,19 @@ public class SalaryCertificateReportService {
 
                 y = discTop - discHeight;
 
-                // Signatory on Right
+                // The company signs off first, on the right; the addressee follows BENEATH it on
+                // the left.
+                //
+                // These two blocks used to be drawn at the same height (x=360 and x=50, both off
+                // the same y), which put the employee's address level with the authorised
+                // signature and read as though the employee had countersigned the certificate.
+                // The Thymeleaf template — the primary renderer — was corrected; this fallback was
+                // not, so the same certificate came out in two different shapes depending on
+                // whether Gotenberg happened to be reachable. The addressee's y is now derived
+                // from the bottom of the signature block rather than chosen independently, so the
+                // two cannot drift back onto one line.
                 float sigY = y - 35;
+                float signatureBlockHeight = 64f;   // "For X," -> 50 -> name -> 14 -> title
                 cs.beginText();
                 cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD), 10);
                 cs.newLineAtOffset(360, sigY);
@@ -574,8 +585,7 @@ public class SalaryCertificateReportService {
                 cs.showText(data.getSignatoryTitle());
                 cs.endText();
 
-                // To address on Left
-                float toY = y - 40;
+                float toY = sigY - signatureBlockHeight - 34;
                 cs.beginText();
                 cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD), 10);
                 cs.newLineAtOffset(50, toY);
