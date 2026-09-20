@@ -58,7 +58,13 @@ public class WorkerPromotionResponseDTO {
     // Rejection Details
     private String rejectionReason;
     private String rejectedBy;
+    /** Name of whoever rejected it — the audit trail showed a bare employee number. */
+    private String rejectedByName;
     private LocalDateTime rejectedAt;
+    // Level that rejected (1 = Supervisor, 2 = HOD, 3 = GM, 4 = MD); null unless REJECTED.
+    // The UI must not infer this from the ...ActionAt timestamps — a rejecting level never
+    // stamps its own timestamp, so inference always points one level too low.
+    private Integer rejectedAtLevel;
 
     // 4-Level Timeline
     private String supervisorEmpNo;

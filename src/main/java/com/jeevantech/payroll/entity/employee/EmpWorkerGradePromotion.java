@@ -129,6 +129,17 @@ public class EmpWorkerGradePromotion extends BaseAuditEntity {
     @Column(name = "rejected_at")
     private LocalDateTime rejectedAt;
 
+    /**
+     * The level (1 = Supervisor, 2 = HOD, 3 = GM, 4 = MD) that rejected this request.
+     *
+     * Stored rather than derived: rejecting does not advance {@link #currentLevel}, and a
+     * rejecting level never stamps its own {@code ...ActionAt}, so the timestamps say which
+     * levels APPROVED, never which one rejected. Reading them instead always named the level
+     * below the real one (an MD rejection at L4 looked like an L3 rejection).
+     */
+    @Column(name = "rejected_at_level")
+    private Integer rejectedAtLevel;
+
     // Level 1: Supervisor Sign-off
     @Column(name = "supervisor_emp_no", length = 50)
     private String supervisorEmpNo;

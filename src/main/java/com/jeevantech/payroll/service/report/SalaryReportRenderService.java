@@ -32,6 +32,7 @@ public class SalaryReportRenderService {
 
     private static final String ABSTRACT_TEMPLATE = "reports/salary-abstract";
     private static final String REGISTER_TEMPLATE = "reports/attendance-register";
+    private static final String REGISTER_DETAILED_TEMPLATE = "reports/attendance-register-detailed";
 
     private final SpringTemplateEngine templateEngine;
     private final ReportRenderer reportRenderer;
@@ -104,10 +105,46 @@ public class SalaryReportRenderService {
     //  Attendance register
     // ═══════════════════════════════════════════════════════════════════════════════════════════
 
+    /** The muster grid: A4 landscape, one row per employee, a short code per day. */
     public byte[] registerPdf(AttendanceRegisterResponse data) {
+        return registerPdf(data, RegisterLayout.GRID);
+    }
+
+    /**
+     * The register in one of two printable shapes, because the two are read for different reasons.
+     *
+     * <p>{@link RegisterLayout#GRID} reproduces the mill's paper muster roll — A4 landscape, every
+     * employee a row, every day a narrow box. It is the document that gets signed. {@link
+     * RegisterLayout#DETAILED} is A4 portrait, one page per employee, the days running down with
+     * each day's punch times and hours — which is what someone reviewing or disputing a single
+     * employee's month actually needs. Same data, same service call; only the layout differs.</p>
+     */
+    public byte[] registerPdf(AttendanceRegisterResponse data, RegisterLayout layout) {
         Context ctx = new Context();
         ctx.setVariable("r", data);
-        return reportRenderer.renderToPdf(templateEngine.process(REGISTER_TEMPLATE, ctx), List.of());
+        String template = layout == RegisterLayout.DETAILED
+                ? REGISTER_DETAILED_TEMPLATE
+                : REGISTER_TEMPLATE;
+        return reportRenderer.renderToPdf(templateEngine.process(template, ctx), List.of());
+    }
+
+    /** Which printable shape of the attendance register to render. */
+    public enum RegisterLayout {
+        /** A4 landscape muster grid — one row per employee, one column per day. */
+        GRID,
+        /** A4 portrait detail — one page per employee, days running down with punch times. */
+        DETAILED;
+
+        /** Parses the request's {@code layout} parameter, defaulting to the signed muster grid. */
+        public static RegisterLayout parse(String raw) {
+            if (raw == null || raw.isBlank()) return GRID;
+            try {
+                return valueOf(raw.trim().toUpperCase(java.util.Locale.ENGLISH));
+            } catch (IllegalArgumentException e) {
+                throw new com.jeevantech.payroll.exception.ValidationException(
+                        "layout must be GRID or DETAILED, got: " + raw);
+            }
+        }
     }
 
     /**

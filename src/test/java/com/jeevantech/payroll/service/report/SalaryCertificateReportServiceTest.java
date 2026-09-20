@@ -20,7 +20,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
+import org.thymeleaf.templatemode.TemplateMode;
+import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -251,5 +257,205 @@ class SalaryCertificateReportServiceTest {
         assertEquals('P', (char) pdf[1]);
         assertEquals('D', (char) pdf[2]);
         assertEquals('F', (char) pdf[3]);
+
+        // Regression guard: the disclaimer must also be present on the PDFBox fallback output
+        try (PDDocument doc = Loader.loadPDF(pdf)) {
+            assertEquals(1, doc.getNumberOfPages(), "Certificate must stay on a single page");
+            // Line-wrapped in the PDF, so compare on whitespace-normalised text
+            String text = new PDFTextStripper().getText(doc).replaceAll("\\s+", " ");
+            assertTrue(text.contains("Important Note / Disclaimer"),
+                    "Fallback PDF must contain the disclaimer heading");
+            assertTrue(text.contains(SalaryCertificateReportService.DISCLAIMER_BODY.replaceAll("\\s+", " ")),
+                    "Fallback PDF must contain the full disclaimer paragraph verbatim");
+        } catch (Exception e) {
+            fail("Failed to read back fallback PDF: " + e.getMessage());
+        }
+    }
+
+    @Test
+    @DisplayName("Rendered certificate template should carry the Important Note / Disclaimer block after the salary table")
+    void testTemplateRendersDisclaimerBlock() {
+        ClassLoaderTemplateResolver resolver = new ClassLoaderTemplateResolver();
+        resolver.setPrefix("templates/");
+        resolver.setSuffix(".html");
+        resolver.setTemplateMode(TemplateMode.HTML);
+        resolver.setCharacterEncoding("UTF-8");
+        resolver.setCacheable(false);
+
+        SpringTemplateEngine engine = new SpringTemplateEngine();
+        engine.setTemplateResolver(resolver);
+
+        SalaryCertificateData data = SalaryCertificateData.builder()
+                .certificateDate("08.07.2022")
+                .employeePrefix("Mrs.")
+                .employeeName("VALARMATHI.K")
+                .empNo("10063")
+                .designation("Preparatory Operator")
+                .worker(true)
+                .wageRateStatement("getting wages Rs.405/- Per Day.")
+                .earningsLines(List.of(
+                        SalaryCertificateData.LineItem.builder()
+                                .particulars("Basic+DA").scale("262").amount("6,812.0").build()))
+                .deductionLines(List.of(
+                        SalaryCertificateData.LineItem.builder()
+                                .particulars("ESI").scale("").amount("79.0").build()))
+                .totalScale("405")
+                .totalEarnings("10,530.0")
+                .totalDeductions("896.0")
+                .netPaid("9,634.0")
+                .companyName("Ashok Textile Mills (P) Ltd")
+                .signatoryName("")
+                .signatoryTitle("Authorized Signatory")
+                .recipientAddressLines(List.of("No:7/369,Mettupatti,"))
+                .build();
+
+        Context ctx = new Context();
+        ctx.setVariable("data", data);
+
+        String html = engine.process("reports/salary-certificate", ctx);
+
+        assertNotNull(html);
+        assertTrue(html.contains("Important Note / Disclaimer"),
+                "Rendered HTML must contain the disclaimer heading");
+        assertTrue(html.contains("This certificate is issued at the employee&rsquo;s request based on company records "
+                        + "as of the date of issue and is intended for salary/income verification only."),
+                "Rendered HTML must contain the first disclaimer sentence verbatim");
+        assertTrue(html.contains("It does not guarantee continued employment, future salary, benefits, or any other "
+                        + "payment, nor does it create any financial liability or obligation for the company."),
+                "Rendered HTML must contain the second disclaimer sentence verbatim");
+        assertTrue(html.contains("Any third party relying on this certificate should independently verify the "
+                        + "information with the company."),
+                "Rendered HTML must contain the third disclaimer sentence verbatim");
+        assertTrue(html.contains("disclaimer-box"), "Disclaimer must use the disclaimer-box styling");
+
+        int disclaimerIdx = html.indexOf("Important Note / Disclaimer");
+        assertTrue(disclaimerIdx > html.indexOf("</table>"),
+                "Disclaimer must appear after the salary details table");
+        assertTrue(disclaimerIdx < html.indexOf("footer-section clearfix"),
+                "Disclaimer must appear before the signatory block");
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════════════════════
+    //  Where the addressee sits relative to the signature
+    //
+    //  On the issued certificate the company signs off first and the addressee follows UNDERNEATH
+    //  that signature. The two must never share a line: side by side, the employee's name and
+    //  address sit level with "Authorized Signatory" and the page reads as though the employee had
+    //  countersigned their own salary certificate.
+    //
+    //  This is guarded on BOTH renderers because it has already gone wrong asymmetrically. The
+    //  Thymeleaf template was corrected while the PDFBox fallback kept drawing the two blocks off
+    //  the same y at x=50 and x=360, so the same certificate came out in two different shapes
+    //  depending only on whether Gotenberg happened to be reachable.
+    // ═══════════════════════════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("Template puts the addressee below the signatory, with neither floated onto one line")
+    void templatePutsAddresseeBelowSignatory() {
+        String html = renderTemplate();
+
+        int signatoryIdx = html.indexOf("signatory-box");
+        int toIdx = html.indexOf("class=\"to-box\"");
+        assertTrue(signatoryIdx >= 0, "the signatory block must be rendered");
+        assertTrue(toIdx >= 0, "the addressee block must be rendered");
+        assertTrue(signatoryIdx < toIdx,
+                "the addressee must come after the signatory, so it prints below it");
+
+        // Document order alone is not enough: a float would pull the addressee back up alongside
+        // the signature however the markup is ordered.
+        assertFalse(html.matches("(?s).*\\.to-box\\s*\\{[^}]*float\\s*:.*"),
+                "the addressee must not float — that is what put it level with the signature");
+        assertFalse(html.matches("(?s).*\\.signatory-box\\s*\\{[^}]*float\\s*:.*"),
+                "the signatory must not float");
+        assertTrue(html.matches("(?s).*\\.to-box\\s*\\{[^}]*clear\\s*:\\s*both.*"),
+                "the addressee must clear the block above it");
+    }
+
+    @Test
+    @DisplayName("Fallback PDF also puts the addressee below the signatory, not beside it")
+    void fallbackPutsAddresseeBelowSignatory() throws Exception {
+        byte[] pdf = renderFallbackPdf();
+
+        try (PDDocument doc = Loader.loadPDF(pdf)) {
+            PDFTextStripper stripper = new PDFTextStripper();
+            // Read in GEOMETRIC order rather than the order the drawing calls happen to run in,
+            // which is the only way this asserts anything about the printed page: drawing the
+            // signature first would satisfy a content-stream-ordered read even with both blocks
+            // side by side on the same line.
+            stripper.setSortByPosition(true);
+            String text = stripper.getText(doc);
+
+            int signatoryIdx = text.indexOf("Authorized Signatory");
+            int toIdx = text.lastIndexOf("\nTo");
+            assertTrue(signatoryIdx >= 0, "the fallback must print the signatory title");
+            assertTrue(toIdx >= 0, "the fallback must print the To block");
+            assertTrue(signatoryIdx < toIdx,
+                    "the addressee must appear below the signatory on the page, not level with it");
+        }
+    }
+
+    /** The stubbing the fallback path needs, and the fallback PDF for employee 10063. */
+    private byte[] renderFallbackPdf() {
+        when(empMasterRepository.findById("10063")).thenReturn(Optional.of(marriedFemaleWorker));
+        when(empJobDetailRepository.findByEmployee_EmpNo("10063")).thenReturn(Optional.of(workerJobDetail));
+        when(empBenefitDetailRepository.findByEmployee_EmpNo("10063")).thenReturn(Optional.of(benefitDetail));
+        when(empSalaryAssignmentRepository.findByEmployee_EmpNoOrderByEffectiveDateDesc("10063"))
+                .thenReturn(List.of(workerAssignment));
+        when(masterCompanyRepository.findByIsActiveTrue()).thenReturn(List.of(
+                MasterCompany.builder().companyName("Ashok Textile Mills (P) Ltd").build()
+        ));
+        when(benefitsNormsRepository.findByBenefitNameIgnoreCase("ESI")).thenReturn(Optional.of(
+                BenefitsNorms.builder().employeeContribution(new BigDecimal("0.75")).build()
+        ));
+        when(benefitsNormsRepository.findByBenefitNameIgnoreCase("PF")).thenReturn(Optional.of(
+                BenefitsNorms.builder().employeeContribution(new BigDecimal("12.00")).build()
+        ));
+        when(empContactDetailRepository.findFirstByEmployee_EmpNoOrderByIsPrimaryDesc("10063"))
+                .thenReturn(Optional.empty());
+        when(templateEngine.process(eq("reports/salary-certificate"), any())).thenReturn("<html>dummy</html>");
+        when(reportRenderer.renderToPdf(any(), any())).thenThrow(new RuntimeException("Gotenberg offline"));
+
+        return salaryCertificateReportService.generateSalaryCertificatePdf("10063");
+    }
+
+    /** Renders the real production template with representative data. */
+    private static String renderTemplate() {
+        ClassLoaderTemplateResolver resolver = new ClassLoaderTemplateResolver();
+        resolver.setPrefix("templates/");
+        resolver.setSuffix(".html");
+        resolver.setTemplateMode(TemplateMode.HTML);
+        resolver.setCharacterEncoding("UTF-8");
+        resolver.setCacheable(false);
+
+        SpringTemplateEngine engine = new SpringTemplateEngine();
+        engine.setTemplateResolver(resolver);
+
+        SalaryCertificateData data = SalaryCertificateData.builder()
+                .certificateDate("20.09.2026")
+                .employeePrefix("Mrs.")
+                .employeeName("CHANDRA MANIVANNAN")
+                .empNo("10063")
+                .designation("Fabric Roll Winding")
+                .worker(true)
+                .wageRateStatement("getting wages Rs.545/- Per Day.")
+                .earningsLines(List.of(
+                        SalaryCertificateData.LineItem.builder()
+                                .particulars("Basic+DA").scale("354.2").amount("9,210.5").build()))
+                .deductionLines(List.of(
+                        SalaryCertificateData.LineItem.builder()
+                                .particulars("ESI").scale("").amount("106.0").build()))
+                .totalScale("545")
+                .totalEarnings("14,170.0")
+                .totalDeductions("1,211.3")
+                .netPaid("12,958.7")
+                .companyName("Ashok Textile Mills (P) Ltd")
+                .signatoryName("")
+                .signatoryTitle("Authorized Signatory")
+                .recipientAddressLines(List.of("4/B,,Thuraiyur Main", "Namakkal - 637013"))
+                .build();
+
+        Context ctx = new Context();
+        ctx.setVariable("data", data);
+        return engine.process("reports/salary-certificate", ctx);
     }
 }

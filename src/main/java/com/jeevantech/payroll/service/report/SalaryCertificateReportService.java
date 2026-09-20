@@ -19,6 +19,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.springframework.stereotype.Service;
@@ -45,6 +46,25 @@ public class SalaryCertificateReportService {
     private static final String TEMPLATE = "reports/salary-certificate";
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd.MM.yyyy");
     private static final BigDecimal DAYS_26 = new BigDecimal("26");
+
+    /** Protective disclaimer shown on the certificate (kept in sync with the HTML template). */
+    // ── Fallback table column positions (PDF points from the left edge) ───────────────
+    // Header, data rows, totals and the Paid line all read from these, so the five columns
+    // cannot drift apart from one another the way they did when each row re-derived its own
+    // offsets.
+    private static final float COL_PARTICULARS     = 55f;
+    private static final float COL_SCALE           = 185f;
+    private static final float COL_EARNINGS        = 250f;
+    private static final float COL_DED_PARTICULARS = 335f;
+    private static final float COL_DEDUCTION       = 460f;
+
+    static final String DISCLAIMER_TITLE = "Important Note / Disclaimer";
+    static final String DISCLAIMER_BODY =
+            "This certificate is issued at the employee’s request based on company records as of the date of issue "
+                    + "and is intended for salary/income verification only. It does not guarantee continued employment, "
+                    + "future salary, benefits, or any other payment, nor does it create any financial liability or "
+                    + "obligation for the company. Any third party relying on this certificate should independently "
+                    + "verify the information with the company.";
 
     private final EmpMasterRepository empMasterRepository;
     private final EmpJobDetailRepository empJobDetailRepository;
@@ -360,6 +380,26 @@ public class SalaryCertificateReportService {
         }
     }
 
+    /** Greedy word-wrap used by the PDFBox fallback for the disclaimer paragraph. */
+    private List<String> wrapText(PDFont font, float fontSize, float maxWidth, String text) throws IOException {
+        List<String> lines = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        for (String word : text.split(" ")) {
+            String candidate = current.length() == 0 ? word : current + " " + word;
+            float width = font.getStringWidth(candidate) / 1000f * fontSize;
+            if (width > maxWidth && current.length() > 0) {
+                lines.add(current.toString());
+                current = new StringBuilder(word);
+            } else {
+                current = new StringBuilder(candidate);
+            }
+        }
+        if (current.length() > 0) {
+            lines.add(current.toString());
+        }
+        return lines;
+    }
+
     private byte[] renderPdfBoxFallback(SalaryCertificateData data) {
         try (PDDocument doc = new PDDocument()) {
             PDPage page = new PDPage(PDRectangle.A4);
@@ -408,15 +448,15 @@ public class SalaryCertificateReportService {
 
                 cs.beginText();
                 cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD), 10);
-                cs.newLineAtOffset(55, tableTop - 14);
+                cs.newLineAtOffset(COL_PARTICULARS, tableTop - 14);
                 cs.showText("Particulars");
-                cs.newLineAtOffset(130, 0);
+                cs.newLineAtOffset(COL_SCALE - COL_PARTICULARS, 0);
                 cs.showText("Scale");
-                cs.newLineAtOffset(65, 0);
+                cs.newLineAtOffset(COL_EARNINGS - COL_SCALE, 0);
                 cs.showText("Earnings");
-                cs.newLineAtOffset(85, 0);
+                cs.newLineAtOffset(COL_DED_PARTICULARS - COL_EARNINGS, 0);
                 cs.showText("Particulars");
-                cs.newLineAtOffset(125, 0);
+                cs.newLineAtOffset(COL_DEDUCTION - COL_DED_PARTICULARS, 0);
                 cs.showText("Deduction");
                 cs.endText();
 
@@ -427,26 +467,27 @@ public class SalaryCertificateReportService {
                 // Rows
                 y = tableTop - 35;
                 int maxRows = Math.max(data.getEarningsLines().size(), data.getDeductionLines().size());
+                PDType1Font bodyFont = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
                 for (int i = 0; i < maxRows; i++) {
-                    cs.beginText();
-                    cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 10);
+                    // One text block per cell, placed absolutely.
+                    //
+                    // These rows used to be drawn as a chain of relative offsets, and the chain did
+                    // not agree with the header: the deduction particulars was placed at x=280 while
+                    // the header put that column at 335, so every deduction label was drawn on top of
+                    // the earnings figure beside it ("9,2ESI5"). Worse, the offset was conditional on
+                    // whether an earnings line existed on the same row, so the drift changed shape
+                    // depending on the data. Absolute placement per cell cannot drift.
                     if (i < data.getEarningsLines().size()) {
                         SalaryCertificateData.LineItem earn = data.getEarningsLines().get(i);
-                        cs.newLineAtOffset(55, y);
-                        cs.showText(earn.getParticulars());
-                        cs.newLineAtOffset(135, 0);
-                        cs.showText(earn.getScale());
-                        cs.newLineAtOffset(75, 0);
-                        cs.showText(earn.getAmount());
+                        drawText(cs, bodyFont, 10, COL_PARTICULARS, y, earn.getParticulars());
+                        drawText(cs, bodyFont, 10, COL_SCALE,       y, earn.getScale());
+                        drawText(cs, bodyFont, 10, COL_EARNINGS,    y, earn.getAmount());
                     }
                     if (i < data.getDeductionLines().size()) {
                         SalaryCertificateData.LineItem ded = data.getDeductionLines().get(i);
-                        cs.newLineAtOffset(280 - (i < data.getEarningsLines().size() ? 265 : 0), 0);
-                        cs.showText(ded.getParticulars());
-                        cs.newLineAtOffset(125, 0);
-                        cs.showText(ded.getAmount());
+                        drawText(cs, bodyFont, 10, COL_DED_PARTICULARS, y, ded.getParticulars());
+                        drawText(cs, bodyFont, 10, COL_DEDUCTION,       y, ded.getAmount());
                     }
-                    cs.endText();
                     y -= 18;
                 }
 
@@ -459,15 +500,15 @@ public class SalaryCertificateReportService {
                 y -= 14;
                 cs.beginText();
                 cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD), 10);
-                cs.newLineAtOffset(55, y);
+                cs.newLineAtOffset(COL_PARTICULARS, y);
                 cs.showText("Total");
-                cs.newLineAtOffset(135, 0);
+                cs.newLineAtOffset(COL_SCALE - COL_PARTICULARS, 0);
                 cs.showText(data.getTotalScale());
-                cs.newLineAtOffset(75, 0);
+                cs.newLineAtOffset(COL_EARNINGS - COL_SCALE, 0);
                 cs.showText(data.getTotalEarnings());
-                cs.newLineAtOffset(80, 0);
+                cs.newLineAtOffset(COL_DED_PARTICULARS - COL_EARNINGS, 0);
                 cs.showText("Total");
-                cs.newLineAtOffset(125, 0);
+                cs.newLineAtOffset(COL_DEDUCTION - COL_DED_PARTICULARS, 0);
                 cs.showText(data.getTotalDeductions());
                 cs.endText();
 
@@ -475,9 +516,9 @@ public class SalaryCertificateReportService {
                 y -= 18;
                 cs.beginText();
                 cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD), 10);
-                cs.newLineAtOffset(345, y);
+                cs.newLineAtOffset(COL_DED_PARTICULARS, y);
                 cs.showText("Paid");
-                cs.newLineAtOffset(125, 0);
+                cs.newLineAtOffset(COL_DEDUCTION - COL_DED_PARTICULARS, 0);
                 cs.showText(data.getNetPaid());
                 cs.endText();
 
@@ -489,8 +530,51 @@ public class SalaryCertificateReportService {
                 cs.lineTo(545, y - 6);
                 cs.stroke();
 
-                // Signatory on Right
-                float sigY = y - 55;
+                // Important Note / Disclaimer box
+                PDType1Font discFont = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+                float discTop = y - 30;
+                List<String> discLines = wrapText(discFont, 8f, 485f, DISCLAIMER_BODY);
+                float discHeight = 24f + (discLines.size() * 10f);
+                cs.setNonStrokingColor(0.95f, 0.95f, 0.95f);
+                cs.addRect(50, discTop - discHeight, 495, discHeight);
+                cs.fill();
+                cs.setNonStrokingColor(0f, 0f, 0f);
+                cs.setLineWidth(0.7f);
+                cs.addRect(50, discTop - discHeight, 495, discHeight);
+                cs.stroke();
+
+                cs.beginText();
+                cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD), 9);
+                cs.newLineAtOffset(55, discTop - 13);
+                cs.showText(DISCLAIMER_TITLE);
+                cs.endText();
+
+                cs.beginText();
+                cs.setFont(discFont, 8);
+                cs.newLineAtOffset(55, discTop - 25);
+                for (int i = 0; i < discLines.size(); i++) {
+                    if (i > 0) {
+                        cs.newLineAtOffset(0, -10);
+                    }
+                    cs.showText(discLines.get(i));
+                }
+                cs.endText();
+
+                y = discTop - discHeight;
+
+                // The company signs off first, on the right; the addressee follows BENEATH it on
+                // the left.
+                //
+                // These two blocks used to be drawn at the same height (x=360 and x=50, both off
+                // the same y), which put the employee's address level with the authorised
+                // signature and read as though the employee had countersigned the certificate.
+                // The Thymeleaf template — the primary renderer — was corrected; this fallback was
+                // not, so the same certificate came out in two different shapes depending on
+                // whether Gotenberg happened to be reachable. The addressee's y is now derived
+                // from the bottom of the signature block rather than chosen independently, so the
+                // two cannot drift back onto one line.
+                float sigY = y - 35;
+                float signatureBlockHeight = 64f;   // "For X," -> 50 -> name -> 14 -> title
                 cs.beginText();
                 cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD), 10);
                 cs.newLineAtOffset(360, sigY);
@@ -501,8 +585,7 @@ public class SalaryCertificateReportService {
                 cs.showText(data.getSignatoryTitle());
                 cs.endText();
 
-                // To address on Left
-                float toY = y - 60;
+                float toY = sigY - signatureBlockHeight - 34;
                 cs.beginText();
                 cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD), 10);
                 cs.newLineAtOffset(50, toY);
@@ -523,5 +606,23 @@ public class SalaryCertificateReportService {
         } catch (IOException e) {
             throw new RuntimeException("Failed to generate PDFBox fallback Salary Certificate", e);
         }
+    }
+
+    /**
+     * Draws one string at an absolute position, as its own text block.
+     *
+     * PDFBox positions text relative to the current text matrix, so a row built as a chain of
+     * newLineAtOffset calls accumulates every earlier column's width. Each cell getting its own
+     * begin/end pair means a cell's position depends on nothing but its own column constant.
+     */
+    private static void drawText(org.apache.pdfbox.pdmodel.PDPageContentStream cs,
+                                 PDFont font, float size, float x, float y, String text)
+            throws java.io.IOException {
+        if (text == null) return;
+        cs.beginText();
+        cs.setFont(font, size);
+        cs.newLineAtOffset(x, y);
+        cs.showText(text);
+        cs.endText();
     }
 }

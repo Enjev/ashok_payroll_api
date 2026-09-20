@@ -1,6 +1,8 @@
 package com.jeevantech.payroll.service.employee;
 
 import com.jeevantech.payroll.dto.request.employee.WorkerPromotionActionDTO;
+import com.jeevantech.payroll.dto.request.employee.WorkerPromotionRequestDTO;
+import com.jeevantech.payroll.entity.master.MasterWorkGrade;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.employee.EmpWorkerGradePromotion;
 import com.jeevantech.payroll.exception.ValidationException;
@@ -23,7 +25,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.Optional;
 import java.util.Set;
@@ -33,6 +38,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.when;
+import org.mockito.ArgumentCaptor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 
 /**
  * The promotion workflow is four sequential sign-offs: Supervisor, Head of the Department,
@@ -86,6 +94,14 @@ class WorkerPromotionWorkflowTest {
         dto.setAction("APPROVE");
         dto.setNotes(notes);
         dto.setLevel(level);
+        return dto;
+    }
+
+    private WorkerPromotionActionDTO rejectAt(Integer level, String reason) {
+        WorkerPromotionActionDTO dto = new WorkerPromotionActionDTO();
+        dto.setAction("REJECT");
+        dto.setLevel(level);
+        dto.setRejectionReason(reason);
         return dto;
     }
 
@@ -146,6 +162,96 @@ class WorkerPromotionWorkflowTest {
         assertThat(p.getStatus()).isEqualTo("PENDING_GM");
         assertThat(p.getGmNotes()).as("GM has not acted yet").isNull();
         assertThat(p.getMdNotes()).as("MD has not acted yet").isNull();
+    }
+
+    @Test
+    @DisplayName("Rejecting at L4 records level 4, not the last level that signed off")
+    void rejectionRecordsTheRejectingLevel() {
+        EmpWorkerGradePromotion p = requestAt(4, "PENDING_MD");
+        // The GM's approval is the last ...ActionAt on the record. Inferring the rejecting level
+        // from the timestamps would therefore report L3 — this is the bug the column fixes.
+        p.setGmEmpNo("GM01");
+        p.setGmActionAt(LocalDateTime.now().minusDays(1));
+
+        service.processApproval(77L, rejectAt(4, "Wage band not approved this cycle"), "MD01", Set.of());
+
+        assertThat(p.getStatus()).isEqualTo("REJECTED");
+        assertThat(p.getRejectedAtLevel())
+                .as("the MD rejected at L4, so L4 is what must be recorded")
+                .isEqualTo(4);
+        assertThat(p.getMdActionAt())
+                .as("a rejection is not a sign-off, so the MD's action_at stays null")
+                .isNull();
+        assertThat(p.getCurrentLevel())
+                .as("rejecting must not advance the level — rejected_at_level relies on this")
+                .isEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("Rejecting at an earlier level records that level")
+    void rejectionAtSupervisorRecordsLevelOne() {
+        EmpWorkerGradePromotion p = requestAt(1, "PENDING_SUPERVISOR");
+
+        service.processApproval(77L, rejectAt(1, "Attendance below threshold"), "SUP01", Set.of());
+
+        assertThat(p.getRejectedAtLevel()).isEqualTo(1);
+        assertThat(p.getSupervisorActionAt()).isNull();
+    }
+
+    @Test
+    @DisplayName("Raising a request is the supervisor's sign-off — it opens at the HOD, not back at L1")
+    void creationCountsAsTheSupervisorSignoff() {
+        EmpMaster emp = new EmpMaster();
+        emp.setEmpNo("W002");
+        emp.setEmpName("New Candidate");
+
+        MasterWorkGrade proposed = new MasterWorkGrade();
+        proposed.setWorkGradeId(9);
+        proposed.setGrade("SP-VX-G2");
+
+        when(empMasterRepository.findById("W002")).thenReturn(Optional.of(emp));
+        when(masterWorkGradeRepository.findById(9)).thenReturn(Optional.of(proposed));
+        when(promotionRepository.findFirstByEmployee_EmpNoAndStatusIn(any(), any()))
+                .thenReturn(Optional.empty());
+        when(gradeAssignmentRepository.findByEmployeeEmpNo("W002")).thenReturn(Optional.empty());
+        when(attendDailySummaryRepository.findByEmployeeAndDateRange(any(), any(), any()))
+                .thenReturn(Collections.emptyList());
+        when(machineAssignmentRepository.findByEmpNoAndDateRange(any(), any(), any()))
+                .thenReturn(Collections.emptyList());
+        when(machineRepository.findAllById(any())).thenReturn(Collections.emptyList());
+        when(reportingManagerRepository.findByEmpNoOrderByPriorityAsc(any()))
+                .thenReturn(Collections.emptyList());
+        when(empMasterRepository.findEmpNamesByEmpNoIn(anyCollection()))
+                .thenReturn(Collections.emptyList());
+        Page<com.jeevantech.payroll.entity.employee.EmpPerformanceLog> emptyLogs =
+                new PageImpl<>(Collections.emptyList());
+        when(performanceLogRepository.findByEmployeeEmpNo(any(), any())).thenReturn(emptyLogs);
+        when(promotionRepository.save(any(EmpWorkerGradePromotion.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        WorkerPromotionRequestDTO req = new WorkerPromotionRequestDTO();
+        req.setEmpNo("W002");
+        req.setProposedGradeId(9);
+        req.setProposedSkill("Skilled");
+        req.setIncrementSalary(BigDecimal.TEN);
+        req.setSupervisorNotes("Supervisor: ready for the next grade");
+
+        service.createPromotionRequest(req, "SUP01");
+
+        ArgumentCaptor<EmpWorkerGradePromotion> saved =
+                ArgumentCaptor.forClass(EmpWorkerGradePromotion.class);
+        org.mockito.Mockito.verify(promotionRepository).save(saved.capture());
+        EmpWorkerGradePromotion p = saved.getValue();
+
+        assertThat(p.getSupervisorEmpNo())
+                .as("the creator IS the supervisor")
+                .isEqualTo("SUP01");
+        assertThat(p.getSupervisorNotes()).isEqualTo("Supervisor: ready for the next grade");
+        assertThat(p.getSupervisorActionAt()).isNotNull();
+        assertThat(p.getCurrentLevel())
+                .as("it must not ask the supervisor to sign off what they just raised")
+                .isEqualTo(2);
+        assertThat(p.getStatus()).isEqualTo("PENDING_MANAGER");
     }
 
     @Test

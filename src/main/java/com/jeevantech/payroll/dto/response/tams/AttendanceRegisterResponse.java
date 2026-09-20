@@ -47,6 +47,17 @@ public class AttendanceRegisterResponse {
     /** Human-readable window, e.g. "August 2026" or "01-08-2026 to 15-08-2026". */
     private String periodLabel;
 
+    /**
+     * The same window in the wording the printed paper register uses: {@code "September-2026"} for
+     * a whole calendar month, an explicit {@code "dd-MM-yyyy to dd-MM-yyyy"} range otherwise.
+     *
+     * <p>Kept separate from {@link #periodLabel} rather than replacing it: the on-screen view and
+     * the CSV already say "September 2026", and the hyphenated form exists only because that is
+     * what the pre-existing paper register's heading reads. Changing one label for both would
+     * quietly restyle two outputs to fix one.</p>
+     */
+    private String paperPeriodLabel;
+
     private String companyName;
 
     /** Every calendar date in the window, ascending. Drives the column count. */
@@ -126,6 +137,23 @@ public class AttendanceRegisterResponse {
          * rule genuinely governs that employee.</p>
          */
         private BigDecimal attendedDays;
+
+        /**
+         * The paper register's {@code Sum(X)} column: how many days this employee was present,
+         * with a half day counting 0.5, always scaled to two decimals so it prints as
+         * {@code "14.00"} / {@code "14.50"} exactly as the old spreadsheet-printed register did.
+         *
+         * <p>Counted from the cells' {@link DayCell#printCode}, not from the bucket totals: the
+         * column is headed "Sum(X)" and a reader checks it by counting the X's in the row, so it
+         * must agree with what is printed rather than with an internal tally. Every code that
+         * prints as {@code X} contributes 1 and every half-day code contributes 0.5.</p>
+         *
+         * <p>Holiday-worked and on-duty days are deliberately NOT included even though service was
+         * rendered on them, because they print as {@code HW} / {@code OD} rather than {@code X}
+         * and folding them in would make the column disagree with its own row. Those counts are
+         * available separately, and {@link #attendedDays} is the figure for "service rendered".</p>
+         */
+        private BigDecimal sumPresentDays;
     }
 
     @Data
@@ -137,6 +165,22 @@ public class AttendanceRegisterResponse {
 
         /** P, HD, A, WO, NH, HW, L, OD — or empty when there is no record for the day. */
         private String code;
+
+        /**
+         * The same day, in the code the printed paper register uses: {@code X} for present,
+         * {@code WO} for a week off, {@code ""} (blank) where there is no record at all, and the
+         * app's own short code for everything else. At most three characters, because the printed
+         * grid gives a day column roughly 6mm.
+         *
+         * <p>This exists alongside {@link #code} rather than instead of it because the two have
+         * different audiences. {@code code} is the application's vocabulary — the screen legend,
+         * the CSV and the JSON API all speak it, and {@code P} for present is unambiguous there.
+         * {@code printCode} is the vocabulary of the register the mill has always signed, where
+         * present is a tick-like {@code X} and an empty box means "nothing recorded". Overwriting
+         * {@code code} to get the printed form would silently change the JSON contract and the CSV
+         * for the sake of a PDF's wording.</p>
+         */
+        private String printCode;
 
         /** Earliest IN as HH:mm, or empty. */
         private String inTime;

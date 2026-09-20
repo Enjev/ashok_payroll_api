@@ -24,8 +24,24 @@ public interface EmpWorkerGradePromotionRepository extends JpaRepository<EmpWork
         "employee.jobDetail.division", 
         "currentGrade", 
         "proposedGrade",
-        "additionalProposedWorkGrades",
-        "additionalCurrentWorkGrades"
+        // Fetched even though this screen never reads them.
+        //
+        // EmpMaster.fitnessDetail and benefitDetail are inverse-side @OneToOne. Hibernate cannot
+        // honour LAZY on those without bytecode enhancement — it must run a SELECT just to learn
+        // whether the row exists — so it was issuing two extra queries PER employee, 18 for a page
+        // of ten. Both are to-one, so join-fetching them here costs two LEFT JOINs and cannot
+        // multiply rows or disturb the SQL pagination above.
+        "employee.fitnessDetail",
+        "employee.benefitDetail"
+        // The two additional-grade @ManyToMany collections are deliberately NOT fetched here.
+        //
+        // Join-fetching a collection together with a Pageable forces Hibernate to give up on SQL
+        // pagination: it logs "firstResult/maxResults specified with collection fetch; applying in
+        // memory", loads EVERY matching row with the full cartesian product of both collections,
+        // and then slices the page in Java. That made one page of ten rows a ~6 second request.
+        // Both collections carry @BatchSize(50) on the entity, so leaving them out lets Hibernate
+        // batch-load them in a couple of extra round trips while the page itself is a real
+        // LIMIT/OFFSET query. The to-one paths above are safe — they cannot multiply rows.
     })
     Optional<EmpWorkerGradePromotion> findById(Long id);
 
@@ -41,14 +57,34 @@ public interface EmpWorkerGradePromotionRepository extends JpaRepository<EmpWork
         "employee.jobDetail.division", 
         "currentGrade", 
         "proposedGrade",
-        "additionalProposedWorkGrades",
-        "additionalCurrentWorkGrades"
+        // Fetched even though this screen never reads them.
+        //
+        // EmpMaster.fitnessDetail and benefitDetail are inverse-side @OneToOne. Hibernate cannot
+        // honour LAZY on those without bytecode enhancement — it must run a SELECT just to learn
+        // whether the row exists — so it was issuing two extra queries PER employee, 18 for a page
+        // of ten. Both are to-one, so join-fetching them here costs two LEFT JOINs and cannot
+        // multiply rows or disturb the SQL pagination above.
+        "employee.fitnessDetail",
+        "employee.benefitDetail"
+        // The two additional-grade @ManyToMany collections are deliberately NOT fetched here.
+        //
+        // Join-fetching a collection together with a Pageable forces Hibernate to give up on SQL
+        // pagination: it logs "firstResult/maxResults specified with collection fetch; applying in
+        // memory", loads EVERY matching row with the full cartesian product of both collections,
+        // and then slices the page in Java. That made one page of ten rows a ~6 second request.
+        // Both collections carry @BatchSize(50) on the entity, so leaving them out lets Hibernate
+        // batch-load them in a couple of extra round trips while the page itself is a real
+        // LIMIT/OFFSET query. The to-one paths above are safe — they cannot multiply rows.
     })
     @Query("SELECT p FROM EmpWorkerGradePromotion p " +
            "JOIN p.employee e " +
            "LEFT JOIN e.jobDetail jd " +
            "WHERE (:status IS NULL OR :status = '' OR " +
            "      (:status = 'PENDING' AND p.status LIKE 'PENDING_%') OR " +
+           // 'DECIDED' is what the Audit History asks for: requests that have actually been
+           // settled. It is a history, so a request still moving through the levels does not
+           // belong in it — and "Level 3 Pending Review" is not an audit entry.
+           "      (:status = 'DECIDED' AND p.status IN ('APPROVED', 'REJECTED')) OR " +
            "      (p.status = :status)) " +
            "AND (:level IS NULL OR p.currentLevel = :level) " +
            "AND (:branchId IS NULL OR jd.branch.branchId = :branchId) " +
