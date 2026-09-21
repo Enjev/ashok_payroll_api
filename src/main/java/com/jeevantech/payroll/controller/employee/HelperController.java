@@ -2,9 +2,12 @@ package com.jeevantech.payroll.controller.employee;
 
 import com.jeevantech.payroll.dto.request.employee.HelperCertificateRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
+import com.jeevantech.payroll.dto.response.PagedResponse;
 import com.jeevantech.payroll.dto.response.employee.HelperCertificateResponse;
 import com.jeevantech.payroll.dto.response.employee.HelperSummaryResponse;
 import com.jeevantech.payroll.service.employee.HelperService;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -35,7 +38,7 @@ public class HelperController {
     @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL')")
     @Operation(summary = "Get list of minor employees (< 18 years old)",
                description = "Returns all employees under 18 years old based on DOB with certificate details.")
-    public ResponseEntity<ApiResponse<List<HelperSummaryResponse>>> getUnder18Helpers(
+    public ResponseEntity<ApiResponse<?>> getUnder18Helpers(
             @Parameter(description = "Search term for employee name or employee number")
             @RequestParam(required = false) String searchTerm,
 
@@ -55,7 +58,21 @@ public class HelperController {
             @RequestParam(required = false) Integer salaryCategoryId,
 
             @Parameter(description = "Filter by certificate status (Active, Inactive, Not Uploaded)")
-            @RequestParam(required = false) String certificateStatus) {
+            @RequestParam(required = false) String certificateStatus,
+
+            @Parameter(description = "Page number (0-based)")
+            @RequestParam(required = false) Integer page,
+
+            @Parameter(description = "Page size")
+            @RequestParam(required = false) Integer size) {
+
+        if (page != null || size != null) {
+            int pageNum = page != null ? Math.max(0, page) : 0;
+            int pageSize = size != null ? Math.max(1, size) : 10;
+            Page<HelperSummaryResponse> pagedHelpers = helperService.getUnder18HelpersPaged(
+                    searchTerm, departmentId, branchId, divisionId, designationId, salaryCategoryId, certificateStatus, PageRequest.of(pageNum, pageSize));
+            return ResponseEntity.ok(ApiResponse.success("Helpers retrieved successfully", PagedResponse.from(pagedHelpers)));
+        }
 
         List<HelperSummaryResponse> helpers = helperService.getUnder18Helpers(
                 searchTerm, departmentId, branchId, divisionId, designationId, salaryCategoryId, certificateStatus);
