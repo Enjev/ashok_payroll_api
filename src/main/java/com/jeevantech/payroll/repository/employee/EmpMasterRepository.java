@@ -215,6 +215,61 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         @Param("unassignedTravelDeductionOnly") Boolean unassignedTravelDeductionOnly,
                         Pageable pageable);
 
+        @Query("SELECT DISTINCT e.empNo FROM EmpMaster e " +
+                        "LEFT JOIN e.jobDetail j " +
+                        "LEFT JOIN j.department dept " +
+                        "LEFT JOIN j.designation desg " +
+                        "LEFT JOIN j.branch br " +
+                        "LEFT JOIN j.division div " +
+                        "LEFT JOIN j.salaryCategory salCat " +
+                        "LEFT JOIN j.accommodation accom " +
+                        "LEFT JOIN e.contactDetails cd " +
+                        "LEFT JOIN cd.countryGeo country " +
+                        "LEFT JOIN cd.currentStateGeo state " +
+                        "LEFT JOIN cd.districtGeo district " +
+                        "WHERE (:searchTerm IS NULL OR :searchTerm = '' OR " +
+                        "       LOWER(e.empName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
+                        "       LOWER(e.empNo) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
+                        "       LOWER(COALESCE(dept.lookupValue, '')) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
+                        "       LOWER(COALESCE(desg.lookupValue, '')) LIKE LOWER(CONCAT('%', :searchTerm, '%'))) " +
+                        "AND (:departmentId IS NULL OR (dept IS NOT NULL AND dept.lookupId = :departmentId)) " +
+                        "AND (:designationId IS NULL OR (desg IS NOT NULL AND desg.lookupId = :designationId)) " +
+                        "AND (:branchId IS NULL OR (br IS NOT NULL AND br.branchId = :branchId)) " +
+                        "AND (:divisionId IS NULL OR (div IS NOT NULL AND div.lookupId = :divisionId)) " +
+                        "AND (:categoryId IS NULL OR (salCat IS NOT NULL AND salCat.id = :categoryId)) " +
+                        "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender)) " +
+                        "AND (:status IS NULL OR :status = '' OR (:status = 'ACTIVE' AND (e.status = 'ACTIVE' OR e.status IS NULL)) OR (:status = 'INACTIVE' AND (e.status = 'INACTIVE' OR e.status = 'RESIGNED' OR e.status = 'EXITED')) OR (:status NOT IN ('ACTIVE', 'INACTIVE') AND e.status = :status)) " +
+                        "AND (:countryId IS NULL OR (country IS NOT NULL AND country.geoId = :countryId)) " +
+                        "AND (:stateId IS NULL OR (state IS NOT NULL AND state.geoId = :stateId)) " +
+                        "AND (:districtId IS NULL OR (district IS NOT NULL AND district.geoId = :districtId)) " +
+                        "AND (:accommodationId IS NULL OR (accom IS NOT NULL AND accom.lookupId = :accommodationId)) " +
+                        "AND (:shiftId IS NULL OR EXISTS (SELECT 1 FROM EmpShiftRoster sr WHERE sr.employee = e AND sr.shift.shiftId = :shiftId)) " +
+                        "AND (:unassignedShiftOnly IS NULL OR :unassignedShiftOnly = false OR NOT EXISTS (SELECT 1 FROM EmpShiftRoster sr WHERE sr.employee = e AND (sr.effectiveTo IS NULL OR sr.effectiveTo >= CURRENT_DATE))) " +
+                        "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) " +
+                        "AND (:assignedSalaryOnly IS NULL OR :assignedSalaryOnly = false OR EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) " +
+                        "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status IN ('ACTIVE', 'PENDING_APPROVAL'))) " +
+                        "AND ((:unassignedTravelDeductionOnly IS NULL OR :unassignedTravelDeductionOnly = false) AND :unassignedTravelDeductionRuleId IS NULL OR NOT EXISTS (SELECT 1 FROM EmpTravelDeductionAssignment tda WHERE tda.employee = e AND tda.status = 'ACTIVE')) ")
+        List<String> searchEmployeeIds(
+                        @Param("searchTerm") String searchTerm,
+                        @Param("departmentId") Integer departmentId,
+                        @Param("designationId") Integer designationId,
+                        @Param("branchId") Integer branchId,
+                        @Param("divisionId") Integer divisionId,
+                        @Param("categoryId") Integer categoryId,
+                        @Param("gender") String gender,
+                        @Param("status") String status,
+                        @Param("countryId") Integer countryId,
+                        @Param("stateId") Integer stateId,
+                        @Param("districtId") Integer districtId,
+                        @Param("accommodationId") Integer accommodationId,
+                        @Param("shiftId") Integer shiftId,
+                        @Param("unassignedShiftOnly") Boolean unassignedShiftOnly,
+                        @Param("unassignedSalaryOnly") Boolean unassignedSalaryOnly,
+                        @Param("assignedSalaryOnly") Boolean assignedSalaryOnly,
+                        @Param("unassignedGradeOnly") Boolean unassignedGradeOnly,
+                        @Param("unassignedTravelDeductionRuleId") Integer unassignedTravelDeductionRuleId,
+                        @Param("unassignedTravelDeductionOnly") Boolean unassignedTravelDeductionOnly);
+
         @Query("SELECT new com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse(" +
                         "e.empNo, e.empName, dept.lookupValue, desg.lookupValue, br.branchName) " +
                         "FROM EmpMaster e " +

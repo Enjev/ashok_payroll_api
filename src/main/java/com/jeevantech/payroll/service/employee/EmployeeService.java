@@ -277,6 +277,30 @@ public class EmployeeService {
     }
 
     /**
+     * Search employee IDs based on criteria.
+     */
+    @Transactional(readOnly = true)
+    public List<String> searchEmployeeIds(EmployeeSearchCriteria criteria) {
+        if (criteria == null) {
+            criteria = new EmployeeSearchCriteria();
+        }
+
+        String normalizedSearchTerm = (criteria.getSearchTerm() != null && !criteria.getSearchTerm().trim().isEmpty())
+                ? criteria.getSearchTerm().trim()
+                : null;
+
+        log.info("Searching employee IDs with term: {}, dept: {}, desg: {}, branch: {}", 
+                normalizedSearchTerm, criteria.getDepartmentId(), criteria.getDesignationId(), criteria.getBranchId());
+
+        return empMasterRepository.searchEmployeeIds(normalizedSearchTerm, criteria.getDepartmentId(),
+                criteria.getDesignationId(), criteria.getBranchId(), criteria.getDivisionId(), criteria.getCategoryId(), criteria.getGender(), criteria.getStatus(),
+                criteria.getCountryId(), criteria.getStateId(), criteria.getDistrictId(), criteria.getAccommodationId(), criteria.getShiftId(), 
+                criteria.getUnassignedShiftOnly(),
+                criteria.getUnassignedSalaryOnly(), criteria.getAssignedSalaryOnly(), criteria.getUnassignedGradeOnly(),
+                criteria.getUnassignedTravelDeductionRuleId(), criteria.getUnassignedTravelDeductionOnly());
+    }
+
+    /**
      * Search employees with pagination.
      * Overload provided for backwards-compatibility.
      */

@@ -344,6 +344,93 @@ public class EmployeeController {
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(employees)));
     }
 
+    @GetMapping("/ids")
+    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL')")
+    @Operation(summary = "Get filtered employee IDs", description = "Get a flat list of employee numbers matching the filter criteria.")
+    public ResponseEntity<ApiResponse<List<String>>> getFilteredEmployeeIds(
+            @Parameter(description = "Search term for name or employee number")
+            @RequestParam(required = false) String searchTerm,
+
+            @Parameter(description = "Filter by department ID")
+            @RequestParam(required = false) Integer departmentId,
+
+            @Parameter(description = "Filter by designation ID")
+            @RequestParam(required = false) Integer designationId,
+
+            @Parameter(description = "Filter by branch ID")
+            @RequestParam(required = false) Integer branchId,
+
+            @Parameter(description = "Filter by division ID")
+            @RequestParam(required = false) Integer divisionId,
+
+            @Parameter(description = "Filter by category ID")
+            @RequestParam(required = false) Integer categoryId,
+
+            @Parameter(description = "Filter by gender")
+            @RequestParam(required = false) String gender,
+
+            @Parameter(description = "Filter by employee status")
+            @RequestParam(required = false) String status,
+
+            @Parameter(description = "Filter by country ID (geographic)")
+            @RequestParam(required = false) Integer countryId,
+
+            @Parameter(description = "Filter by state ID (geographic)")
+            @RequestParam(required = false) Integer stateId,
+
+            @Parameter(description = "Filter by district ID (geographic)")
+            @RequestParam(required = false) Integer districtId,
+
+            @Parameter(description = "Filter by accommodation type ID")
+            @RequestParam(required = false) Integer accommodationId,
+
+            @Parameter(description = "Filter by shift ID")
+            @RequestParam(required = false) Integer shiftId,
+
+            @Parameter(description = "Only return employees without an active shift assignment")
+            @RequestParam(required = false) Boolean unassignedShiftOnly,
+
+            @Parameter(description = "Only return employees without an active salary assignment")
+            @RequestParam(required = false) Boolean unassignedSalaryOnly,
+
+            @Parameter(description = "Only return employees with an active salary assignment")
+            @RequestParam(required = false) Boolean assignedSalaryOnly,
+
+            @Parameter(description = "Only return employees without an active grade assignment")
+            @RequestParam(required = false) Boolean unassignedGradeOnly,
+
+            @Parameter(description = "Only return employees not assigned to the given travel deduction rule ID")
+            @RequestParam(required = false) Integer unassignedTravelDeductionRuleId,
+
+            @Parameter(description = "Only return employees not assigned to any travel deduction rule")
+            @RequestParam(required = false) Boolean unassignedTravelDeductionOnly) {
+
+        EmployeeSearchCriteria criteria = EmployeeSearchCriteria.builder()
+                .searchTerm(searchTerm)
+                .departmentId(departmentId)
+                .designationId(designationId)
+                .branchId(branchId)
+                .divisionId(divisionId)
+                .categoryId(categoryId)
+                .gender(gender)
+                .status(status)
+                .countryId(countryId)
+                .stateId(stateId)
+                .districtId(districtId)
+                .accommodationId(accommodationId)
+                .shiftId(shiftId)
+                .unassignedShiftOnly(unassignedShiftOnly)
+                .unassignedSalaryOnly(unassignedSalaryOnly)
+                .assignedSalaryOnly(assignedSalaryOnly)
+                .unassignedGradeOnly(unassignedGradeOnly)
+                .unassignedTravelDeductionRuleId(unassignedTravelDeductionRuleId)
+                .unassignedTravelDeductionOnly(unassignedTravelDeductionOnly)
+                .build();
+        List<String> employeeIds = employeeService.searchEmployeeIds(criteria);
+
+        return ResponseEntity.ok(ApiResponse.success(employeeIds));
+    }
+
     // -----------------------------------------------------------------------
     // QUICK SEARCH — lightweight autocomplete/dropdown endpoint
     // -----------------------------------------------------------------------

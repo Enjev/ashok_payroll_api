@@ -54,6 +54,7 @@ public class ShiftRosterController {
             @RequestParam(name = "shiftId", required = false) Integer shiftId,
             @RequestParam(name = "deptId", required = false) Integer deptId,
             @RequestParam(name = "designationId", required = false) Integer designationId,
+            @RequestParam(name = "salaryCategoryId", required = false) Integer salaryCategoryId,
             @RequestParam(name = "page", defaultValue = "0") int page,
             @RequestParam(name = "size", defaultValue = "10") int size,
             @RequestParam(name = "sortBy", defaultValue = "createdDateTime") String sortBy,
@@ -63,7 +64,7 @@ public class ShiftRosterController {
         Pageable pageable = PageRequest.of(page, size, sort);
 
         return ResponseEntity.ok(ApiResponse.success(
-                shiftRosterService.searchRosters(searchTerm, branchId, divisionId, shiftId, deptId, designationId, pageable)));
+                shiftRosterService.searchRosters(searchTerm, branchId, divisionId, shiftId, deptId, designationId, salaryCategoryId, pageable)));
     }
 
     @GetMapping("/{id}")
@@ -80,6 +81,15 @@ public class ShiftRosterController {
             @Valid @RequestBody ShiftRosterRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Shift assigned successfully", shiftRosterService.createRoster(request)));
+    }
+
+    @PostMapping("/bulk")
+    @PreAuthorize("hasAuthority('SHIFT:CREATE')")
+    @Operation(summary = "Assign shift in bulk", description = "Assign a shift to multiple employees")
+    public ResponseEntity<ApiResponse<java.util.List<ShiftRosterResponse>>> bulkCreateRoster(
+            @Valid @RequestBody com.jeevantech.payroll.dto.request.tams.ShiftRosterBulkRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Shifts assigned successfully in bulk", shiftRosterService.bulkCreateRoster(request)));
     }
 
     @PutMapping("/{id}")

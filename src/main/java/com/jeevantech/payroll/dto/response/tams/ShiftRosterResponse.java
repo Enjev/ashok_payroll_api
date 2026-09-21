@@ -79,5 +79,11 @@ public class ShiftRosterResponse {
 
     @Schema(description = "True if the assigned shift is part of the rotation loop", example = "true")
     private Boolean shiftIsRotational;
+
+    @Schema(description = "Salary Category ID", example = "1")
+    private Integer salaryCategoryId;
+
+    @Schema(description = "Salary Category Name", example = "Staff")
+    private String salaryCategoryName;
 }
 
