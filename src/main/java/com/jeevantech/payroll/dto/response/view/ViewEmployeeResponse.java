@@ -63,6 +63,7 @@ public class ViewEmployeeResponse {
         private Boolean isUser;
         private Integer userId;
         private Integer hashpassword; // 0=No, 1=Yes
+        private Boolean is2faEnabled;
         private List<Integer> roleIds;
         private List<String> roleNames;
         private List<String> roleDisplayNames;

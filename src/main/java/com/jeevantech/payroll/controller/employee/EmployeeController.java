@@ -431,6 +431,22 @@ public class EmployeeController {
         return ResponseEntity.ok(ApiResponse.success(message, null));
     }
 
+    @PutMapping("/{empNo}/two-factor")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(
+        summary = "Toggle employee two-factor authentication",
+        description = "Enable or disable the login OTP step for an employee's user account. " +
+                      "The login endpoint sends an OTP only when auth_user.is_2fa_enabled is true; " +
+                      "otherwise the password alone completes the login."
+    )
+    public ResponseEntity<ApiResponse<Void>> updateTwoFactor(
+            @Parameter(description = "Employee number", example = "EMP001") @PathVariable String empNo,
+            @Parameter(description = "Enable two-factor authentication?") @RequestParam boolean enable) {
+        employeeService.updateUserTwoFactor(empNo, enable);
+        String message = enable ? "Two-factor authentication enabled" : "Two-factor authentication disabled";
+        return ResponseEntity.ok(ApiResponse.success(message, null));
+    }
+
     @PostMapping("/{empNo}/unlock-otp")
     @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
     @Operation(
