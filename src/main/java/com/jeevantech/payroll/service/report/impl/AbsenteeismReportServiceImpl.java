@@ -6,10 +6,16 @@ import com.jeevantech.payroll.entity.master.MasterShift;
 import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 import com.jeevantech.payroll.service.report.AbsenteeismReportService;
+import com.jeevantech.payroll.service.report.GotenbergReportRenderer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.thymeleaf.context.Context;
+import org.thymeleaf.spring6.SpringTemplateEngine;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -27,6 +33,11 @@ import java.util.stream.Collectors;
  * 3. Group records by empNo and run the query-type algorithm per employee.
  * 4. Threshold is honoured for CONTINUOUS / TOTAL_IN_PERIOD;
  *    for all late/early types the threshold is effectively 1.
+ * 5. The full computed list is paginated in-memory before being returned.
+ *    NOTE: In-memory pagination is correct here because the business logic
+ *    (streak computation) must run across ALL attendance rows for an employee
+ *    before we can decide whether that employee qualifies -- it cannot be
+ *    split at the DB level.
  *
  * Absence streak rule: WEEK_OFF and HOLIDAY days are transparent.
  * They do not break a consecutive absence streak, nor are they counted as absent.
@@ -42,10 +53,69 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
     private static final Set<String> NEUTRAL_STATUSES = Set.of("WEEK_OFF", "WEEKOFF", "HOLIDAY");
 
     private final EmpAttendDailySummaryRepository summaryRepo;
+    private final GotenbergReportRenderer gotenbergReportRenderer;
+    private final SpringTemplateEngine templateEngine;
+
+    // -----------------------------------------------------------------------
+    // Public API -- paginated (used by the REST endpoint)
+    // -----------------------------------------------------------------------
 
     @Override
     @Transactional(readOnly = true)
-    public List<AbsenteeismReportResponse> getReport(
+    public Page<AbsenteeismReportResponse> getReport(
+            String queryType,
+            LocalDate startDate,
+            LocalDate endDate,
+            int threshold,
+            Integer branchId,
+            Integer divisionId,
+            Integer departmentId,
+            Integer designationId,
+            Integer categoryId,
+            Integer shiftId,
+            Pageable pageable) {
+
+        List<AbsenteeismReportResponse> all = computeAll(
+                queryType, startDate, endDate, threshold,
+                branchId, divisionId, departmentId, designationId, categoryId, shiftId);
+
+        int total = all.size();
+        int fromIndex = (int) pageable.getOffset();
+        int toIndex = Math.min(fromIndex + pageable.getPageSize(), total);
+
+        List<AbsenteeismReportResponse> pageContent =
+                (fromIndex >= total) ? Collections.emptyList() : all.subList(fromIndex, toIndex);
+
+        return new PageImpl<>(pageContent, pageable, total);
+    }
+
+    // -----------------------------------------------------------------------
+    // Public API -- unpaginated (used by PDF/Excel export)
+    // -----------------------------------------------------------------------
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AbsenteeismReportResponse> getReportAll(
+            String queryType,
+            LocalDate startDate,
+            LocalDate endDate,
+            int threshold,
+            Integer branchId,
+            Integer divisionId,
+            Integer departmentId,
+            Integer designationId,
+            Integer categoryId,
+            Integer shiftId) {
+
+        return computeAll(queryType, startDate, endDate, threshold,
+                branchId, divisionId, departmentId, designationId, categoryId, shiftId);
+    }
+
+    // -----------------------------------------------------------------------
+    // Core computation (shared by both public methods)
+    // -----------------------------------------------------------------------
+
+    private List<AbsenteeismReportResponse> computeAll(
             String queryType,
             LocalDate startDate,
             LocalDate endDate,
@@ -73,18 +143,18 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
                 qt, startDate, endDate, effectiveThreshold,
                 branchId, divisionId, departmentId, designationId, categoryId, shiftId);
 
-        // 2. Fetch from DB (Filters are now pushed to DB to prevent pulling massive datasets into memory)
+        // 2. Fetch from DB (filters pushed to DB to avoid loading the entire table)
         List<EmpAttendDailySummary> summaries = summaryRepo.findAllByDateRangeForReport(
                 startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, shiftId);
 
-        // 4. Group by employee (LinkedHashMap preserves empNo order from query)
+        // 3. Group by employee (LinkedHashMap preserves empNo order from query)
         Map<String, List<EmpAttendDailySummary>> byEmployee = summaries.stream()
                 .collect(Collectors.groupingBy(
                         s -> s.getEmployee().getEmpNo(),
                         LinkedHashMap::new,
                         Collectors.toList()));
 
-        // 5. Per-employee computation
+        // 4. Per-employee computation
         List<AbsenteeismReportResponse> results = new ArrayList<>(byEmployee.size());
         for (List<EmpAttendDailySummary> empRecords : byEmployee.values()) {
             empRecords.sort(Comparator.comparing(EmpAttendDailySummary::getAttendDate));
@@ -93,7 +163,7 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
         }
 
         results.sort(Comparator.comparing(r -> r.getEmpName().toLowerCase(Locale.ROOT)));
-        log.info("[AbsenteeismReport] returning {} employees", results.size());
+        log.info("[AbsenteeismReport] computed {} employees", results.size());
         return results;
     }
 
@@ -122,11 +192,6 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
     // CONTINUOUS ABSENCE
     // -----------------------------------------------------------------------
 
-    /**
-     * Walk records chronologically, skipping neutral days (WEEK_OFF / HOLIDAY).
-     * Track the longest unbroken ABSENT streak. If streak >= threshold, include
-     * the employee and report the dates of the longest streak.
-     */
     private AbsenteeismReportResponse computeContinuous(
             List<EmpAttendDailySummary> records, int threshold) {
 
@@ -214,8 +279,6 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
             if (shift == null || shift.getEndTime() == null) continue;
 
             int buffer = shift.getLateOutMins() != null ? shift.getLateOutMins() : 0;
-            
-            // Diff handles midnight wrap-arounds natively
             int diff = diffMins(shift.getEndTime(), r.getLastOutTime());
             if (diff > buffer) {
                 dates.add(r.getAttendDate().format(ISO));
@@ -237,8 +300,6 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
             if (shift == null || shift.getStartTime() == null) continue;
 
             int buffer = shift.getEarlyInMins() != null ? shift.getEarlyInMins() : 0;
-            
-            // Diff is negative when target is before anchor
             int diff = diffMins(shift.getStartTime(), r.getFirstInTime());
             if (diff < -buffer) {
                 dates.add(r.getAttendDate().format(ISO));
@@ -247,8 +308,6 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
         if (dates.isEmpty()) return null;
         return buildResponse(records.get(0), dates, dates.size(), null);
     }
-
-
 
     // -----------------------------------------------------------------------
     // DTO builder
@@ -292,13 +351,13 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
         String up = status.trim().toUpperCase(Locale.ROOT);
         return "WEEKOFF".equals(up) ? "WEEK_OFF" : up;
     }
-    
+
     /**
      * Calculates the difference in minutes between two LocalTimes, accounting for
      * midnight wrap-arounds. Positive if target is AFTER anchor, negative if BEFORE.
      */
     private int diffMins(LocalTime anchor, LocalTime target) {
-        int diff = (target.getHour() * 60 + target.getMinute()) - 
+        int diff = (target.getHour() * 60 + target.getMinute()) -
                    (anchor.getHour() * 60 + anchor.getMinute());
         if (diff > 720) {
             diff -= 1440; // target is actually before anchor (wrapped around midnight)
@@ -307,4 +366,56 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
         }
         return diff;
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public byte[] exportToPdf(
+            String queryType, LocalDate startDate, LocalDate endDate, int threshold,
+            Integer branchId, Integer divisionId, Integer departmentId, Integer designationId,
+            Integer categoryId, Integer shiftId, String groupType) {
+        
+        List<AbsenteeismReportResponse> allData = getReportAll(
+                queryType, startDate, endDate, threshold,
+                branchId, divisionId, departmentId, designationId, categoryId, shiftId);
+                
+        // Group data based on groupType
+        Map<String, List<AbsenteeismReportResponse>> groupedData = new LinkedHashMap<>();
+        
+        for (AbsenteeismReportResponse curr : allData) {
+            String groupKey = "All Employees";
+            if ("division_dept".equals(groupType)) {
+                String div = curr.getDivisionName() != null ? curr.getDivisionName() : "Unknown Division";
+                String dept = curr.getDepartmentName() != null ? curr.getDepartmentName() : "Unknown Department";
+                groupKey = div + " - " + dept;
+            } else if ("shift".equals(groupType)) {
+                groupKey = curr.getShiftName() != null ? curr.getShiftName() : "Unknown Shift";
+            } else if ("category".equals(groupType)) {
+                groupKey = curr.getCategoryName() != null ? curr.getCategoryName() : "Unknown Category";
+            }
+            groupedData.computeIfAbsent(groupKey, k -> new ArrayList<>()).add(curr);
+        }
+        
+        // Prepare context
+        Context context = new Context();
+        context.setVariable("groupedData", groupedData);
+        context.setVariable("reportTitle", getReportTitle(queryType));
+        context.setVariable("period", startDate.format(DateTimeFormatter.ofPattern("MMM dd, yyyy")) + " - " + endDate.format(DateTimeFormatter.ofPattern("MMM dd, yyyy")));
+        context.setVariable("isAbsentQuery", "CONTINUOUS".equals(queryType) || "TOTAL_IN_PERIOD".equals(queryType));
+        
+        String html = templateEngine.process("reports/absenteeism-report", context);
+        return gotenbergReportRenderer.renderToPdf(html, Collections.emptyList());
+    }
+    
+    private String getReportTitle(String queryType) {
+        switch (queryType) {
+            case "CONTINUOUS": return "Continuous Absence Report";
+            case "TOTAL_IN_PERIOD": return "Total Absent in Period Report";
+            case "LATE_IN": return "Late In Report";
+            case "EARLY_OUT": return "Early Out Report";
+            case "LATE_OUT": return "Late Out Report";
+            case "EARLY_IN": return "Early In Report";
+            default: return "Absenteeism Report";
+        }
+    }
 }
+

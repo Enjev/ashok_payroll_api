@@ -1,32 +1,39 @@
-package com.jeevantech.payroll.service.report;
+﻿package com.jeevantech.payroll.service.report;
 
 import com.jeevantech.payroll.dto.response.report.AbsenteeismReportResponse;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Service contract for the Attendance &amp; Exception Report.
+ * Service contract for the Attendance and Exception Report.
  */
 public interface AbsenteeismReportService {
 
     /**
-     * Computes the attendance/exception report for the given parameters.
-     *
-     * @param queryType    one of CONTINUOUS, TOTAL_IN_PERIOD, LATE_IN, EARLY_OUT, LATE_OUT, EARLY_IN
-     * @param startDate    range start (inclusive)
-     * @param endDate      range end (inclusive)
-     * @param threshold    minimum consecutive/total days for CONTINUOUS/TOTAL_IN_PERIOD;
-     *                     ignored (treated as 1) for all other query types
-     * @param branchId     optional branch filter
-     * @param divisionId   optional division lookup id filter
-     * @param departmentId optional department lookup id filter
-     * @param designationId optional designation lookup id filter
-     * @param categoryId   optional salary-category lookup id filter
-     * @param shiftId      optional shift id filter
-     * @return list of matching employee exception summaries, sorted by empNo
+     * Computes the attendance/exception report for the given parameters
+     * and returns a paginated result.
      */
-    List<AbsenteeismReportResponse> getReport(
+    Page<AbsenteeismReportResponse> getReport(
+            String queryType,
+            LocalDate startDate,
+            LocalDate endDate,
+            int threshold,
+            Integer branchId,
+            Integer divisionId,
+            Integer departmentId,
+            Integer designationId,
+            Integer categoryId,
+            Integer shiftId,
+            Pageable pageable
+    );
+
+    /**
+     * Returns the full unpaginated list (used for PDF export internally).
+     */
+    List<AbsenteeismReportResponse> getReportAll(
             String queryType,
             LocalDate startDate,
             LocalDate endDate,
@@ -37,5 +44,22 @@ public interface AbsenteeismReportService {
             Integer designationId,
             Integer categoryId,
             Integer shiftId
+    );
+    
+    /**
+     * Exports the report as a PDF byte array.
+     */
+    byte[] exportToPdf(
+            String queryType,
+            LocalDate startDate,
+            LocalDate endDate,
+            int threshold,
+            Integer branchId,
+            Integer divisionId,
+            Integer departmentId,
+            Integer designationId,
+            Integer categoryId,
+            Integer shiftId,
+            String groupType
     );
 }

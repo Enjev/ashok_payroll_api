@@ -8,7 +8,12 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,7 +22,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/reports/absenteeism")
@@ -29,50 +33,61 @@ public class AbsenteeismReportController {
     private final AbsenteeismReportService absenteeismReportService;
 
     @GetMapping
-    @Operation(
-        summary = "Get Attendance and Exception Report",
-        description = "Returns per-employee exception summaries for the chosen query type and date range. " +
-            "Query types: CONTINUOUS, TOTAL_IN_PERIOD, LATE_IN, EARLY_OUT, LATE_OUT, EARLY_IN. " +
-            "The threshold parameter is only meaningful for CONTINUOUS and TOTAL_IN_PERIOD. " +
-            "All other types return every employee with at least one occurrence."
-    )
+    @Operation(summary = "Get Attendance and Exception Report (paginated)")
     @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
-    public ResponseEntity<ApiResponse<List<AbsenteeismReportResponse>>> getAbsenteeismReport(
-            @Parameter(description = "CONTINUOUS, TOTAL_IN_PERIOD, LATE_IN, EARLY_OUT, LATE_OUT, EARLY_IN", required = true)
+    public ResponseEntity<ApiResponse<Page<AbsenteeismReportResponse>>> getAbsenteeismReport(
             @RequestParam String queryType,
-
-            @Parameter(description = "Report start date (inclusive), format: YYYY-MM-DD", required = true)
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
-
-            @Parameter(description = "Report end date (inclusive), format: YYYY-MM-DD", required = true)
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
-
-            @Parameter(description = "Minimum consecutive or total absent days (only for CONTINUOUS and TOTAL_IN_PERIOD). Default: 3")
             @RequestParam(defaultValue = "3") int threshold,
-
-            @Parameter(description = "Filter by branch ID")
             @RequestParam(required = false) Integer branchId,
-
-            @Parameter(description = "Filter by division lookup ID")
             @RequestParam(required = false) Integer divisionId,
-
-            @Parameter(description = "Filter by department lookup ID")
             @RequestParam(required = false) Integer departmentId,
-
-            @Parameter(description = "Filter by designation lookup ID")
             @RequestParam(required = false) Integer designationId,
-
-            @Parameter(description = "Filter by salary category ID")
             @RequestParam(required = false) Integer categoryId,
-
-            @Parameter(description = "Filter by shift ID")
-            @RequestParam(required = false) Integer shiftId
+            @RequestParam(required = false) Integer shiftId,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size
     ) {
-        List<AbsenteeismReportResponse> data = absenteeismReportService.getReport(
+        Pageable pageable = (page != null && size != null)
+                ? PageRequest.of(page, size)
+                : PageRequest.of(0, Integer.MAX_VALUE);
+
+        Page<AbsenteeismReportResponse> result = absenteeismReportService.getReport(
                 queryType, startDate, endDate, threshold,
-                branchId, divisionId, departmentId, designationId, categoryId, shiftId);
+                branchId, divisionId, departmentId, designationId, categoryId, shiftId,
+                pageable);
 
         return ResponseEntity.ok(
-                ApiResponse.success("Attendance and Exception report retrieved successfully", data));
+                ApiResponse.success("Attendance and Exception report retrieved successfully", result));
+    }
+
+    @GetMapping("/export/pdf")
+    @Operation(summary = "Export Attendance and Exception Report as PDF")
+    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    public ResponseEntity<byte[]> exportAbsenteeismReportPdf(
+            @RequestParam String queryType,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(defaultValue = "3") int threshold,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer divisionId,
+            @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer categoryId,
+            @RequestParam(required = false) Integer shiftId,
+            @RequestParam(required = false, defaultValue = "overall") String groupType
+    ) {
+        byte[] pdfBytes = absenteeismReportService.exportToPdf(
+                queryType, startDate, endDate, threshold,
+                branchId, divisionId, departmentId, designationId, categoryId, shiftId, groupType);
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_PDF);
+        headers.setContentDispositionFormData("attachment", "Absenteeism_Report.pdf");
+
+        return ResponseEntity.ok()
+                .headers(headers)
+                .body(pdfBytes);
     }
 }
