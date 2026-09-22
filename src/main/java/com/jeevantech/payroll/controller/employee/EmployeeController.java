@@ -475,6 +475,20 @@ public class EmployeeController {
         return ResponseEntity.ok(ApiResponse.success(results));
     }
 
+    @GetMapping("/search-managers")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_OWN')")
+    @Operation(summary = "Quick search for eligible reporting managers (Staff category)")
+    public ResponseEntity<ApiResponse<List<EmployeeSearchResponse>>> searchManagersQuick(
+            @Parameter(description = "Search query (name or employee number)")
+            @RequestParam(required = false) String query,
+            @Parameter(description = "Maximum number of results to return")
+            @RequestParam(defaultValue = "10") int limit) {
+
+        int safeLimit = Math.min(limit, 50);
+        List<EmployeeSearchResponse> results = employeeService.searchManagersQuick(query, safeLimit);
+        return ResponseEntity.ok(ApiResponse.success(results));
+    }
+
     @GetMapping("/check-uniqueness")
     @PreAuthorize("hasAnyAuthority('EMPLOYEE:CREATE', 'EMPLOYEE:UPDATE')")
     @Operation(
@@ -566,3 +580,4 @@ public class EmployeeController {
         return ResponseEntity.ok(ApiResponse.success(approverInfo));
     }
 }
+

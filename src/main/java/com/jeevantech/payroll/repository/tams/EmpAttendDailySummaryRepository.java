@@ -1,4 +1,4 @@
-﻿package com.jeevantech.payroll.repository.tams;
+package com.jeevantech.payroll.repository.tams;
 
 import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import org.springframework.data.jpa.repository.JpaRepository;

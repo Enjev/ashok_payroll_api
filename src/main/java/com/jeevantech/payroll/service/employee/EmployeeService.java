@@ -60,6 +60,7 @@ public class EmployeeService {
     private final MasterCommonLookupRepository lookupRepository;
     private final MasterBankBranchRepository bankBranchRepository;
     private final MasterRecommendationRepository recommendationRepository;
+    private final MasterSalaryCategoryRepository salaryCategoryRepository;
 
     // Specialized services
     private final EmployeeContactService contactService;
@@ -381,6 +382,43 @@ public class EmployeeService {
         
         log.debug("Quick employee search returned {} results", results.size());
         return results;
+    }
+
+    /**
+     * Quick search for eligible managers (Staff category only)
+     */
+    @Transactional(readOnly = true)
+    public List<com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse> searchManagersQuick(
+            String query, int limit) {
+        
+        Integer staffCategoryId = null;
+        List<MasterSalaryCategory> categories = salaryCategoryRepository.findAll();
+        
+        // Exact match first
+        for (MasterSalaryCategory cat : categories) {
+            if (cat.getCategoryName() != null && cat.getCategoryName().trim().equalsIgnoreCase("STAFF")) {
+                staffCategoryId = cat.getId();
+                break;
+            }
+        }
+        
+        // Partial match fallback
+        if (staffCategoryId == null) {
+            for (MasterSalaryCategory cat : categories) {
+                if (cat.getCategoryName() != null && cat.getCategoryName().trim().toUpperCase().contains("STAFF")) {
+                    staffCategoryId = cat.getId();
+                    break;
+                }
+            }
+        }
+        
+        // If no staff category found at all, return empty
+        if (staffCategoryId == null) {
+            log.warn("Cannot search managers: STAFF salary category not found in master data.");
+            return List.of();
+        }
+        
+        return searchEmployeesQuick(query, null, null, null, null, staffCategoryId, null, limit);
     }
 
     /**
@@ -1749,3 +1787,6 @@ public class EmployeeService {
         return result;
     }
 }
+
+
+

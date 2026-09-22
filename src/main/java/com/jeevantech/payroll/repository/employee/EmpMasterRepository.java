@@ -278,7 +278,7 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "LEFT JOIN j.designation desg " +
                         "LEFT JOIN j.branch br " +
                         "LEFT JOIN j.division div " +
-                        "LEFT JOIN j.category cat " +
+                        "LEFT JOIN j.salaryCategory salCat " +
                         "WHERE (:query IS NULL OR :query = '' OR " +
                         "LOWER(e.empName) LIKE LOWER(CONCAT('%', :query, '%')) " +
                         "OR LOWER(e.empNo) LIKE LOWER(CONCAT('%', :query, '%'))) " +
@@ -286,7 +286,7 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "AND (:desigId IS NULL OR desg.lookupId = :desigId) " +
                         "AND (:branchId IS NULL OR br.branchId = :branchId) " +
                         "AND (:divisionId IS NULL OR div.lookupId = :divisionId) " +
-                        "AND (:categoryId IS NULL OR cat.lookupId = :categoryId) " +
+                        "AND (:categoryId IS NULL OR salCat.id = :categoryId) " +
                         "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender))")
         List<com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse> searchQuick(
                         @Param("query") String query,
