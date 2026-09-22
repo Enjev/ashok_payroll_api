@@ -395,9 +395,30 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
             groupedData.computeIfAbsent(groupKey, k -> new ArrayList<>()).add(curr);
         }
         
+        // Compute list of days in the month (e.g. 1 to 31)
+        List<Integer> monthDays = new java.util.ArrayList<>();
+        for (int i = 1; i <= endDate.getDayOfMonth(); i++) {
+            monthDays.add(i);
+        }
+        
+        // Map employee number to their set of exception days
+        Map<String, java.util.Set<Integer>> exceptionDaysMap = new java.util.HashMap<>();
+        for (AbsenteeismReportResponse curr : allData) {
+            java.util.Set<Integer> days = new java.util.HashSet<>();
+            if (curr.getAbsentDates() != null) {
+                for (String dateStr : curr.getAbsentDates()) {
+                    java.time.LocalDate d = java.time.LocalDate.parse(dateStr);
+                    days.add(d.getDayOfMonth());
+                }
+            }
+            exceptionDaysMap.put(curr.getEmpNo(), days);
+        }
+
         // Prepare context
         Context context = new Context();
         context.setVariable("groupedData", groupedData);
+        context.setVariable("monthDays", monthDays);
+        context.setVariable("exceptionDaysMap", exceptionDaysMap);
         context.setVariable("reportTitle", getReportTitle(queryType));
         context.setVariable("period", startDate.format(DateTimeFormatter.ofPattern("MMM dd, yyyy")) + " - " + endDate.format(DateTimeFormatter.ofPattern("MMM dd, yyyy")));
         context.setVariable("isAbsentQuery", "CONTINUOUS".equals(queryType) || "TOTAL_IN_PERIOD".equals(queryType));
