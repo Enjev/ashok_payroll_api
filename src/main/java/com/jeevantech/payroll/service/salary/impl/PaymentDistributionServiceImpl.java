@@ -465,6 +465,12 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
                     .branchName(item.getBranchName())
                     .divisionName(item.getDivisionName())
                     .departmentName(item.getDepartmentName())
+                    .companyId(request.getCompanyId() != null ? request.getCompanyId() : item.getCompanyId())
+                    .companyName(request.getCompanyName() != null ? request.getCompanyName() : item.getCompanyName())
+                    .companyBankAccountId(request.getCompanyBankAccountId() != null ? request.getCompanyBankAccountId() : item.getCompanyBankAccountId())
+                    .companyBankName(request.getCompanyBankName() != null ? request.getCompanyBankName() : item.getCompanyBankName())
+                    .companyBankAcNo(request.getCompanyBankAcNo() != null ? request.getCompanyBankAcNo() : item.getCompanyBankAcNo())
+                    .companyBankIfsc(request.getCompanyBankIfsc() != null ? request.getCompanyBankIfsc() : item.getCompanyBankIfsc())
                     .status(targetStatus)
                     .remarks(item.getRemarks())
                     .build();
@@ -497,6 +503,10 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
 
             if (filter.getPaidDate() != null) {
                 predicates.add(cb.equal(root.get("paidDate"), filter.getPaidDate()));
+            }
+
+            if (filter.getCompanyId() != null) {
+                predicates.add(cb.equal(root.get("companyId"), filter.getCompanyId()));
             }
 
             if (filter.getSearchTerm() != null && !filter.getSearchTerm().trim().isEmpty()) {
@@ -540,6 +550,12 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
                 .branchName(entity.getBranchName())
                 .divisionName(entity.getDivisionName())
                 .departmentName(entity.getDepartmentName())
+                .companyId(entity.getCompanyId())
+                .companyName(entity.getCompanyName())
+                .companyBankAccountId(entity.getCompanyBankAccountId())
+                .companyBankName(entity.getCompanyBankName())
+                .companyBankAcNo(entity.getCompanyBankAcNo())
+                .companyBankIfsc(entity.getCompanyBankIfsc())
                 .status(entity.getStatus())
                 .remarks(entity.getRemarks())
                 .build();
@@ -808,3 +824,4 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
         }
     }
 }
+
