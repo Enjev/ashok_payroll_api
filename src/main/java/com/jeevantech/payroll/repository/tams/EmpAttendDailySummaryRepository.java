@@ -1,4 +1,4 @@
-package com.jeevantech.payroll.repository.tams;
+﻿package com.jeevantech.payroll.repository.tams;
 
 import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -132,4 +132,34 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
     List<Object[]> findPunchedDaysForShiftComparison(
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
+    /**
+     * Absenteeism / Exception Report fetch.
+     * Eager-loads salaryCategory (separate FK on EmpJobDetail) which the generic
+     * findAllByDateRange does not include.
+     */
+    @EntityGraph(attributePaths = {
+            "employee", "employee.jobDetail",
+            "employee.jobDetail.division",
+            "employee.jobDetail.department",
+            "employee.jobDetail.designation",
+            "employee.jobDetail.salaryCategory",
+            "branch", "shift"})
+    @Query("SELECT s FROM EmpAttendDailySummary s " +
+           "WHERE s.attendDate BETWEEN :startDate AND :endDate " +
+           "AND (:branchId IS NULL OR s.branch.branchId = :branchId) " +
+           "AND (:divisionId IS NULL OR s.employee.jobDetail.division.lookupId = :divisionId) " +
+           "AND (:departmentId IS NULL OR s.employee.jobDetail.department.lookupId = :departmentId) " +
+           "AND (:designationId IS NULL OR s.employee.jobDetail.designation.lookupId = :designationId) " +
+           "AND (:categoryId IS NULL OR s.employee.jobDetail.salaryCategory.id = :categoryId) " +
+           "AND (:shiftId IS NULL OR s.shift.shiftId = :shiftId) " +
+           "ORDER BY s.employee.empNo ASC, s.attendDate ASC")
+    List<EmpAttendDailySummary> findAllByDateRangeForReport(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            @Param("branchId") Integer branchId,
+            @Param("divisionId") Integer divisionId,
+            @Param("departmentId") Integer departmentId,
+            @Param("designationId") Integer designationId,
+            @Param("categoryId") Integer categoryId,
+            @Param("shiftId") Integer shiftId);
 }
