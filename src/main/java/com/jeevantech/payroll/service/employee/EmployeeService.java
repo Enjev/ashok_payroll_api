@@ -140,6 +140,23 @@ public class EmployeeService {
         userManagementService.unlockOtp(user.getUserId());
     }
 
+    /**
+     * Toggle the login OTP (2FA) step for an employee's user account.
+     *
+     * <p>The login endpoint already consults {@code auth_user.is_2fa_enabled}: when it is true an
+     * OTP is emailed and the session is only finalized after verification; when it is false the
+     * password alone completes the login. This method is the admin control for that flag, exposed
+     * next to the Can Login switch on the employee view page.</p>
+     */
+    @Transactional
+    public void updateUserTwoFactor(String empNo, boolean enable) {
+        log.info("Updating two-factor authentication for employee: {}, enable: {}", empNo, enable);
+        AuthUser user = authUserRepository.findByEmployee_EmpNo(empNo)
+                .orElseThrow(() -> new ResourceNotFoundException("User account", "empNo", empNo));
+        user.setIs2faEnabled(enable);
+        authUserRepository.save(user);
+    }
+
     @Transactional
     public EmployeeResponse createOrUpdateEmployee(CreateEmployeeRequest request, boolean isExplicitUpdate) {
         log.info("Creating/Updating employee: {}, isExplicitUpdate={}", request.getEmpNo(), isExplicitUpdate);
@@ -1441,6 +1458,7 @@ public class EmployeeService {
                 .ifPresent(user -> {
                     basic.setIsUser(true);
                     basic.setUserId(user.getUserId());
+                    basic.setIs2faEnabled(user.getIs2faEnabled());
                     // Set hashpassword: 1 if user exists and has a passwordHash, 0 otherwise
                     basic.setHashpassword(
                             (user.getPasswordHash() != null && !user.getPasswordHash().isEmpty()) ? 1 : 0);
