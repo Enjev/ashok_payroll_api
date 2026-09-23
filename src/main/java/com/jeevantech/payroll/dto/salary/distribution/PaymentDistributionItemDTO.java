@@ -31,6 +31,12 @@ public class PaymentDistributionItemDTO {
     private Integer divisionId;
     private String departmentName;
     private Integer departmentId;
+    private Long companyId;
+    private String companyName;
+    private Long companyBankAccountId;
+    private String companyBankName;
+    private String companyBankAcNo;
+    private String companyBankIfsc;
     private String status;
     private String remarks;
 }

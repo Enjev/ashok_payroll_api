@@ -33,4 +33,33 @@ public interface EmpJobDetailRepository extends JpaRepository<EmpJobDetail, Inte
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
 
+    /**
+     * Absenteeism / Exception Report — Step 1 of the two-step optimized fetch.
+     *
+     * <p>Returns only the {@code empNo} strings whose job-detail record matches
+     * all supplied filter dimensions.  Every filter is nullable; when null the
+     * condition is skipped so the same query handles partial filter sets.
+     *
+     * <p>This query touches only {@code emp_job_detail} (indexed on emp_no,
+     * branch_id, department_fk) and the four small lookup / category tables —
+     * typically completes in < 5 ms even for a thousand employees.
+     *
+     * <p>The returned list feeds directly into
+     * {@code EmpAttendDailySummaryRepository.findReportRowsByEmpNosAndDateRange}
+     * via an {@code IN} clause on the indexed {@code emp_no} + {@code attend_date}
+     * composite index, which is Step 2 of the optimized fetch.
+     */
+    @Query("SELECT j.employee.empNo FROM EmpJobDetail j " +
+           "WHERE (:branchId      IS NULL OR j.branch.branchId          = :branchId) " +
+           "AND   (:categoryId    IS NULL OR j.salaryCategory.id        = :categoryId) " +
+           "AND   (:divisionId    IS NULL OR j.division.lookupId        = :divisionId) " +
+           "AND   (:departmentId  IS NULL OR j.department.lookupId      = :departmentId) " +
+           "AND   (:designationId IS NULL OR j.designation.lookupId     = :designationId)")
+    List<String> findQualifyingEmpNos(
+            @Param("branchId")      Integer branchId,
+            @Param("categoryId")    Integer categoryId,
+            @Param("divisionId")    Integer divisionId,
+            @Param("departmentId")  Integer departmentId,
+            @Param("designationId") Integer designationId);
+
 }

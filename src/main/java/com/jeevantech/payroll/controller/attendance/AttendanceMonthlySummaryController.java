@@ -1,9 +1,13 @@
 package com.jeevantech.payroll.controller.attendance;
 
 import com.jeevantech.payroll.dto.response.ApiResponse;
+import com.jeevantech.payroll.dto.response.PagedResponse;
 import com.jeevantech.payroll.dto.response.tams.AttendanceMonthlySummaryResponse;
 import com.jeevantech.payroll.entity.tams.EmpAttendMonthlySummary;
 import com.jeevantech.payroll.service.attendance.MonthlyAttendanceConsolidationService;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -99,14 +103,31 @@ public class AttendanceMonthlySummaryController {
     @Operation(summary = "Get all monthly summaries for a month",
                description = "Returns every employee's monthly attendance summary (all statuses). "
                            + "Uses JOIN FETCH to prevent N+1 queries.")
-    public ResponseEntity<ApiResponse<List<AttendanceMonthlySummaryResponse>>> getAllForMonth(
-            @Parameter(description = "Year")         @PathVariable int year,
-            @Parameter(description = "Month (1–12)") @PathVariable int month) {
+    public ResponseEntity<ApiResponse<?>> getAllForMonth(
+            @Parameter(description = "Year")                  @PathVariable int year,
+            @Parameter(description = "Month (1–12)")          @PathVariable int month,
+            @Parameter(description = "Page number (0-based)") @RequestParam(required = false) Integer page,
+            @Parameter(description = "Page size")             @RequestParam(required = false) Integer size) {
 
         List<AttendanceMonthlySummaryResponse> responses = consolidationService.getAllForMonth(year, month)
                 .stream()
                 .map(consolidationService::toResponse)
                 .collect(Collectors.toList());
+
+        if (page != null || size != null) {
+            int pageNum = page != null ? Math.max(0, page) : 0;
+            int pageSize = size != null ? Math.max(1, size) : 10;
+            int total = responses.size();
+            int start = Math.min(pageNum * pageSize, total);
+            int end = Math.min(start + pageSize, total);
+            List<AttendanceMonthlySummaryResponse> pagedContent = (start <= total)
+                    ? responses.subList(start, end)
+                    : List.of();
+            Page<AttendanceMonthlySummaryResponse> paged = new PageImpl<>(pagedContent, PageRequest.of(pageNum, pageSize), total);
+            return ResponseEntity.ok(ApiResponse.success(
+                    "Fetched " + total + " monthly summary record(s)", PagedResponse.from(paged)));
+        }
+
         return ResponseEntity.ok(ApiResponse.success(
                 "Fetched " + responses.size() + " monthly summary record(s)", responses));
     }
