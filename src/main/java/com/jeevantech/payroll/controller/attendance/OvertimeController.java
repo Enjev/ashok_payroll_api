@@ -163,4 +163,22 @@ public class OvertimeController {
         ApproverInfoResponse approverInfo = overtimeService.getApproverInfo(empNo);
         return ResponseEntity.ok(ApiResponse.success(approverInfo));
     }
+
+    @DeleteMapping("/{overtimeId}")
+    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'ROLE_ADMIN', 'ADMIN')")
+    @Operation(summary = "Delete OT", description = "Delete an overtime request")
+    public ResponseEntity<ApiResponse<Void>> deleteOvertime(
+            @Parameter(description = "Overtime ID") @PathVariable("overtimeId") Long overtimeId) {
+        overtimeService.deleteOvertime(overtimeId);
+        return ResponseEntity.ok(ApiResponse.success("Overtime request deleted successfully", null));
+    }
+
+    @PostMapping("/delete-batch")
+    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'ROLE_ADMIN', 'ADMIN')")
+    @Operation(summary = "Delete OT Batch", description = "Delete multiple overtime requests")
+    public ResponseEntity<ApiResponse<Integer>> deleteOvertimeBatch(
+            @RequestBody List<Long> overtimeIds) {
+        int count = overtimeService.deleteOvertimeBatch(overtimeIds);
+        return ResponseEntity.ok(ApiResponse.success("Deleted " + count + " overtime request(s)", count));
+    }
 }

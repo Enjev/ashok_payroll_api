@@ -580,19 +580,17 @@ public class SalaryCalculationService {
             Integer catId = assignment.getSalaryCategory().getId();
             if (!hasAdHocFood) {
                 for (com.jeevantech.payroll.entity.master.MasterFoodDeduction fd : ctx.foodDeductionsByCategoryId.getOrDefault(catId, List.of())) {
-                    BigDecimal deductDays = BigDecimal.ZERO;
-                    if (fd.getDeductOnPresent() != null && fd.getDeductOnPresent() == 1) {
-                        // Use only present days (worked) for mess/food deduction.
-                        // days.holidayWorked() is stored in a SEPARATE column (holiday_worked_days)
-                        // and is NOT part of present_days — adding it caused a systematic +1 deduction
-                        // for every employee in any month where at least one holiday was worked.
-                        deductDays = deductDays.add(days.worked());
+                    BigDecimal rate = fd.getDeductionAmountPerDay();
+                    if (rate != null && rate.signum() > 0) {
+                        // Formula: Mess Fee = (Present + On Duty + Holiday Worked) * Food Deduction Master Amount per Day
+                        // Note: days.worked() = Present + On Duty, days.holidayWorked() = Holiday Worked
+                        BigDecimal deductDays = days.worked().add(days.holidayWorked());
+                        if (fd.getDeductOnAbsent() != null && fd.getDeductOnAbsent() == 1) {
+                            deductDays = deductDays.add(days.absent());
+                        }
+                        deductDays = deductDays.min(BigDecimal.valueOf(calendarDaysInPeriod));
+                        foodDeduction = foodDeduction.add(rate.multiply(deductDays));
                     }
-                    if (fd.getDeductOnAbsent() != null && fd.getDeductOnAbsent() == 1) {
-                        deductDays = deductDays.add(days.absent());
-                    }
-                    deductDays = deductDays.min(BigDecimal.valueOf(calendarDaysInPeriod));
-                    foodDeduction = foodDeduction.add(fd.getDeductionAmountPerDay().multiply(deductDays));
                 }
             }
 
@@ -674,8 +672,9 @@ public class SalaryCalculationService {
             BigDecimal weekOff = monthly.getWeekOffDaysPaid() != null
                     ? monthly.getWeekOffDaysPaid()                       // the six-day rule has been applied
                     : bd(monthly.getWeekOffDays());                      // fallback until it lands
+            BigDecimal workedDays = nz(monthly.getPresentDays()).add(nz(monthly.getOnDutyDays()));
             return AttendanceDays.reconcile(
-                    nz(monthly.getPresentDays()),
+                    workedDays,
                     weekOff,
                     bd(monthly.getHolidayDays()),
                     bd(monthly.getHolidayWorkedDays()),

@@ -124,12 +124,13 @@ class SalaryFoodDeductionTest {
     }
 
     @Test
-    @DisplayName("Food deduction charges strictly for present days and does NOT charge extra for holiday worked days")
-    void testFoodDeductionDoesNotChargeExtraForHolidayWorkedDays() {
-        // Attendance: 20 present days, 1 holiday worked day, 1 holiday, 4 week offs
-        // Calendar days = 31, residual absent = 5
+    @DisplayName("Food deduction charges for (Present + On Duty + Holiday Worked) * Food Deduction Master Amount per Day")
+    void testFoodDeductionChargesForPresentOnDutyAndHolidayWorkedDays() {
+        // Attendance: 20 present days, 2 on duty days, 1 holiday worked day, 1 holiday, 4 week offs
+        // Calendar days = 31, residual absent = 3
         EmpAttendMonthlySummary attendance = EmpAttendMonthlySummary.builder()
                 .presentDays(new BigDecimal("20.00"))
+                .onDutyDays(new BigDecimal("2.00"))
                 .holidayWorkedDays(1)
                 .holidayDays(1)
                 .weekOffDays(4)
@@ -148,17 +149,17 @@ class SalaryFoodDeductionTest {
 
         assertTrue(foodLine.isPresent(), "Food Deduction line must be present");
 
-        // Expected: 20 present days * 50.00 = 1000.00
-        // Prior bug added holidayWorked (20 + 1 = 21 days), incorrectly deducting 1050.00
-        BigDecimal expectedDeduction = new BigDecimal("20.00").multiply(FOOD_RATE_PER_DAY);
+        // Formula: (Present + On Duty + Holiday Worked) * Food Deduction Master Amount per Day
+        // Expected: (20 + 2 + 1) = 23 days * 50.00 = 1150.00
+        BigDecimal expectedDeduction = new BigDecimal("23.00").multiply(FOOD_RATE_PER_DAY);
         assertEquals(0, expectedDeduction.compareTo(foodLine.get().getAmount()),
-                "Food deduction must be based solely on present days (20 * 50 = 1000.00), not present + holiday worked (1050.00)");
+                "Food deduction must be based on (Present + On Duty + Holiday Worked) * rate (23 * 50 = 1150.00)");
     }
 
     @Test
-    @DisplayName("Food deduction amount is identical whether an employee worked on holidays or not")
-    void testFoodDeductionMatchesWithAndWithoutHolidayWorked() {
-        // Employee A: 20 present days, 0 holiday worked days
+    @DisplayName("Food deduction correctly includes holiday worked days in addition to present days")
+    void testFoodDeductionIncludesHolidayWorkedDays() {
+        // Employee A: 20 present days, 0 holiday worked days -> 20 * 50 = 1000.00
         EmpAttendMonthlySummary attendanceA = EmpAttendMonthlySummary.builder()
                 .presentDays(new BigDecimal("20.00"))
                 .holidayWorkedDays(0)
@@ -178,7 +179,7 @@ class SalaryFoodDeductionTest {
                 .findFirst()
                 .orElse(BigDecimal.ZERO);
 
-        // Employee B: Same 20 present days, but worked on 2 holidays (holidayWorkedDays = 2)
+        // Employee B: Same 20 present days, but worked on 2 holidays (holidayWorkedDays = 2) -> (20 + 2) * 50 = 1100.00
         EmpAttendMonthlySummary attendanceB = EmpAttendMonthlySummary.builder()
                 .presentDays(new BigDecimal("20.00"))
                 .holidayWorkedDays(2)
@@ -198,10 +199,7 @@ class SalaryFoodDeductionTest {
                 .findFirst()
                 .orElse(BigDecimal.ZERO);
 
-        // Both must be exactly 1000.00
         assertEquals(0, new BigDecimal("1000.00").compareTo(foodDeductionA));
-        assertEquals(0, new BigDecimal("1000.00").compareTo(foodDeductionB));
-        assertEquals(0, foodDeductionA.compareTo(foodDeductionB),
-                "Food deduction must be identical between employees with identical present days regardless of holiday worked days");
+        assertEquals(0, new BigDecimal("1100.00").compareTo(foodDeductionB));
     }
 }
