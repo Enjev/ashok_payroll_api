@@ -277,7 +277,7 @@ public class AttendanceService {
         try {
             attendanceDecideService.syncStagingForSummary(summary);
         } catch (Exception ex) {
-            log.warn("Non-critical: failed to sync decide staging for emp={} date={}: {}",
+            log.error("Correction sync FAILED - stale flags may survive on this day. Investigate rather than ignore: failed to sync decide staging for emp={} date={}: {}",
                     request.getEmpNo(), punchDate, ex.getMessage());
         }
 
@@ -300,7 +300,7 @@ public class AttendanceService {
         try {
             attendanceDecideService.syncStagingForSummary(summary);
         } catch (Exception ex) {
-            log.warn("Non-critical: failed to sync decide staging for emp={} date={}: {}",
+            log.error("Correction sync FAILED - stale flags may survive on this day. Investigate rather than ignore: failed to sync decide staging for emp={} date={}: {}",
                     summary.getEmployee().getEmpNo(), summary.getAttendDate(), ex.getMessage());
         }
 
@@ -490,7 +490,7 @@ public class AttendanceService {
                         try {
                             attendanceDecideService.syncStagingForSummary(summaryEntity);
                         } catch (Exception ex) {
-                            log.warn("Non-critical: failed to sync decide staging for emp={} date={}: {}",
+                            log.error("Correction sync FAILED - stale flags may survive on this day. Investigate rather than ignore: failed to sync decide staging for emp={} date={}: {}",
                                     request.getEmpNo(), logicalDate, ex.getMessage());
                         }
                     });
@@ -635,7 +635,7 @@ public class AttendanceService {
         try {
             attendanceDecideService.syncStagingForSummary(summary);
         } catch (Exception ex) {
-            log.warn("Non-critical: failed to sync decide staging for emp={} date={}: {}",
+            log.error("Correction sync FAILED - stale flags may survive on this day. Investigate rather than ignore: failed to sync decide staging for emp={} date={}: {}",
                     request.getEmpNo(), attendDate, ex.getMessage());
         }
 
@@ -1513,7 +1513,7 @@ public class AttendanceService {
         try {
             attendanceDecideService.syncStagingForSummary(summary);
         } catch (Exception ex) {
-            log.warn("Non-critical: failed to sync decide staging for emp={} date={}: {}",
+            log.error("Correction sync FAILED - stale flags may survive on this day. Investigate rather than ignore: failed to sync decide staging for emp={} date={}: {}",
                     empNo, date, ex.getMessage());
         }
 

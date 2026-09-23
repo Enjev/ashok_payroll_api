@@ -145,11 +145,35 @@ public class AttendanceDayResolver {
                 LocalDateTime windowStart = coreStart.minusMinutes(earlyInMinsOf(shift));
                 LocalDateTime windowEnd   = coreEnd.plusMinutes(lateOutMinsOf(shift));
 
-                // If an existing summary already has an IN punch, allow up to 16 hours to punch OUT
-                // so valid overtime (e.g. 1-2 hours beyond shift end) is claimed by the open shift.
-                if (summary != null && summary.isPresent() && summary.get().getFirstInTime() != null) {
+                // A day that is still waiting for its OUT may reach forward up to 16 hours to
+                // collect one, so overtime an hour or two past the shift end still belongs to the
+                // shift that earned it.
+                //
+                // TWO CONDITIONS, both learned from production. Between 1 and 22 September this
+                // block mis-filed 3,364 OUT punches and 756 IN punches onto the previous day,
+                // which is what produced ~900 "missing punch-out" corrections a month:
+                //
+                //  1. ONLY WHILE THE PAIR IS OPEN. A day that already has a departure has nothing
+                //     to wait for, so it must stop claiming. Without this, every completed day
+                //     kept a 16-hour net cast over the following afternoon.
+                //
+                //  2. THE PIVOT IS THIS SHIFT'S WINDOW, NOT 06:00. The old test asked whether the
+                //     stored IN was before DAY_BOUNDARY and, if so, assumed it belonged to the
+                //     next calendar morning — true for a night shift, false for the day crew.
+                //     Shift-1 starts at 06:00 with early_in_mins = 45, so its window opens at
+                //     05:15 and the crew clock in from 05:30. Treating those as "tomorrow" pushed
+                //     maxOut to roughly 21:30 the NEXT day, so day D swallowed day D+1's OUT --
+                //     and resolve() gives an OUT to the earliest claiming day.
+                //
+                //     Comparing against windowStart instead keeps both cases right: a 05:30 IN is
+                //     not before Shift-1's 05:15 opening, so it stays on its own day; a 02:00 IN
+                //     IS before Shift-3's 21:15 opening, so it is still correctly read as the
+                //     morning after the night shift began.
+                if (summary != null && summary.isPresent()
+                        && summary.get().getFirstInTime() != null
+                        && summary.get().getLastOutTime() == null) {
                     LocalDateTime firstIn = date.atTime(summary.get().getFirstInTime());
-                    if (summary.get().getFirstInTime().isBefore(DAY_BOUNDARY)) {
+                    if (firstIn.isBefore(windowStart)) {
                         firstIn = firstIn.plusDays(1);
                     }
                     LocalDateTime maxOut = firstIn.plusHours(16);
@@ -164,7 +188,11 @@ public class AttendanceDayResolver {
             } else {
                 // Edge Case Fallback 1: If an existing summary has an IN punch (e.g. Week Off OT, Holiday OT),
                 // allow up to 16 hours to punch OUT.
-                if (summary != null && summary.isPresent() && summary.get().getFirstInTime() != null) {
+                // Same open-pair condition as above. There is no shift here, so there is no
+                // window to pivot on and the 06:00 attendance day remains the governing rule.
+                if (summary != null && summary.isPresent()
+                        && summary.get().getFirstInTime() != null
+                        && summary.get().getLastOutTime() == null) {
                     LocalDateTime firstIn = date.atTime(summary.get().getFirstInTime());
                     if (summary.get().getFirstInTime().isBefore(DAY_BOUNDARY)) {
                         firstIn = firstIn.plusDays(1);

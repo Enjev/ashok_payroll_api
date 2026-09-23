@@ -2,6 +2,7 @@ package com.jeevantech.payroll.service.attendance;
 
 import com.jeevantech.payroll.dto.request.tams.AttendanceDecideRequest;
 import com.jeevantech.payroll.dto.response.tams.AttendanceDecideResponse;
+import com.jeevantech.payroll.entity.master.MasterShift;
 import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import com.jeevantech.payroll.entity.tams.EmpAttendDecideStaging;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
@@ -175,8 +176,11 @@ public class AttendanceDecideService {
             java.time.LocalDateTime now = java.time.LocalDateTime.now();
             java.time.LocalDateTime anomalyThreshold;
 
-            if (summary.getShift() != null) {
-                com.jeevantech.payroll.entity.master.MasterShift shift = summary.getShift();
+            // Read through the safe accessor: this runs inside the same REQUIRES_NEW transaction
+            // and a throw here kills the sync before a single flag is created or cleared.
+            com.jeevantech.payroll.entity.master.MasterShift anomalyShift = safeShift(summary);
+            if (anomalyShift != null) {
+                com.jeevantech.payroll.entity.master.MasterShift shift = anomalyShift;
                 anomalyThreshold = summary.getAttendDate().atTime(shift.getEndTime());
                 if (Boolean.TRUE.equals(shift.getIsNextDay())) {
                     anomalyThreshold = anomalyThreshold.plusDays(1);
@@ -269,6 +273,64 @@ public class AttendanceDecideService {
         return summary.getFirstInTime() != null || summary.getLastOutTime() != null;
     }
 
+    /**
+     * The day's shift name, without letting a lazy proxy take the transaction down with it.
+     *
+     * <p>{@code EmpAttendDailySummary.shift} is {@code FetchType.LAZY} and this class runs in
+     * {@code REQUIRES_NEW}, which suspends the caller's persistence context. Dereferencing the
+     * proxy here therefore throws, and because the whole method is one new transaction the throw
+     * rolled back <em>the stale-flag deletions that had already happened above it</em>. The caller
+     * logged it as non-critical and carried on.
+     *
+     * <p>That is how production came to hold 395 pending "missing punch-out" corrections on days
+     * that were sitting there complete and PRESENT — 44% of that queue. Every one of them was on a
+     * day that also needed a NEW flag written, which is the only path that reaches this field.
+     *
+     * <p>The name is a display convenience, so losing it is survivable and a stale correction is
+     * not. Read it defensively, once, and let the deletions commit either way.
+     */
+    private String safeShiftName(EmpAttendDailySummary summary) {
+        try {
+            MasterShift shift = summary.getShift();
+            return shift != null ? shift.getShiftName() : null;
+        } catch (RuntimeException ex) {
+            logUnreadableShift(summary, ex);
+            return null;
+        }
+    }
+
+    /**
+     * The day's shift, or null if it cannot be read.
+     *
+     * <p>Note what is guarded and why. {@code summary.getShift()} on its own is safe — it hands
+     * back the proxy without touching the database. The throw comes from the first call that needs
+     * the proxy's contents, so the guard has to cover one of those too; {@code getStartTime()}
+     * forces initialisation here, inside the try, rather than leaving it to blow up in a caller
+     * that has no protection.
+     *
+     * <p>A test caught this: the first version of this method wrapped only {@code getShift()} and
+     * therefore fixed nothing at all.
+     */
+    private MasterShift safeShift(EmpAttendDailySummary summary) {
+        try {
+            MasterShift shift = summary.getShift();
+            if (shift == null) return null;
+            shift.getStartTime();
+            return shift;
+        } catch (RuntimeException ex) {
+            logUnreadableShift(summary, ex);
+            return null;
+        }
+    }
+
+    private void logUnreadableShift(EmpAttendDailySummary summary, RuntimeException ex) {
+        log.warn("Could not read the shift for emp={} date={} ({}); the correction row is written "
+                        + "without it rather than losing the whole sync — a stale flag left on an "
+                        + "operator's screen costs more than a missing label.",
+                summary.getEmployee() != null ? summary.getEmployee().getEmpNo() : "?",
+                summary.getAttendDate(), ex.getClass().getSimpleName());
+    }
+
     /** Upsert a staging record: if one already exists and is PENDING, refresh it. If APPROVED/EDITED/REJECTED, leave it alone. */
     private void upsertStagingRecord(EmpAttendDailySummary summary, String flagType, List<EmpAttendDecideStaging> existingRecords) {
         Optional<EmpAttendDecideStaging> existing = existingRecords.stream()
@@ -297,7 +359,7 @@ public class AttendanceDecideService {
                     .originalStatus(summary.getStatus())
                     .flagType(flagType)
                     .decision("PENDING")
-                    .shiftName(summary.getShift() != null ? summary.getShift().getShiftName() : null)
+                    .shiftName(safeShiftName(summary))
                     .empName(summary.getEmployee().getEmpName())
                     .build();
             stagingRepository.save(record);
@@ -310,7 +372,7 @@ public class AttendanceDecideService {
         record.setOriginalOtMins(summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0);
         record.setOriginalWorkHours(summary.getTotalWorkHours());
         record.setOriginalStatus(summary.getStatus());
-        record.setShiftName(summary.getShift() != null ? summary.getShift().getShiftName() : null);
+        record.setShiftName(safeShiftName(summary));
     }
 
     // ══════════════════════════════════════════════════════════════

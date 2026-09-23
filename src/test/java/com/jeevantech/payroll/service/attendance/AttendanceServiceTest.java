@@ -63,6 +63,9 @@ class AttendanceServiceTest {
     @Mock private AttendanceDayResolver attendanceDayResolver;
     @Mock private ActiveShiftProvider activeShiftProvider;
     @Mock private ShiftInferencePolicy shiftInferencePolicy;
+    // Mocked so the correction-sync call is a no-op rather than an NPE. The engine logs that
+    // failure loudly now, and a unit test should not be manufacturing the alarm it warns about.
+    @Mock private AttendanceDecideService attendanceDecideService;
     @org.mockito.Spy private ShiftInferenceService shiftInferenceService = new ShiftInferenceService();
 
     @InjectMocks
