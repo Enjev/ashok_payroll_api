@@ -9,13 +9,13 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
 public interface EmpWorkGradeAssignmentRepository extends JpaRepository<EmpWorkGradeAssignment, Long> {
 
-    @EntityGraph(attributePaths = {"employee", "workGrade"})
-    @Query("SELECT e FROM EmpWorkGradeAssignment e JOIN e.employee emp LEFT JOIN emp.jobDetail jd WHERE " +
+    @Query("SELECT e.id FROM EmpWorkGradeAssignment e JOIN e.employee emp LEFT JOIN emp.jobDetail jd WHERE " +
            "(:status IS NULL OR :status = '' OR e.status = :status) AND " +
            "(:workGradeId IS NULL OR e.workGrade.workGradeId = :workGradeId OR EXISTS (SELECT 1 FROM e.additionalWorkGrades awg WHERE awg.workGradeId = :workGradeId)) AND " +
            "(:branchId IS NULL OR jd.branch.branchId = :branchId) AND " +
@@ -26,7 +26,7 @@ public interface EmpWorkGradeAssignmentRepository extends JpaRepository<EmpWorkG
            "LOWER(emp.firstName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
            "LOWER(emp.empNo) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
            "LOWER(e.workGrade.grade) LIKE LOWER(CONCAT('%', :searchTerm, '%')))")
-    Page<EmpWorkGradeAssignment> searchWithFilters(
+    Page<Long> findIdsWithFilters(
             @Param("searchTerm") String searchTerm,
             @Param("status") String status,
             @Param("workGradeId") Integer workGradeId,
@@ -35,17 +35,12 @@ public interface EmpWorkGradeAssignmentRepository extends JpaRepository<EmpWorkG
             @Param("divisionId") Integer divisionId,
             Pageable pageable);
 
-    @EntityGraph(attributePaths = {"employee", "workGrade"})
-    @Query("SELECT e FROM EmpWorkGradeAssignment e JOIN e.employee emp WHERE " +
-           "(:status IS NULL OR e.status = :status) AND (" +
-           "LOWER(emp.firstName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
-           "LOWER(emp.empNo) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
-           "LOWER(e.workGrade.grade) LIKE LOWER(CONCAT('%', :searchTerm, '%')))")
-    Page<EmpWorkGradeAssignment> search(@Param("searchTerm") String searchTerm, @Param("status") String status, Pageable pageable);
+    @Query("SELECT e.id FROM EmpWorkGradeAssignment e WHERE (:status IS NULL OR e.status = :status)")
+    Page<Long> findIdsByStatus(@Param("status") String status, Pageable pageable);
 
-    @EntityGraph(attributePaths = {"employee", "workGrade"})
-    @Query("SELECT e FROM EmpWorkGradeAssignment e WHERE (:status IS NULL OR e.status = :status)")
-    Page<EmpWorkGradeAssignment> findAllByStatus(@Param("status") String status, Pageable pageable);
+    @EntityGraph(attributePaths = {"employee", "workGrade", "additionalWorkGrades"})
+    @Query("SELECT e FROM EmpWorkGradeAssignment e WHERE e.id IN :ids")
+    List<EmpWorkGradeAssignment> findAllByIdsWithCollections(@Param("ids") java.util.Collection<Long> ids);
 
     @EntityGraph(attributePaths = {"employee", "workGrade", "additionalWorkGrades"})
     Optional<EmpWorkGradeAssignment> findByEmployeeEmpNo(String empNo);
