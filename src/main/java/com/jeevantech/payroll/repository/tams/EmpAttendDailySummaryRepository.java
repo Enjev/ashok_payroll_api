@@ -133,10 +133,77 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
     /**
-     * Absenteeism / Exception Report fetch.
-     * Eager-loads salaryCategory (separate FK on EmpJobDetail) which the generic
-     * findAllByDateRange does not include.
+     * Absenteeism / Exception Report — Step 2 of the two-step optimized fetch.
+     *
+     * <p>Selects only the scalar columns that {@link com.jeevantech.payroll.service.report.impl.AbsenteeismReportServiceImpl}
+     * actually reads.  Uses an {@code IN (:empNos)} clause so Hibernate issues a
+     * single parameterised SELECT rather than N per-employee queries.
+     *
+     * <p>Projection order (0-based index → field name):
+     * <pre>
+     *  0  empNo           (String)
+     *  1  empName         (String)
+     *  2  attendDate      (LocalDate)
+     *  3  status          (String)
+     *  4  isLateEntry     (Boolean)
+     *  5  isEarlyExit     (Boolean)
+     *  6  firstInTime     (LocalTime)
+     *  7  lastOutTime     (LocalTime)
+     *  8  shiftId         (Integer)  — may be null
+     *  9  shiftName       (String)   — may be null
+     * 10  shiftStartTime  (LocalTime)— may be null
+     * 11  shiftEndTime    (LocalTime)— may be null
+     * 12  earlyInMins     (Integer)  — may be null
+     * 13  lateOutMins     (Integer)  — may be null
+     * 14  branchName      (String)
+     * 15  categoryName    (String)   — salary category, may be null
+     * 16  divisionName    (String)   — may be null
+     * 17  departmentName  (String)   — may be null
+     * 18  designationName (String)   — may be null
+     * </pre>
      */
+    @Query("SELECT " +
+           "  s.employee.empNo, " +
+           "  s.employee.empName, " +
+           "  s.attendDate, " +
+           "  s.status, " +
+           "  s.isLateEntry, " +
+           "  s.isEarlyExit, " +
+           "  s.firstInTime, " +
+           "  s.lastOutTime, " +
+           "  sh.shiftId, " +
+           "  sh.shiftName, " +
+           "  sh.startTime, " +
+           "  sh.endTime, " +
+           "  sh.earlyInMins, " +
+           "  sh.lateOutMins, " +
+           "  b.branchName, " +
+           "  sc.categoryName, " +
+           "  jd.division.lookupValue, " +
+           "  jd.department.lookupValue, " +
+           "  jd.designation.lookupValue " +
+           "FROM EmpAttendDailySummary s " +
+           "LEFT JOIN s.shift sh " +
+           "LEFT JOIN s.branch b " +
+           "LEFT JOIN s.employee.jobDetail jd " +
+           "LEFT JOIN jd.salaryCategory sc " +
+           "WHERE s.employee.empNo IN :empNos " +
+           "AND   s.attendDate BETWEEN :startDate AND :endDate " +
+           "AND   (:shiftId IS NULL OR sh.shiftId = :shiftId) " +
+           "ORDER BY s.employee.empNo ASC, s.attendDate ASC")
+    List<Object[]> findReportRowsByEmpNosAndDateRange(
+            @Param("empNos")     List<String>  empNos,
+            @Param("startDate")  LocalDate     startDate,
+            @Param("endDate")    LocalDate     endDate,
+            @Param("shiftId")    Integer       shiftId);
+
+    /**
+     * @deprecated Replaced by the two-step optimised fetch:
+     *   {@link com.jeevantech.payroll.repository.employee.EmpJobDetailRepository#findQualifyingEmpNos} +
+     *   {@link #findReportRowsByEmpNosAndDateRange}.
+     *   Kept so no other call-site breaks until they are migrated.
+     */
+    @Deprecated
     @EntityGraph(attributePaths = {
             "employee", "employee.jobDetail",
             "employee.jobDetail.division",
