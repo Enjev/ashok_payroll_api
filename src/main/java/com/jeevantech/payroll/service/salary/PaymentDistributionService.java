@@ -13,7 +13,7 @@ public interface PaymentDistributionService {
 
     List<String> getAvailablePeriods(String earningsType);
 
-    List<PaymentDistributionItemDTO> getPendingCandidates(PaymentDistributionFilterRequest filter);
+    PagedResponse<PaymentDistributionItemDTO> getPendingCandidates(PaymentDistributionFilterRequest filter);
 
     int saveDistribution(PaymentDistributionSaveRequest request, String currentUser);
 

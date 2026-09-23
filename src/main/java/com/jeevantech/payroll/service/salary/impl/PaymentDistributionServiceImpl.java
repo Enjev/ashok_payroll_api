@@ -118,9 +118,20 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
 
     @Override
     @Transactional(readOnly = true)
-    public List<PaymentDistributionItemDTO> getPendingCandidates(PaymentDistributionFilterRequest filter) {
+    public PagedResponse<PaymentDistributionItemDTO> getPendingCandidates(PaymentDistributionFilterRequest filter) {
         if (filter.getEarningsType() == null || filter.getEarningsType().trim().isEmpty()) {
-            return Collections.emptyList();
+            return PagedResponse.<PaymentDistributionItemDTO>builder()
+                    .content(Collections.emptyList())
+                    .page(0)
+                    .size(filter.getSize() != null ? filter.getSize() : 10)
+                    .totalElements(0)
+                    .totalPages(0)
+                    .totalAmount(BigDecimal.ZERO)
+                    .first(true)
+                    .last(true)
+                    .hasNext(false)
+                    .hasPrevious(false)
+                    .build();
         }
 
         String type = filter.getEarningsType().trim().toUpperCase();
@@ -355,7 +366,32 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
             }
         }
 
-        return results;
+        BigDecimal totalAmount = results.stream()
+                .map(PaymentDistributionItemDTO::getPaidAmount)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        int totalElements = results.size();
+        int page = (filter.getPage() != null && filter.getPage() >= 0) ? filter.getPage() : 0;
+        int size = (filter.getSize() != null && filter.getSize() > 0) ? filter.getSize() : 10;
+
+        int fromIndex = Math.min(page * size, totalElements);
+        int toIndex = Math.min(fromIndex + size, totalElements);
+        List<PaymentDistributionItemDTO> pagedContent = results.subList(fromIndex, toIndex);
+        int totalPages = size > 0 ? (int) Math.ceil((double) totalElements / size) : 0;
+
+        return PagedResponse.<PaymentDistributionItemDTO>builder()
+                .content(pagedContent)
+                .page(page)
+                .size(size)
+                .totalElements(totalElements)
+                .totalPages(totalPages)
+                .totalAmount(totalAmount)
+                .first(page == 0)
+                .last(totalPages == 0 || page >= totalPages - 1)
+                .hasNext(page < totalPages - 1)
+                .hasPrevious(page > 0)
+                .build();
     }
 
     private void appendFilterClauses(StringBuilder sql, List<Object> params, PaymentDistributionFilterRequest filter) {
