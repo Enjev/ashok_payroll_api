@@ -115,6 +115,7 @@ public class EmpMachineAssignmentService {
                             .departmentId(rowDepartmentId)
                             .workCapacityIds(new ArrayList<>())
                             .jobDetailIds(new ArrayList<>())
+                            .skill(row.length > 18 && row[18] != null ? (String) row[18] : null)
                             .build();
                     map.put(empNo, response);
                 }
@@ -139,6 +140,58 @@ public class EmpMachineAssignmentService {
     }
 
     @Transactional(readOnly = true)
+    public MachineAssignmentResponse getUnassignedEmployeeByEmpNo(String empNo, LocalDate date) {
+        List<Object[]> results = repository.findPunchedInEmployeeByEmpNoAndDate(empNo, date);
+        if (results == null || results.isEmpty()) {
+            return null;
+        }
+        
+        MachineAssignmentResponse response = null;
+        for (Object[] row : results) {
+            if (response == null) {
+                response = MachineAssignmentResponse.builder()
+                        .empNo(empNo)
+                        .empName((String) row[1])
+                        .department((String) row[2])
+                        .division((String) row[3])
+                        .grade((String) row[4])
+                        .displayWorkCapacity((String) row[5])
+                        .displayJobDesc((String) row[6])
+                        .shiftName((String) row[7])
+                        .shiftId(row[8] != null ? ((Number) row[8]).intValue() : null)
+                        .punchInTime(row[9] != null ? row[9].toString() : null)
+                        .displayEfficiency(row.length > 10 && row[10] != null ? row[10].toString() : null)
+                        .branchId(row.length > 11 && row[11] != null ? ((Number) row[11]).intValue() : null)
+                        .branchName(row.length > 12 && row[12] != null ? (String) row[12] : null)
+                        .designationId(row.length > 13 && row[13] != null ? ((Number) row[13]).intValue() : null)
+                        .designationName(row.length > 14 && row[14] != null ? (String) row[14] : null)
+                        .departmentId(row.length > 15 && row[15] != null ? ((Number) row[15]).intValue() : null)
+                        .workCapacityIds(new ArrayList<>())
+                        .jobDetailIds(new ArrayList<>())
+                        .skill(row.length > 18 && row[18] != null ? (String) row[18] : null)
+                        .build();
+            }
+
+            if (row.length > 16 && row[16] != null) {
+                Integer wcId = ((Number) row[16]).intValue();
+                if (!response.getWorkCapacityIds().contains(wcId)) {
+                    response.getWorkCapacityIds().add(wcId);
+                }
+            }
+            if (row.length > 17 && row[17] != null) {
+                Integer jdId = ((Number) row[17]).intValue();
+                if (!response.getJobDetailIds().contains(jdId)) {
+                    response.getJobDetailIds().add(jdId);
+                }
+            }
+        }
+
+        if (response != null) {
+            populateAvailableGrades(Collections.singletonList(response));
+        }
+        return response;
+    }
+
     public List<MachineAssignmentResponse> getPendingPerformanceAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
         LocalDate queryDate = date != null ? date : LocalDate.now();
         List<EmpMachineAssignment> assignments = repository.findPendingPerformanceAssignmentsForDate(queryDate);
@@ -271,6 +324,9 @@ public class EmpMachineAssignmentService {
                 if (details.length > 17 && details[17] != null && response.getJobDetailIds() == null) {
                     response.setJobDetailIds(Collections.singletonList(((Number) details[17]).intValue()));
                 }
+                if (details.length > 18 && details[18] != null) {
+                    response.setSkill((String) details[18]);
+                }
             } else {
                 // Slow path: fallback to lazy loading only if native query missed this employee
                 response = mapToResponse(assignment);
@@ -307,7 +363,7 @@ public class EmpMachineAssignmentService {
     }
 
     @Transactional
-    public void assignMachine(MachineAssignmentRequest request) {
+    public EmpMachineAssignment assignMachine(MachineAssignmentRequest request) {
         LocalDate assignmentDate = request.getDate() != null ? request.getDate() : LocalDate.now();
 
         if (request.getMachineIds() != null && !request.getMachineIds().isEmpty()) {
@@ -340,7 +396,7 @@ public class EmpMachineAssignmentService {
                 .workGradeId(request.getWorkGradeId())
                 .status("ACTIVE")
                 .build();
-        repository.save(assignment);
+        return repository.save(assignment);
     }
     
     @Transactional

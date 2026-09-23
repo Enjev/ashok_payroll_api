@@ -2,14 +2,17 @@ package com.jeevantech.payroll.controller.employee;
 
 import com.jeevantech.payroll.dto.request.employee.MachineAssignmentRequest;
 import com.jeevantech.payroll.dto.response.employee.MachineAssignmentResponse;
+import com.jeevantech.payroll.entity.employee.EmpMachineAssignment;
 import com.jeevantech.payroll.service.employee.EmpMachineAssignmentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import org.springframework.security.access.prepost.PreAuthorize;
 
 @RestController
@@ -33,6 +36,21 @@ public class EmpMachineAssignmentController {
         }
         try {
             return ResponseEntity.ok(service.getUnassignedEmployees(date, branchId, departmentId, designationId, shiftId));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body("Error: " + e.getMessage() + " | Cause: " + (e.getCause() != null ? e.getCause().getMessage() : "null"));
+        }
+    }
+
+    @GetMapping("/unassigned/{empNo}")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_ALL', 'EMPLOYEE:VIEW_ALL')")
+    public ResponseEntity<?> getUnassignedEmployeeByEmpNo(
+            @PathVariable String empNo,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        if (date == null) {
+            date = LocalDate.now();
+        }
+        try {
+            return ResponseEntity.ok(service.getUnassignedEmployeeByEmpNo(empNo, date));
         } catch (Exception e) {
             return ResponseEntity.status(500).body("Error: " + e.getMessage() + " | Cause: " + (e.getCause() != null ? e.getCause().getMessage() : "null"));
         }
@@ -80,9 +98,9 @@ public class EmpMachineAssignmentController {
 
     @PostMapping
     @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'EMPLOYEE:UPDATE')")
-    public ResponseEntity<Void> assignMachine(@RequestBody MachineAssignmentRequest request) {
-        service.assignMachine(request);
-        return ResponseEntity.ok().build();
+    public ResponseEntity<Map<String, Long>> assignMachine(@RequestBody MachineAssignmentRequest request) {
+        EmpMachineAssignment saved = service.assignMachine(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", saved.getId()));
     }
 
     @PutMapping("/{id}/performance")

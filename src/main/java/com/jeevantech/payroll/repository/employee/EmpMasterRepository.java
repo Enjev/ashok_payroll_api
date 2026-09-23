@@ -271,7 +271,7 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         @Param("unassignedTravelDeductionOnly") Boolean unassignedTravelDeductionOnly);
 
         @Query("SELECT new com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse(" +
-                        "e.empNo, e.empName, dept.lookupValue, desg.lookupValue, br.branchName) " +
+                        "e.empNo, e.empName, dept.lookupValue, desg.lookupValue, br.branchName, salCat.categoryName) " +
                         "FROM EmpMaster e " +
                         "LEFT JOIN e.jobDetail j " +
                         "LEFT JOIN j.department dept " +
