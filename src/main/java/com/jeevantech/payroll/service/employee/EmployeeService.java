@@ -60,6 +60,7 @@ public class EmployeeService {
     private final MasterCommonLookupRepository lookupRepository;
     private final MasterBankBranchRepository bankBranchRepository;
     private final MasterRecommendationRepository recommendationRepository;
+    private final MasterSalaryCategoryRepository salaryCategoryRepository;
 
     // Specialized services
     private final EmployeeContactService contactService;
@@ -137,6 +138,23 @@ public class EmployeeService {
                 .orElseThrow(() -> new ResourceNotFoundException("User", "empNo", empNo));
 
         userManagementService.unlockOtp(user.getUserId());
+    }
+
+    /**
+     * Toggle the login OTP (2FA) step for an employee's user account.
+     *
+     * <p>The login endpoint already consults {@code auth_user.is_2fa_enabled}: when it is true an
+     * OTP is emailed and the session is only finalized after verification; when it is false the
+     * password alone completes the login. This method is the admin control for that flag, exposed
+     * next to the Can Login switch on the employee view page.</p>
+     */
+    @Transactional
+    public void updateUserTwoFactor(String empNo, boolean enable) {
+        log.info("Updating two-factor authentication for employee: {}, enable: {}", empNo, enable);
+        AuthUser user = authUserRepository.findByEmployee_EmpNo(empNo)
+                .orElseThrow(() -> new ResourceNotFoundException("User account", "empNo", empNo));
+        user.setIs2faEnabled(enable);
+        authUserRepository.save(user);
     }
 
     @Transactional
@@ -277,6 +295,30 @@ public class EmployeeService {
     }
 
     /**
+     * Search employee IDs based on criteria.
+     */
+    @Transactional(readOnly = true)
+    public List<String> searchEmployeeIds(EmployeeSearchCriteria criteria) {
+        if (criteria == null) {
+            criteria = new EmployeeSearchCriteria();
+        }
+
+        String normalizedSearchTerm = (criteria.getSearchTerm() != null && !criteria.getSearchTerm().trim().isEmpty())
+                ? criteria.getSearchTerm().trim()
+                : null;
+
+        log.info("Searching employee IDs with term: {}, dept: {}, desg: {}, branch: {}", 
+                normalizedSearchTerm, criteria.getDepartmentId(), criteria.getDesignationId(), criteria.getBranchId());
+
+        return empMasterRepository.searchEmployeeIds(normalizedSearchTerm, criteria.getDepartmentId(),
+                criteria.getDesignationId(), criteria.getBranchId(), criteria.getDivisionId(), criteria.getCategoryId(), criteria.getGender(), criteria.getStatus(),
+                criteria.getCountryId(), criteria.getStateId(), criteria.getDistrictId(), criteria.getAccommodationId(), criteria.getShiftId(), 
+                criteria.getUnassignedShiftOnly(),
+                criteria.getUnassignedSalaryOnly(), criteria.getAssignedSalaryOnly(), criteria.getUnassignedGradeOnly(),
+                criteria.getUnassignedTravelDeductionRuleId(), criteria.getUnassignedTravelDeductionOnly());
+    }
+
+    /**
      * Search employees with pagination.
      * Overload provided for backwards-compatibility.
      */
@@ -357,6 +399,43 @@ public class EmployeeService {
         
         log.debug("Quick employee search returned {} results", results.size());
         return results;
+    }
+
+    /**
+     * Quick search for eligible managers (Staff category only)
+     */
+    @Transactional(readOnly = true)
+    public List<com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse> searchManagersQuick(
+            String query, int limit) {
+        
+        Integer staffCategoryId = null;
+        List<MasterSalaryCategory> categories = salaryCategoryRepository.findAll();
+        
+        // Exact match first
+        for (MasterSalaryCategory cat : categories) {
+            if (cat.getCategoryName() != null && cat.getCategoryName().trim().equalsIgnoreCase("STAFF")) {
+                staffCategoryId = cat.getId();
+                break;
+            }
+        }
+        
+        // Partial match fallback
+        if (staffCategoryId == null) {
+            for (MasterSalaryCategory cat : categories) {
+                if (cat.getCategoryName() != null && cat.getCategoryName().trim().toUpperCase().contains("STAFF")) {
+                    staffCategoryId = cat.getId();
+                    break;
+                }
+            }
+        }
+        
+        // If no staff category found at all, return empty
+        if (staffCategoryId == null) {
+            log.warn("Cannot search managers: STAFF salary category not found in master data.");
+            return List.of();
+        }
+        
+        return searchEmployeesQuick(query, null, null, null, null, staffCategoryId, null, limit);
     }
 
     /**
@@ -1379,6 +1458,7 @@ public class EmployeeService {
                 .ifPresent(user -> {
                     basic.setIsUser(true);
                     basic.setUserId(user.getUserId());
+                    basic.setIs2faEnabled(user.getIs2faEnabled());
                     // Set hashpassword: 1 if user exists and has a passwordHash, 0 otherwise
                     basic.setHashpassword(
                             (user.getPasswordHash() != null && !user.getPasswordHash().isEmpty()) ? 1 : 0);
@@ -1725,3 +1805,6 @@ public class EmployeeService {
         return result;
     }
 }
+
+
+

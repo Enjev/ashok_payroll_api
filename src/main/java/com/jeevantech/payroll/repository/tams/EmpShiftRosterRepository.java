@@ -54,7 +54,8 @@ public interface EmpShiftRosterRepository extends JpaRepository<EmpShiftRoster, 
               "AND (:divisionId IS NULL OR e.jobDetail.division.lookupId = :divisionId) " +
               "AND (:shiftId IS NULL OR s.shiftId = :shiftId) " +
               "AND (:deptId IS NULL OR e.jobDetail.department.lookupId = :deptId) " +
-              "AND (:designationId IS NULL OR e.jobDetail.designation.lookupId = :designationId)")
+              "AND (:designationId IS NULL OR e.jobDetail.designation.lookupId = :designationId) " +
+              "AND (:salaryCategoryId IS NULL OR e.jobDetail.salaryCategory.id = :salaryCategoryId)")
        org.springframework.data.domain.Page<EmpShiftRoster> searchRosters(
               @Param("searchTerm") String searchTerm,
               @Param("branchId") Integer branchId,
@@ -62,6 +63,7 @@ public interface EmpShiftRosterRepository extends JpaRepository<EmpShiftRoster, 
               @Param("shiftId") Integer shiftId,
               @Param("deptId") Integer deptId,
               @Param("designationId") Integer designationId,
+              @Param("salaryCategoryId") Integer salaryCategoryId,
               org.springframework.data.domain.Pageable pageable);
 
        /**

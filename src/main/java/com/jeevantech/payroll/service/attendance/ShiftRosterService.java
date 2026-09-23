@@ -36,9 +36,9 @@ public class ShiftRosterService {
 
     @Transactional(readOnly = true)
     public Page<ShiftRosterResponse> searchRosters(String searchTerm, Integer branchId, Integer divisionId, Integer shiftId,
-                                                   Integer deptId, Integer designationId, Pageable pageable) {
+                                                   Integer deptId, Integer designationId, Integer salaryCategoryId, Pageable pageable) {
         String normalizedSearchTerm = (searchTerm != null && !searchTerm.trim().isEmpty()) ? searchTerm.trim() : null;
-        return rosterRepository.searchRosters(normalizedSearchTerm, branchId, divisionId, shiftId, deptId, designationId, pageable)
+        return rosterRepository.searchRosters(normalizedSearchTerm, branchId, divisionId, shiftId, deptId, designationId, salaryCategoryId, pageable)
                 .map(this::mapToResponse);
     }
 
@@ -73,6 +73,43 @@ public class ShiftRosterService {
 
         roster = rosterRepository.save(roster);
         return mapToResponse(roster);
+    }
+
+    @Transactional
+    public java.util.List<ShiftRosterResponse> bulkCreateRoster(com.jeevantech.payroll.dto.request.tams.ShiftRosterBulkRequest request) {
+        MasterShift shift = shiftRepository.findById(request.getShiftId())
+                .orElseThrow(() -> new ResourceNotFoundException("Shift", "id", request.getShiftId()));
+
+        validateDateRange(request.getEffectiveFrom(), request.getEffectiveTo());
+
+        java.util.List<EmpMaster> employees = empMasterRepository.findAllByEmpNoInWithJobDetail(request.getEmpNos());
+        if (employees.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+
+        java.util.List<EmpShiftRoster> rostersToSave = new java.util.ArrayList<>();
+
+        for (EmpMaster employee : employees) {
+            checkOverlap(employee.getEmpNo(), request.getEffectiveFrom(), request.getEffectiveTo(), null);
+
+            MasterBranch branch = employee.getJobDetail() != null ? employee.getJobDetail().getBranch() : null;
+            if (branch == null) {
+                throw new IllegalStateException("Employee " + employee.getEmpNo() + " does not have a branch assigned.");
+            }
+
+            EmpShiftRoster roster = EmpShiftRoster.builder()
+                    .employee(employee)
+                    .shift(shift)
+                    .branch(branch)
+                    .effectiveFrom(request.getEffectiveFrom())
+                    .effectiveTo(request.getEffectiveTo())
+                    .build();
+
+            rostersToSave.add(roster);
+        }
+
+        java.util.List<EmpShiftRoster> savedRosters = rosterRepository.saveAll(rostersToSave);
+        return savedRosters.stream().map(this::mapToResponse).collect(java.util.stream.Collectors.toList());
     }
 
     @Transactional
@@ -147,6 +184,8 @@ public class ShiftRosterService {
         String deptName = (job != null && job.getDepartment() != null) ? job.getDepartment().getLookupValue() : null;
         String divName = (job != null && job.getDivision() != null) ? job.getDivision().getLookupValue() : null;
         String desgName = (job != null && job.getDesignation() != null) ? job.getDesignation().getLookupValue() : null;
+        Integer salaryCatId = (job != null && job.getSalaryCategory() != null) ? job.getSalaryCategory().getId() : null;
+        String salaryCatName = (job != null && job.getSalaryCategory() != null) ? job.getSalaryCategory().getCategoryName() : null;
 
         return ShiftRosterResponse.builder()
                 .rosterId(roster.getRosterId())
@@ -170,6 +209,8 @@ public class ShiftRosterService {
                 .source(roster.getSource())
                 .isLocked(roster.getIsLocked())
                 .shiftIsRotational(roster.getShift().getIsRotational())
+                .salaryCategoryId(salaryCatId)
+                .salaryCategoryName(salaryCatName)
                 .build();
     }
 }

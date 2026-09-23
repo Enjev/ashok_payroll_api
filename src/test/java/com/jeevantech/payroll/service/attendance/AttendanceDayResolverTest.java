@@ -297,4 +297,120 @@ class AttendanceDayResolverTest {
             assertThat(resolvedDay).isEqualTo(MON);
         }
     }
+
+    // ═══════════════════════════════════════════════════════════════════════════════════════════
+    //  Cross-day punch theft
+    //
+    //  The mill's Shift-1 opens its window at 05:15 (06:00 start, 45 minutes early-in) and the day
+    //  crew clock in from about 05:30. The old rule asked only whether the stored IN was before
+    //  06:00 and, if so, assumed it belonged to the NEXT morning — correct for a night shift, wrong
+    //  for these people. That pushed the day's 16-hour catch-up window to roughly 21:30 the
+    //  following day, so day D claimed day D+1's afternoon departure; and resolve() hands an OUT to
+    //  the EARLIEST day that claims it.
+    //
+    //  Measured on production, 1-22 September: 3,364 OUT punches and 756 IN punches filed a day
+    //  early, and ~900 "missing punch-out" corrections a month raised against days whose departure
+    //  had been taken by the day before.
+    // ═══════════════════════════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("Cross-day theft — a day must not take the next day's punches")
+    class CrossDayTheft {
+
+        /** Production Shift-1: 06:00-14:00, window opens 05:15. */
+        private final MasterShift MILL_DAY = MasterShift.builder()
+                .shiftId(11).shiftCode("ds")
+                .startTime(LocalTime.of(6, 0)).endTime(LocalTime.of(14, 0)).isNextDay(false)
+                .graceInTime(LocalTime.of(6, 5)).graceOutTime(LocalTime.of(13, 55))
+                .workDurationMins(480).breakDurationMins(0)
+                .earlyInMins(45).lateOutMins(45).isActive(true)
+                .build();
+
+        private void summaryOn(LocalDate date, MasterShift shift, LocalTime firstIn, LocalTime lastOut) {
+            when(dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(EMP, date))
+                    .thenReturn(Optional.of(
+                            com.jeevantech.payroll.entity.tams.EmpAttendDailySummary.builder()
+                                    .attendDate(date).shift(shift)
+                                    .firstInTime(firstIn).lastOutTime(lastOut)
+                                    .build()));
+        }
+
+        @Test
+        @DisplayName("an early arrival does not let the day reach into tomorrow afternoon")
+        void earlyArrivalDoesNotStretchIntoTheNextDay() {
+            // Monday: clocked in 05:30, still waiting for a departure.
+            rosterOn(MON, MILL_DAY);
+            rosterOn(TUE, MILL_DAY);
+            summaryOn(MON, MILL_DAY, LocalTime.of(5, 30), null);
+
+            // Tuesday afternoon's departure. It belongs to Tuesday.
+            LocalDate day = resolver.resolve(EMP, TUE.atTime(14, 15), "OUT");
+
+            assertThat(day)
+                    .as("05:30 is after Shift-1's 05:15 opening, so Monday stays on its own day "
+                            + "and must not claim Tuesday's departure")
+                    .isEqualTo(TUE);
+        }
+
+        @Test
+        @DisplayName("a day that already has a departure stops claiming punches altogether")
+        void aClosedDayClaimsNothingFurther() {
+            rosterOn(MON, MILL_DAY);
+            rosterOn(TUE, MILL_DAY);
+            // Monday is complete: in AND out.
+            summaryOn(MON, MILL_DAY, LocalTime.of(5, 30), LocalTime.of(14, 20));
+
+            LocalDate day = resolver.resolve(EMP, TUE.atTime(14, 15), "OUT");
+
+            assertThat(day)
+                    .as("a finished day has nothing to wait for and must not cast a 16-hour net "
+                            + "over the following afternoon")
+                    .isEqualTo(TUE);
+        }
+
+        @Test
+        @DisplayName("the night shift still collects its own morning departure")
+        void nightShiftKeepsItsMorningDeparture() {
+            // The case the 16-hour reach was built for, and it must survive the fix.
+            rosterOn(MON, NIGHT);
+            rosterOn(TUE, NIGHT);
+            summaryOn(MON, NIGHT, LocalTime.of(22, 5), null);
+
+            LocalDate day = resolver.resolve(EMP, TUE.atTime(6, 5), "OUT");
+
+            assertThat(day)
+                    .as("a 22:05 start belongs to Monday, so Tuesday's 06:05 departure closes it")
+                    .isEqualTo(MON);
+        }
+
+        @Test
+        @DisplayName("a night shift whose stored IN reads after midnight still rolls forward")
+        void nightShiftStoredAfterMidnightStillRollsForward() {
+            // Here the plusDays(1) is genuinely right: the stored 02:00 IN happened on Tuesday
+            // morning but belongs to Monday's night shift. The pivot must keep that working —
+            // 02:00 IS before the night shift's 20:00 opening.
+            rosterOn(MON, NIGHT);
+            rosterOn(TUE, NIGHT);
+            summaryOn(MON, NIGHT, LocalTime.of(2, 0), null);
+
+            LocalDate day = resolver.resolve(EMP, TUE.atTime(9, 0), "OUT");
+
+            assertThat(day)
+                    .as("Monday's night shift is still open and reaches Tuesday morning")
+                    .isEqualTo(MON);
+        }
+
+        @Test
+        @DisplayName("the next morning's arrival is not dragged back a day either")
+        void theNextMorningsArrivalStaysWhereItBelongs() {
+            // The IN-side of the same defect: 756 arrivals were filed a day early in September.
+            rosterOn(MON, MILL_DAY);
+            rosterOn(TUE, MILL_DAY);
+            summaryOn(MON, MILL_DAY, LocalTime.of(5, 30), null);
+
+            LocalDate day = resolver.resolve(EMP, TUE.atTime(17, 30), "IN");
+
+            assertThat(day).isEqualTo(TUE);
+        }
+    }
 }

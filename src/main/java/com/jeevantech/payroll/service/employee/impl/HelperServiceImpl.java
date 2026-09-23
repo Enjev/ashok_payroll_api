@@ -16,6 +16,9 @@ import com.jeevantech.payroll.service.storage.FileStorageService;
 import com.jeevantech.payroll.service.storage.FileValidationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -100,6 +103,32 @@ public class HelperServiceImpl implements HelperService {
         }
 
         return responseList;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<HelperSummaryResponse> getUnder18HelpersPaged(
+            String searchTerm,
+            Integer departmentId,
+            Integer branchId,
+            Integer divisionId,
+            Integer designationId,
+            Integer salaryCategoryId,
+            String certificateStatus,
+            Pageable pageable) {
+
+        List<HelperSummaryResponse> allHelpers = getUnder18Helpers(
+                searchTerm, departmentId, branchId, divisionId, designationId, salaryCategoryId, certificateStatus);
+
+        int total = allHelpers.size();
+        int start = (int) pageable.getOffset();
+        int end = Math.min((start + pageable.getPageSize()), total);
+
+        List<HelperSummaryResponse> pagedContent = (start <= total)
+                ? allHelpers.subList(start, end)
+                : Collections.emptyList();
+
+        return new PageImpl<>(pagedContent, pageable, total);
     }
 
     @Override

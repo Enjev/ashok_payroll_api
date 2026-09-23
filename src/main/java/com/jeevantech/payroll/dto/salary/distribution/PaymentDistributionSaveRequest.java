@@ -27,6 +27,18 @@ public class PaymentDistributionSaveRequest {
 
     private String targetStatus;
 
+    private Long companyId;
+
+    private String companyName;
+
+    private Long companyBankAccountId;
+
+    private String companyBankName;
+
+    private String companyBankAcNo;
+
+    private String companyBankIfsc;
+
     @NotEmpty(message = "At least one employee payment record must be selected")
     @Valid
     private List<PaymentDistributionItemDTO> items;

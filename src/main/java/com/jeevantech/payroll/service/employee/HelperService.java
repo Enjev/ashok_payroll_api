@@ -21,6 +21,16 @@ public interface HelperService {
             Integer salaryCategoryId,
             String certificateStatus);
 
+    Page<HelperSummaryResponse> getUnder18HelpersPaged(
+            String searchTerm,
+            Integer departmentId,
+            Integer branchId,
+            Integer divisionId,
+            Integer designationId,
+            Integer salaryCategoryId,
+            String certificateStatus,
+            Pageable pageable);
+
     HelperSummaryResponse getHelperByEmpNo(String empNo);
 
     HelperCertificateResponse saveOrUpdateCertificate(String empNo, HelperCertificateRequest request);
