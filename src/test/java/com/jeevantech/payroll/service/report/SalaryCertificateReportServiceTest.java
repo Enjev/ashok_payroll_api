@@ -5,6 +5,7 @@ import com.jeevantech.payroll.entity.employee.*;
 import com.jeevantech.payroll.entity.master.BenefitsNorms;
 import com.jeevantech.payroll.entity.master.MasterCommonLookup;
 import com.jeevantech.payroll.entity.master.MasterCompany;
+import com.jeevantech.payroll.entity.master.MasterVariable;
 import com.jeevantech.payroll.entity.master.MasterSalaryCategory;
 import com.jeevantech.payroll.entity.salary.EmpSalaryAssignment;
 import com.jeevantech.payroll.entity.salary.SalaryAssignmentVariable;
@@ -162,11 +163,178 @@ class SalaryCertificateReportServiceTest {
         assertEquals("getting wages Rs.405/- Per Day.", data.getWageRateStatement());
         assertEquals("405", data.getTotalScale());
         assertEquals("10,530.0", data.getTotalEarnings());
-        // ESI: 10530 * 0.75% = 78.975 -> rounded to whole number = 79.0
-        // PF: 262 * 26 = 6812.0 * 12% = 817.44 -> 817.4
-        assertEquals("79.0", data.getDeductionLines().get(0).getAmount());
+        // ESI base: (262 Basic+DA + 101 HRA) * 26 = 9,438.0 * 0.75% = 70.785 -> 71.0 (WA 42 is excluded from ESI)
+        // PF base: 262 * 26 = 6,812.0 * 12% = 817.44 -> 817.4
+        assertEquals("71.0", data.getDeductionLines().get(0).getAmount());
+        assertEquals("817.4", data.getDeductionLines().get(1).getAmount());
+        assertEquals("888.4", data.getTotalDeductions());
+        assertEquals("9,641.6", data.getNetPaid());
         assertEquals("Authorized Signatory", data.getSignatoryTitle());
         assertEquals("Ashok Textile Mills (P) Ltd", data.getCompanyName());
+    }
+
+
+    @Test
+    @DisplayName("Should calculate variable-based ESI and PF matching Employee 10187 specifications")
+    void testBuildSalaryCertificateData_Employee10187_VariableBasedStatutory() {
+        EmpMaster emp10187 = EmpMaster.builder()
+                .empNo("10187")
+                .empName("MARIMUTHU.K")
+                .gender("Male")
+                .maritalStatus("Married")
+                .status("ACTIVE")
+                .build();
+
+        MasterCommonLookup desig = new MasterCommonLookup();
+        desig.setLookupValue("Winding S/F");
+
+        MasterSalaryCategory workerCategory = MasterSalaryCategory.builder()
+                .id(1)
+                .categoryName("Worker")
+                .build();
+
+        EmpJobDetail job = EmpJobDetail.builder()
+                .employee(emp10187)
+                .designation(desig)
+                .salaryCategory(workerCategory)
+                .build();
+
+        EmpBenefitDetail benefit = EmpBenefitDetail.builder()
+                .employee(emp10187)
+                .isEsi(true)
+                .isPf(true)
+                .build();
+
+        // Master variables with statutory flags
+        MasterVariable mvBasic = new MasterVariable();
+        mvBasic.setId(1);
+        mvBasic.setVariableName("Basic");
+        mvBasic.setType(0);
+        mvBasic.setPf(true);
+        mvBasic.setEsi(true);
+
+        MasterVariable mvDa = new MasterVariable();
+        mvDa.setId(2);
+        mvDa.setVariableName("DA");
+        mvDa.setType(0);
+        mvDa.setPf(true);
+        mvDa.setEsi(true);
+
+        MasterVariable mvHra = new MasterVariable();
+        mvHra.setId(3);
+        mvHra.setVariableName("HRA");
+        mvHra.setType(0);
+        mvHra.setPf(false);
+        mvHra.setEsi(true);
+
+        MasterVariable mvWa = new MasterVariable();
+        mvWa.setId(4);
+        mvWa.setVariableName("WA");
+        mvWa.setType(0);
+        mvWa.setPf(false);
+        mvWa.setEsi(false); // WA is NOT ESI eligible
+
+        MasterVariable mvSi = new MasterVariable();
+        mvSi.setId(5);
+        mvSi.setVariableName("SI");
+        mvSi.setType(0);
+        mvSi.setPf(false);
+        mvSi.setEsi(true);
+
+        List<SalaryAssignmentVariable> vars = new ArrayList<>();
+        vars.add(SalaryAssignmentVariable.builder()
+                .variable(mvBasic)
+                .variableName("Basic")
+                .calculatedAmount(new BigDecimal("157.50"))
+                .build());
+        vars.add(SalaryAssignmentVariable.builder()
+                .variable(mvDa)
+                .variableName("DA")
+                .calculatedAmount(new BigDecimal("135.00"))
+                .build());
+        vars.add(SalaryAssignmentVariable.builder()
+                .variable(mvHra)
+                .variableName("HRA")
+                .calculatedAmount(new BigDecimal("112.50"))
+                .build());
+        vars.add(SalaryAssignmentVariable.builder()
+                .variable(mvWa)
+                .variableName("WA")
+                .calculatedAmount(new BigDecimal("22.50"))
+                .build());
+        vars.add(SalaryAssignmentVariable.builder()
+                .variable(mvSi)
+                .variableName("SI")
+                .calculatedAmount(new BigDecimal("22.50"))
+                .build());
+
+        EmpSalaryAssignment assignment = EmpSalaryAssignment.builder()
+                .employee(emp10187)
+                .salaryCategory(workerCategory)
+                .basicSalary(new BigDecimal("450.00"))
+                .status("ACTIVE")
+                .variables(vars)
+                .build();
+
+        when(empMasterRepository.findById("10187")).thenReturn(Optional.of(emp10187));
+        when(empJobDetailRepository.findByEmployee_EmpNo("10187")).thenReturn(Optional.of(job));
+        when(empBenefitDetailRepository.findByEmployee_EmpNo("10187")).thenReturn(Optional.of(benefit));
+        when(empSalaryAssignmentRepository.findByEmployee_EmpNoOrderByEffectiveDateDesc("10187"))
+                .thenReturn(List.of(assignment));
+        when(masterCompanyRepository.findByIsActiveTrue()).thenReturn(List.of(
+                MasterCompany.builder().companyName("Ashok Textile Mills (P) Ltd").build()
+        ));
+        when(benefitsNormsRepository.findByBenefitNameIgnoreCase("ESI")).thenReturn(Optional.of(
+                BenefitsNorms.builder().employeeContribution(new BigDecimal("0.75")).build()
+        ));
+        when(benefitsNormsRepository.findByBenefitNameIgnoreCase("PF")).thenReturn(Optional.of(
+                BenefitsNorms.builder().employeeContribution(new BigDecimal("12.00")).build()
+        ));
+        when(empContactDetailRepository.findFirstByEmployee_EmpNoOrderByIsPrimaryDesc("10187"))
+                .thenReturn(Optional.empty());
+
+        SalaryCertificateData data = salaryCertificateReportService.buildSalaryCertificateData("10187");
+
+        assertNotNull(data);
+        assertEquals("Mr.", data.getEmployeePrefix());
+        assertEquals("MARIMUTHU.K", data.getEmployeeName());
+        assertEquals("Winding S/F", data.getDesignation());
+        assertTrue(data.isWorker());
+        assertEquals("getting wages Rs.450/- Per Day.", data.getWageRateStatement());
+        assertEquals("450", data.getTotalScale());
+        assertEquals("11,700.0", data.getTotalEarnings());
+
+        // Earnings lines verification
+        assertEquals(4, data.getEarningsLines().size());
+        assertEquals("Basic+DA", data.getEarningsLines().get(0).getParticulars());
+        assertEquals("292.5", data.getEarningsLines().get(0).getScale());
+        assertEquals("7,605.0", data.getEarningsLines().get(0).getAmount());
+
+        assertEquals("HRA", data.getEarningsLines().get(1).getParticulars());
+        assertEquals("112.5", data.getEarningsLines().get(1).getScale());
+        assertEquals("2,925.0", data.getEarningsLines().get(1).getAmount());
+
+        assertEquals("WA & Incentive", data.getEarningsLines().get(2).getParticulars());
+        assertEquals("22.5", data.getEarningsLines().get(2).getScale());
+        assertEquals("585.0", data.getEarningsLines().get(2).getAmount());
+
+        assertEquals("Other", data.getEarningsLines().get(3).getParticulars());
+        assertEquals("22.5", data.getEarningsLines().get(3).getScale());
+        assertEquals("585.0", data.getEarningsLines().get(3).getAmount());
+
+        // Deduction lines verification:
+        // PF Base: (157.5 + 135.0) * 26 = 7,605.0. PF @ 12% = 912.6
+        // ESI Base: (157.5 + 135.0 + 112.5 + 22.5) * 26 = 11,115.0 (excluding WA = 585.0). ESI @ 0.75% = 83.3625 -> 83.0
+        assertEquals(2, data.getDeductionLines().size());
+        assertEquals("ESI", data.getDeductionLines().get(0).getParticulars());
+        assertEquals("83.0", data.getDeductionLines().get(0).getAmount());
+
+        assertEquals("PF", data.getDeductionLines().get(1).getParticulars());
+        assertEquals("912.6", data.getDeductionLines().get(1).getAmount());
+
+        // Totals
+        assertEquals("995.6", data.getTotalDeductions());
+        assertEquals("10,704.4", data.getNetPaid());
     }
 
     @Test

@@ -249,12 +249,14 @@ public class AllowanceDeductionPreviewService {
             return new FoodResult(BigDecimal.ZERO, null);
         }
 
-        BigDecimal deductDays = BigDecimal.ZERO;
-        if (rule.getDeductOnPresent() != null && rule.getDeductOnPresent() == 1) {
-            // Engine rule: present days only. holidayWorkedDays is a separate column and is
-            // deliberately NOT added (adding it caused a systematic +1 deduction per holiday).
-            deductDays = deductDays.add(nz(attend.getPresentDays()));
-        }
+        BigDecimal present = nz(attend.getPresentDays());
+        BigDecimal onDuty = nz(attend.getOnDutyDays());
+        BigDecimal holidayWorked = attend.getHolidayWorkedDays() != null
+                ? BigDecimal.valueOf(attend.getHolidayWorkedDays())
+                : BigDecimal.ZERO;
+
+        // Formula: Mess Fee = (Present + On Duty + Holiday Worked) * Food Deduction Master Amount per Day
+        BigDecimal deductDays = present.add(onDuty).add(holidayWorked);
         if (rule.getDeductOnAbsent() != null && rule.getDeductOnAbsent() == 1) {
             deductDays = deductDays.add(nz(attend.getAbsentDays()));
         }

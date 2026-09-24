@@ -41,6 +41,7 @@ import java.util.Optional;
 @Slf4j
 @Service
 @RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class SalaryCertificateReportService {
 
     private static final String TEMPLATE = "reports/salary-certificate";
@@ -142,12 +143,14 @@ public class SalaryCertificateReportService {
             }
         }
 
-        // Break down salary components
+        // Break down salary components and statutory bases
         BigDecimal basicScale = BigDecimal.ZERO;
         BigDecimal daScale = BigDecimal.ZERO;
         BigDecimal hraScale = BigDecimal.ZERO;
         BigDecimal waAndIncentiveScale = BigDecimal.ZERO;
         BigDecimal otherScale = BigDecimal.ZERO;
+        BigDecimal pfBaseScale = BigDecimal.ZERO;
+        BigDecimal esiBaseScale = BigDecimal.ZERO;
         boolean hasVariables = false;
 
         if (assignment != null && assignment.getVariables() != null && !assignment.getVariables().isEmpty()) {
@@ -170,11 +173,37 @@ public class SalaryCertificateReportService {
                 } else {
                     otherScale = otherScale.add(amt);
                 }
+
+                // Variable-based statutory eligibility flags
+                boolean isPfVar = false;
+                boolean isEsiVar = false;
+                if (v.getVariable() != null) {
+                    isPfVar = Boolean.TRUE.equals(v.getVariable().getPf());
+                    isEsiVar = Boolean.TRUE.equals(v.getVariable().getEsi());
+                } else {
+                    // Fallback when MasterVariable is unlinked (legacy data or mock tests)
+                    if (name.contains("basic") || name.equals("da") || name.contains("dearness")) {
+                        isPfVar = true;
+                    }
+                    if (name.contains("basic") || name.equals("da") || name.contains("dearness")
+                            || name.contains("hra") || name.contains("house rent") || name.contains("si")) {
+                        isEsiVar = true;
+                    }
+                }
+
+                if (isPfVar) {
+                    pfBaseScale = pfBaseScale.add(amt);
+                }
+                if (isEsiVar) {
+                    esiBaseScale = esiBaseScale.add(amt);
+                }
             }
         }
 
         if (!hasVariables && assignment != null && assignment.getBasicSalary() != null) {
             basicScale = assignment.getBasicSalary();
+            pfBaseScale = basicScale;
+            esiBaseScale = basicScale;
         }
 
         BigDecimal basicPlusDaScale = basicScale.add(daScale);
@@ -186,6 +215,8 @@ public class SalaryCertificateReportService {
         BigDecimal otherEarnings;
         BigDecimal totalScale;
         BigDecimal totalEarnings;
+        BigDecimal pfBaseEarnings;
+        BigDecimal esiBaseEarnings;
         String wageRateStatement;
 
         DecimalFormat dfInt = new DecimalFormat("#,##0");
@@ -197,6 +228,9 @@ public class SalaryCertificateReportService {
             hraEarnings = hraScale.multiply(DAYS_26).setScale(1, RoundingMode.HALF_UP);
             waAndIncentiveEarnings = waAndIncentiveScale.multiply(DAYS_26).setScale(1, RoundingMode.HALF_UP);
             otherEarnings = otherScale.multiply(DAYS_26).setScale(1, RoundingMode.HALF_UP);
+
+            pfBaseEarnings = pfBaseScale.multiply(DAYS_26).setScale(1, RoundingMode.HALF_UP);
+            esiBaseEarnings = esiBaseScale.multiply(DAYS_26).setScale(1, RoundingMode.HALF_UP);
 
             totalScale = basicPlusDaScale.add(hraScale).add(waAndIncentiveScale).add(otherScale);
             totalEarnings = basicPlusDaEarnings.add(hraEarnings).add(waAndIncentiveEarnings).add(otherEarnings);
@@ -210,12 +244,15 @@ public class SalaryCertificateReportService {
             waAndIncentiveEarnings = waAndIncentiveScale.setScale(1, RoundingMode.HALF_UP);
             otherEarnings = otherScale.setScale(1, RoundingMode.HALF_UP);
 
+            pfBaseEarnings = pfBaseScale.setScale(1, RoundingMode.HALF_UP);
+            esiBaseEarnings = esiBaseScale.setScale(1, RoundingMode.HALF_UP);
+
             totalScale = totalEarnings;
 
             wageRateStatement = "getting Salary Rs." + dfInt.format(totalEarnings) + "/- Per Month.";
         }
 
-        // 6. ESI & PF Deductions
+        // 6. ESI & PF Deductions (Variable-based calculation)
         boolean isEsiEligible = benefit != null && Boolean.TRUE.equals(benefit.getIsEsi());
         boolean isPfEligible = benefit != null && Boolean.TRUE.equals(benefit.getIsPf());
 
@@ -227,24 +264,18 @@ public class SalaryCertificateReportService {
                 .map(BenefitsNorms::getEmployeeContribution)
                 .orElse(new BigDecimal("12.00"));
 
-        BigDecimal esiAmount = BigDecimal.ZERO;
-        if (isEsiEligible && totalEarnings.compareTo(BigDecimal.ZERO) > 0) {
-            // ESI base is gross earnings
-            BigDecimal rawEsi = totalEarnings.multiply(esiRate).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
-            // Requirement 5: ESI displayed as rounded whole number (e.g. 79.0)
+        BigDecimal esiAmount = BigDecimal.ZERO.setScale(1, RoundingMode.HALF_UP);
+        if (isEsiEligible && esiBaseEarnings.compareTo(BigDecimal.ZERO) > 0) {
+            // ESI base is calculated from variables where esi flag is true
+            BigDecimal rawEsi = esiBaseEarnings.multiply(esiRate).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
             esiAmount = rawEsi.setScale(0, RoundingMode.HALF_UP).setScale(1, RoundingMode.HALF_UP);
-        } else {
-            esiAmount = BigDecimal.ZERO.setScale(1, RoundingMode.HALF_UP);
         }
 
-        BigDecimal pfAmount = BigDecimal.ZERO;
-        if (isPfEligible && basicPlusDaEarnings.compareTo(BigDecimal.ZERO) > 0) {
-            // PF base is Basic + DA
-            BigDecimal rawPf = basicPlusDaEarnings.multiply(pfRate).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
-            // Requirement 5: PF displayed as decimal value (e.g. 817.0)
+        BigDecimal pfAmount = BigDecimal.ZERO.setScale(1, RoundingMode.HALF_UP);
+        if (isPfEligible && pfBaseEarnings.compareTo(BigDecimal.ZERO) > 0) {
+            // PF base is calculated from variables where pf flag is true
+            BigDecimal rawPf = pfBaseEarnings.multiply(pfRate).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
             pfAmount = rawPf.setScale(1, RoundingMode.HALF_UP);
-        } else {
-            pfAmount = BigDecimal.ZERO.setScale(1, RoundingMode.HALF_UP);
         }
 
         BigDecimal totalDeductions = esiAmount.add(pfAmount).setScale(1, RoundingMode.HALF_UP);
