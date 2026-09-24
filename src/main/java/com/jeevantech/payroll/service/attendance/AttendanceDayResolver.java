@@ -194,6 +194,7 @@ public class AttendanceDayResolver {
                 // allow up to 16 hours to punch OUT.
                 // Same open-pair condition as above. There is no shift here, so there is no
                 // window to pivot on and the 06:00 attendance day remains the governing rule.
+                boolean claimedByFallback1 = false;
                 if (summary != null && summary.isPresent()
                         && summary.get().getFirstInTime() != null
                         && summary.get().getLastOutTime() == null) {
