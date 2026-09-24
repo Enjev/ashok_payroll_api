@@ -19,7 +19,7 @@ public class PerformanceDashboardController {
     private final PerformanceDashboardService dashboardService;
 
     @GetMapping("/data")
-    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_ALL', 'WORKER:VIEW_ALL', 'DASHBOARD:VIEW_ALL')")
     public ResponseEntity<List<MachineAssignmentResponse>> getDashboardData(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
