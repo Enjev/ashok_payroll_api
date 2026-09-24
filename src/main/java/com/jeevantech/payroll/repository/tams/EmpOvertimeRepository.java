@@ -128,28 +128,48 @@ public interface EmpOvertimeRepository extends JpaRepository<EmpOvertime, Long> 
 
     /**
      * Find overtime records with flexible filtering for reports
-     * Supports optional filters: search (empName/empNo), status, departmentId, branchId, date range
+     * Supports optional filters: search (empName/empNo), status, divisionId, departmentId, designationId, branchId, date range
      */
-    @Query("SELECT o FROM EmpOvertime o " +
+    @Query(value = "SELECT o FROM EmpOvertime o " +
            "JOIN FETCH o.employee e " +
            "JOIN FETCH o.branch b " +
            "LEFT JOIN FETCH o.approver " +
            "LEFT JOIN FETCH e.jobDetail jd " +
            "LEFT JOIN FETCH jd.department dept " +
-           "WHERE (:search IS NULL OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :search, '%')) OR e.empNo LIKE CONCAT('%', :search, '%')) " +
-           "AND (:status IS NULL OR o.status = :status) " +
-           "AND (:departmentId IS NULL OR dept.lookupId = :departmentId) " +
+           "LEFT JOIN FETCH jd.division divn " +
+           "LEFT JOIN FETCH jd.designation desig " +
+           "WHERE (:search IS NULL OR :search = '' OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :search, '%')) OR e.empNo LIKE CONCAT('%', :search, '%')) " +
+           "AND (:status IS NULL OR :status = '' OR o.status = :status) " +
+           "AND (:divisionId IS NULL OR (jd IS NOT NULL AND jd.division IS NOT NULL AND jd.division.lookupId = :divisionId)) " +
+           "AND (:departmentId IS NULL OR (jd IS NOT NULL AND jd.department IS NOT NULL AND jd.department.lookupId = :departmentId)) " +
+           "AND (:designationId IS NULL OR (jd IS NOT NULL AND jd.designation IS NOT NULL AND jd.designation.lookupId = :designationId)) " +
            "AND (:branchId IS NULL OR b.branchId = :branchId) " +
-           "AND (:startDate IS NULL OR o.overtimeDate >= :startDate) " +
-           "AND (:endDate IS NULL OR o.overtimeDate <= :endDate) " +
-           "ORDER BY o.overtimeDate DESC")
+           "AND (CAST(:startDate AS date) IS NULL OR o.overtimeDate >= :startDate) " +
+           "AND (CAST(:endDate AS date) IS NULL OR o.overtimeDate <= :endDate) " +
+           "ORDER BY o.overtimeDate ASC, divn.lookupValue ASC, dept.lookupValue ASC",
+           countQuery = "SELECT count(o) FROM EmpOvertime o " +
+           "LEFT JOIN o.employee e " +
+           "LEFT JOIN o.branch b " +
+           "LEFT JOIN e.jobDetail jd " +
+           "LEFT JOIN jd.department dept " +
+           "LEFT JOIN jd.division divn " +
+           "LEFT JOIN jd.designation desig " +
+           "WHERE (:search IS NULL OR :search = '' OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :search, '%')) OR e.empNo LIKE CONCAT('%', :search, '%')) " +
+           "AND (:status IS NULL OR :status = '' OR o.status = :status) " +
+           "AND (:divisionId IS NULL OR (jd IS NOT NULL AND jd.division IS NOT NULL AND jd.division.lookupId = :divisionId)) " +
+           "AND (:departmentId IS NULL OR (jd IS NOT NULL AND jd.department IS NOT NULL AND jd.department.lookupId = :departmentId)) " +
+           "AND (:designationId IS NULL OR (jd IS NOT NULL AND jd.designation IS NOT NULL AND jd.designation.lookupId = :designationId)) " +
+           "AND (:branchId IS NULL OR b.branchId = :branchId) " +
+           "AND (CAST(:startDate AS date) IS NULL OR o.overtimeDate >= :startDate) " +
+           "AND (CAST(:endDate AS date) IS NULL OR o.overtimeDate <= :endDate)")
     Page<EmpOvertime> findByFilters(
             @Param("search") String search,
             @Param("status") String status,
+            @Param("divisionId") Integer divisionId,
             @Param("departmentId") Integer departmentId,
+            @Param("designationId") Integer designationId,
             @Param("branchId") Integer branchId,
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate,
             Pageable pageable);
 }
-

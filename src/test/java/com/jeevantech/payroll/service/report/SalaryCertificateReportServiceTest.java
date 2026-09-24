@@ -304,23 +304,27 @@ class SalaryCertificateReportServiceTest {
         assertEquals("450", data.getTotalScale());
         assertEquals("11,700.0", data.getTotalEarnings());
 
-        // Earnings lines verification
-        assertEquals(4, data.getEarningsLines().size());
-        assertEquals("Basic+DA", data.getEarningsLines().get(0).getParticulars());
-        assertEquals("292.5", data.getEarningsLines().get(0).getScale());
-        assertEquals("7,605.0", data.getEarningsLines().get(0).getAmount());
+        // Earnings lines verification: dynamically fetched from master_variable
+        assertEquals(5, data.getEarningsLines().size());
+        assertEquals("Basic", data.getEarningsLines().get(0).getParticulars());
+        assertEquals("157.5", data.getEarningsLines().get(0).getScale());
+        assertEquals("4,095.0", data.getEarningsLines().get(0).getAmount());
 
-        assertEquals("HRA", data.getEarningsLines().get(1).getParticulars());
-        assertEquals("112.5", data.getEarningsLines().get(1).getScale());
-        assertEquals("2,925.0", data.getEarningsLines().get(1).getAmount());
+        assertEquals("DA", data.getEarningsLines().get(1).getParticulars());
+        assertEquals("135", data.getEarningsLines().get(1).getScale());
+        assertEquals("3,510.0", data.getEarningsLines().get(1).getAmount());
 
-        assertEquals("WA & Incentive", data.getEarningsLines().get(2).getParticulars());
-        assertEquals("22.5", data.getEarningsLines().get(2).getScale());
-        assertEquals("585.0", data.getEarningsLines().get(2).getAmount());
+        assertEquals("HRA", data.getEarningsLines().get(2).getParticulars());
+        assertEquals("112.5", data.getEarningsLines().get(2).getScale());
+        assertEquals("2,925.0", data.getEarningsLines().get(2).getAmount());
 
-        assertEquals("Other", data.getEarningsLines().get(3).getParticulars());
+        assertEquals("WA", data.getEarningsLines().get(3).getParticulars());
         assertEquals("22.5", data.getEarningsLines().get(3).getScale());
         assertEquals("585.0", data.getEarningsLines().get(3).getAmount());
+
+        assertEquals("SI", data.getEarningsLines().get(4).getParticulars());
+        assertEquals("22.5", data.getEarningsLines().get(4).getScale());
+        assertEquals("585.0", data.getEarningsLines().get(4).getAmount());
 
         // Deduction lines verification:
         // PF Base: (157.5 + 135.0) * 26 = 7,605.0. PF @ 12% = 912.6

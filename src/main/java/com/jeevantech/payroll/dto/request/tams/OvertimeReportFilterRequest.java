@@ -22,7 +22,13 @@ public class OvertimeReportFilterRequest {
     private Integer branchId;
 
     @Schema(description = "Filter by department ID")
+    private Integer divisionId;
+
+    @Schema(description = "Filter by department ID")
     private Integer departmentId;
+
+    @Schema(description = "Filter by designation ID")
+    private Integer designationId;
 
     @Schema(description = "Start date for overtime period (yyyy-MM-dd)")
     private LocalDate startDate;

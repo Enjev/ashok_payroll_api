@@ -21,11 +21,13 @@ import com.jeevantech.payroll.repository.employee.EmpReportingManagerRepository;
 import com.jeevantech.payroll.repository.master.MasterBranchRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 import com.jeevantech.payroll.repository.tams.EmpOvertimeRepository;
+import com.jeevantech.payroll.repository.tams.EmpShiftRosterRepository;
 import com.jeevantech.payroll.repository.master.MasterRateMultiplierRepository;
 import com.jeevantech.payroll.entity.master.MasterRateMultiplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,6 +52,7 @@ public class OvertimeService {
         private final EmpReportingManagerRepository reportingManagerRepository;
         private final AuthUserRepository authUserRepository;
         private final MasterRateMultiplierRepository rateMultiplierRepository;
+        private final EmpShiftRosterRepository shiftRosterRepository;
 
         @Transactional
         public OvertimeResponse createOvertimeRequest(OvertimeRequest request) {
@@ -559,48 +562,92 @@ public class OvertimeService {
         @Transactional(readOnly = true)
         public Page<OvertimeResponse> getOvertimeReport(OvertimeReportFilterRequest filter, Pageable pageable) {
                 log.info("Fetching overtime report with filter: {}", filter);
+                Pageable unpagedSort = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
                 return overtimeRepository.findByFilters(
                                 filter.getSearch(),
                                 filter.getStatus(),
+                                filter.getDivisionId(),
                                 filter.getDepartmentId(),
+                                filter.getDesignationId(),
                                 filter.getBranchId(),
                                 filter.getStartDate(),
                                 filter.getEndDate(),
-                                pageable)
+                                unpagedSort)
                                 .map(this::mapToOvertimeResponse);
         }
 
         private OvertimeResponse mapToOvertimeResponse(EmpOvertime overtime) {
-                String otHoursFormatted = String.format("%d:%02d",
-                                overtime.getOtMinutes() / 60, overtime.getOtMinutes() % 60);
+                int otMins = overtime.getOtMinutes() != null ? overtime.getOtMinutes() : 0;
+                String otHoursFormatted = String.format("%d:%02d", otMins / 60, otMins % 60);
 
-                // Extract department information from employee's job details
+                // Extract department, division, designation from job details
                 Integer departmentId = null;
                 String deptName = null;
-                if (overtime.getEmployee().getJobDetail() != null && 
-                    overtime.getEmployee().getJobDetail().getDepartment() != null) {
-                        departmentId = overtime.getEmployee().getJobDetail().getDepartment().getLookupId();
-                        deptName = overtime.getEmployee().getJobDetail().getDepartment().getLookupValue();
+                Integer divisionId = null;
+                String divisionName = null;
+                Integer designationId = null;
+                String designationName = null;
+                if (overtime.getEmployee() != null && overtime.getEmployee().getJobDetail() != null) {
+                        EmpJobDetail jd = overtime.getEmployee().getJobDetail();
+                        if (jd.getDepartment() != null) {
+                                departmentId = jd.getDepartment().getLookupId();
+                                deptName = jd.getDepartment().getLookupValue();
+                        }
+                        if (jd.getDivision() != null) {
+                                divisionId = jd.getDivision().getLookupId();
+                                divisionName = jd.getDivision().getLookupValue();
+                        }
+                        if (jd.getDesignation() != null) {
+                                designationId = jd.getDesignation().getLookupId();
+                                designationName = jd.getDesignation().getLookupValue();
+                        }
+                }
+
+                // Extract shift information
+                String shiftName = "-";
+                String shiftCode = "-";
+                EmpAttendDailySummary ds = overtime.getDailySummary();
+                if (ds == null && overtime.getEmployee() != null && overtime.getOvertimeDate() != null) {
+                        ds = dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(
+                                        overtime.getEmployee().getEmpNo(), overtime.getOvertimeDate())
+                                        .orElse(null);
+                }
+                if (ds != null && ds.getShift() != null) {
+                        shiftName = ds.getShift().getShiftName() != null ? ds.getShift().getShiftName() : "-";
+                        shiftCode = ds.getShift().getShiftCode() != null ? ds.getShift().getShiftCode() : "-";
+                } else if (overtime.getEmployee() != null && overtime.getOvertimeDate() != null && shiftRosterRepository != null) {
+                        try {
+                                var rosterOpt = shiftRosterRepository.findCurrentRosterByEmployee(
+                                                overtime.getEmployee().getEmpNo(), overtime.getOvertimeDate());
+                                if (rosterOpt.isPresent() && rosterOpt.get().getShift() != null) {
+                                        shiftName = rosterOpt.get().getShift().getShiftName() != null ? rosterOpt.get().getShift().getShiftName() : "-";
+                                        shiftCode = rosterOpt.get().getShift().getShiftCode() != null ? rosterOpt.get().getShift().getShiftCode() : "-";
+                                }
+                        } catch (Exception ignored) {}
                 }
 
                 return OvertimeResponse.builder()
                                 .overtimeId(overtime.getOvertimeId())
-                                .empNo(overtime.getEmployee().getEmpNo())
-                                .empName(overtime.getEmployee().getEmpName())
-                                .branchId(overtime.getBranch().getBranchId())
-                                .branchName(overtime.getBranch().getBranchName())
+                                .empNo(overtime.getEmployee() != null ? overtime.getEmployee().getEmpNo() : null)
+                                .empName(overtime.getEmployee() != null ? overtime.getEmployee().getEmpName() : null)
+                                .branchId(overtime.getBranch() != null ? overtime.getBranch().getBranchId() : null)
+                                .branchName(overtime.getBranch() != null ? overtime.getBranch().getBranchName() : null)
                                 .departmentId(departmentId)
                                 .deptName(deptName)
+                                .divisionId(divisionId)
+                                .division(divisionName)
+                                .designationId(designationId)
+                                .designation(designationName)
+                                .shift(shiftName)
+                                .shiftCode(shiftCode)
                                 .overtimeDate(overtime.getOvertimeDate())
                                 .otStartTime(overtime.getOtStartTime())
                                 .otEndTime(overtime.getOtEndTime())
                                 .otMinutes(overtime.getOtMinutes())
                                 .otHoursFormatted(otHoursFormatted)
                                 .otRateMultiplier(overtime.getOtRateMultiplier())
-                                .approverEmpNo(overtime.getApprover() != null ? overtime.getApprover().getEmpNo()
-                                                : null)
-                                .approverName(overtime.getApprover() != null ? overtime.getApprover().getEmpName()
-                                                : null)
+                                .approverEmpNo(overtime.getApprover() != null ? overtime.getApprover().getEmpNo() : null)
+                                .approverName(overtime.getApprover() != null ? overtime.getApprover().getEmpName() : null)
                                 .approvedAt(overtime.getApprovedAt())
                                 .status(overtime.getStatus())
                                 .reason(overtime.getReason())

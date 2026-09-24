@@ -1,6 +1,7 @@
 package com.jeevantech.payroll.repository.master;
 
 import com.jeevantech.payroll.entity.master.MasterVariable;
+import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -47,4 +48,9 @@ public interface MasterVariableRepository extends JpaRepository<MasterVariable, 
      */
     @Query("SELECT COUNT(s) FROM MasterSalaryStructure s WHERE s.variable.id = :variableId")
     long countSalaryStructuresByVariable(@Param("variableId") Integer variableId);
+
+    /**
+     * Find active variables by type and status.
+     */
+    List<MasterVariable> findByTypeAndStatus(Integer type, Integer status);
 }
