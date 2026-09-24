@@ -61,7 +61,7 @@ public class PerformanceLogController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:CREATE', 'EMPLOYEE:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:CREATE', 'EMPLOYEE:UPDATE', 'WORKER:APPLY')")
     @Operation(summary = "Create a performance log", description = "Create a new merit or demerit log for a subordinate")
     public ResponseEntity<ApiResponse<PerformanceLogDTO>> createLog(
             @Valid @RequestBody PerformanceLogDTO dto, 
@@ -72,7 +72,7 @@ public class PerformanceLogController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_OWN')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_OWN', 'WORKER:VIEW_ALL', 'WORKER:APPLY')")
     @Operation(summary = "Get performance logs", description = "Get performance logs created by the current manager or all logs if admin")
     public ResponseEntity<ApiResponse<PagedResponse<PerformanceLogDTO>>> getLogs(
             @RequestParam(required = false) String search,
@@ -88,7 +88,7 @@ public class PerformanceLogController {
             Authentication authentication) {
         
         boolean isViewAll = authentication.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("EMPLOYEE:VIEW_ALL") || a.getAuthority().equals("ROLE_ADMIN"));
+                .anyMatch(a -> a.getAuthority().equals("EMPLOYEE:VIEW_ALL") || a.getAuthority().equals("WORKER:VIEW_ALL") || a.getAuthority().equals("ROLE_ADMIN"));
                 
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdDateTime"));
         Page<PerformanceLogDTO> logs;
@@ -104,7 +104,7 @@ public class PerformanceLogController {
     }
 
     @GetMapping("/employee/{empNo}")
-    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'WORKER:VIEW_ALL')")
     @Operation(summary = "Get performance logs for a specific employee")
     public ResponseEntity<ApiResponse<PagedResponse<PerformanceLogDTO>>> getLogsByEmployee(
             @PathVariable String empNo,
@@ -116,7 +116,7 @@ public class PerformanceLogController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:UPDATE', 'WORKER:APPLY')")
     @Operation(summary = "Update a performance log")
     public ResponseEntity<ApiResponse<PerformanceLogDTO>> updateLog(
             @PathVariable Long id,
@@ -129,7 +129,7 @@ public class PerformanceLogController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:DELETE')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:DELETE', 'WORKER:APPLY')")
     @Operation(summary = "Delete a performance log")
     public ResponseEntity<ApiResponse<Void>> deleteLog(
             @PathVariable Long id, 

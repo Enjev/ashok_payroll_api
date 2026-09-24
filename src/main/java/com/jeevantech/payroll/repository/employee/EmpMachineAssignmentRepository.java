@@ -78,7 +78,8 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
             "desg_emp.lookup_value as designationName, " +
             "jd_emp.department_fk as departmentId, " +
             "wgc.capacity_id as workCapacityId, " +
-            "wgjd.job_detail_id as jobDetailId " +
+            "wgjd.job_detail_id as jobDetailId, " +
+            "wga.skill as skill " +
             "FROM emp_master e " +
             "JOIN emp_attend_daily_summary att ON att.emp_no = e.emp_no AND att.attend_date = CAST(:date AS date) AND att.first_in_time IS NOT NULL " +
             "LEFT JOIN emp_grade_assignment wga ON wga.emp_no = e.emp_no AND wga.effective_date <= CAST(:date AS date) AND wga.status = 'ACTIVE' " +
@@ -95,6 +96,43 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
             "LEFT JOIN master_common_lookup desg_emp ON desg_emp.lookup_id = jd_emp.designation_fk " +
             "ORDER BY att.first_in_time DESC", nativeQuery = true)
     List<Object[]> findPunchedInEmployeesForDate(@Param("date") LocalDate date);
+
+    @Query(value = "SELECT e.emp_no as empNo, " +
+            "CONCAT(e.first_name, ' ', e.last_name) as empName, " +
+            "d_emp.lookup_value as department, " +
+            "dv_emp.lookup_value as division, " +
+            "wg.grade as grade, " +
+            "wc.capacity_name as workCapacity, " +
+            "jd.job_name as jobDescription, " +
+            "s.shift_name as shiftName, " +
+            "s.id as shiftId, " +
+            "CAST(att.first_in_time AS VARCHAR) as punchInTime, " +
+            "CAST(wg.efficiency AS VARCHAR) as displayEfficiency, " +
+            "jd_emp.branch_id as branchId, " +
+            "b_emp.branch_name as branchName, " +
+            "jd_emp.designation_fk as designationId, " +
+            "desg_emp.lookup_value as designationName, " +
+            "jd_emp.department_fk as departmentId, " +
+            "wgc.capacity_id as workCapacityId, " +
+            "wgjd.job_detail_id as jobDetailId, " +
+            "wga.skill as skill " +
+            "FROM emp_master e " +
+            "LEFT JOIN emp_attend_daily_summary att ON att.emp_no = e.emp_no AND att.attend_date = CAST(:date AS date) " +
+            "LEFT JOIN emp_grade_assignment wga ON wga.emp_no = e.emp_no AND wga.effective_date <= CAST(:date AS date) AND wga.status = 'ACTIVE' " +
+            "LEFT JOIN master_work_grade wg ON wg.work_grade_id = wga.work_grade_id " +
+            "LEFT JOIN master_work_grade_capacity wgc ON wgc.work_grade_id = wg.work_grade_id " +
+            "LEFT JOIN master_work_capacity wc ON wc.capacity_id = wgc.capacity_id " +
+            "LEFT JOIN master_work_grade_job_detail wgjd ON wgjd.work_grade_id = wg.work_grade_id " +
+            "LEFT JOIN master_job_detail jd ON jd.job_detail_id = wgjd.job_detail_id " +
+            "LEFT JOIN master_shift s ON s.id = att.shift_id " +
+            "LEFT JOIN emp_job_detail jd_emp ON jd_emp.emp_no = e.emp_no " +
+            "LEFT JOIN master_common_lookup d_emp ON d_emp.lookup_id = jd_emp.department_fk " +
+            "LEFT JOIN master_common_lookup dv_emp ON dv_emp.lookup_id = jd_emp.division_fk " +
+            "LEFT JOIN master_branch b_emp ON b_emp.branch_id = jd_emp.branch_id " +
+            "LEFT JOIN master_common_lookup desg_emp ON desg_emp.lookup_id = jd_emp.designation_fk " +
+            "WHERE e.emp_no = :empNo " +
+            "ORDER BY att.first_in_time DESC", nativeQuery = true)
+    List<Object[]> findPunchedInEmployeeByEmpNoAndDate(@Param("empNo") String empNo, @Param("date") LocalDate date);
 
     @EntityGraph(attributePaths = {"machineIds", "shift"})
     @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.empNo = :empNo AND ema.effectiveFrom >= :startDate AND ema.effectiveFrom <= :endDate ORDER BY ema.effectiveFrom DESC")
