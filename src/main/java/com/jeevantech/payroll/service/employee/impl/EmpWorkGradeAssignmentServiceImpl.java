@@ -19,6 +19,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.HashSet;
+import java.util.stream.Collectors;
+import org.springframework.data.domain.PageImpl;
 
 @Service
 @RequiredArgsConstructor
@@ -114,10 +120,10 @@ public class EmpWorkGradeAssignmentServiceImpl implements EmpWorkGradeAssignment
             Integer departmentId,
             Integer divisionId,
             Pageable pageable) {
-        Page<EmpWorkGradeAssignment> page;
+        Page<Long> idPage;
         boolean hasFilters = (workGradeId != null) || (branchId != null) || (departmentId != null) || (divisionId != null);
         if (hasFilters || (searchTerm != null && !searchTerm.trim().isEmpty())) {
-            page = repository.searchWithFilters(
+            idPage = repository.findIdsWithFilters(
                     searchTerm != null ? searchTerm.trim() : null,
                     status,
                     workGradeId,
@@ -126,15 +132,30 @@ public class EmpWorkGradeAssignmentServiceImpl implements EmpWorkGradeAssignment
                     divisionId,
                     pageable);
         } else {
-            page = repository.findAllByStatus(status, pageable);
+            idPage = repository.findIdsByStatus(status, pageable);
         }
-        return page.map(mapper::toResponse);
+
+        if (idPage.isEmpty()) {
+            return Page.empty(pageable);
+        }
+
+        List<EmpWorkGradeAssignment> entities = repository.findAllByIdsWithCollections(idPage.getContent());
+        Map<Long, EmpWorkGradeAssignment> entityMap = entities.stream()
+                .collect(Collectors.toMap(EmpWorkGradeAssignment::getId, e -> e));
+
+        List<EmpWorkGradeAssignmentResponse> responses = idPage.getContent().stream()
+                .map(entityMap::get)
+                .filter(Objects::nonNull)
+                .map(mapper::toResponse)
+                .collect(Collectors.toList());
+
+        return new PageImpl<>(responses, pageable, idPage.getTotalElements());
     }
 
     @Override
     @Transactional
-    public void bulkUpdateStatus(java.util.List<Long> ids, String status) {
-        java.util.List<EmpWorkGradeAssignment> assignments = repository.findAllById(ids);
+    public void bulkUpdateStatus(List<Long> ids, String status) {
+        List<EmpWorkGradeAssignment> assignments = repository.findAllById(ids);
         for (EmpWorkGradeAssignment assignment : assignments) {
             assignment.setStatus(status);
         }
@@ -143,7 +164,7 @@ public class EmpWorkGradeAssignmentServiceImpl implements EmpWorkGradeAssignment
 
     private void applyAdditionalFields(EmpWorkGradeAssignment entity, EmpWorkGradeAssignmentRequest request, MasterWorkGrade primaryWorkGrade) {
         if (request.getAdditionalWorkGradeIds() != null && !request.getAdditionalWorkGradeIds().isEmpty()) {
-            java.util.List<MasterWorkGrade> additionalWorkGrades = masterWorkGradeRepository.findAllById(request.getAdditionalWorkGradeIds());
+            List<MasterWorkGrade> additionalWorkGrades = masterWorkGradeRepository.findAllById(request.getAdditionalWorkGradeIds());
             if (additionalWorkGrades.size() != request.getAdditionalWorkGradeIds().size()) {
                 throw new ResourceNotFoundException("One or more Additional Work Grades not found");
             }
@@ -151,13 +172,13 @@ public class EmpWorkGradeAssignmentServiceImpl implements EmpWorkGradeAssignment
                 entity.getAdditionalWorkGrades().clear();
                 entity.getAdditionalWorkGrades().addAll(additionalWorkGrades);
             } else {
-                entity.setAdditionalWorkGrades(new java.util.HashSet<>(additionalWorkGrades));
+                entity.setAdditionalWorkGrades(new HashSet<>(additionalWorkGrades));
             }
         } else {
             if (entity.getAdditionalWorkGrades() != null) {
                 entity.getAdditionalWorkGrades().clear();
             } else {
-                entity.setAdditionalWorkGrades(new java.util.HashSet<>());
+                entity.setAdditionalWorkGrades(new HashSet<>());
             }
         }
 

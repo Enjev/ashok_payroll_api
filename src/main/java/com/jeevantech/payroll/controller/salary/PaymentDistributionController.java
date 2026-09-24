@@ -44,7 +44,7 @@ public class PaymentDistributionController {
     @GetMapping("/pending")
     @Operation(summary = "Get pending candidate payment distribution list based on filters")
     @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN', 'PAYROLL:VIEW_ALL', 'ROLE_ADMIN')")
-    public ResponseEntity<ApiResponse<List<PaymentDistributionItemDTO>>> getPendingCandidates(
+    public ResponseEntity<ApiResponse<PagedResponse<PaymentDistributionItemDTO>>> getPendingCandidates(
             @RequestParam(required = false) String earningsType,
             @RequestParam(required = false) String earningPeriod,
             @RequestParam(required = false) Integer branchId,
@@ -53,7 +53,9 @@ public class PaymentDistributionController {
             @RequestParam(required = false) Integer designationId,
             @RequestParam(required = false) Integer salaryCategoryId,
             @RequestParam(required = false) String searchTerm,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate paidDate) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate paidDate,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
 
         PaymentDistributionFilterRequest filter = PaymentDistributionFilterRequest.builder()
                 .earningsType(earningsType)
@@ -65,10 +67,12 @@ public class PaymentDistributionController {
                 .salaryCategoryId(salaryCategoryId)
                 .searchTerm(searchTerm)
                 .paidDate(paidDate)
+                .page(page)
+                .size(size)
                 .build();
 
-        List<PaymentDistributionItemDTO> list = paymentDistributionService.getPendingCandidates(filter);
-        return ResponseEntity.ok(ApiResponse.success("Pending distribution list retrieved successfully", list));
+        PagedResponse<PaymentDistributionItemDTO> pagedResponse = paymentDistributionService.getPendingCandidates(filter);
+        return ResponseEntity.ok(ApiResponse.success("Pending distribution list retrieved successfully", pagedResponse));
     }
 
     @PostMapping("/save")

@@ -611,4 +611,36 @@ public class OvertimeService {
                                 .updatedDateTime(overtime.getUpdatedDateTime())
                                 .build();
         }
+
+    @Transactional
+    public void deleteOvertime(Long overtimeId) {
+        log.info("Deleting overtime request: {}", overtimeId);
+        EmpOvertime overtime = overtimeRepository.findByIdWithDetails(overtimeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Overtime", "overtimeId", overtimeId));
+
+        if ("APPROVED".equals(overtime.getStatus())) {
+            applyCorrectionOtToSummary(overtime, 0);
+        }
+
+        overtimeRepository.delete(overtime);
+        log.info("Overtime request {} deleted successfully", overtimeId);
+    }
+
+    @Transactional
+    public int deleteOvertimeBatch(List<Long> overtimeIds) {
+        if (overtimeIds == null || overtimeIds.isEmpty()) {
+            return 0;
+        }
+        log.info("Deleting batch overtime requests: {}", overtimeIds);
+        int count = 0;
+        for (Long id : overtimeIds) {
+            try {
+                deleteOvertime(id);
+                count++;
+            } catch (Exception e) {
+                log.error("Failed to delete overtime request {}: {}", id, e.getMessage());
+            }
+        }
+        return count;
+    }
 }
