@@ -75,7 +75,7 @@ public class ShiftRosterController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('SHIFT:CREATE')")
+    @PreAuthorize("hasAnyAuthority('SHIFT:CREATE', 'SHIFT:ASSIGN')")
     @Operation(summary = "Assign shift", description = "Assign a shift to an employee")
     public ResponseEntity<ApiResponse<ShiftRosterResponse>> createRoster(
             @Valid @RequestBody ShiftRosterRequest request) {
@@ -84,7 +84,7 @@ public class ShiftRosterController {
     }
 
     @PostMapping("/bulk")
-    @PreAuthorize("hasAuthority('SHIFT:CREATE')")
+    @PreAuthorize("hasAnyAuthority('SHIFT:CREATE', 'SHIFT:ASSIGN')")
     @Operation(summary = "Assign shift in bulk", description = "Assign a shift to multiple employees")
     public ResponseEntity<ApiResponse<java.util.List<ShiftRosterResponse>>> bulkCreateRoster(
             @Valid @RequestBody com.jeevantech.payroll.dto.request.tams.ShiftRosterBulkRequest request) {
