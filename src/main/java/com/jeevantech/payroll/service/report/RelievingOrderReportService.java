@@ -77,6 +77,15 @@ public class RelievingOrderReportService {
             }
         }
 
+        // When the resignation date is set to a past date, set Business Hours, Top Date,
+        // and Company To Date to the same date as the Resignation Date so all date fields
+        // display the resignation date consistently.
+        boolean resignationDateExplicitlySet = (customApplyDate != null) || (exit != null);
+        if (resignationDateExplicitlySet && (resolvedApplyDate.isBefore(LocalDate.now())
+                || (resolvedWorkingDate != null && resolvedWorkingDate.isBefore(resolvedApplyDate)))) {
+            resolvedWorkingDate = resolvedApplyDate;
+        }
+
         // 3. Company Name (Prompt: Ashok Textile Mills (P) Ltd retrieved from Company Master)
         String companyName = "Ashok Textile Mills (P) Ltd";
         if (job != null && job.getBranch() != null && job.getBranch().getCompany() != null) {

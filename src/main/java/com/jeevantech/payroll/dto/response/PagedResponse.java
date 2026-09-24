@@ -4,8 +4,10 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.springframework.data.domain.Page;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -27,6 +29,9 @@ public class PagedResponse<T> {
     private boolean last;
     private boolean hasNext;
     private boolean hasPrevious;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private BigDecimal totalAmount;
 
     /**
      * Backward-compatibility alias for currentPage (0-based page index)

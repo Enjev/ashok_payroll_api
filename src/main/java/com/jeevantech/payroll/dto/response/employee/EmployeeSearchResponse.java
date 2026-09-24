@@ -15,4 +15,5 @@ public class EmployeeSearchResponse {
     private String departmentName;
     private String designationName;
     private String branchName;
+    private String categoryName;
 }

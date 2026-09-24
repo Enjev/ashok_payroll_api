@@ -1683,6 +1683,7 @@ public class AttendanceService {
         String deptName = (job != null && job.getDepartment() != null) ? job.getDepartment().getLookupValue() : null;
         String divName = (job != null && job.getDivision() != null) ? job.getDivision().getLookupValue() : null;
         String desgName = (job != null && job.getDesignation() != null) ? job.getDesignation().getLookupValue() : null;
+        String catName = (job != null && job.getSalaryCategory() != null) ? job.getSalaryCategory().getCategoryName() : null;
 
         return ShiftRosterResponse.builder()
                 .rosterId(roster.getRosterId())
@@ -1698,6 +1699,7 @@ public class AttendanceService {
                 .departmentName(deptName)
                 .divisionName(divName)
                 .designationName(desgName)
+                .salaryCategoryName(catName)
                 .effectiveFrom(roster.getEffectiveFrom())
                 .effectiveTo(roster.getEffectiveTo())
                 .createdDateTime(roster.getCreatedDateTime())
