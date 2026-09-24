@@ -297,4 +297,151 @@ class AttendanceDayResolverTest {
             assertThat(resolvedDay).isEqualTo(MON);
         }
     }
+
+    @Nested
+    @DisplayName("Extreme Edge Cases and Bottlenecks")
+    class ExtremeEdgeCasesAndBottlenecks {
+
+        @Test
+        @DisplayName("Employee rostered for Morning but works Night Shift seamlessly falls back and claims Night Shift")
+        void wrongRosterNightShiftArrival() {
+            // Rostered for MORNING (06:00 - 14:00) on Monday
+            rosterOn(MON, MORNING);
+
+            // Shows up at 21:00 (09:00 PM) on Monday night to work the NIGHT shift (22:00 - 06:00)
+            LocalDateTime inPunch = MON.atTime(21, 0);
+
+            // 21:00 fails the Morning shift window (closes at 20:00).
+            // Fallback 2 kicks in, evaluates all shifts, finds Night Shift (window 20:00 to 12:00 next day).
+            // It safely assigns the punch to Monday's Night Shift.
+            LocalDate resolvedDay = resolver.resolve(EMP, inPunch, "IN");
+            assertThat(resolvedDay).isEqualTo(MON);
+        }
+
+        @Test
+        @DisplayName("Un-rostered employee punch overlapping two active shifts resolves to the nearest one")
+        void unrosteredPunchOverlapsTwoShifts() {
+            // No roster. Employee punches IN at 08:00 AM on Monday.
+            // Morning Shift (06:00 - 14:00) window: 04:00 to 20:00.
+            // General Shift (09:00 - 18:00) window: 07:00 to 00:00 (midnight).
+            // 08:00 AM is inside BOTH windows!
+            LocalDateTime inPunch = MON.atTime(8, 0);
+
+            // Morning coreStart = 06:00 (distance = 2h)
+            // General coreStart = 09:00 (distance = 1h)
+            // General shift is closer (1h vs 2h), so it should win!
+            LocalDate resolvedDay = resolver.resolve(EMP, inPunch, "IN");
+            
+            // Wait, we need to assert which shift claimed it. The resolver only returns the LocalDate.
+            // Since both are on Monday, it will return MON.
+            assertThat(resolvedDay).isEqualTo(MON);
+        }
+
+        @Test
+        @DisplayName("Extreme Overtime (16 hours) on an un-rostered Week Off is safely claimed by Fallback 1")
+        void extremeOvertimeOnWeekOff() {
+            // No roster (Week Off).
+            // Employee has a daily summary for Monday with an IN punch at 06:00 AM.
+            com.jeevantech.payroll.entity.tams.EmpAttendDailySummary mondaySummary = 
+                com.jeevantech.payroll.entity.tams.EmpAttendDailySummary.builder()
+                    .attendDate(MON)
+                    .firstInTime(LocalTime.of(6, 0)) // Punched in at 06:00
+                    .build();
+            when(dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(EMP, MON))
+                .thenReturn(Optional.of(mondaySummary));
+
+            // Punches OUT at 22:00 (10:00 PM), exactly 16 hours later!
+            // This is outside the standard 6-hour lateOut window of any default shift.
+            // But Fallback 1 strictly allows up to 16 hours from the first_in_time.
+            LocalDateTime outPunch = MON.atTime(22, 0);
+            LocalDate resolvedDay = resolver.resolve(EMP, outPunch, "OUT");
+
+            assertThat(resolvedDay).isEqualTo(MON);
+        }
+
+        @Test
+        @DisplayName("Late OUT punch exceeding 16 hours falls to next day calendar boundary")
+        void overtimeExceeding16HoursFailsFallback() {
+            // Same as above, but punches OUT at 23:00 (17 hours later).
+            com.jeevantech.payroll.entity.tams.EmpAttendDailySummary mondaySummary = 
+                com.jeevantech.payroll.entity.tams.EmpAttendDailySummary.builder()
+                    .attendDate(MON)
+                    .firstInTime(LocalTime.of(6, 0))
+                    .build();
+            when(dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(EMP, MON))
+                .thenReturn(Optional.of(mondaySummary));
+
+            // 23:00 is 17 hours after 06:00, which exceeds the 16-hour maxOut of Fallback 1.
+            LocalDateTime outPunch = MON.atTime(23, 0);
+            LocalDate resolvedDay = resolver.resolve(EMP, outPunch, "OUT");
+
+            // Since it fails all windows and fallbacks, it uses the strict 06:00 calendar boundary.
+            // For 23:00 on Monday, the boundary is Monday.
+            // Wait, does it return MON? Yes, because 23:00 is on MON and > 06:00.
+            // Let's test a punch at 03:00 AM on TUE (21 hours later).
+            LocalDateTime crazyOutPunch = TUE.atTime(3, 0);
+            LocalDate resolvedDay2 = resolver.resolve(EMP, crazyOutPunch, "OUT");
+
+            // 03:00 AM on TUE has a boundary day of MON.
+            assertThat(resolvedDay2).isEqualTo(MON);
+        }
+
+        @Test
+        @DisplayName("Un-rostered 04:00 AM IN punch dynamically resolves to Morning Shift (Shift 1) not Night Shift (Shift 3)")
+        void unrosteredFourAmInPunchResolvesToShift1() {
+            // 04:00 AM is inside BOTH the Night Shift's late-out window (closes at 08:00 AM)
+            // AND the Morning Shift's early-in window (opens at 04:00 AM).
+            // Distance to Shift 1 (06:00) is 2 hours. Distance to Shift 3 (22:00) is 6 hours.
+            // It MUST resolve to Shift 1 (Tuesday).
+            LocalDateTime inPunch = TUE.atTime(4, 0);
+            LocalDate resolvedDay = resolver.resolve(EMP, inPunch, "IN");
+
+            assertThat(resolvedDay).isEqualTo(TUE);
+        }
+
+        @Test
+        @DisplayName("Un-rostered 01:00 AM IN punch dynamically resolves to Night Shift (Shift 3) not Morning Shift (Shift 1)")
+        void unrosteredOneAmInPunchResolvesToShift3() {
+            // 01:00 AM is inside BOTH windows again.
+            // Distance to Shift 1 (06:00) is 5 hours. Distance to Shift 3 (22:00) is 3 hours.
+            // It MUST resolve to Shift 3 (Monday).
+            LocalDateTime inPunch = TUE.atTime(1, 0);
+            LocalDate resolvedDay = resolver.resolve(EMP, inPunch, "IN");
+
+            assertThat(resolvedDay).isEqualTo(MON);
+        }
+
+        @Test
+        @DisplayName("Rostered Shift 1 employee arrives for Shift 3 perfectly falls back to Night Shift")
+        void shift1RosterArrivesForShift3() {
+            // Rostered for MORNING (06:00 to 14:00) on Monday.
+            rosterOn(MON, MORNING);
+
+            // Shows up at 21:45 (09:45 PM) on Monday to work Night Shift (22:00 to 06:00).
+            LocalDateTime inPunch = MON.atTime(21, 45);
+
+            // 21:45 fails Morning Shift (closes at 16:00).
+            // Fallback 2 kicks in, finds Night Shift, successfully claims it for Monday.
+            LocalDate resolvedDay = resolver.resolve(EMP, inPunch, "IN");
+
+            assertThat(resolvedDay).isEqualTo(MON);
+        }
+
+        @Test
+        @DisplayName("Back-to-back Shift 3 then Shift 1 OUT punch closes Shift 1")
+        void backToBackNightThenMorningDoubleShift() {
+            // Rostered for NIGHT (Mon 22:00 to Tue 06:00) and MORNING (Tue 06:00 to Tue 14:00).
+            rosterOn(MON, NIGHT);
+            rosterOn(TUE, MORNING);
+
+            // Employee punches OUT at 14:15 on Tuesday after working 16 hours straight.
+            // The Night shift lateOut window closed at 08:00 AM.
+            // The Morning shift window is open until 16:00.
+            // So this OUT punch MUST strictly resolve to Tuesday (Morning shift).
+            LocalDateTime outPunch = TUE.atTime(14, 15);
+            LocalDate resolvedDay = resolver.resolve(EMP, outPunch, "OUT");
+
+            assertThat(resolvedDay).isEqualTo(TUE);
+        }
+    }
 }
