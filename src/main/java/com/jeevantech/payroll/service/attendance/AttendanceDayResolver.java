@@ -140,7 +140,8 @@ public class AttendanceDayResolver {
             }
 
             boolean claimedByRoster = false;
-            if (shift != null && shift.getStartTime() != null && shift.getEndTime() != null) {
+            boolean hasValidShift = (shift != null && shift.getStartTime() != null && shift.getEndTime() != null);
+            if (hasValidShift) {
                 LocalDateTime coreStart = date.atTime(shift.getStartTime());
                 LocalDateTime coreEnd   = coreEnd(date, shift);
                 LocalDateTime windowStart = coreStart.minusMinutes(earlyInMinsOf(shift));
@@ -195,7 +196,8 @@ public class AttendanceDayResolver {
                 // Same open-pair condition as above. There is no shift here, so there is no
                 // window to pivot on and the 06:00 attendance day remains the governing rule.
                 boolean claimedByFallback1 = false;
-                if (summary != null && summary.isPresent()
+                if (!hasValidShift
+                        && summary != null && summary.isPresent()
                         && summary.get().getFirstInTime() != null
                         && summary.get().getLastOutTime() == null) {
                     LocalDateTime firstIn = date.atTime(summary.get().getFirstInTime());
