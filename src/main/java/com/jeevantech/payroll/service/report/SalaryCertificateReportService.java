@@ -35,6 +35,7 @@ import java.text.DecimalFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
@@ -143,112 +144,114 @@ public class SalaryCertificateReportService {
             }
         }
 
-        // Break down salary components and statutory bases
-        BigDecimal basicScale = BigDecimal.ZERO;
-        BigDecimal daScale = BigDecimal.ZERO;
-        BigDecimal hraScale = BigDecimal.ZERO;
-        BigDecimal waAndIncentiveScale = BigDecimal.ZERO;
-        BigDecimal otherScale = BigDecimal.ZERO;
-        BigDecimal pfBaseScale = BigDecimal.ZERO;
-        BigDecimal esiBaseScale = BigDecimal.ZERO;
-        boolean hasVariables = false;
+        DecimalFormat dfInt = new DecimalFormat("#,##0");
+        DecimalFormat dfMoney = new DecimalFormat("#,##0.0");
+
+        List<SalaryCertificateData.LineItem> earningsLines = new ArrayList<>();
+        List<SalaryCertificateData.LineItem> variableDeductionLines = new ArrayList<>();
+
+        BigDecimal totalScale = BigDecimal.ZERO;
+        BigDecimal totalEarnings = BigDecimal.ZERO;
+        BigDecimal pfBaseEarnings = BigDecimal.ZERO;
+        BigDecimal esiBaseEarnings = BigDecimal.ZERO;
+        BigDecimal variableDeductionsTotal = BigDecimal.ZERO;
 
         if (assignment != null && assignment.getVariables() != null && !assignment.getVariables().isEmpty()) {
-            for (SalaryAssignmentVariable v : assignment.getVariables()) {
-                if (v.getVariable() != null && Integer.valueOf(2).equals(v.getVariable().getType())) {
-                    continue; // skip deduction
-                }
-                hasVariables = true;
-                String name = v.getVariableName() != null ? v.getVariableName().trim().toLowerCase() : "";
-                BigDecimal amt = v.getCalculatedAmount() != null ? v.getCalculatedAmount() : BigDecimal.ZERO;
+            List<SalaryAssignmentVariable> sortedVars = new ArrayList<>(assignment.getVariables());
+            sortedVars.sort(Comparator.comparingInt(this::getVariableSortOrder));
 
-                if (name.contains("basic")) {
-                    basicScale = basicScale.add(amt);
-                } else if (name.equals("da") || name.contains("dearness")) {
-                    daScale = daScale.add(amt);
-                } else if (name.contains("hra") || name.contains("house rent")) {
-                    hraScale = hraScale.add(amt);
-                } else if (name.contains("wa") || name.contains("wash") || name.contains("incentive")) {
-                    waAndIncentiveScale = waAndIncentiveScale.add(amt);
+            for (SalaryAssignmentVariable v : sortedVars) {
+                // Fetch dynamic particulars name from master_variable (fallback to assignment variable name)
+                String varName = null;
+                if (v.getVariable() != null && v.getVariable().getVariableName() != null && !v.getVariable().getVariableName().isBlank()) {
+                    varName = v.getVariable().getVariableName().trim();
+                } else if (v.getVariableName() != null && !v.getVariableName().isBlank()) {
+                    varName = v.getVariableName().trim();
                 } else {
-                    otherScale = otherScale.add(amt);
+                    varName = "Allowance";
                 }
 
-                // Variable-based statutory eligibility flags
-                boolean isPfVar = false;
-                boolean isEsiVar = false;
-                if (v.getVariable() != null) {
-                    isPfVar = Boolean.TRUE.equals(v.getVariable().getPf());
-                    isEsiVar = Boolean.TRUE.equals(v.getVariable().getEsi());
+                BigDecimal scale = v.getCalculatedAmount() != null ? v.getCalculatedAmount() : BigDecimal.ZERO;
+                boolean isDeduction = (v.getVariable() != null && Integer.valueOf(2).equals(v.getVariable().getType()))
+                        || (v.getVariable() == null && (varName.toLowerCase().contains("deduction") || varName.toLowerCase().contains("fee") || varName.toLowerCase().contains("advance")));
+
+                if (isDeduction) {
+                    BigDecimal dedAmount = isWorker
+                            ? scale.multiply(DAYS_26).setScale(1, RoundingMode.HALF_UP)
+                            : scale.setScale(1, RoundingMode.HALF_UP);
+                    variableDeductionLines.add(SalaryCertificateData.LineItem.builder()
+                            .particulars(varName)
+                            .scale("")
+                            .amount(dfMoney.format(dedAmount))
+                            .build());
+                    variableDeductionsTotal = variableDeductionsTotal.add(dedAmount);
                 } else {
-                    // Fallback when MasterVariable is unlinked (legacy data or mock tests)
-                    if (name.contains("basic") || name.equals("da") || name.contains("dearness")) {
-                        isPfVar = true;
-                    }
-                    if (name.contains("basic") || name.equals("da") || name.contains("dearness")
-                            || name.contains("hra") || name.contains("house rent") || name.contains("si")) {
-                        isEsiVar = true;
-                    }
-                }
+                    // Earnings component with dynamic particular name from master_variable
+                    BigDecimal lineEarnings = isWorker
+                            ? scale.multiply(DAYS_26).setScale(1, RoundingMode.HALF_UP)
+                            : scale.setScale(1, RoundingMode.HALF_UP);
 
-                if (isPfVar) {
-                    pfBaseScale = pfBaseScale.add(amt);
-                }
-                if (isEsiVar) {
-                    esiBaseScale = esiBaseScale.add(amt);
+                    earningsLines.add(SalaryCertificateData.LineItem.builder()
+                            .particulars(varName)
+                            .scale(formatScale(scale, isWorker))
+                            .amount(dfMoney.format(lineEarnings))
+                            .build());
+
+                    totalScale = totalScale.add(scale);
+                    totalEarnings = totalEarnings.add(lineEarnings);
+
+                    // Variable-based statutory eligibility flags
+                    boolean isPfVar = false;
+                    boolean isEsiVar = false;
+                    if (v.getVariable() != null) {
+                        isPfVar = Boolean.TRUE.equals(v.getVariable().getPf());
+                        isEsiVar = Boolean.TRUE.equals(v.getVariable().getEsi());
+                    } else {
+                        // Fallback when MasterVariable is unlinked (legacy data or mock tests)
+                        String lower = varName.toLowerCase();
+                        if (lower.contains("basic") || lower.equals("da") || lower.contains("dearness")) {
+                            isPfVar = true;
+                        }
+                        if (lower.contains("basic") || lower.equals("da") || lower.contains("dearness")
+                                || lower.contains("hra") || lower.contains("house rent") || lower.contains("si")) {
+                            isEsiVar = true;
+                        }
+                    }
+
+                    if (isPfVar) {
+                        pfBaseEarnings = pfBaseEarnings.add(lineEarnings);
+                    }
+                    if (isEsiVar) {
+                        esiBaseEarnings = esiBaseEarnings.add(lineEarnings);
+                    }
                 }
             }
         }
 
-        if (!hasVariables && assignment != null && assignment.getBasicSalary() != null) {
-            basicScale = assignment.getBasicSalary();
-            pfBaseScale = basicScale;
-            esiBaseScale = basicScale;
+        // Fallback when no variables present
+        if (earningsLines.isEmpty() && assignment != null && assignment.getBasicSalary() != null) {
+            BigDecimal basicScale = assignment.getBasicSalary();
+            BigDecimal basicEarnings = isWorker
+                    ? basicScale.multiply(DAYS_26).setScale(1, RoundingMode.HALF_UP)
+                    : basicScale.setScale(1, RoundingMode.HALF_UP);
+
+            earningsLines.add(SalaryCertificateData.LineItem.builder()
+                    .particulars("Basic")
+                    .scale(formatScale(basicScale, isWorker))
+                    .amount(dfMoney.format(basicEarnings))
+                    .build());
+
+            totalScale = basicScale;
+            totalEarnings = basicEarnings;
+            pfBaseEarnings = basicEarnings;
+            esiBaseEarnings = basicEarnings;
         }
 
-        BigDecimal basicPlusDaScale = basicScale.add(daScale);
-
-        // Earnings calculation
-        BigDecimal basicPlusDaEarnings;
-        BigDecimal hraEarnings;
-        BigDecimal waAndIncentiveEarnings;
-        BigDecimal otherEarnings;
-        BigDecimal totalScale;
-        BigDecimal totalEarnings;
-        BigDecimal pfBaseEarnings;
-        BigDecimal esiBaseEarnings;
         String wageRateStatement;
-
-        DecimalFormat dfInt = new DecimalFormat("#,##0");
-        DecimalFormat dfMoney = new DecimalFormat("#,##0.0");
-
         if (isWorker) {
-            // Daily rate contracted; Monthly earnings = daily scale * 26
-            basicPlusDaEarnings = basicPlusDaScale.multiply(DAYS_26).setScale(1, RoundingMode.HALF_UP);
-            hraEarnings = hraScale.multiply(DAYS_26).setScale(1, RoundingMode.HALF_UP);
-            waAndIncentiveEarnings = waAndIncentiveScale.multiply(DAYS_26).setScale(1, RoundingMode.HALF_UP);
-            otherEarnings = otherScale.multiply(DAYS_26).setScale(1, RoundingMode.HALF_UP);
-
-            pfBaseEarnings = pfBaseScale.multiply(DAYS_26).setScale(1, RoundingMode.HALF_UP);
-            esiBaseEarnings = esiBaseScale.multiply(DAYS_26).setScale(1, RoundingMode.HALF_UP);
-
-            totalScale = basicPlusDaScale.add(hraScale).add(waAndIncentiveScale).add(otherScale);
-            totalEarnings = basicPlusDaEarnings.add(hraEarnings).add(waAndIncentiveEarnings).add(otherEarnings);
-
             wageRateStatement = "getting wages Rs." + dfInt.format(totalScale) + "/- Per Day.";
         } else {
-            // Monthly rate contracted
-            totalEarnings = basicPlusDaScale.add(hraScale).add(waAndIncentiveScale).add(otherScale);
-            basicPlusDaEarnings = basicPlusDaScale.setScale(1, RoundingMode.HALF_UP);
-            hraEarnings = hraScale.setScale(1, RoundingMode.HALF_UP);
-            waAndIncentiveEarnings = waAndIncentiveScale.setScale(1, RoundingMode.HALF_UP);
-            otherEarnings = otherScale.setScale(1, RoundingMode.HALF_UP);
-
-            pfBaseEarnings = pfBaseScale.setScale(1, RoundingMode.HALF_UP);
-            esiBaseEarnings = esiBaseScale.setScale(1, RoundingMode.HALF_UP);
-
             totalScale = totalEarnings;
-
             wageRateStatement = "getting Salary Rs." + dfInt.format(totalEarnings) + "/- Per Month.";
         }
 
@@ -278,38 +281,7 @@ public class SalaryCertificateReportService {
             pfAmount = rawPf.setScale(1, RoundingMode.HALF_UP);
         }
 
-        BigDecimal totalDeductions = esiAmount.add(pfAmount).setScale(1, RoundingMode.HALF_UP);
-        BigDecimal netPaid = totalEarnings.subtract(totalDeductions).setScale(1, RoundingMode.HALF_UP);
-
-        // Build earnings lines
-        List<SalaryCertificateData.LineItem> earningsLines = new ArrayList<>();
-        earningsLines.add(SalaryCertificateData.LineItem.builder()
-                .particulars("Basic+DA")
-                .scale(formatScale(basicPlusDaScale, isWorker))
-                .amount(dfMoney.format(basicPlusDaEarnings))
-                .build());
-
-        earningsLines.add(SalaryCertificateData.LineItem.builder()
-                .particulars("HRA")
-                .scale(formatScale(hraScale, isWorker))
-                .amount(dfMoney.format(hraEarnings))
-                .build());
-
-        earningsLines.add(SalaryCertificateData.LineItem.builder()
-                .particulars("WA & Incentive")
-                .scale(formatScale(waAndIncentiveScale, isWorker))
-                .amount(dfMoney.format(waAndIncentiveEarnings))
-                .build());
-
-        if (otherScale.compareTo(BigDecimal.ZERO) > 0) {
-            earningsLines.add(SalaryCertificateData.LineItem.builder()
-                    .particulars("Other")
-                    .scale(formatScale(otherScale, isWorker))
-                    .amount(dfMoney.format(otherEarnings))
-                    .build());
-        }
-
-        // Build deduction lines
+        // Build deduction lines: statutory deductions (ESI, PF) followed by variable deductions
         List<SalaryCertificateData.LineItem> deductionLines = new ArrayList<>();
         deductionLines.add(SalaryCertificateData.LineItem.builder()
                 .particulars("ESI")
@@ -322,6 +294,11 @@ public class SalaryCertificateReportService {
                 .scale("")
                 .amount(dfMoney.format(pfAmount))
                 .build());
+
+        deductionLines.addAll(variableDeductionLines);
+
+        BigDecimal totalDeductions = esiAmount.add(pfAmount).add(variableDeductionsTotal).setScale(1, RoundingMode.HALF_UP);
+        BigDecimal netPaid = totalEarnings.subtract(totalDeductions).setScale(1, RoundingMode.HALF_UP);
 
         // Address lines from contact
         List<String> addressLines = new ArrayList<>();
@@ -368,6 +345,18 @@ public class SalaryCertificateReportService {
                 .signatoryTitle("Authorized Signatory")
                 .recipientAddressLines(addressLines)
                 .build();
+    }
+
+        private int getVariableSortOrder(SalaryAssignmentVariable v) {
+        if (v.getVariable() != null && v.getVariable().getId() != null) {
+            return v.getVariable().getId();
+        }
+        String name = v.getVariableName() != null ? v.getVariableName().trim().toLowerCase() : "";
+        if (name.contains("basic")) return 1;
+        if (name.equals("da") || name.contains("dearness")) return 2;
+        if (name.contains("hra") || name.contains("house")) return 3;
+        if (name.contains("wa") || name.contains("wash")) return 4;
+        return 100;
     }
 
     private String formatScale(BigDecimal scale, boolean isWorker) {

@@ -35,7 +35,7 @@ public class PaymentDistributionController {
 
     @GetMapping("/periods")
     @Operation(summary = "Get available earning periods for selected Earning Type")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN', 'PAYROLL:VIEW_ALL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('PAYMENT_DISTRIBUTION:VIEW_ALL')")
     public ResponseEntity<ApiResponse<List<String>>> getAvailablePeriods(@RequestParam(defaultValue = "SALARY") String earningType) {
         List<String> periods = paymentDistributionService.getAvailablePeriods(earningType);
         return ResponseEntity.ok(ApiResponse.success("Available periods retrieved successfully", periods));
@@ -43,7 +43,7 @@ public class PaymentDistributionController {
 
     @GetMapping("/pending")
     @Operation(summary = "Get pending candidate payment distribution list based on filters")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN', 'PAYROLL:VIEW_ALL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('PAYMENT_DISTRIBUTION:VIEW_ALL')")
     public ResponseEntity<ApiResponse<PagedResponse<PaymentDistributionItemDTO>>> getPendingCandidates(
             @RequestParam(required = false) String earningsType,
             @RequestParam(required = false) String earningPeriod,
@@ -77,7 +77,7 @@ public class PaymentDistributionController {
 
     @PostMapping("/save")
     @Operation(summary = "Save selected payment distribution records")
-    @PreAuthorize("hasAnyAuthority('PROCESS_PAYROLL', 'SALARY_ASSIGNMENT:CREATE', 'ROLE_ADMIN', 'SALARY_ASSIGNMENT:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('PAYMENT_DISTRIBUTION:CREATE')")
     public ResponseEntity<ApiResponse<Integer>> saveDistribution(
             @Valid @RequestBody PaymentDistributionSaveRequest request,
             Authentication authentication) {
@@ -89,7 +89,7 @@ public class PaymentDistributionController {
 
     @GetMapping("/history")
     @Operation(summary = "Get saved payment distribution history")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN', 'PAYROLL:VIEW_ALL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('PAYMENT_DISTRIBUTION:VIEW_ALL')")
     public ResponseEntity<ApiResponse<PagedResponse<PaymentDistributionItemDTO>>> getHistory(
             @RequestParam(required = false) String earningsType,
             @RequestParam(required = false) String earningPeriod,
@@ -116,7 +116,7 @@ public class PaymentDistributionController {
 
     @PutMapping("/status")
     @Operation(summary = "Update status for payment distribution records and synchronize to Bonus/EL/Payroll tables")
-    @PreAuthorize("hasAnyAuthority('PROCESS_PAYROLL', 'SALARY_ASSIGNMENT:CREATE', 'ROLE_ADMIN', 'SALARY_ASSIGNMENT:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('PAYMENT_DISTRIBUTION:CREATE')")
     public ResponseEntity<ApiResponse<Integer>> updateDistributionStatus(
             @Valid @RequestBody PaymentDistributionStatusUpdateRequest request,
             Authentication authentication) {
@@ -128,7 +128,7 @@ public class PaymentDistributionController {
 
     @PatchMapping("/{id}/status")
     @Operation(summary = "Update status for a single payment distribution record and synchronize to source table")
-    @PreAuthorize("hasAnyAuthority('PROCESS_PAYROLL', 'SALARY_ASSIGNMENT:CREATE', 'ROLE_ADMIN', 'SALARY_ASSIGNMENT:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('PAYMENT_DISTRIBUTION:CREATE')")
     public ResponseEntity<ApiResponse<Integer>> updateSingleDistributionStatus(
             @PathVariable Long id,
             @RequestParam String targetStatus,
@@ -147,7 +147,7 @@ public class PaymentDistributionController {
 
     @DeleteMapping("/{id}")
     @Operation(summary = "Delete a payment distribution record and revert source table status to PENDING")
-    @PreAuthorize("hasAnyAuthority('PROCESS_PAYROLL', 'SALARY_ASSIGNMENT:CREATE', 'ROLE_ADMIN', 'SALARY_ASSIGNMENT:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('PAYMENT_DISTRIBUTION:CREATE')")
     public ResponseEntity<ApiResponse<Boolean>> deleteDistribution(
             @PathVariable Long id,
             Authentication authentication) {
@@ -159,7 +159,7 @@ public class PaymentDistributionController {
 
     @DeleteMapping("/bulk")
     @Operation(summary = "Delete multiple payment distribution records and revert source table status to PENDING")
-    @PreAuthorize("hasAnyAuthority('PROCESS_PAYROLL', 'SALARY_ASSIGNMENT:CREATE', 'ROLE_ADMIN', 'SALARY_ASSIGNMENT:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('PAYMENT_DISTRIBUTION:CREATE')")
     public ResponseEntity<ApiResponse<Integer>> deleteBulkDistribution(
             @RequestBody List<Long> ids,
             Authentication authentication) {

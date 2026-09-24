@@ -255,12 +255,21 @@ public class AttendanceService {
             }
         }
 
+        // Resolve punch shift if provided or keep nullable/match summary
+        MasterShift punchShift = null;
+        if (request.getShiftId() != null) {
+            punchShift = shiftRepository.findById(request.getShiftId()).orElse(null);
+        } else if (summary.getShift() != null) {
+            punchShift = summary.getShift();
+        }
+
         // Create punch record
         EmpAttendRawPunch punch = EmpAttendRawPunch.builder()
                 .employee(employee)
                 .branch(branch)
                 .punchTime(punchTime)
                 .punchDirection(resolvedDirection)
+                .shift(punchShift)
                 .deviceId(request.getDeviceId())
                 .punchLocation(request.getPunchLocation())
                 .punchSource(request.getPunchSource() != null ? request.getPunchSource() : "MANUAL")
@@ -661,6 +670,7 @@ public class AttendanceService {
                     .punchTime(at)
                     .punchLocation(request.getRemarks())
                     .punchSource("MANUAL")
+                    .shiftId(request.getShiftId())
                     .build());
         } catch (Exception ex) {
             // A duplicate or out-of-window punch must not lose the operator's entry; the override
@@ -1719,6 +1729,8 @@ public class AttendanceService {
                         .punchDirection(p.getPunchDirection())
                         .deviceId(p.getDeviceId())
                         .punchLocation(p.getPunchLocation())
+                        .shiftId(p.getShift() != null ? p.getShift().getShiftId() : null)
+                        .shiftName(p.getShift() != null ? p.getShift().getShiftName() : null)
                         .build())
                 .collect(Collectors.toList());
 

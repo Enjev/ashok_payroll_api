@@ -70,7 +70,7 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
             "jd.job_name as jobDescription, " +
             "s.shift_name as shiftName, " +
             "s.id as shiftId, " +
-            "CAST(att.first_in_time AS VARCHAR) as punchInTime, " +
+            "CAST(COALESCE(att.first_in_time, early_punch.punch_time::time) AS VARCHAR) as punchInTime, " +
             "CAST(wg.efficiency AS VARCHAR) as displayEfficiency, " +
             "jd_emp.branch_id as branchId, " +
             "b_emp.branch_name as branchName, " +
@@ -81,7 +81,17 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
             "wgjd.job_detail_id as jobDetailId, " +
             "wga.skill as skill " +
             "FROM emp_master e " +
-            "JOIN emp_attend_daily_summary att ON att.emp_no = e.emp_no AND att.attend_date = CAST(:date AS date) AND att.first_in_time IS NOT NULL " +
+            // Removed: AND att.first_in_time IS NOT NULL — that was hiding early-shift employees
+            "JOIN emp_attend_daily_summary att ON att.emp_no = e.emp_no AND att.attend_date = CAST(:date AS date) " +
+            // Lateral: find earliest IN punch before 06:00 on the requested date (early Shift-1 arrivals)
+            "LEFT JOIN LATERAL (" +
+            "  SELECT r.punch_time FROM emp_attend_raw_punch r " +
+            "  WHERE r.emp_no = e.emp_no " +
+            "    AND r.punch_time::date = CAST(:date AS date) " +
+            "    AND r.punch_time::time < '06:00:00' " +
+            "    AND r.punch_direction = 'IN' " +
+            "  ORDER BY r.punch_time ASC LIMIT 1" +
+            ") early_punch ON TRUE " +
             "LEFT JOIN emp_grade_assignment wga ON wga.emp_no = e.emp_no AND wga.effective_date <= CAST(:date AS date) AND wga.status = 'ACTIVE' " +
             "LEFT JOIN master_work_grade wg ON wg.work_grade_id = wga.work_grade_id " +
             "LEFT JOIN master_work_grade_capacity wgc ON wgc.work_grade_id = wg.work_grade_id " +
@@ -94,7 +104,9 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
             "LEFT JOIN master_common_lookup dv_emp ON dv_emp.lookup_id = jd_emp.division_fk " +
             "LEFT JOIN master_branch b_emp ON b_emp.branch_id = jd_emp.branch_id " +
             "LEFT JOIN master_common_lookup desg_emp ON desg_emp.lookup_id = jd_emp.designation_fk " +
-            "ORDER BY att.first_in_time DESC", nativeQuery = true)
+            // Only show employees who actually punched in (either normally or as early Shift-1 punch)
+            "WHERE att.first_in_time IS NOT NULL OR early_punch.punch_time IS NOT NULL " +
+            "ORDER BY COALESCE(att.first_in_time, early_punch.punch_time::time) DESC", nativeQuery = true)
     List<Object[]> findPunchedInEmployeesForDate(@Param("date") LocalDate date);
 
     @Query(value = "SELECT e.emp_no as empNo, " +
@@ -106,7 +118,7 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
             "jd.job_name as jobDescription, " +
             "s.shift_name as shiftName, " +
             "s.id as shiftId, " +
-            "CAST(att.first_in_time AS VARCHAR) as punchInTime, " +
+            "CAST(COALESCE(att.first_in_time, early_punch.punch_time::time) AS VARCHAR) as punchInTime, " +
             "CAST(wg.efficiency AS VARCHAR) as displayEfficiency, " +
             "jd_emp.branch_id as branchId, " +
             "b_emp.branch_name as branchName, " +
@@ -118,6 +130,14 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
             "wga.skill as skill " +
             "FROM emp_master e " +
             "LEFT JOIN emp_attend_daily_summary att ON att.emp_no = e.emp_no AND att.attend_date = CAST(:date AS date) " +
+            "LEFT JOIN LATERAL (" +
+            "  SELECT r.punch_time FROM emp_attend_raw_punch r " +
+            "  WHERE r.emp_no = e.emp_no " +
+            "    AND r.punch_time::date = CAST(:date AS date) " +
+            "    AND r.punch_time::time < '06:00:00' " +
+            "    AND r.punch_direction = 'IN' " +
+            "  ORDER BY r.punch_time ASC LIMIT 1" +
+            ") early_punch ON TRUE " +
             "LEFT JOIN emp_grade_assignment wga ON wga.emp_no = e.emp_no AND wga.effective_date <= CAST(:date AS date) AND wga.status = 'ACTIVE' " +
             "LEFT JOIN master_work_grade wg ON wg.work_grade_id = wga.work_grade_id " +
             "LEFT JOIN master_work_grade_capacity wgc ON wgc.work_grade_id = wg.work_grade_id " +
@@ -131,7 +151,7 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
             "LEFT JOIN master_branch b_emp ON b_emp.branch_id = jd_emp.branch_id " +
             "LEFT JOIN master_common_lookup desg_emp ON desg_emp.lookup_id = jd_emp.designation_fk " +
             "WHERE e.emp_no = :empNo " +
-            "ORDER BY att.first_in_time DESC", nativeQuery = true)
+            "ORDER BY COALESCE(att.first_in_time, early_punch.punch_time::time) DESC", nativeQuery = true)
     List<Object[]> findPunchedInEmployeeByEmpNoAndDate(@Param("empNo") String empNo, @Param("date") LocalDate date);
 
     @EntityGraph(attributePaths = {"machineIds", "shift"})

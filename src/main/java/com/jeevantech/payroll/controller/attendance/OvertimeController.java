@@ -108,15 +108,19 @@ public class OvertimeController {
     public ResponseEntity<ApiResponse<Page<OvertimeResponse>>> getOvertimeReport(
             @Parameter(description = "Search term for employee name or number") @RequestParam(value = "search", required = false) String search,
             @Parameter(description = "Filter by status") @RequestParam(value = "status", required = false) String status,
+            @Parameter(description = "Filter by division ID") @RequestParam(value = "divisionId", required = false) Integer divisionId,
             @Parameter(description = "Filter by department ID") @RequestParam(value = "departmentId", required = false) Integer departmentId,
+            @Parameter(description = "Filter by designation ID") @RequestParam(value = "designationId", required = false) Integer designationId,
             @Parameter(description = "Filter by branch ID") @RequestParam(value = "branchId", required = false) Integer branchId,
             @Parameter(description = "Start date (yyyy-MM-dd)") @RequestParam(value = "startDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @Parameter(description = "End date (yyyy-MM-dd)") @RequestParam(value = "endDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
-            @PageableDefault(size = 20, sort = "overtimeDate") Pageable pageable) {
+            @PageableDefault(size = 20) Pageable pageable) {
         OvertimeReportFilterRequest filter = OvertimeReportFilterRequest.builder()
                 .search(search)
                 .status(status)
+                .divisionId(divisionId)
                 .departmentId(departmentId)
+                .designationId(designationId)
                 .branchId(branchId)
                 .startDate(startDate)
                 .endDate(endDate)

@@ -113,6 +113,12 @@ public class AttendanceSummaryResponse {
         @Schema(description = "Punch direction", example = "IN")
         private String punchDirection;
 
+        @Schema(description = "Shift ID", example = "1")
+        private Integer shiftId;
+
+        @Schema(description = "Shift name", example = "General-1")
+        private String shiftName;
+
         @Schema(description = "Device ID", example = "BIO-001")
         private String deviceId;
 
@@ -120,4 +126,5 @@ public class AttendanceSummaryResponse {
         private String punchLocation;
     }
 }
+
 
