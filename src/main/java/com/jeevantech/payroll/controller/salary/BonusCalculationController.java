@@ -29,7 +29,7 @@ public class BonusCalculationController {
 
     @GetMapping
     @Operation(summary = "Get Paged Employee Bonus List")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN', 'PAYROLL:VIEW_ALL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('BONUS:VIEW_ALL')")
     public ResponseEntity<ApiResponse<PagedResponse<BonusCalculationResponse>>> getBonusList(
             @RequestParam(required = false) Integer companyId,
             @RequestParam(required = false) Integer year,
@@ -56,7 +56,7 @@ companyId, year, branchId, divisionId, departmentId, designationId, salaryCatego
 
     @GetMapping("/{id}")
     @Operation(summary = "Get Employee Bonus Details including 12 months breakdown")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN', 'PAYROLL:VIEW_ALL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('BONUS:VIEW_ALL')")
     public ResponseEntity<ApiResponse<BonusCalculationDetailResponse>> getBonusDetail(@PathVariable Long id) {
         BonusCalculationDetailResponse detail = bonusCalculationService.getBonusDetail(id);
         return ResponseEntity.ok(ApiResponse.success("Bonus details retrieved successfully", detail));
@@ -64,7 +64,7 @@ companyId, year, branchId, divisionId, departmentId, designationId, salaryCatego
 
     @PostMapping("/calculate")
     @Operation(summary = "Calculate / Sync Bonus based on Bonus Master")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:CREATE', 'PROCESS_PAYROLL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('BONUS:CREATE')")
     public ResponseEntity<ApiResponse<Integer>> calculateBonus(@Valid @RequestBody BonusCalculationRequest request) {
         int count = bonusCalculationService.calculateOrSyncBonus(request);
         return ResponseEntity.ok(ApiResponse.success("Bonus calculation completed for " + count + " employee(s)", count));
@@ -72,7 +72,7 @@ companyId, year, branchId, divisionId, departmentId, designationId, salaryCatego
 
     @PutMapping("/{id}/opening-salary")
     @Operation(summary = "Update Opening Earning Salary and Recalculate")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:CREATE', 'PROCESS_PAYROLL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('BONUS:CREATE')")
     public ResponseEntity<ApiResponse<BonusCalculationDetailResponse>> updateOpeningSalary(
             @PathVariable Long id,
             @Valid @RequestBody UpdateOpeningSalaryRequest request) {
@@ -82,7 +82,7 @@ companyId, year, branchId, divisionId, departmentId, designationId, salaryCatego
 
     @PutMapping("/{id}/status")
     @Operation(summary = "Update Bonus Status")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:CREATE', 'PROCESS_PAYROLL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('BONUS:CREATE')")
     public ResponseEntity<ApiResponse<BonusCalculationResponse>> updateStatus(
             @PathVariable Long id,
             @Valid @RequestBody UpdateBonusStatusRequest request) {
@@ -92,7 +92,7 @@ companyId, year, branchId, divisionId, departmentId, designationId, salaryCatego
 
     @PostMapping("/payout")
     @Operation(summary = "Calculate / Mark Payout for selected employees")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:CREATE', 'PROCESS_PAYROLL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('BONUS:CREATE')")
     public ResponseEntity<ApiResponse<List<BonusCalculationResponse>>> calculatePayout(
             @Valid @RequestBody BonusPayoutRequest request) {
         List<BonusCalculationResponse> result = bonusCalculationService.calculatePayout(request);
@@ -101,7 +101,7 @@ companyId, year, branchId, divisionId, departmentId, designationId, salaryCatego
 
     @PostMapping("/reset")
     @Operation(summary = "Reset Payout for selected employees")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:CREATE', 'PROCESS_PAYROLL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('BONUS:CREATE')")
     public ResponseEntity<ApiResponse<List<BonusCalculationResponse>>> resetPayout(
             @Valid @RequestBody BonusPayoutRequest request) {
         List<BonusCalculationResponse> result = bonusCalculationService.resetPayout(request);
@@ -110,7 +110,7 @@ companyId, year, branchId, divisionId, departmentId, designationId, salaryCatego
 
     @GetMapping("/config")
     @Operation(summary = "Get Company-Based Year and Month Configuration")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN', 'PAYROLL:VIEW_ALL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('BONUS:VIEW_ALL')")
     public ResponseEntity<ApiResponse<CompanyBonusConfigResponse>> getCompanyBonusConfig(
             @RequestParam Integer companyId,
             @RequestParam(required = false) Integer year) {
