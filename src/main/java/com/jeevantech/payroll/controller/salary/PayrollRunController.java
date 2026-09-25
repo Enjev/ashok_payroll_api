@@ -25,7 +25,7 @@ public class PayrollRunController {
     private final PayrollRunService payrollRunService;
 
     @PostMapping
-    @PreAuthorize("hasAuthority('PROCESS_PAYROLL')")
+    @PreAuthorize("hasAuthority('PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<PayrollRunResponse>> createRun(
             @Valid @RequestBody PayrollRunRequest request,
             Authentication authentication) {
@@ -46,7 +46,7 @@ public class PayrollRunController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('PROCESS_PAYROLL', 'HR_OVERVIEW:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_RUN:VIEW_ALL', 'HR_OVERVIEW:VIEW_ALL')")
     public ResponseEntity<ApiResponse<List<PayrollRunResponse>>> getAllRuns() {
         return ResponseEntity.ok(ApiResponse.<List<PayrollRunResponse>>builder()
                 .status("success")
@@ -56,7 +56,7 @@ public class PayrollRunController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('PROCESS_PAYROLL', 'HR_OVERVIEW:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_RUN:VIEW_ALL', 'HR_OVERVIEW:VIEW_ALL')")
     public ResponseEntity<ApiResponse<PayrollRunResponse>> getRun(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.<PayrollRunResponse>builder()
                 .status("success")
@@ -66,7 +66,7 @@ public class PayrollRunController {
     }
 
     @GetMapping("/{id}/entries")
-    @PreAuthorize("hasAnyAuthority('PROCESS_PAYROLL', 'HR_OVERVIEW:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_RUN:VIEW_ALL', 'HR_OVERVIEW:VIEW_ALL')")
     public ResponseEntity<ApiResponse<List<PayrollRunEntryResponse>>> getRunEntries(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.<List<PayrollRunEntryResponse>>builder()
                 .status("success")
@@ -76,7 +76,7 @@ public class PayrollRunController {
     }
 
     @PostMapping("/{id}/approve")
-    @PreAuthorize("hasAuthority('APPROVE_PAYROLL')")
+    @PreAuthorize("hasAuthority('PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<PayrollRunResponse>> approveRun(
             @PathVariable Long id,
             Authentication authentication) {
@@ -92,7 +92,7 @@ public class PayrollRunController {
     }
 
     @PostMapping("/{id}/publish")
-    @PreAuthorize("hasAuthority('PROCESS_PAYROLL')")
+    @PreAuthorize("hasAuthority('PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<PayrollRunResponse>> publishRun(
             @PathVariable Long id,
             Authentication authentication) {
@@ -114,7 +114,7 @@ public class PayrollRunController {
      * stay inspectable and the month can be rerun as a new attempt. A reason is mandatory.</p>
      */
     @PostMapping("/{id}/revert")
-    @PreAuthorize("hasAuthority('PROCESS_PAYROLL')")
+    @PreAuthorize("hasAuthority('PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<PayrollRunResponse>> revertRun(
             @PathVariable Long id,
             @Valid @RequestBody PayrollRunActionRequest request,
@@ -139,7 +139,7 @@ public class PayrollRunController {
      * COMPUTED run at all: it was stuck, and it blocked its own replacement.</p>
      */
     @PostMapping("/{id}/discard")
-    @PreAuthorize("hasAuthority('PROCESS_PAYROLL')")
+    @PreAuthorize("hasAuthority('PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<PayrollRunResponse>> discardRun(
             @PathVariable Long id,
             @Valid @RequestBody PayrollRunActionRequest request,
@@ -157,7 +157,7 @@ public class PayrollRunController {
 
     /** Withdraw approval, returning an APPROVED run to COMPUTED so it can be corrected. */
     @PostMapping("/{id}/unapprove")
-    @PreAuthorize("hasAuthority('APPROVE_PAYROLL')")
+    @PreAuthorize("hasAuthority('PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<PayrollRunResponse>> unapproveRun(
             @PathVariable Long id,
             @Valid @RequestBody PayrollRunActionRequest request,

@@ -139,7 +139,9 @@ public class AttendanceDayResolver {
                 }
             }
 
-            if (shift != null && shift.getStartTime() != null && shift.getEndTime() != null) {
+            boolean claimedByRoster = false;
+            boolean hasValidShift = (shift != null && shift.getStartTime() != null && shift.getEndTime() != null);
+            if (hasValidShift) {
                 LocalDateTime coreStart = date.atTime(shift.getStartTime());
                 LocalDateTime coreEnd   = coreEnd(date, shift);
                 LocalDateTime windowStart = coreStart.minusMinutes(earlyInMinsOf(shift));
@@ -184,13 +186,18 @@ public class AttendanceDayResolver {
 
                 if (!punchTime.isBefore(windowStart) && !punchTime.isAfter(windowEnd)) {
                     claims.add(new Claim(date, coreStart, coreEnd));
+                    claimedByRoster = true;
                 }
-            } else {
+            }
+            
+            if (!claimedByRoster) {
                 // Edge Case Fallback 1: If an existing summary has an IN punch (e.g. Week Off OT, Holiday OT),
                 // allow up to 16 hours to punch OUT.
                 // Same open-pair condition as above. There is no shift here, so there is no
                 // window to pivot on and the 06:00 attendance day remains the governing rule.
-                if (summary != null && summary.isPresent()
+                boolean claimedByFallback1 = false;
+                if (!hasValidShift
+                        && summary != null && summary.isPresent()
                         && summary.get().getFirstInTime() != null
                         && summary.get().getLastOutTime() == null) {
                     LocalDateTime firstIn = date.atTime(summary.get().getFirstInTime());
@@ -200,13 +207,14 @@ public class AttendanceDayResolver {
                     LocalDateTime maxOut = firstIn.plusHours(16);
                     if (!punchTime.isBefore(firstIn) && !punchTime.isAfter(maxOut)) {
                         claims.add(new Claim(date, firstIn, maxOut));
+                        claimedByFallback1 = true;
                     }
                 }
 
-                // Edge Case Fallback 2: For un-rostered employees, evaluate all active company shifts.
-                // This ensures early morning arrivals (e.g. 05:30 AM for a 06:00 AM shift) are claimed by
-                // the morning shift's start window rather than falling back to yesterday's 06:00-06:00 boundary.
-                if (shiftRepository != null) {
+                // Edge Case Fallback 2: Evaluate all active company shifts.
+                // This ensures early morning arrivals for un-rostered employees OR employees rostered for a different shift
+                // (e.g. 05:30 AM arrival for Shift 1, but rostered for Shift 4) are safely claimed by the correct shift.
+                if (!claimedByFallback1 && shiftRepository != null) {
                     List<MasterShift> activeShifts = shiftRepository.findByIsActiveTrue();
                     for (MasterShift s : activeShifts) {
                         if (s.getStartTime() == null || s.getEndTime() == null) continue;
