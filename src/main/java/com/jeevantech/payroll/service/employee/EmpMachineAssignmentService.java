@@ -13,8 +13,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -63,8 +68,97 @@ public class EmpMachineAssignmentService {
     }
 
 
+    // ── Who arrived for work on a date ──────────────────────────────────────────────────────────
+    //
+    //  The page lists people by when they actually tapped in, not by the attendance date their tap
+    //  was filed under — the morning crew's arrivals are sometimes filed a day early, which hid them
+    //  from the Machine Assign tab. WorkDayArrivals holds the rule and says why.
+
+    private static final DateTimeFormatter PUNCH_IN_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss");
+
+    private Map<String, WorkDayArrivals.Arrival> arrivalsOn(LocalDate date) {
+        return WorkDayArrivals.arrivedOn(date, toCandidates(
+                repository.findArrivalCandidates(date.minusDays(1), date.plusDays(1))));
+    }
+
+    /**
+     * The page's detail rows for these employees, with the shift and punch-in columns (7, 8, 9)
+     * taken from each one's actual arrival, latest arrival first as the page has always shown them.
+     */
+    private List<Object[]> detailRows(Collection<String> empNos, LocalDate date,
+                                      Map<String, WorkDayArrivals.Arrival> arrivals) {
+        if (empNos == null || empNos.isEmpty()) return Collections.emptyList();
+
+        List<Object[]> rows = new ArrayList<>(repository.findAssignmentDetailsForEmployees(empNos, date));
+        for (Object[] row : rows) {
+            WorkDayArrivals.Arrival arrival = row[0] != null ? arrivals.get(((String) row[0]).trim()) : null;
+            if (arrival == null) continue;
+            row[7] = arrival.shiftName();
+            row[8] = arrival.shiftId();
+            row[9] = arrival.at().toLocalTime().format(PUNCH_IN_FORMAT);
+        }
+        rows.sort(Comparator.comparing(
+                (Object[] row) -> row[0] != null && arrivals.containsKey(((String) row[0]).trim())
+                        ? arrivals.get(((String) row[0]).trim()).at() : null,
+                Comparator.nullsLast(Comparator.reverseOrder())));
+        return rows;
+    }
+
+    /** One candidate per attendance day, gathering the day's linked taps from its rows. */
+    private static List<WorkDayArrivals.Candidate> toCandidates(List<Object[]> rows) {
+        Map<Object, Object[]> dayOf = new LinkedHashMap<>();
+        Map<Object, List<LocalDateTime>> tapsOf = new HashMap<>();
+        for (Object[] r : rows) {
+            if (r[0] == null) continue;
+            Object day = r[7] != null ? r[7] : r[0] + "|" + r[1];
+            dayOf.putIfAbsent(day, r);
+            List<LocalDateTime> taps = tapsOf.computeIfAbsent(day, k -> new ArrayList<>());
+            LocalDateTime tap = toLocalDateTime(r[6]);
+            if (tap != null) taps.add(tap);
+        }
+
+        List<WorkDayArrivals.Candidate> candidates = new ArrayList<>(dayOf.size());
+        dayOf.forEach((day, r) -> candidates.add(new WorkDayArrivals.Candidate(
+                ((String) r[0]).trim(),
+                toLocalDate(r[1]),
+                toLocalTime(r[2]),
+                r[3] != null ? ((Number) r[3]).intValue() : null,
+                (String) r[4],
+                toLocalTime(r[5]),
+                tapsOf.get(day),
+                r.length > 8 ? toLocalTime(r[8]) : null)));
+        return candidates;
+    }
+
+    // Native queries may hand back java.sql or java.time values depending on the driver and
+    // Hibernate version; accept either.
+
+    private static LocalDate toLocalDate(Object v) {
+        if (v == null) return null;
+        if (v instanceof LocalDate d) return d;
+        if (v instanceof java.sql.Date d) return d.toLocalDate();
+        return LocalDate.parse(v.toString());
+    }
+
+    private static LocalTime toLocalTime(Object v) {
+        if (v == null) return null;
+        if (v instanceof LocalTime t) return t;
+        if (v instanceof java.sql.Time t) return t.toLocalTime();
+        return LocalTime.parse(v.toString());
+    }
+
+    private static LocalDateTime toLocalDateTime(Object v) {
+        if (v == null) return null;
+        if (v instanceof LocalDateTime t) return t;
+        if (v instanceof java.sql.Timestamp t) return t.toLocalDateTime();
+        if (v instanceof java.time.OffsetDateTime t) return t.toLocalDateTime();
+        if (v instanceof java.time.Instant t) return LocalDateTime.ofInstant(t, java.time.ZoneId.systemDefault());
+        return LocalDateTime.parse(v.toString().replace(' ', 'T'));
+    }
+
     public List<MachineAssignmentResponse> getUnassignedEmployees(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
-        List<Object[]> results = repository.findPunchedInEmployeesForDate(date);
+        Map<String, WorkDayArrivals.Arrival> arrivals = arrivalsOn(date);
+        List<Object[]> results = detailRows(arrivals.keySet(), date, arrivals);
         List<EmpMachineAssignment> assigned;
         if (shiftId != null) {
             assigned = repository.findActiveAssignmentsForDateAndShift(date, shiftId);
@@ -141,7 +235,9 @@ public class EmpMachineAssignmentService {
 
     @Transactional(readOnly = true)
     public MachineAssignmentResponse getUnassignedEmployeeByEmpNo(String empNo, LocalDate date) {
-        List<Object[]> results = repository.findPunchedInEmployeeByEmpNoAndDate(empNo, date);
+        Map<String, WorkDayArrivals.Arrival> arrivals = WorkDayArrivals.arrivedOn(date, toCandidates(
+                repository.findArrivalCandidatesForEmployee(empNo, date.minusDays(1), date.plusDays(1))));
+        List<Object[]> results = detailRows(List.of(empNo), date, arrivals);
         if (results == null || results.isEmpty()) {
             return null;
         }
@@ -232,7 +328,16 @@ public class EmpMachineAssignmentService {
     private List<MachineAssignmentResponse> mapAssignmentsWithDetails(List<EmpMachineAssignment> assignments, LocalDate date) {
         if (assignments.isEmpty()) return Collections.emptyList();
 
-        List<Object[]> punchedInDetails = repository.findPunchedInEmployeesForDate(date);
+        // Only employees who actually arrived that day take the fast path, as before; the rest fall
+        // back to the assignment's own shift further down.
+        Map<String, WorkDayArrivals.Arrival> arrivals = arrivalsOn(date);
+        Set<String> arrivedAndAssigned = assignments.stream()
+                .map(EmpMachineAssignment::getEmpNo)
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(arrivals::containsKey)
+                .collect(Collectors.toSet());
+        List<Object[]> punchedInDetails = detailRows(arrivedAndAssigned, date, arrivals);
         Map<String, Object[]> detailsMap = punchedInDetails.stream()
                 .filter(row -> row[0] != null)
                 .collect(Collectors.toMap(row -> ((String) row[0]).trim(), row -> row, (existing, replacement) -> existing));
