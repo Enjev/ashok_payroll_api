@@ -8,10 +8,12 @@ import com.jeevantech.payroll.dto.request.tams.PunchValidationRequest;
 import com.jeevantech.payroll.dto.request.tams.FacePunchRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.tams.AttendanceSummaryResponse;
+import com.jeevantech.payroll.dto.response.tams.ManualPunchRequestResponse;
 import com.jeevantech.payroll.dto.response.tams.ShiftRosterResponse;
 import com.jeevantech.payroll.dto.response.tams.PunchValidationResponse;
 import com.jeevantech.payroll.service.attendance.AttendanceService;
 import com.jeevantech.payroll.service.attendance.AttendanceDeviceService;
+import com.jeevantech.payroll.service.attendance.ManualPunchApprovalService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -22,6 +24,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -36,6 +39,7 @@ public class AttendanceController {
 
     private final AttendanceService attendanceService;
     private final AttendanceDeviceService deviceService;
+    private final ManualPunchApprovalService manualPunchApprovalService;
 
     // ==================== Shift Roster APIs ====================
 
@@ -111,12 +115,17 @@ public class AttendanceController {
 
     @PostMapping("/summary/manual-entry")
     @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
-    @Operation(summary = "Manual attendance entry", description = "Override or enter manual attendance record")
-    public ResponseEntity<ApiResponse<AttendanceSummaryResponse>> recordManualAttendance(
-            @Valid @RequestBody ManualAttendanceRequest request) {
-        AttendanceSummaryResponse summary = attendanceService.recordManualAttendance(request);
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success("Manual attendance recorded successfully", summary));
+    @Operation(summary = "Manual attendance entry (submits for approval)",
+            description = "Raises a manual punch request that becomes attendance only once approved. "
+                    + "Kept for older clients; new callers use POST /api/v1/attendance/manual-punch-requests")
+    public ResponseEntity<ApiResponse<ManualPunchRequestResponse>> recordManualAttendance(
+            @Valid @RequestBody ManualAttendanceRequest request, Authentication authentication) {
+        // A manual entry no longer applies directly. Routing this path through the request as
+        // well means an older client cannot skip approval by calling the endpoint it always used.
+        ManualPunchRequestResponse pending = manualPunchApprovalService.createRequest(
+                request, ManualPunchApprovalController.currentActor(authentication));
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(ApiResponse.success("Manual punch submitted for approval", pending));
     }
 
     @GetMapping("/summary/{empNo}")
