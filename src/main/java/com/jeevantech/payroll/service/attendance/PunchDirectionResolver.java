@@ -119,6 +119,38 @@ public class PunchDirectionResolver {
             else if (TYPE_OUT.equalsIgnoreCase(deviceType)) pinnedOut.add(p.getPunchTime());
             else                                            free.add(p.getPunchTime());
         }
+        return pair(pinnedIn, pinnedOut, free);
+    }
+
+    /**
+     * The day's taps with the direction their reader gives them: {@link WorkSessions.Kind#IN} and
+     * {@link WorkSessions.Kind#OUT} from readers tagged that way, {@link WorkSessions.Kind#FREE}
+     * from two-way and unregistered readers. Same reading as {@link #resolvePair}.
+     */
+    public List<WorkSessions.Tap> tapsOf(List<EmpAttendRawPunch> punches) {
+        List<WorkSessions.Tap> taps = new ArrayList<>();
+        if (punches == null) return taps;
+        for (EmpAttendRawPunch p : punches) {
+            if (p.getPunchTime() == null) continue;
+            String deviceType = deviceTypeFor(p.getDeviceId());
+            WorkSessions.Kind kind = TYPE_IN.equalsIgnoreCase(deviceType) ? WorkSessions.Kind.IN
+                    : TYPE_OUT.equalsIgnoreCase(deviceType) ? WorkSessions.Kind.OUT
+                    : WorkSessions.Kind.FREE;
+            taps.add(new WorkSessions.Tap(p.getPunchTime(), kind));
+        }
+        return taps;
+    }
+
+    /**
+     * The pairing rules on taps already sorted into pinned-IN, pinned-OUT and free. Shared by the
+     * whole-day pair and by each work session, so a day that is one session reads exactly as its
+     * pair always has.
+     */
+    static PunchPair pair(List<LocalDateTime> pinnedIn, List<LocalDateTime> pinnedOut,
+                          List<LocalDateTime> free) {
+        pinnedIn = new ArrayList<>(pinnedIn);
+        pinnedOut = new ArrayList<>(pinnedOut);
+        free = new ArrayList<>(free);
         if (pinnedIn.isEmpty() && pinnedOut.isEmpty() && free.isEmpty()) {
             return PunchPair.empty();
         }

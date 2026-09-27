@@ -19,13 +19,34 @@ concurrency:
   group: deploy-${{ github.ref_name }}
   cancel-in-progress: true
 
+# ---------------------------------------------------------------
+# WHERE THESE JOBS RUN
+#
+# Every job picks its runner from the repository variable CI_RUNNER
+# (Settings -> Secrets and variables -> Actions -> Variables):
+#
+#   CI_RUNNER unset / anything else -> self-hosted runner on the VPS
+#                                      (labels: self-hosted, linux, x64, payroll-vps)
+#   CI_RUNNER = github              -> GitHub-hosted ubuntu-latest
+#
+# The self-hosted runner is the default because the org's GitHub Actions
+# minutes ran out (Sep 2026); self-hosted jobs do not consume minutes. Once
+# minutes are available again, switching back is just setting CI_RUNNER=github
+# - no edit to this file. To make GitHub-hosted the permanent default instead,
+# swap the two branches of the runs-on expression below (in every job, and in
+# .github/workflows/secret-scan.yml).
+#
+# The expression is repeated per job because runs-on cannot read the
+# workflow-level env context; it can read vars.
+# ---------------------------------------------------------------
+
 jobs:
   # ---------------------------------------------------------------
   # Determine environment from branch
   # ---------------------------------------------------------------
   setup:
     name: Resolve Environment
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","payroll-vps"]') }}  # see WHERE THESE JOBS RUN
     outputs:
       environment: ${{ steps.resolve.outputs.environment }}
       env_tag: ${{ steps.resolve.outputs.env_tag }}
@@ -50,7 +71,7 @@ jobs:
   # ---------------------------------------------------------------
   verify:
     name: Test & Migration Safety
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","payroll-vps"]') }}  # see WHERE THESE JOBS RUN
     timeout-minutes: 20
     services:
       postgres:
@@ -63,8 +84,12 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+        # Host port 55432, not 5432. On the self-hosted VPS, 5432 is the LIVE staging
+        # Postgres: mapping 5432 would fail to bind, and "Resolve migrations" below
+        # (localhost:5432) would talk to staging instead of this throwaway database.
+        # 55432 is free on both the VPS and GitHub-hosted runners - keep the two in sync.
         ports:
-          - 5432:5432
+          - 55432:5432
 
     steps:
       - name: Checkout source
@@ -158,7 +183,7 @@ jobs:
       - name: Resolve migrations
         run: |
           ./mvnw -B flyway:info \
-            -Dflyway.url=jdbc:postgresql://localhost:5432/payroll_test \
+            -Dflyway.url=jdbc:postgresql://localhost:55432/payroll_test \
             -Dflyway.user=postgres \
             -Dflyway.password=test \
             -Dflyway.locations=filesystem:src/main/resources/db/migration \
@@ -170,7 +195,7 @@ jobs:
   # ---------------------------------------------------------------
   build-and-push:
     name: Build & Push Image
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","payroll-vps"]') }}  # see WHERE THESE JOBS RUN
     needs: [setup, verify]
     timeout-minutes: 30
     environment: ${{ needs.setup.outputs.environment }}
@@ -245,7 +270,7 @@ jobs:
   # ---------------------------------------------------------------
   deploy:
     name: Trigger Coolify Deploy
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","payroll-vps"]') }}  # see WHERE THESE JOBS RUN
     needs: [setup, build-and-push]
     timeout-minutes: 5
     environment: ${{ needs.setup.outputs.environment }}

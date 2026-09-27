@@ -19,21 +19,22 @@ public class CustomUserDetailsService implements UserDetailsService {
     @Override
     @Transactional
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-        AuthUser user = userRepository.findByUsernameWithRolesAndPermissions(username)
+        // Runs on every authenticated request, so it loads the user and the authority NAMES in two
+        // small queries rather than the whole role/permission graph (see findAuthorityNames).
+        AuthUser user = userRepository.findByUsernameWithEmployee(username)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found with username: " + username));
 
         if (!user.getIsActive()) {
             throw new UsernameNotFoundException("User account is inactive");
         }
 
-        log.info("Loading user details for: {}", username);
-        if (user.getRoles().isEmpty()) {
+        java.util.List<String> authorities = userRepository.findAuthorityNames(user.getUserId());
+        if (authorities.stream().noneMatch(a -> a.startsWith("ROLE_"))) {
             log.warn("User has NO roles assigned: {}", username);
-        } else {
-            user.getRoles().forEach(role -> log.info("User {} has role: {}", username, role.getRoleCode()));
         }
+        log.debug("Loaded {} authorities for {}", authorities.size(), username);
 
-        return UserPrincipal.create(user);
+        return UserPrincipal.create(user, authorities);
     }
 
     @Transactional

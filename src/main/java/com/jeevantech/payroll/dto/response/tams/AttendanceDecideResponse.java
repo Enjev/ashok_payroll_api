@@ -78,7 +78,7 @@ public class AttendanceDecideResponse {
 
     // ── Flag & decision ──
 
-    @Schema(description = "Why flagged: EARLY_IN, EARLY_OUT, LATE_IN, LATE_OUT, MISSED_IN, MISSED_OUT, OT_ABOVE_THRESHOLD, HOLIDAY_PUNCH, WEEKOFF_PUNCH, ANOMALY")
+    @Schema(description = "Why flagged: EARLY_IN, EARLY_OUT, LATE_IN, LATE_OUT, MISSED_IN, MISSED_OUT, OT_ABOVE_THRESHOLD, SPLIT_SESSIONS, HOLIDAY_PUNCH, WEEKOFF_PUNCH, ANOMALY")
     private String flagType;
 
     @Schema(description = "Decision: PENDING, APPROVED, EDITED, REJECTED")
@@ -112,4 +112,39 @@ public class AttendanceDecideResponse {
     @Schema(description = "OT minutes the overtime approver has signed off, and therefore the only "
             + "minutes that are payable for this day", example = "0")
     private Integer otApprovedMins;
+
+    // ── Work sessions: the stints the day's taps show (see WorkSessions) ──
+
+    @Schema(description = "The day's work sessions in time order. More than one means the time between "
+            + "them was not counted as work. A session with no outTime has no punch-out.")
+    private java.util.List<WorkSessionView> sessions;
+
+    @Schema(description = "Minutes inside the day's work sessions, before the shift break", example = "551")
+    private Integer workedMins;
+
+    @Schema(description = "Minutes from the day's first punch-in to its last punch-out", example = "1104")
+    private Integer spanMins;
+
+    @Schema(description = "Minutes of the span outside every work session, not counted as work", example = "294")
+    private Integer unworkedGapMins;
+
+    @Schema(description = "The shift's expected work minutes, for recomputing overtime", example = "480")
+    private Integer expectedWorkMins;
+
+    @Schema(description = "The shift's break minutes, deducted once from the worked minutes", example = "60")
+    private Integer breakMins;
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Schema(description = "One stint at work")
+    public static class WorkSessionView {
+        @Schema(description = "Punch-in of this stint, or null when it has none")
+        private LocalDateTime inTime;
+        @Schema(description = "Punch-out of this stint, or null when it has none")
+        private LocalDateTime outTime;
+        @Schema(description = "Minutes of this stint; 0 when it is not closed", example = "551")
+        private Integer minutes;
+    }
 }

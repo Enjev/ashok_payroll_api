@@ -39,6 +39,8 @@ final class AttendanceTestWiring {
                 .thenAnswer(i -> realDirection.resolvePair(i.getArgument(0)));
         lenient().when(directionMock.deviceTypeFor(any()))
                 .thenAnswer(i -> realDirection.deviceTypeFor(i.getArgument(0)));
+        lenient().when(directionMock.tapsOf(any()))
+                .thenAnswer(i -> realDirection.tapsOf(i.getArgument(0)));
 
         lenient().when(dayMock.resolve(anyString(), any(), any()))
                 .thenAnswer(i -> realDay.resolve(i.getArgument(0), i.getArgument(1), i.getArgument(2)));

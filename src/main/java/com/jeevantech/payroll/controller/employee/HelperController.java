@@ -116,7 +116,7 @@ public class HelperController {
     }
 
     @PostMapping(value = "/certificate/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:CREATE', 'EMPLOYEE:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:CREATE', 'EMPLOYEE:UPDATE', 'EMPLOYEE:UPLOAD', 'HELPER:CREATE', 'HELPER:UPDATE')")
     @Operation(summary = "Upload certificate file to AWS S3/MinIO bucket",
                description = "Uploads certificate document (PDF, PNG, JPG) to storage and returns file key and presigned URL.")
     public ResponseEntity<ApiResponse<Map<String, String>>> uploadCertificateFile(

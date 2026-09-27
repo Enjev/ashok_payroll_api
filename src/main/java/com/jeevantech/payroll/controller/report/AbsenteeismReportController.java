@@ -64,7 +64,7 @@ public class AbsenteeismReportController {
 
     @GetMapping("/export/pdf")
     @Operation(summary = "Export Attendance and Exception Report as PDF")
-    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('REPORT_ABSENTEEISM:EXPORT', 'ATTENDANCE:VIEW_ALL')")
     public ResponseEntity<byte[]> exportAbsenteeismReportPdf(
             @RequestParam String queryType,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,

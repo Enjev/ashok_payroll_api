@@ -227,7 +227,7 @@ public class EmployeeController {
     // -----------------------------------------------------------------------
 
     @GetMapping("/{empNo}")
-    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL') or (hasAuthority('EMPLOYEE:VIEW_OWN') and #empNo == authentication.principal.empNo)")
+    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL') or (hasAuthority('EMPLOYEE:VIEW_OWN') and #empNo == authentication.principal.empNo) or @employeeScopeResolver.canView(#empNo)")
     @Operation(
         summary = "Get employee by ID",
         description = "Retrieve complete employee profile by employee number with resolved lookup values."
@@ -241,7 +241,7 @@ public class EmployeeController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_BRANCHWISE', 'EMPLOYEE:VIEW_DIVISIONWISE', 'EMPLOYEE:VIEW_DEPARTMENTWISE', 'EMPLOYEE:VIEW_OWN')")
     @Operation(summary = "Search employees", description = "Search and filter employees with pagination.")
     public ResponseEntity<ApiResponse<PagedResponse<EmployeeSummaryResponse>>> searchEmployees(
             @Parameter(description = "Search term for name or employee number")
@@ -345,7 +345,7 @@ public class EmployeeController {
     }
 
     @GetMapping("/ids")
-    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_BRANCHWISE', 'EMPLOYEE:VIEW_DIVISIONWISE', 'EMPLOYEE:VIEW_DEPARTMENTWISE', 'EMPLOYEE:VIEW_OWN')")
     @Operation(summary = "Get filtered employee IDs", description = "Get a flat list of employee numbers matching the filter criteria.")
     public ResponseEntity<ApiResponse<List<String>>> getFilteredEmployeeIds(
             @Parameter(description = "Search term for name or employee number")
@@ -436,7 +436,7 @@ public class EmployeeController {
     // -----------------------------------------------------------------------
 
     @GetMapping("/search")
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_OWN')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_OWN', 'EMPLOYEE:VIEW_BRANCHWISE', 'EMPLOYEE:VIEW_DIVISIONWISE', 'EMPLOYEE:VIEW_DEPARTMENTWISE')")
     @Operation(
         summary = "Quick employee search",
         description = "Lightweight search for autocomplete and dropdown lookups. " +
@@ -476,7 +476,7 @@ public class EmployeeController {
     }
 
     @GetMapping("/search-managers")
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_OWN')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_OWN', 'EMPLOYEE:VIEW_BRANCHWISE', 'EMPLOYEE:VIEW_DIVISIONWISE', 'EMPLOYEE:VIEW_DEPARTMENTWISE')")
     @Operation(summary = "Quick search for eligible reporting managers (Staff category)")
     public ResponseEntity<ApiResponse<List<EmployeeSearchResponse>>> searchManagersQuick(
             @Parameter(description = "Search query (name or employee number)")

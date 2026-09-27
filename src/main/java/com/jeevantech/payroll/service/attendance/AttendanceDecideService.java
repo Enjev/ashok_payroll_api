@@ -45,6 +45,11 @@ public class AttendanceDecideService {
     // Overtime threshold: only OT >= 60 mins is shown in decide page
     private static final int OT_THRESHOLD_MINS = 60;
 
+    // A day whose span holds at least this much time outside its work sessions — two stints, or a
+    // stint never punched out followed by another — goes to a person, because its hours no longer
+    // equal its first-in to last-out and somebody should see why.
+    private static final int SPLIT_SESSION_GAP_MINS = 60;
+
     private final EmpAttendDecideStagingRepository stagingRepository;
     private final EmpAttendDailySummaryRepository dailySummaryRepository;
 
@@ -69,6 +74,16 @@ public class AttendanceDecideService {
      * Called from AttendanceService.refreshDailyAttendance() after save.
      * Idempotent — uses upsert via (summary_id, flag_type) unique key.
      */
+    /**
+     * The same sync, for a day identified by id and loaded fresh here — for callers that run after
+     * their own transaction has committed, so the day and its punches are read as committed.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void syncStagingForSummaryId(Long summaryId) {
+        if (summaryId == null) return;
+        dailySummaryRepository.findById(summaryId).ifPresent(this::syncStagingForSummary);
+    }
+
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void syncStagingForSummary(EmpAttendDailySummary summary) {
         if (summary == null) return;
@@ -252,6 +267,12 @@ public class AttendanceDecideService {
             int otMins = summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0;
             if (otMins >= OT_THRESHOLD_MINS) {
                 flags.add("OT_ABOVE_THRESHOLD");
+            }
+
+            // More than one stint: the time between them was not counted as work
+            int gapMins = summary.getUnworkedGapMins() != null ? summary.getUnworkedGapMins() : 0;
+            if (gapMins >= SPLIT_SESSION_GAP_MINS) {
+                flags.add("SPLIT_SESSIONS");
             }
         }
 
@@ -490,7 +511,20 @@ public class AttendanceDecideService {
 
         // Recalculate work hours if both punch times present
         BigDecimal decidedHours = null;
-        if (decidedIn != null && decidedOut != null) {
+        boolean timesUnchanged = java.util.Objects.equals(decidedIn, record.getOriginalInTime())
+                && java.util.Objects.equals(decidedOut, record.getOriginalOutTime());
+        if (req.getDecidedWorkMins() != null) {
+            // Worked minutes the reviewer settled from the day's work sessions, e.g. after supplying
+            // the missing punch-out of one stint. First-in to last-out would count the gap again.
+            if (req.getDecidedWorkMins() < 0 || req.getDecidedWorkMins() > 23 * 60) {
+                throw new ValidationException("Worked minutes must be between 0 and 1380.");
+            }
+            decidedHours = BigDecimal.valueOf(req.getDecidedWorkMins())
+                    .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
+        } else if (timesUnchanged && hasUnworkedGap(record)) {
+            // A split day whose times the reviewer left alone keeps the hours its sessions measured.
+            decidedHours = record.getOriginalWorkHours();
+        } else if (decidedIn != null && decidedOut != null) {
             long mins = Duration.between(decidedIn, decidedOut).toMinutes();
             if (mins < 0) mins += 24 * 60; // handle midnight crossing
 
@@ -858,6 +892,11 @@ public class AttendanceDecideService {
                         o -> o.getEmployee().getEmpNo() + "|" + o.getOvertimeDate(),
                         o -> o,
                         (a, b) -> a));
+    }
+
+    private static boolean hasUnworkedGap(EmpAttendDecideStaging record) {
+        EmpAttendDailySummary day = record.getDailySummary();
+        return day != null && day.getUnworkedGapMins() != null && day.getUnworkedGapMins() > 0;
     }
 
     private AttendanceDecideResponse toResponse(EmpAttendDecideStaging r) {

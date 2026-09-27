@@ -78,6 +78,10 @@ public class AttendanceService {
     private final ActiveShiftProvider activeShiftProvider;
     private final ShiftInferencePolicy shiftInferencePolicy;
 
+    // From its cutover date a day that holds two stints is measured by the stints, so the time
+    // between them is neither worked hours nor overtime. See WorkSessions and WorkSessionPolicy.
+    private final WorkSessionPolicy workSessionPolicy;
+
     // Lazy injection to avoid circular dependency (AttendanceDecideService → dailySummaryRepo)
     @org.springframework.context.annotation.Lazy
     private final AttendanceDecideService attendanceDecideService;
@@ -283,12 +287,7 @@ public class AttendanceService {
         // Save summary (CascadeType.ALL in EmpAttendDailySummary will automatically save the punch)
         summary = dailySummaryRepository.save(summary);
 
-        try {
-            attendanceDecideService.syncStagingForSummary(summary);
-        } catch (Exception ex) {
-            log.error("Correction sync FAILED - stale flags may survive on this day. Investigate rather than ignore: failed to sync decide staging for emp={} date={}: {}",
-                    request.getEmpNo(), punchDate, ex.getMessage());
-        }
+        syncCorrectionsAfterCommit(summary);
 
         // Map to response using the updated summary
         return mapToAttendanceSummaryResponse(summary);
@@ -306,12 +305,7 @@ public class AttendanceService {
         updateDailySummary(summary);
         summary = dailySummaryRepository.save(summary);
 
-        try {
-            attendanceDecideService.syncStagingForSummary(summary);
-        } catch (Exception ex) {
-            log.error("Correction sync FAILED - stale flags may survive on this day. Investigate rather than ignore: failed to sync decide staging for emp={} date={}: {}",
-                    summary.getEmployee().getEmpNo(), summary.getAttendDate(), ex.getMessage());
-        }
+        syncCorrectionsAfterCommit(summary);
 
         // Fix 1: re-consolidate monthly summary after a punch is removed, same rationale as
         // recordManualAttendance above — punch deletion changes work hours and possibly status.
@@ -496,12 +490,7 @@ public class AttendanceService {
                         summaryEntity.setActionType(validation.getActionType());
                         summaryEntity = dailySummaryRepository.save(summaryEntity);
                         
-                        try {
-                            attendanceDecideService.syncStagingForSummary(summaryEntity);
-                        } catch (Exception ex) {
-                            log.error("Correction sync FAILED - stale flags may survive on this day. Investigate rather than ignore: failed to sync decide staging for emp={} date={}: {}",
-                                    request.getEmpNo(), logicalDate, ex.getMessage());
-                        }
+                        syncCorrectionsAfterCommit(summaryEntity);
                     });
         }
 
@@ -659,12 +648,7 @@ public class AttendanceService {
 
         summary = dailySummaryRepository.save(summary);
 
-        try {
-            attendanceDecideService.syncStagingForSummary(summary);
-        } catch (Exception ex) {
-            log.error("Correction sync FAILED - stale flags may survive on this day. Investigate rather than ignore: failed to sync decide staging for emp={} date={}: {}",
-                    request.getEmpNo(), attendDate, ex.getMessage());
-        }
+        syncCorrectionsAfterCommit(summary);
 
         log.info("Manual attendance recorded for emp={} on {} as {} by hand",
                 request.getEmpNo(), attendDate, status);
@@ -846,6 +830,68 @@ public class AttendanceService {
         return newSummary;
     }
 
+    /**
+     * Brings the day's corrections up to date once this transaction has committed.
+     *
+     * <p>The correction sync runs in a transaction of its own, and it used to run straight away,
+     * inside the punch's still-open transaction. It could not see the punch just recorded — nor, on
+     * the first punch of a day, the day itself — so saving the day there failed with "Row was already
+     * updated or deleted by another transaction" on every recorded punch, and corrections only
+     * appeared when the day was reprocessed later. Deferring it to after the commit, and reloading
+     * the day there by id, means it sees exactly what was committed.
+     *
+     * <p>Outside a transaction (a caller with none, or a unit test) it runs immediately, as before.
+     */
+    private void syncCorrectionsAfterCommit(EmpAttendDailySummary summary) {
+        if (summary == null) return;
+        Long summaryId = summary.getSummaryId();
+        String empNo = summary.getEmployee() != null ? summary.getEmployee().getEmpNo() : null;
+        java.time.LocalDate date = summary.getAttendDate();
+
+        Runnable sync = () -> {
+            try {
+                if (summaryId != null) {
+                    attendanceDecideService.syncStagingForSummaryId(summaryId);
+                } else {
+                    attendanceDecideService.syncStagingForSummary(summary);
+                }
+            } catch (Exception ex) {
+                log.error("Correction sync FAILED - stale flags may survive on this day. Investigate rather than ignore: "
+                        + "failed to sync decide staging for emp={} date={}: {}", empNo, date, ex.getMessage());
+            }
+        };
+
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            sync.run();
+                        }
+                    });
+        } else {
+            sync.run();
+        }
+    }
+
+    private boolean sessionsApply(EmpAttendDailySummary summary) {
+        return workSessionPolicy != null && workSessionPolicy.appliesTo(summary.getAttendDate());
+    }
+
+    /**
+     * Records the day's work sessions on the summary and returns the minutes of its first-in to
+     * last-out span that were not spent at work. Zero for a day that is one session, and for any
+     * day before the work-sessions cutover.
+     */
+    private long recordWorkSessions(EmpAttendDailySummary summary, WorkSessions.Day day, long spanMins) {
+        if (!sessionsApply(summary)) return 0;
+
+        long gap = day.isSplit() ? Math.max(0, spanMins - day.workedMinutes()) : 0;
+        summary.setSessionCount(day.sessions().size());
+        summary.setUnworkedGapMins((int) gap);
+        return gap;
+    }
+
     private void updateDailySummary(EmpAttendDailySummary summary) {
         if (Boolean.TRUE.equals(summary.getIsManualOverride())) {
             // Bypass automatic status and hours recalculation for manually overridden records
@@ -866,6 +912,8 @@ public class AttendanceService {
         summary.setIsLateEntry(false);
         summary.setIsEarlyExit(false);
         summary.setOvertimeMins(0);
+        summary.setSessionCount(null);
+        summary.setUnworkedGapMins(null);
 
         if (punches == null || punches.isEmpty()) {
             settleStatusWithoutPunches(summary);
@@ -897,6 +945,12 @@ public class AttendanceService {
         // none of them has been read yet.
         applyInferredShift(summary);
 
+        // The stints the readers show. Only the time inside them is work; for a day that is one
+        // stint — nearly every day — this changes nothing.
+        WorkSessions.Day workSessions = sessionsApply(summary)
+                ? WorkSessions.of(punchDirectionResolver.tapsOf(punches))
+                : WorkSessions.Day.empty();
+
         int rawPermMins   = summary.getPermissionMins() != null ? summary.getPermissionMins() : 0;
         int totalPermMins = Math.min(rawPermMins, MAX_PERMISSION_MINS_PER_DAY);
         if (rawPermMins > totalPermMins) {
@@ -926,6 +980,7 @@ public class AttendanceService {
                 leaveCreditMins = resolveExpectedWorkMins(summary.getShift()) / 2;
             }
             long actualWorkMins = duration.toMinutes();
+            long unworkedGapMins = recordWorkSessions(summary, workSessions, actualWorkMins);
 
             // Guard: a negative raw duration means the punch pair is inverted — lastOut < firstIn.
             // This can happen on historical rows where Fix 2a (PunchDirectionResolver) was not yet
@@ -957,7 +1012,13 @@ public class AttendanceService {
             long attendedMins  = actualWorkMins + totalOdMins + leaveCreditMins;
             long effectiveMins = attendedMins + totalPermMins;
 
-            BigDecimal hours = BigDecimal.valueOf(effectiveMins)
+            // What the day is worth in hours and overtime is the time actually at work. Its STATUS
+            // is still measured on the whole span: a mid-day gap may be work done away from any
+            // reader, so it is left to the reviewer the SPLIT_SESSIONS flag sends the day to, and
+            // never silently turns a present day into a half day.
+            long workedMins = Math.max(0, effectiveMins - unworkedGapMins);
+
+            BigDecimal hours = BigDecimal.valueOf(workedMins)
                     .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
             summary.setTotalWorkHours(hours);
 
@@ -1040,7 +1101,7 @@ public class AttendanceService {
                 summary.setStatus("LEAVE");
             } else if (ratio >= 1.0) {
                 summary.setStatus(totalOdMins > 0 ? "ON_DUTY" : "PRESENT");
-                long otMins = effectiveMins > expectedWorkMins ? (effectiveMins - expectedWorkMins) : 0;
+                long otMins = workedMins > expectedWorkMins ? (workedMins - expectedWorkMins) : 0;
                 otMins = (otMins >= 60) ? otMins : 0;
                 summary.setOvertimeMins((int) otMins);
             } else if (clearsHalfDay) {
@@ -1059,12 +1120,15 @@ public class AttendanceService {
 
                 long otMins = 0;
                 if ("HALF_DAY".equals(summary.getStatus())) {
+                    // A half day is a short day; it earns no overtime from the work-sessions cutover.
+                    // Before it, time past the half-day line was paid as overtime — 237 half days
+                    // and about 800 hours of it in September 2026.
                     long halfExpected = expectedWorkMins / 2;
-                    if (effectiveMins > halfExpected) {
+                    if (!sessionsApply(summary) && effectiveMins > halfExpected) {
                         otMins = effectiveMins - halfExpected;
                     }
                 } else {
-                    otMins = effectiveMins > expectedWorkMins ? (effectiveMins - expectedWorkMins) : 0;
+                    otMins = workedMins > expectedWorkMins ? (workedMins - expectedWorkMins) : 0;
                 }
                 otMins = (otMins >= 60) ? otMins : 0;
                 summary.setOvertimeMins((int) otMins);
@@ -1538,12 +1602,7 @@ public class AttendanceService {
         summary = dailySummaryRepository.save(summary);
 
         // Sync flagged records to the decide staging table
-        try {
-            attendanceDecideService.syncStagingForSummary(summary);
-        } catch (Exception ex) {
-            log.error("Correction sync FAILED - stale flags may survive on this day. Investigate rather than ignore: failed to sync decide staging for emp={} date={}: {}",
-                    empNo, date, ex.getMessage());
-        }
+        syncCorrectionsAfterCommit(summary);
 
         return mapToAttendanceSummaryResponse(summary);
     }
