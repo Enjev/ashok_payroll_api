@@ -6,13 +6,11 @@ import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Component
@@ -70,15 +68,14 @@ public class JwtTokenProvider {
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + jwtExpirationMs);
 
-        String authorities = authentication.getAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
-                .collect(Collectors.joining(","));
-
+        // No authorities claim. Every request reloads the user's authorities from the database
+        // (JwtAuthenticationFilter -> CustomUserDetailsService), so a copy in the token was never
+        // read — and it grew with the permission catalogue: 416 permissions made the token 12 KB,
+        // over Tomcat's 8 KB header limit, and every request after login failed with 400.
         return Jwts.builder()
                 .subject(username)
                 .claim("userId", userId)
                 .claim("empNo", empNo)
-                .claim("authorities", authorities)
                 .claim("type", "access")
                 .claim("sessionVersion", sessionVersion)   // ← session version embedded
                 .issuedAt(now)

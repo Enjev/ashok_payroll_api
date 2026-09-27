@@ -35,6 +35,10 @@ public interface EmpAttendRawPunchRepository extends JpaRepository<EmpAttendRawP
 
     List<EmpAttendRawPunch> findByDailySummarySummaryId(Long summaryId);
 
+    /** The taps linked to any of these days, for showing their work sessions in one query. */
+    @Query("SELECT p FROM EmpAttendRawPunch p WHERE p.dailySummary.summaryId IN :summaryIds")
+    List<EmpAttendRawPunch> findByDailySummaryIds(@Param("summaryIds") java.util.Collection<Long> summaryIds);
+
     /**
      * Duplicate protection (legacy): checks emp + punchTime only.
      * Retained for backward compatibility with manual punch recording.

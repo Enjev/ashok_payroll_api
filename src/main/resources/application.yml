@@ -116,6 +116,12 @@ app:
     shift-inference:
       enabled: ${SHIFT_INFERENCE_ENABLED:true}
       effective-from: ${SHIFT_INFERENCE_EFFECTIVE_FROM:2026-09-01}
+    # A day that holds two stints is measured by the stints (WorkSessions), so the time between
+    # them is neither worked hours nor overtime, and a half day earns no overtime. Dated for the
+    # same reason as shift inference: earlier days keep being measured as they were paid.
+    work-sessions:
+      enabled: ${WORK_SESSIONS_ENABLED:true}
+      effective-from: ${WORK_SESSIONS_EFFECTIVE_FROM:2026-09-28}
   mail:
     # Defaults to the SMTP account itself. The previous default was a gmail.com address
     # while staging authenticates against Zoho, and a provider will not relay mail for a

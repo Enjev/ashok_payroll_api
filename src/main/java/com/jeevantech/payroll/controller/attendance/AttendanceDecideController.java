@@ -5,6 +5,7 @@ import com.jeevantech.payroll.dto.request.tams.AttendanceDecideRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.tams.AttendanceDecideResponse;
 import com.jeevantech.payroll.service.attendance.AttendanceDecideService;
+import com.jeevantech.payroll.service.attendance.CorrectionSessionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -26,6 +27,7 @@ import java.util.List;
 public class AttendanceDecideController {
 
     private final AttendanceDecideService decideService;
+    private final CorrectionSessionService correctionSessionService;
 
     // ── GET: Pending records (awaiting decision) ──
 
@@ -45,8 +47,8 @@ public class AttendanceDecideController {
             @Parameter(description = "Designation ID filter") @RequestParam(required = false) Integer designationId,
             @Parameter(description = "Category ID filter") @RequestParam(required = false) Integer categoryId) {
 
-        List<AttendanceDecideResponse> records = decideService.getPendingRecords(
-                startDate, endDate, search, branchId, divisionId, departmentId, designationId, categoryId);
+        List<AttendanceDecideResponse> records = correctionSessionService.withSessions(decideService.getPendingRecords(
+                startDate, endDate, search, branchId, divisionId, departmentId, designationId, categoryId));
         return ResponseEntity.ok(ApiResponse.success(
                 "Fetched " + records.size() + " pending record(s)", records));
     }
@@ -69,8 +71,8 @@ public class AttendanceDecideController {
             @Parameter(description = "Designation ID filter") @RequestParam(required = false) Integer designationId,
             @Parameter(description = "Category ID filter") @RequestParam(required = false) Integer categoryId) {
 
-        List<AttendanceDecideResponse> records = decideService.getHistoryRecords(
-                startDate, endDate, search, branchId, divisionId, departmentId, designationId, categoryId);
+        List<AttendanceDecideResponse> records = correctionSessionService.withSessions(decideService.getHistoryRecords(
+                startDate, endDate, search, branchId, divisionId, departmentId, designationId, categoryId));
         return ResponseEntity.ok(ApiResponse.success(
                 "Fetched " + records.size() + " historical record(s)", records));
     }

@@ -13,6 +13,12 @@ import java.util.Optional;
 @Repository
 public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAttendDecideStaging, Long> {
 
+    // Every query here also fetches the employee's fitness and benefit details. They are inverse
+    // one-to-ones, which Hibernate cannot make lazy without bytecode enhancement, so left out of
+    // the query they were loaded one employee at a time: 858 extra round trips for 429
+    // corrections, about 34 seconds against a remote database.
+
+
     // ── Find by summary + flag (for upsert logic) ──
     Optional<EmpAttendDecideStaging> findByDailySummarySummaryIdAndFlagType(Long summaryId, String flagType);
 
@@ -20,6 +26,8 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
     @Query("SELECT d FROM EmpAttendDecideStaging d " +
            "LEFT JOIN FETCH d.employee e " +
            "LEFT JOIN FETCH e.jobDetail j " +
+           "LEFT JOIN FETCH e.fitnessDetail " +
+           "LEFT JOIN FETCH e.benefitDetail " +
            "LEFT JOIN FETCH d.branch b " +
            "LEFT JOIN FETCH d.dailySummary s " +
            "WHERE d.decision IN ('PENDING', 'EDITED') " +
@@ -45,6 +53,8 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
     @Query("SELECT d FROM EmpAttendDecideStaging d " +
            "LEFT JOIN FETCH d.employee e " +
            "LEFT JOIN FETCH e.jobDetail j " +
+           "LEFT JOIN FETCH e.fitnessDetail " +
+           "LEFT JOIN FETCH e.benefitDetail " +
            "LEFT JOIN FETCH d.branch b " +
            "LEFT JOIN FETCH d.dailySummary s " +
            "WHERE d.decision IN ('PENDING', 'EDITED') " +
@@ -58,6 +68,8 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
     @Query("SELECT d FROM EmpAttendDecideStaging d " +
            "LEFT JOIN FETCH d.employee e " +
            "LEFT JOIN FETCH e.jobDetail j " +
+           "LEFT JOIN FETCH e.fitnessDetail " +
+           "LEFT JOIN FETCH e.benefitDetail " +
            "LEFT JOIN FETCH d.branch b " +
            "LEFT JOIN FETCH d.dailySummary s " +
            "WHERE d.decision IN ('PENDING', 'EDITED') " +
@@ -73,6 +85,8 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
     @Query("SELECT d FROM EmpAttendDecideStaging d " +
            "LEFT JOIN FETCH d.employee e " +
            "LEFT JOIN FETCH e.jobDetail j " +
+           "LEFT JOIN FETCH e.fitnessDetail " +
+           "LEFT JOIN FETCH e.benefitDetail " +
            "LEFT JOIN FETCH d.branch b " +
            "LEFT JOIN FETCH d.dailySummary s " +
            "WHERE d.attendDate BETWEEN :startDate AND :endDate " +
@@ -97,6 +111,8 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
     @Query("SELECT d FROM EmpAttendDecideStaging d " +
            "LEFT JOIN FETCH d.employee e " +
            "LEFT JOIN FETCH e.jobDetail j " +
+           "LEFT JOIN FETCH e.fitnessDetail " +
+           "LEFT JOIN FETCH e.benefitDetail " +
            "LEFT JOIN FETCH d.branch b " +
            "LEFT JOIN FETCH d.dailySummary s " +
            "WHERE d.attendDate BETWEEN :startDate AND :endDate " +
@@ -109,6 +125,8 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
     @Query("SELECT d FROM EmpAttendDecideStaging d " +
            "LEFT JOIN FETCH d.employee e " +
            "LEFT JOIN FETCH e.jobDetail j " +
+           "LEFT JOIN FETCH e.fitnessDetail " +
+           "LEFT JOIN FETCH e.benefitDetail " +
            "LEFT JOIN FETCH d.branch b " +
            "LEFT JOIN FETCH d.dailySummary s " +
            "WHERE d.attendDate BETWEEN :startDate AND :endDate " +
@@ -123,6 +141,8 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
     @Query("SELECT d FROM EmpAttendDecideStaging d " +
            "LEFT JOIN FETCH d.employee e " +
            "LEFT JOIN FETCH e.jobDetail j " +
+           "LEFT JOIN FETCH e.fitnessDetail " +
+           "LEFT JOIN FETCH e.benefitDetail " +
            "LEFT JOIN FETCH d.branch b " +
            "LEFT JOIN FETCH d.dailySummary s " +
            "WHERE e.empNo = :empNo " +
@@ -137,6 +157,8 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
     @Query("SELECT d FROM EmpAttendDecideStaging d " +
            "LEFT JOIN FETCH d.employee e " +
            "LEFT JOIN FETCH e.jobDetail j " +
+           "LEFT JOIN FETCH e.fitnessDetail " +
+           "LEFT JOIN FETCH e.benefitDetail " +
            "LEFT JOIN FETCH d.branch b " +
            "LEFT JOIN FETCH d.dailySummary s " +
            "WHERE d.decision IN ('PENDING', 'EDITED') " +
@@ -167,6 +189,8 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
     @Query("SELECT d FROM EmpAttendDecideStaging d " +
            "LEFT JOIN FETCH d.employee e " +
            "LEFT JOIN FETCH e.jobDetail j " +
+           "LEFT JOIN FETCH e.fitnessDetail " +
+           "LEFT JOIN FETCH e.benefitDetail " +
            "LEFT JOIN FETCH d.branch b " +
            "LEFT JOIN FETCH d.dailySummary s " +
            "WHERE d.decision IN ('PENDING', 'EDITED') " +
@@ -182,6 +206,8 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
     @Query("SELECT d FROM EmpAttendDecideStaging d " +
            "LEFT JOIN FETCH d.employee e " +
            "LEFT JOIN FETCH e.jobDetail j " +
+           "LEFT JOIN FETCH e.fitnessDetail " +
+           "LEFT JOIN FETCH e.benefitDetail " +
            "LEFT JOIN FETCH d.branch b " +
            "LEFT JOIN FETCH d.dailySummary s " +
            "WHERE d.decideId IN :decideIds")
@@ -191,6 +217,8 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
     @Query("SELECT d FROM EmpAttendDecideStaging d " +
            "LEFT JOIN FETCH d.employee e " +
            "LEFT JOIN FETCH e.jobDetail j " +
+           "LEFT JOIN FETCH e.fitnessDetail " +
+           "LEFT JOIN FETCH e.benefitDetail " +
            "LEFT JOIN FETCH d.branch b " +
            "LEFT JOIN FETCH d.dailySummary s " +
            "WHERE d.decideId = :decideId")

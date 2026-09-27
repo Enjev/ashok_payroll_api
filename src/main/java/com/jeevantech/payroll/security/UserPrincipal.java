@@ -26,6 +26,23 @@ public class UserPrincipal implements UserDetails {
     private Integer sessionVersion;
     private Collection<? extends GrantedAuthority> authorities;
 
+    /** A principal from authority names already resolved, e.g. by AuthUserRepository.findAuthorityNames. */
+    public static UserPrincipal create(AuthUser user, java.util.Collection<String> authorityNames) {
+        Set<GrantedAuthority> authorities = new HashSet<>();
+        for (String name : authorityNames) {
+            if (name != null && !name.isBlank()) authorities.add(new SimpleGrantedAuthority(name));
+        }
+        return new UserPrincipal(
+                user.getUserId(),
+                user.getUsername(),
+                user.getPasswordHash(),
+                user.getEmployee().getEmpNo(),
+                user.getIsActive(),
+                user.getCanLogin() != null ? user.getCanLogin() : false,
+                user.getSessionVersion() != null ? user.getSessionVersion() : 1,
+                authorities);
+    }
+
     public static UserPrincipal create(AuthUser user) {
         Set<GrantedAuthority> authorities = new HashSet<>();
 

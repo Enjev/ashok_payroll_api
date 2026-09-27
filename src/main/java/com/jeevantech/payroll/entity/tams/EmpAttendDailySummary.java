@@ -122,6 +122,17 @@ public class EmpAttendDailySummary extends BaseAuditEntity {
     @Column(name = "inference_score")
     private Integer inferenceScore;
 
+    /** How many work sessions the day's taps split into (see {@code WorkSessions}). */
+    @Column(name = "session_count")
+    private Integer sessionCount;
+
+    /**
+     * Minutes between first-in and last-out that fall outside every work session — not worked, so
+     * counted neither as work hours nor as overtime. 0 for a one-session day.
+     */
+    @Column(name = "unworked_gap_mins")
+    private Integer unworkedGapMins;
+
     @Column(name = "requires_action", nullable = false)
     @Builder.Default
     private Boolean requiresAction = false;
