@@ -509,19 +509,11 @@ public class AttendanceService {
     }
 
     /**
-     * Writes a day by hand, for the cases a device cannot cover — a site with no terminal, a
-     * correction agreed after the fact, an employee whose finger never reads.
-     *
-     * <p>The punches are recorded <em>first</em> and the override applied afterwards. Doing it the
-     * other way round meant {@code isManualOverride} was already set when the punches arrived, so
-     * {@link #updateDailySummary} returned before reading them: the raw punches were stored but
-     * {@code first_in_time}, {@code last_out_time} and {@code total_work_hours} stayed null. The
-     * register showed a status against a blank row, and because the anomaly detector tests those same
-     * null columns, every flag that guards a manual day — worked on a holiday, late in, early out,
-     * overtime above the threshold — was skipped and the day auto-resolved.
+     * The rules a manual entry must satisfy, returning its normalised status. Shared by
+     * {@link #recordManualAttendance} and the manual punch approval request, so an entry that
+     * would fail on approval is refused when it is raised instead of after somebody approves it.
      */
-    @Transactional
-    public AttendanceSummaryResponse recordManualAttendance(ManualAttendanceRequest request) {
+    public String validateManualAttendance(ManualAttendanceRequest request) {
         String status = request.getStatus() != null ? request.getStatus().trim().toUpperCase() : null;
         if (status == null || !ASSIGNABLE_STATUSES.contains(status)) {
             throw new ValidationException("Unknown attendance status [" + request.getStatus()
@@ -546,20 +538,46 @@ public class AttendanceService {
             }
         }
 
+        if (request.getOvertimeMins() != null && request.getOvertimeMins() < 0) {
+            throw new ValidationException("Overtime minutes cannot be negative");
+        }
+        return status;
+    }
+
+    /** The branch a manual entry is booked against: the one given, else the employee's own. */
+    public MasterBranch resolveManualEntryBranch(ManualAttendanceRequest request, EmpMaster employee) {
+        if (request.getBranchId() != null) {
+            return branchRepository.findById(request.getBranchId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Branch", "branchId", request.getBranchId()));
+        }
+        EmpJobDetail job = employee.getJobDetail();
+        MasterBranch branch = job != null ? job.getBranch() : null;
+        if (branch == null) {
+            throw new ResourceNotFoundException("Branch", "empNo", request.getEmpNo());
+        }
+        return branch;
+    }
+
+    /**
+     * Writes a day by hand, for the cases a device cannot cover — a site with no terminal, a
+     * correction agreed after the fact, an employee whose finger never reads.
+     *
+     * <p>The punches are recorded <em>first</em> and the override applied afterwards. Doing it the
+     * other way round meant {@code isManualOverride} was already set when the punches arrived, so
+     * {@link #updateDailySummary} returned before reading them: the raw punches were stored but
+     * {@code first_in_time}, {@code last_out_time} and {@code total_work_hours} stayed null. The
+     * register showed a status against a blank row, and because the anomaly detector tests those same
+     * null columns, every flag that guards a manual day — worked on a holiday, late in, early out,
+     * overtime above the threshold — was skipped and the day auto-resolved.
+     */
+    @Transactional
+    public AttendanceSummaryResponse recordManualAttendance(ManualAttendanceRequest request) {
+        String status = validateManualAttendance(request);
+        LocalDate attendDate = request.getAttendDate();
+
         EmpMaster employee = empMasterRepository.findById(request.getEmpNo())
                 .orElseThrow(() -> new ResourceNotFoundException("Employee", "empNo", request.getEmpNo()));
-
-        MasterBranch branch;
-        if (request.getBranchId() != null) {
-            branch = branchRepository.findById(request.getBranchId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Branch", "branchId", request.getBranchId()));
-        } else {
-            EmpJobDetail job = employee.getJobDetail();
-            branch = job != null ? job.getBranch() : null;
-            if (branch == null) {
-                throw new ResourceNotFoundException("Branch", "empNo", request.getEmpNo());
-            }
-        }
+        MasterBranch branch = resolveManualEntryBranch(request, employee);
 
         LocalTime inForOutCheck = request.getInTime();
         if (inForOutCheck == null) {
