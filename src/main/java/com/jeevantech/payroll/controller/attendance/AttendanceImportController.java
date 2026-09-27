@@ -24,7 +24,7 @@ public class AttendanceImportController {
     private final AttendanceImportService attendanceImportService;
 
     @PostMapping(consumes = "multipart/form-data")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:IMPORT')")
     @Operation(summary = "Import attendance from file",
             description = "Upload a TXT/CSV or Excel file to bulk import attendance punch records. " +
                     "Format: empNo, punchDateTime, punchDirection, branchId, location. " +
@@ -56,7 +56,7 @@ public class AttendanceImportController {
     }
 
     @GetMapping("/template")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:IMPORT')")
     @Operation(summary = "Download attendance import template",
             description = "Download a CSV template for importing attendance punches.")
     public ResponseEntity<byte[]> downloadTemplate() {

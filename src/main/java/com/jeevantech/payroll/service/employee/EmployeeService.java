@@ -26,6 +26,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -79,6 +80,9 @@ public class EmployeeService {
 
     // Validation
     private final EmployeeValidationService employeeValidationService;
+
+    // Data-scope visibility (EMPLOYEE:VIEW_BRANCHWISE / VIEW_DIVISIONWISE / VIEW_DEPARTMENTWISE / VIEW_OWN)
+    private final EmployeeScopeResolver employeeScopeResolver;
 
     // Grade assignment — used to populate gradeSalary for Worker category
     private final EmpWorkGradeAssignmentRepository workGradeAssignmentRepository;
@@ -265,6 +269,13 @@ public class EmployeeService {
                 criteria.getCountryId(), criteria.getStateId(), criteria.getDistrictId(), criteria.getAccommodationId(), 
                 criteria.getShiftId(), criteria.getUnassignedTravelDeductionRuleId());
 
+        // Enforce the caller's employee-data visibility scope (branch/division/department/own)
+        EmployeeScopeResolver.EmployeeScope scope = employeeScopeResolver.resolve();
+        if (scope.level() == EmployeeScopeResolver.Scope.OWN) {
+            return searchOwnRecordOnly(scope, normalizedSearchTerm, pageable);
+        }
+        employeeScopeResolver.applyTo(criteria, scope);
+
         Page<EmpMaster> employees = empMasterRepository.searchEmployees(normalizedSearchTerm, criteria.getDepartmentId(),
                 criteria.getDesignationId(), criteria.getBranchId(), criteria.getDivisionId(), criteria.getCategoryId(), criteria.getGender(), criteria.getStatus(),
                 criteria.getCountryId(), criteria.getStateId(), criteria.getDistrictId(), criteria.getAccommodationId(), criteria.getShiftId(), 
@@ -295,6 +306,30 @@ public class EmployeeService {
     }
 
     /**
+     * OWN-scope shortcut: the paginated search collapses to at most the caller's own record.
+     */
+    private Page<EmployeeSummaryResponse> searchOwnRecordOnly(
+            EmployeeScopeResolver.EmployeeScope scope, String normalizedSearchTerm, Pageable pageable) {
+        if (scope.ownEmpNo() == null) {
+            return Page.empty(pageable);
+        }
+        Optional<EmpMaster> own = empMasterRepository.findById(scope.ownEmpNo());
+        if (own.isEmpty()) {
+            return Page.empty(pageable);
+        }
+        if (normalizedSearchTerm != null) {
+            String term = normalizedSearchTerm.toLowerCase();
+            EmpMaster emp = own.get();
+            boolean matches = (emp.getEmpNo() != null && emp.getEmpNo().toLowerCase().contains(term))
+                    || (emp.getEmpName() != null && emp.getEmpName().toLowerCase().contains(term));
+            if (!matches) {
+                return Page.empty(pageable);
+            }
+        }
+        return new PageImpl<>(List.of(buildEmployeeSummary(own.get(), null)), pageable, 1);
+    }
+
+    /**
      * Search employee IDs based on criteria.
      */
     @Transactional(readOnly = true)
@@ -309,6 +344,16 @@ public class EmployeeService {
 
         log.info("Searching employee IDs with term: {}, dept: {}, desg: {}, branch: {}", 
                 normalizedSearchTerm, criteria.getDepartmentId(), criteria.getDesignationId(), criteria.getBranchId());
+
+        // Enforce the caller's employee-data visibility scope
+        EmployeeScopeResolver.EmployeeScope scope = employeeScopeResolver.resolve();
+        if (scope.level() == EmployeeScopeResolver.Scope.OWN) {
+            if (scope.ownEmpNo() == null || !empMasterRepository.existsByEmpNo(scope.ownEmpNo())) {
+                return List.of();
+            }
+            return List.of(scope.ownEmpNo());
+        }
+        employeeScopeResolver.applyTo(criteria, scope);
 
         return empMasterRepository.searchEmployeeIds(normalizedSearchTerm, criteria.getDepartmentId(),
                 criteria.getDesignationId(), criteria.getBranchId(), criteria.getDivisionId(), criteria.getCategoryId(), criteria.getGender(), criteria.getStatus(),
@@ -386,6 +431,16 @@ public class EmployeeService {
             return List.of(); // Return empty list instead of searching with insufficient input
         }
         
+        // Enforce the caller's employee-data visibility scope on dropdown searches too
+        EmployeeScopeResolver.EmployeeScope scope = employeeScopeResolver.resolve();
+        if (scope.level() == EmployeeScopeResolver.Scope.BRANCH) {
+            branchId = scope.branchId();
+        } else if (scope.level() == EmployeeScopeResolver.Scope.DIVISION) {
+            divisionId = scope.divisionId();
+        } else if (scope.level() == EmployeeScopeResolver.Scope.DEPARTMENT) {
+            deptId = scope.departmentId();
+        }
+        
         if (normalizedQuery != null) {
             log.debug("Quick employee search: query='{}', deptId={}, desigId={}, branchId={}, divId={}, catId={}, gender={}, limit={}", 
                     normalizedQuery, deptId, desigId, branchId, divisionId, categoryId, gender, limit);
@@ -396,6 +451,13 @@ public class EmployeeService {
         
         List<com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse> results = 
                 empMasterRepository.searchQuick(normalizedQuery, deptId, desigId, branchId, divisionId, categoryId, gender, Limit.of(limit));
+        
+        if (scope.level() == EmployeeScopeResolver.Scope.OWN) {
+            String ownEmpNo = scope.ownEmpNo();
+            results = results.stream()
+                    .filter(r -> ownEmpNo != null && ownEmpNo.equals(r.getEmpNo()))
+                    .collect(Collectors.toList());
+        }
         
         log.debug("Quick employee search returned {} results", results.size());
         return results;
