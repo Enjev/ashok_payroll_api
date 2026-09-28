@@ -799,10 +799,42 @@ public class AttendanceDecideService {
      * which would otherwise put ungated minutes back on a day whose OT is still waiting on the
      * overtime chain — or wipe minutes that chain has already approved.
      */
+    /**
+     * A day somebody has already approved keeps the overtime outcome they approved.
+     *
+     * <p>Approving a correction with OT raises the minutes as an overtime request, and the gate above
+     * holds the register to whatever that request settles at. Approving it with no OT — the reviewer
+     * took the OT away, or the day had none — raises nothing, so there was nothing left to remember
+     * the decision by: the register was set to 0 once, and the next recompute from the raw punches
+     * put the minutes straight back. Reprocessing September did exactly that to 109 approved days,
+     * 74 hours of overtime becoming 1,487, including 10347 on 14 September whose 1,092 minutes the
+     * reviewer had removed.
+     *
+     * <p>So when no overtime request exists but an approved correction does, the register stays at
+     * 0. Minutes a later recompute finds are not lost: the OT flag comes back as a pending
+     * correction, and they become payable only when someone approves them.
+     */
+    private void holdApprovedOutcome(EmpAttendDailySummary summary) {
+        if (summary.getSummaryId() == null) return;
+        int current = summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0;
+        if (current == 0) return;
+
+        boolean approved = stagingRepository.findByDailySummarySummaryId(summary.getSummaryId()).stream()
+                .anyMatch(s -> "APPROVED".equals(s.getDecision()));
+        if (approved) {
+            summary.setOvertimeMins(0);
+            log.info("Approved day with no overtime request: overtime_mins {} -> 0 held for emp={} date={}",
+                    current, summary.getEmployee().getEmpNo(), summary.getAttendDate());
+        }
+    }
+
     private void enforceOtGate(EmpAttendDailySummary summary) {
         String empNo = summary.getEmployee().getEmpNo();
         String otStatus = overtimeService.getCorrectionOtStatus(empNo, summary.getAttendDate());
-        if (otStatus == null) return; // no correction has touched this day's OT — leave it alone
+        if (otStatus == null) {
+            holdApprovedOutcome(summary);
+            return;
+        }
 
         int gated = "APPROVED".equals(otStatus)
                 ? overtimeService.getApprovedCorrectionOtMins(empNo, summary.getAttendDate())
