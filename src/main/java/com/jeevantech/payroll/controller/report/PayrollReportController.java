@@ -78,7 +78,7 @@ public class PayrollReportController {
     // ═══════════════════════════════════════════════════════════════════════════════════════════
 
     @GetMapping("/salary-abstract")
-    @PreAuthorize("hasAnyAuthority('PAYSLIP:VIEW_ALL', 'PROCESS_PAYROLL', 'APPROVE_PAYROLL')")
+    @PreAuthorize("hasAnyAuthority('SALARY_ABSTRACT:VIEW_ALL', 'PAYSLIP:VIEW_ALL', 'PROCESS_PAYROLL', 'APPROVE_PAYROLL')")
     @Operation(summary = "Salary abstract for a month, grouped by department / division / branch / category")
     public ResponseEntity<ApiResponse<SalaryAbstractResponse>> salaryAbstract(
             @RequestParam String payMonth,
@@ -89,7 +89,7 @@ public class PayrollReportController {
     }
 
     @GetMapping(value = "/salary-abstract/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    @PreAuthorize("hasAnyAuthority('PAYSLIP:VIEW_ALL', 'PROCESS_PAYROLL', 'APPROVE_PAYROLL')")
+    @PreAuthorize("hasAnyAuthority('SALARY_ABSTRACT:EXPORT', 'SALARY_ABSTRACT:VIEW_ALL', 'PAYSLIP:VIEW_ALL', 'PROCESS_PAYROLL', 'APPROVE_PAYROLL')")
     @Operation(summary = "Salary abstract as PDF")
     public ResponseEntity<byte[]> salaryAbstractPdf(
             @RequestParam String payMonth,
@@ -102,7 +102,7 @@ public class PayrollReportController {
     }
 
     @GetMapping(value = "/salary-abstract/csv", produces = "text/csv")
-    @PreAuthorize("hasAnyAuthority('PAYSLIP:VIEW_ALL', 'PROCESS_PAYROLL', 'APPROVE_PAYROLL')")
+    @PreAuthorize("hasAnyAuthority('SALARY_ABSTRACT:EXPORT', 'SALARY_ABSTRACT:VIEW_ALL', 'PAYSLIP:VIEW_ALL', 'PROCESS_PAYROLL', 'APPROVE_PAYROLL')")
     @Operation(summary = "Salary abstract as CSV")
     public ResponseEntity<byte[]> salaryAbstractCsv(
             @RequestParam String payMonth,
