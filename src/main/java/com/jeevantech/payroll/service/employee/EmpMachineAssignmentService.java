@@ -42,6 +42,8 @@ public class EmpMachineAssignmentService {
     private final MasterMachineRepository machineRepository;
     private final MasterWorkGradeRepository masterWorkGradeRepository;
     private final EmpWorkGradeAssignmentRepository empWorkGradeAssignmentRepository;
+    // Reader types (IN / OUT / two-way), so a punch-out reader's tap is never taken for an arrival.
+    private final com.jeevantech.payroll.service.attendance.PunchDirectionResolver punchDirectionResolver;
 
     private void populateAvailableGrades(List<MachineAssignmentResponse> responses) {
         if (responses.isEmpty()) return;
@@ -104,17 +106,24 @@ public class EmpMachineAssignmentService {
         return rows;
     }
 
-    /** One candidate per attendance day, gathering the day's linked taps from its rows. */
-    private static List<WorkDayArrivals.Candidate> toCandidates(List<Object[]> rows) {
+    /** One candidate per attendance day, gathering the day's linked taps and their readers. */
+    private List<WorkDayArrivals.Candidate> toCandidates(List<Object[]> rows) {
         Map<Object, Object[]> dayOf = new LinkedHashMap<>();
         Map<Object, List<LocalDateTime>> tapsOf = new HashMap<>();
+        Map<Object, Set<LocalDateTime>> inTapsOf = new HashMap<>();
+        Map<Object, Set<LocalDateTime>> outTapsOf = new HashMap<>();
         for (Object[] r : rows) {
             if (r[0] == null) continue;
             Object day = r[7] != null ? r[7] : r[0] + "|" + r[1];
             dayOf.putIfAbsent(day, r);
-            List<LocalDateTime> taps = tapsOf.computeIfAbsent(day, k -> new ArrayList<>());
+            tapsOf.computeIfAbsent(day, k -> new ArrayList<>());
             LocalDateTime tap = toLocalDateTime(r[6]);
-            if (tap != null) taps.add(tap);
+            if (tap == null) continue;
+            tapsOf.get(day).add(tap);
+            String readerType = r.length > 9 && r[9] != null && punchDirectionResolver != null
+                    ? punchDirectionResolver.deviceTypeFor((String) r[9]) : null;
+            if ("IN".equalsIgnoreCase(readerType)) inTapsOf.computeIfAbsent(day, k -> new java.util.HashSet<>()).add(tap);
+            if ("OUT".equalsIgnoreCase(readerType)) outTapsOf.computeIfAbsent(day, k -> new java.util.HashSet<>()).add(tap);
         }
 
         List<WorkDayArrivals.Candidate> candidates = new ArrayList<>(dayOf.size());
@@ -126,7 +135,9 @@ public class EmpMachineAssignmentService {
                 (String) r[4],
                 toLocalTime(r[5]),
                 tapsOf.get(day),
-                r.length > 8 ? toLocalTime(r[8]) : null)));
+                r.length > 8 ? toLocalTime(r[8]) : null,
+                inTapsOf.getOrDefault(day, Set.of()),
+                outTapsOf.getOrDefault(day, Set.of()))));
         return candidates;
     }
 

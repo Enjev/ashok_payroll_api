@@ -69,11 +69,12 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
      * <p>One row per linked tap (a day with no linked tap gives one row with a NULL tap), then one
      * row per morning tap (04:00-12:00) that is linked to no day at all, with the day columns NULL.
      * Columns: emp_no, attend_date, first_in_time, shift_id, shift_name, shift start_time,
-     * punch_time, summary_id, last_out_time. No reader direction is read.
+     * punch_time, summary_id, last_out_time, device_id. The reader's registered type is looked up
+     * from device_id; the direction a reader wrote into its own record is never read.
      */
     String ARRIVAL_CANDIDATES =
             "SELECT s.emp_no, s.attend_date, s.first_in_time, s.shift_id, ms.shift_name, ms.start_time, " +
-            "       r.punch_time, s.summary_id, s.last_out_time " +
+            "       r.punch_time, s.summary_id, s.last_out_time, r.device_id " +
             "FROM emp_attend_daily_summary s " +
             "LEFT JOIN master_shift ms ON ms.id = s.shift_id " +
             "LEFT JOIN emp_attend_raw_punch r ON r.summary_id = s.summary_id " +
@@ -82,7 +83,7 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
             "UNION ALL " +
             "SELECT u.emp_no, CAST(NULL AS date), CAST(NULL AS time), CAST(NULL AS integer), " +
             "       CAST(NULL AS varchar), CAST(NULL AS time), u.punch_time, CAST(NULL AS bigint), " +
-            "       CAST(NULL AS time) " +
+            "       CAST(NULL AS time), u.device_id " +
             "FROM emp_attend_raw_punch u " +
             "WHERE u.summary_id IS NULL " +
             "  AND u.punch_time >= CAST(:from AS timestamp) " +

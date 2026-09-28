@@ -1,0 +1,137 @@
+---
+title: Ashok Payroll - Salary & Payroll (16 tables)
+---
+erDiagram
+    %% ============================================================================================
+    %% LEVEL 1 VIEW - Salary assignment, payroll runs, payslips, loans, bonus, IT declaration.
+    %% Only key columns (PK / FK / UK) are shown; see master.mermaid for every column.
+    %% Tables drawn as boxes without columns belong to another domain and are shown only as link targets.
+    %% Solid line = DB-enforced FK, dotted line = logical reference with no FK constraint.
+    %% ============================================================================================
+
+    emp_allowance_deduction {
+        bigint id PK
+        varchar emp_no FK
+    }
+    emp_bonus_calculation {
+        bigint id PK
+        varchar emp_no FK
+        int company_id FK
+        bigint bonus_master_id FK
+    }
+    emp_it_declaration {
+        bigint id PK
+        varchar approved_by FK
+        varchar emp_no FK
+    }
+    emp_loan {
+        bigint id PK
+        int branch_id FK
+        varchar emp_no FK
+        int loan_type_fk FK
+    }
+    emp_loan_repayment {
+        bigint id PK
+        bigint loan_id FK
+    }
+    emp_overtime_calculation {
+        bigint id PK
+        varchar emp_no FK
+        int company_id FK
+        int salary_category_id FK
+    }
+    emp_payslip {
+        bigint id PK
+        varchar emp_no FK
+        bigint payroll_run_id FK
+        varchar published_by FK
+    }
+    emp_payslip_line {
+        bigint id PK
+        bigint payslip_id FK
+        int variable_id FK
+    }
+    emp_poi {
+        bigint id PK
+        bigint declaration_id FK
+        int doc_type_fk FK
+        varchar emp_no FK
+        varchar verified_by FK
+    }
+    payment_distribution {
+        bigint id PK
+        varchar emp_no FK
+    }
+    payroll_run {
+        bigint id PK
+        varchar approved_by FK
+        varchar published_by FK
+        varchar reverted_by FK
+        varchar triggered_by FK
+    }
+    payroll_run_audit {
+        bigint id PK
+        bigint run_id FK
+        varchar actor_emp_no FK
+    }
+    payroll_run_entry {
+        bigint id PK
+        varchar emp_no FK
+        bigint run_id FK
+    }
+    payroll_run_entry_line {
+        bigint id PK
+        bigint entry_id FK
+        int variable_id FK
+    }
+    salary_assignment {
+        bigint id PK
+        varchar approved_by FK
+        varchar emp_no FK
+        int category_id FK
+    }
+    salary_assignment_variable {
+        bigint id PK
+        bigint salary_assignment_id FK
+        int variable_id FK
+    }
+
+    %% --- relationships ---
+    bonus_master |o--o{ emp_bonus_calculation : "bonus_master_id"
+    emp_it_declaration |o--o{ emp_poi : "declaration_id"
+    emp_loan ||--o{ emp_loan_repayment : "loan_id"
+    emp_master ||--o{ emp_allowance_deduction : "emp_no"
+    emp_master ||--o{ emp_bonus_calculation : "emp_no"
+    emp_master |o--o{ emp_it_declaration : "approved_by"
+    emp_master ||--o{ emp_it_declaration : "emp_no"
+    emp_master ||--o{ emp_loan : "emp_no"
+    emp_master ||--o{ emp_overtime_calculation : "emp_no"
+    emp_master ||--o{ emp_payslip : "emp_no"
+    emp_master |o--o{ emp_payslip : "published_by"
+    emp_master ||--o{ emp_poi : "emp_no"
+    emp_master |o--o{ emp_poi : "verified_by"
+    emp_master ||--o{ payment_distribution : "emp_no"
+    emp_master |o--o{ payroll_run : "approved_by"
+    emp_master |o--o{ payroll_run : "published_by"
+    emp_master |o--o{ payroll_run : "reverted_by"
+    emp_master ||--o{ payroll_run : "triggered_by"
+    emp_master |o..o{ payroll_run_audit : "actor_emp_no"
+    emp_master ||--o{ payroll_run_entry : "emp_no"
+    emp_master |o--o{ salary_assignment : "approved_by"
+    emp_master ||--o{ salary_assignment : "emp_no"
+    emp_payslip ||--o{ emp_payslip_line : "payslip_id"
+    master_branch |o--o{ emp_loan : "branch_id"
+    master_common_lookup ||--o{ emp_loan : "loan_type_fk"
+    master_common_lookup |o--o{ emp_poi : "doc_type_fk"
+    master_company ||--o{ emp_bonus_calculation : "company_id"
+    master_company ||--o{ emp_overtime_calculation : "company_id"
+    master_salary_category |o--o{ emp_overtime_calculation : "salary_category_id"
+    master_salary_category ||--o{ salary_assignment : "category_id"
+    master_variable |o--o{ emp_payslip_line : "variable_id"
+    master_variable |o--o{ payroll_run_entry_line : "variable_id"
+    master_variable ||--o{ salary_assignment_variable : "variable_id"
+    payroll_run |o--o{ emp_payslip : "payroll_run_id"
+    payroll_run ||--o{ payroll_run_audit : "run_id"
+    payroll_run ||--o{ payroll_run_entry : "run_id"
+    payroll_run_entry ||--o{ payroll_run_entry_line : "entry_id"
+    salary_assignment ||--o{ salary_assignment_variable : "salary_assignment_id"

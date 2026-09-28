@@ -1,0 +1,236 @@
+---
+title: Ashok Payroll - Employee Core (25 tables)
+---
+erDiagram
+    %% ============================================================================================
+    %% LEVEL 1 VIEW - emp_master and every per-employee profile, assignment, promotion and exit table.
+    %% Only key columns (PK / FK / UK) are shown; see master.mermaid for every column.
+    %% Tables drawn as boxes without columns belong to another domain and are shown only as link targets.
+    %% Solid line = DB-enforced FK, dotted line = logical reference with no FK constraint.
+    %% ============================================================================================
+
+    emp_bank_detail {
+        int id PK
+        int bank_id FK
+        varchar emp_no FK
+    }
+    emp_benefit_detail {
+        int id PK
+        varchar emp_no FK, UK
+    }
+    emp_contact_detail {
+        int id PK
+        int country_geo_fk FK
+        int geo_id FK
+        int district_geo_fk FK
+        varchar emp_no FK
+    }
+    emp_education_detail {
+        int id PK
+        int clg_department FK
+        varchar emp_no FK
+        int institute_node_fk FK
+        int qualification_fk FK
+        int university_board_fk FK
+    }
+    emp_exit_detail {
+        int id PK
+        varchar approver_emp_no FK
+        varchar emp_no FK
+    }
+    emp_exit_settlement {
+        bigint id PK
+        varchar emp_no FK
+        int exit_id FK
+    }
+    emp_experience_detail {
+        int id PK
+        int company_fk FK
+        int exp_designation_fk FK
+        varchar emp_no FK
+    }
+    emp_family_detail {
+        int id PK
+        varchar emp_no FK
+        int relation_type_fk FK
+    }
+    emp_fitness_detail {
+        int id PK
+        int blood_group_fk FK
+        varchar emp_no FK, UK
+        int handicap_cat_fk FK
+    }
+    emp_grade_assignment {
+        bigint id PK
+        varchar emp_no FK
+        int work_grade_id FK
+    }
+    emp_grade_assignment_additional_grades {
+        bigint assignment_id PK, FK
+        int work_grade_id PK, FK
+    }
+    emp_job_detail {
+        int id PK
+        int accommodation_fk FK
+        int branch_id FK
+        int category_fk FK
+        int department_fk FK
+        int designation_fk FK
+        int division_fk FK
+        varchar emp_no FK, UK
+        int salary_category_fk FK
+    }
+    emp_kyc_detail {
+        int id PK
+        varchar emp_no FK
+        int kyc_type_fk FK
+    }
+    emp_machine_assignment {
+        bigint id PK
+        varchar emp_no FK
+        int shift_id FK
+        int work_grade_id FK
+    }
+    emp_machine_assignment_machines {
+        bigint assignment_id PK, FK
+        int machine_id PK, FK
+    }
+    emp_master {
+        varchar emp_no PK
+        int mother_tongue_fk FK
+        int nationality_fk FK
+        int religion_fk FK
+        int recommendation_id FK
+    }
+    emp_master_roles {
+        varchar emp_no PK, FK
+        int role_id PK, FK
+    }
+    emp_performance_logs {
+        bigint id PK
+        varchar emp_no FK
+        varchar manager_emp_no FK
+    }
+    emp_personal_file_report {
+        bigint id PK
+        varchar emp_no FK
+    }
+    emp_promotion {
+        int id PK
+        varchar emp_no FK
+        int new_department_fk FK
+        int new_designation_fk FK
+        int new_division_fk FK
+        int new_salary_category_fk FK
+        int old_department_fk FK
+        int old_designation_fk FK
+        int old_division_fk FK
+        int old_salary_category_fk FK
+    }
+    emp_reporting_manager {
+        bigint id PK
+        varchar emp_no FK
+        varchar manager_emp_no FK
+    }
+    emp_travel_deduction_assignment {
+        bigint id PK
+        int travel_deduction_id FK
+        varchar emp_no FK
+    }
+    emp_worker_grade_promotion {
+        bigint id PK
+        varchar emp_no FK
+        int current_grade_id FK
+        int proposed_grade_id FK
+        varchar supervisor_emp_no FK
+        varchar manager_emp_no FK
+        varchar gm_emp_no FK
+        varchar md_emp_no FK
+    }
+    emp_worker_promotion_additional_grades {
+        bigint promotion_id PK, FK
+        int work_grade_id PK, FK
+    }
+    emp_worker_promotion_current_grades {
+        bigint promotion_id PK, FK
+        int work_grade_id PK, FK
+    }
+
+    %% --- relationships ---
+    auth_role ||--o{ emp_master_roles : "role_id"
+    emp_exit_detail ||--o{ emp_exit_settlement : "exit_id"
+    emp_grade_assignment ||--o{ emp_grade_assignment_additional_grades : "assignment_id"
+    emp_job_detail |o--o{ emp_reporting_manager : "emp_no"
+    emp_machine_assignment ||--o{ emp_machine_assignment_machines : "assignment_id"
+    emp_master ||--o{ emp_bank_detail : "emp_no"
+    emp_master ||--o| emp_benefit_detail : "emp_no"
+    emp_master ||--o{ emp_contact_detail : "emp_no"
+    emp_master ||--o{ emp_education_detail : "emp_no"
+    emp_master |o..o{ emp_exit_detail : "approver_emp_no"
+    emp_master ||--o{ emp_exit_detail : "emp_no"
+    emp_master ||--o{ emp_exit_settlement : "emp_no"
+    emp_master ||--o{ emp_experience_detail : "emp_no"
+    emp_master ||--o{ emp_family_detail : "emp_no"
+    emp_master ||--o| emp_fitness_detail : "emp_no"
+    emp_master ||--o{ emp_grade_assignment : "emp_no"
+    emp_master ||--o| emp_job_detail : "emp_no"
+    emp_master ||--o{ emp_kyc_detail : "emp_no"
+    emp_master ||--o{ emp_machine_assignment : "emp_no"
+    emp_master ||--o{ emp_master_roles : "emp_no"
+    emp_master ||--o{ emp_performance_logs : "emp_no"
+    emp_master |o..o{ emp_performance_logs : "manager_emp_no"
+    emp_master ||--o{ emp_personal_file_report : "emp_no"
+    emp_master ||--o{ emp_promotion : "emp_no"
+    emp_master |o--o{ emp_reporting_manager : "emp_no"
+    emp_master |o--o{ emp_reporting_manager : "manager_emp_no"
+    emp_master ||--o{ emp_travel_deduction_assignment : "emp_no"
+    emp_master ||--o{ emp_worker_grade_promotion : "emp_no"
+    emp_master |o..o{ emp_worker_grade_promotion : "gm_emp_no"
+    emp_master |o..o{ emp_worker_grade_promotion : "manager_emp_no"
+    emp_master |o..o{ emp_worker_grade_promotion : "md_emp_no"
+    emp_master |o..o{ emp_worker_grade_promotion : "supervisor_emp_no"
+    emp_worker_grade_promotion ||--o{ emp_worker_promotion_additional_grades : "promotion_id"
+    emp_worker_grade_promotion ||--o{ emp_worker_promotion_current_grades : "promotion_id"
+    master_bank |o--o{ emp_bank_detail : "bank_id"
+    master_branch |o--o{ emp_job_detail : "branch_id"
+    master_common_lookup |o--o{ emp_education_detail : "clg_department"
+    master_common_lookup |o--o{ emp_education_detail : "qualification_fk"
+    master_common_lookup |o--o{ emp_experience_detail : "company_fk"
+    master_common_lookup |o--o{ emp_experience_detail : "exp_designation_fk"
+    master_common_lookup ||--o{ emp_family_detail : "relation_type_fk"
+    master_common_lookup |o--o{ emp_fitness_detail : "blood_group_fk"
+    master_common_lookup |o--o{ emp_fitness_detail : "handicap_cat_fk"
+    master_common_lookup |o--o{ emp_job_detail : "accommodation_fk"
+    master_common_lookup |o--o{ emp_job_detail : "category_fk"
+    master_common_lookup |o--o{ emp_job_detail : "department_fk"
+    master_common_lookup |o--o{ emp_job_detail : "designation_fk"
+    master_common_lookup |o--o{ emp_job_detail : "division_fk"
+    master_common_lookup |o--o{ emp_kyc_detail : "kyc_type_fk"
+    master_common_lookup |o--o{ emp_master : "mother_tongue_fk"
+    master_common_lookup |o--o{ emp_master : "nationality_fk"
+    master_common_lookup |o--o{ emp_master : "religion_fk"
+    master_common_lookup |o--o{ emp_promotion : "new_department_fk"
+    master_common_lookup |o--o{ emp_promotion : "new_designation_fk"
+    master_common_lookup |o--o{ emp_promotion : "new_division_fk"
+    master_common_lookup |o--o{ emp_promotion : "old_department_fk"
+    master_common_lookup |o--o{ emp_promotion : "old_designation_fk"
+    master_common_lookup |o--o{ emp_promotion : "old_division_fk"
+    master_edu_tree |o--o{ emp_education_detail : "institute_node_fk"
+    master_edu_tree |o--o{ emp_education_detail : "university_board_fk"
+    master_geo_tree |o--o{ emp_contact_detail : "country_geo_fk"
+    master_geo_tree |o--o{ emp_contact_detail : "district_geo_fk"
+    master_geo_tree |o--o{ emp_contact_detail : "geo_id"
+    master_machine ||--o{ emp_machine_assignment_machines : "machine_id"
+    master_recommendation |o--o{ emp_master : "recommendation_id"
+    master_salary_category |o--o{ emp_job_detail : "salary_category_fk"
+    master_salary_category |o--o{ emp_promotion : "new_salary_category_fk"
+    master_salary_category |o--o{ emp_promotion : "old_salary_category_fk"
+    master_shift |o--o{ emp_machine_assignment : "shift_id"
+    master_travel_deduction ||--o{ emp_travel_deduction_assignment : "travel_deduction_id"
+    master_work_grade ||--o{ emp_grade_assignment : "work_grade_id"
+    master_work_grade ||--o{ emp_grade_assignment_additional_grades : "work_grade_id"
+    master_work_grade |o--o{ emp_machine_assignment : "work_grade_id"
+    master_work_grade ||--o{ emp_worker_grade_promotion : "current_grade_id"
+    master_work_grade ||--o{ emp_worker_grade_promotion : "proposed_grade_id"
+    master_work_grade ||--o{ emp_worker_promotion_additional_grades : "work_grade_id"
+    master_work_grade ||--o{ emp_worker_promotion_current_grades : "work_grade_id"

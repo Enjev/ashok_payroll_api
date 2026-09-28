@@ -1,0 +1,33 @@
+---
+title: Ashok Payroll - Database Domain Overview
+---
+flowchart LR
+    %% ============================================================================================
+    %% LEVEL 0 VIEW - one node per domain. Arrow A --> B means tables in A hold FKs into B;
+    %% the label is how many FK columns cross that boundary. Hub tables listed per domain
+    %% are the most-referenced tables. Detail: db-diagrams/<domain>.mermaid, full: master.mermaid
+    %% ============================================================================================
+
+    master["<b>Organisation & Master Data</b><br/>30 tables, 32 internal FKs<br/>-----<br/>master_common_lookup (34 refs)<br/>master_branch (13 refs)<br/>master_salary_category (13 refs)<br/>master_work_grade (9 refs)"]
+    employee["<b>Employee Core</b><br/>25 tables, 33 internal FKs<br/>-----<br/>emp_master (66 refs)<br/>emp_worker_grade_promotion (2 refs)<br/>emp_exit_detail (1 ref)<br/>emp_grade_assignment (1 ref)"]
+    auth["<b>Auth & RBAC</b><br/>14 tables, 13 internal FKs<br/>-----<br/>auth_user (6 refs)<br/>auth_role (5 refs)<br/>auth_entity_operation (2 refs)<br/>auth_entity (1 ref)"]
+    tams["<b>Time, Attendance & Leave</b><br/>15 tables, 5 internal FKs<br/>-----<br/>emp_attend_daily_summary (4 refs)<br/>attendance_devices (1 ref)"]
+    salary["<b>Salary & Payroll</b><br/>16 tables, 8 internal FKs<br/>-----<br/>payroll_run (3 refs)<br/>emp_it_declaration (1 ref)<br/>emp_loan (1 ref)<br/>emp_payslip (1 ref)"]
+    recruitment["<b>Recruitment</b><br/>6 tables, 6 internal FKs<br/>-----<br/>recruitment_application (2 refs)<br/>recruitment_interview_configuration (2 refs)<br/>recruitment_job_posting (2 refs)"]
+    system["<b>System & Audit</b><br/>4 tables, 0 internal FKs"]
+
+    employee -->|"43 FKs"| master
+    salary -->|"19 FKs"| employee
+    tams -->|"18 FKs"| employee
+    tams -->|"15 FKs"| master
+    salary -->|"11 FKs"| master
+    recruitment -->|"4 FKs"| master
+    system -->|"2 FKs"| auth
+    auth -->|"1 FK"| employee
+    employee -->|"1 FK"| auth
+    system -->|"1 FK"| employee
+
+    classDef core fill:#e8f0fe,stroke:#1a56db,stroke-width:2px,color:#111
+    classDef dom fill:#f6f8fa,stroke:#57606a,stroke-width:1px,color:#111
+    class employee,master core
+    class auth,tams,salary,recruitment,system dom
