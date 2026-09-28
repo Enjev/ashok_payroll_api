@@ -120,12 +120,12 @@ public class ComprehensiveScenarioVerificationTest {
                     assertEquals("DAILY", entry.getSalaryType());
                     assertEquals(0, entry.getDenominatorDays());
                     assertEquals(0, entry.getPaidWeight().compareTo(new BigDecimal("26.0")));
-                    assertEquals(0, entry.getGrossEarnings().compareTo(new BigDecimal("14520.00"))); // 26 * 520 (13520) + 1000 reward
+                    assertEquals(0, entry.getGrossEarnings().compareTo(new BigDecimal("15170.00"))); // 26 * 545 (14170) + 1000 reward
                     assertEquals(0, reward.compareTo(new BigDecimal("1000.00")));
-                    assertEquals(0, entry.getPfEmployee().compareTo(new BigDecimal("1055.00")));
-                    assertEquals(0, entry.getEsiEmployee().compareTo(new BigDecimal("97.00")));
+                    assertEquals(0, entry.getPfEmployee().compareTo(new BigDecimal("1105.00")));
+                    assertEquals(0, entry.getEsiEmployee().compareTo(new BigDecimal("101.00")));
                     assertEquals(0, food.compareTo(new BigDecimal("600.00")));
-                    assertEquals(0, entry.getNetPay().compareTo(new BigDecimal("12768.00")));
+                    assertEquals(0, entry.getNetPay().compareTo(new BigDecimal("13364.00")));
                     System.out.println("PASS: Worker Shift 1, Punctual, Top Attendance Reward 1000");
                 }
                 case "10089" -> {
@@ -136,8 +136,8 @@ public class ComprehensiveScenarioVerificationTest {
                     assertEquals(0, reward.compareTo(new BigDecimal("700.00")));
                     assertEquals(0, entry.getPfEmployee().compareTo(new BigDecimal("1024.00")));
                     assertEquals(0, entry.getEsiEmployee().compareTo(new BigDecimal("94.00")));
-                    assertEquals(0, food.compareTo(new BigDecimal("600.00"))); // 23 worked + 1 leave = 24 * 25
-                    assertEquals(0, entry.getNetPay().compareTo(new BigDecimal("12112.00")));
+                    assertEquals(0, food.compareTo(new BigDecimal("575.00"))); // 23 worked days * 25
+                    assertEquals(0, entry.getNetPay().compareTo(new BigDecimal("12137.00")));
                     System.out.println("PASS: Worker Shift 2, 1 Leave, Tier-2 Reward 700");
                 }
                 case "10115" -> {

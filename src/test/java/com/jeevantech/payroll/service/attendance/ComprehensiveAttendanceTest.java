@@ -10,9 +10,11 @@ import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import com.jeevantech.payroll.entity.tams.EmpAttendRawPunch;
 import com.jeevantech.payroll.entity.tams.EmpShiftRoster;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
+import com.jeevantech.payroll.repository.master.MasterBranchRepository;
 import com.jeevantech.payroll.repository.master.MasterHolidayRepository;
 import com.jeevantech.payroll.repository.master.MasterShiftRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
+import com.jeevantech.payroll.repository.tams.EmpAttendDecideStagingRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendRawPunchRepository;
 import com.jeevantech.payroll.repository.tams.EmpShiftRosterRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -42,6 +44,8 @@ public class ComprehensiveAttendanceTest {
     @Autowired private EmpShiftRosterRepository rosterRepository;
     @Autowired private EmpAttendRawPunchRepository rawPunchRepository;
     @Autowired private EmpAttendDailySummaryRepository summaryRepository;
+    @Autowired private MasterBranchRepository masterBranchRepository;
+    @Autowired private EmpAttendDecideStagingRepository decideStagingRepository;
     @Autowired private MasterHolidayRepository holidayRepository;
 
     private EmpMaster testEmp;
@@ -83,6 +87,12 @@ public class ComprehensiveAttendanceTest {
         allSummaries.removeIf(s -> !s.getEmployee().getEmpNo().equals(testEmp.getEmpNo()) 
                                 || s.getAttendDate().isBefore(startDate) 
                                 || s.getAttendDate().isAfter(endDate));
+        for (EmpAttendDailySummary s : allSummaries) {
+            var staging = decideStagingRepository.findByDailySummarySummaryId(s.getSummaryId());
+            if (!staging.isEmpty()) {
+                decideStagingRepository.deleteAll(staging);
+            }
+        }
         summaryRepository.deleteAll(allSummaries);
     }
 
@@ -121,6 +131,7 @@ public class ComprehensiveAttendanceTest {
         roster.setEffectiveFrom(date);
         roster.setEffectiveTo(date);
         roster.setShift(shift);
+        roster.setBranch(masterBranchRepository.findAll().stream().findFirst().orElse(null));
         roster.setCreatedBy("TEST");
         rosterRepository.save(roster);
     }
