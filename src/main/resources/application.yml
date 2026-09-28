@@ -121,7 +121,7 @@ app:
     # same reason as shift inference: earlier days keep being measured as they were paid.
     work-sessions:
       enabled: ${WORK_SESSIONS_ENABLED:true}
-      effective-from: ${WORK_SESSIONS_EFFECTIVE_FROM:2026-09-28}
+      effective-from: ${WORK_SESSIONS_EFFECTIVE_FROM:2026-09-01}
   mail:
     # Defaults to the SMTP account itself. The previous default was a gmail.com address
     # while staging authenticates against Zoho, and a provider will not relay mail for a
