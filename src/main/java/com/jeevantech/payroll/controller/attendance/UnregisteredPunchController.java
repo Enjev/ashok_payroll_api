@@ -37,7 +37,7 @@ public class UnregisteredPunchController {
     private final UnregisteredPunchService unregisteredPunchService;
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW', 'ATTENDANCE_DEVICE:VIEW', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('UNREGISTERED_PUNCH:VIEW_ALL', 'ATTENDANCE:VIEW_ALL', 'ATTENDANCE_DEVICE:VIEW')")
     @Operation(summary = "List staged unregistered punches", description = "Paginated list of staged punches with status and code filters")
     public ResponseEntity<ApiResponse<PagedResponse<UnregisteredPunchResponse>>> getUnregisteredPunches(
             @RequestParam(required = false) String status,
@@ -49,7 +49,7 @@ public class UnregisteredPunchController {
     }
 
     @GetMapping("/summary")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW', 'ATTENDANCE_DEVICE:VIEW', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('UNREGISTERED_PUNCH:VIEW_ALL', 'ATTENDANCE:VIEW_ALL', 'ATTENDANCE_DEVICE:VIEW')")
     @Operation(summary = "Unregistered employee summary", description = "Summary of pending punches grouped by employee code with auto-match indicators")
     public ResponseEntity<ApiResponse<List<UnregisteredEmployeeSummaryResponse>>> getUnregisteredSummary() {
         List<UnregisteredEmployeeSummaryResponse> summary = unregisteredPunchService.getUnregisteredEmployeesSummary();
@@ -57,7 +57,7 @@ public class UnregisteredPunchController {
     }
 
     @PostMapping("/reconcile")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:CREATE', 'ATTENDANCE:UPDATE', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('UNREGISTERED_PUNCH:UPDATE', 'ATTENDANCE:ADMIN')")
     @Operation(summary = "Reconcile all pending punches", description = "Scans all pending staged punches and auto-processes any whose employee code now exists in payroll")
     public ResponseEntity<ApiResponse<ReconcileResultResponse>> reconcileAll() {
         String currentUser = getCurrentUser();
@@ -70,7 +70,7 @@ public class UnregisteredPunchController {
     }
 
     @PostMapping("/reconcile/{empNo}")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:CREATE', 'ATTENDANCE:UPDATE', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('UNREGISTERED_PUNCH:UPDATE', 'ATTENDANCE:ADMIN')")
     @Operation(summary = "Reconcile punches for employee", description = "Reconciles pending staged punches for a specific employee number")
     public ResponseEntity<ApiResponse<ReconcileResultResponse>> reconcileForEmployee(@PathVariable String empNo) {
         String currentUser = getCurrentUser();
@@ -81,7 +81,7 @@ public class UnregisteredPunchController {
     }
 
     @PostMapping("/map-code")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:CREATE', 'ATTENDANCE:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('UNREGISTERED_PUNCH:UPDATE', 'ATTENDANCE:ADMIN')")
     @Operation(summary = "Map code to employee", description = "Maps all pending punches of a machine code to a target employee")
     public ResponseEntity<ApiResponse<ReconcileResultResponse>> mapCodeToEmployee(
             @RequestParam(required = false) String sourceCode,
@@ -100,7 +100,7 @@ public class UnregisteredPunchController {
     }
 
     @PostMapping("/{id}/map")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:CREATE', 'ATTENDANCE:UPDATE', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('UNREGISTERED_PUNCH:UPDATE', 'ATTENDANCE:ADMIN')")
     @Operation(summary = "Map single punch", description = "Maps a single staged punch to a target employee")
     public ResponseEntity<ApiResponse<Void>> mapSinglePunch(
             @PathVariable Long id,
@@ -111,7 +111,7 @@ public class UnregisteredPunchController {
     }
 
     @PostMapping("/{id}/ignore")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:DELETE', 'ATTENDANCE:UPDATE', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('UNREGISTERED_PUNCH:UPDATE', 'ATTENDANCE:ADMIN')")
     @Operation(summary = "Ignore punch", description = "Dismisses a staged punch as ignored (e.g. test punch)")
     public ResponseEntity<ApiResponse<Void>> ignorePunch(
             @PathVariable Long id,

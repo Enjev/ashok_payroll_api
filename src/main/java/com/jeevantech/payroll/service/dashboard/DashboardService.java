@@ -73,7 +73,7 @@ public class DashboardService {
     };
 
     public DashboardResponse.Summary getSummary(String payMonth) {
-        long totalEmployees = empMasterRepository.count();
+        long totalEmployees = empMasterRepository.countActive();
 
         String jpql = "SELECT SUM(e.grossEarnings), SUM(e.workingDays), MAX(e.status) FROM EmpPayslip e WHERE e.payMonth = :payMonth";
         Query query = entityManager.createQuery(jpql);

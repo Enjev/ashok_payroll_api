@@ -15,7 +15,7 @@ public interface EmpJobDetailRepository extends JpaRepository<EmpJobDetail, Inte
 
     Optional<EmpJobDetail> findByEmployee_EmpNo(String empNo);
 
-    @Query("SELECT j FROM EmpJobDetail j JOIN j.reportingManagers rm WHERE rm.manager.empNo = :managerEmpNo")
+    @Query("SELECT j FROM EmpJobDetail j JOIN j.reportingManagers rm WHERE rm.manager.empNo = :managerEmpNo AND (j.employee.status = 'ACTIVE' OR j.employee.status IS NULL)")
     List<EmpJobDetail> findByReportsTo(@Param("managerEmpNo") String managerEmpNo);
 
     @Query("SELECT j FROM EmpJobDetail j WHERE j.department.lookupId = :departmentId")

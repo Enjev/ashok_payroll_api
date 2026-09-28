@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
 
 // Manual investigation harness, not a unit test: needs a populated database. Gated on the
 // same variable as the other database-backed tests so a plain `mvn test` stays green.
@@ -52,6 +53,7 @@ public class CustomSalaryCalculatorTest {
     private BenefitsNormsRepository benefitsNormsRepository;
 
     @Test
+    @Transactional
     public void calculateSalaryForFirst10Employees() {
         System.out.println("==========================================================================");
         System.out.println("Starting Custom Salary Calculation for Aug 1 - Aug 20, 2026");
