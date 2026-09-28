@@ -287,7 +287,8 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "AND (:branchId IS NULL OR br.branchId = :branchId) " +
                         "AND (:divisionId IS NULL OR div.lookupId = :divisionId) " +
                         "AND (:categoryId IS NULL OR salCat.id = :categoryId) " +
-                        "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender))")
+                        "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender)) " +
+                        "AND (e.status = 'ACTIVE' OR e.status IS NULL)")
         List<com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse> searchQuick(
                         @Param("query") String query,
                         @Param("deptId") Integer deptId,
@@ -382,6 +383,7 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                "LEFT JOIN FETCH j.salaryCategory " +
                "LEFT JOIN FETCH j.accommodation " +
                "WHERE e.dob IS NOT NULL AND e.dob > :cutoffDob AND e.dob <= :today " +
+               "AND (e.status = 'ACTIVE' OR e.status IS NULL) " +
                "AND (:searchPattern IS NULL OR LOWER(e.empName) LIKE :searchPattern OR LOWER(e.empNo) LIKE :searchPattern) " +
                "AND (:departmentId IS NULL OR j.department.lookupId = :departmentId) " +
                "AND (:branchId IS NULL OR j.branch.branchId = :branchId) " +

@@ -266,7 +266,7 @@ public class EmployeeController {
             @RequestParam(required = false) String gender,
 
             @Parameter(description = "Filter by employee status")
-            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "ACTIVE") String status,
 
             @Parameter(description = "Filter by country ID (geographic)")
             @RequestParam(required = false) Integer countryId,
@@ -370,7 +370,7 @@ public class EmployeeController {
             @RequestParam(required = false) String gender,
 
             @Parameter(description = "Filter by employee status")
-            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "ACTIVE") String status,
 
             @Parameter(description = "Filter by country ID (geographic)")
             @RequestParam(required = false) Integer countryId,
