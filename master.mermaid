@@ -1,0 +1,2178 @@
+---
+title: Ashok Payroll - Master Database Schema (prod, Flyway 2.115)
+---
+erDiagram
+
+    %% ================================================================================================
+    %% MASTER ER DIAGRAM - generated from the live ashok_payroll_prod catalog (read-only),
+    %% cross-checked against every JPA @Entity in ashok-payroll-api (110 tables, all columns match).
+    %% -
+    %% Notation
+    %%   PK / FK / UK        primary key / foreign key / single-column unique key
+    %%   solid line  --      FK constraint enforced in the database
+    %%   dotted line ..      logical reference used by the code, NO FK constraint in prod
+    %%   ||  / |o            parent required (NOT NULL fk) / parent optional (nullable fk)
+    %%   o{  / o|            child side many / child side at most one (fk column is unique)
+    %%   Relationship label  the child column holding the reference
+    %% -
+    %% Excluded: Envers shadow tables (*_aud, 13 tables, mirror their base table + rev/revtype),
+    %%           flyway_schema_history, bak_punch_links_20260925 (one-off backup table).
+    %% Audit columns (created_by, created_date_time, updated_by, updated_date_time) listed last.
+    %% ================================================================================================
+
+    %% ================================================================================================
+    %% SECTION: ORGANISATION & MASTER REFERENCE DATA  (30 tables)
+    %% Company, branches, banks, geo/edu trees, lookups, shifts, leave types, salary masters, work grades
+    %% ================================================================================================
+
+    bonus_master {
+        bigint id PK
+        int branch_id FK "NOT NULL; ref master_branch.branch_id"
+        int salary_category_id FK "NOT NULL; ref master_salary_category.id"
+        varchar from_month "NOT NULL"
+        varchar to_month "NOT NULL"
+        decimal bonus_percentage "NOT NULL"
+        decimal ex_gratia "NOT NULL"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_attendance_reward {
+        int id PK
+        decimal max_leaves "NOT NULL"
+        decimal min_leaves "NOT NULL"
+        decimal reward_amount "NOT NULL"
+        int status
+        int variable_type
+        int salary_category_id FK "ref master_salary_category.id"
+        int variable_id FK "ref master_variable.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_bank {
+        int bank_id PK
+        varchar bank_code
+        varchar bank_name UK "NOT NULL"
+        boolean is_active "NOT NULL"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_bank_branch {
+        int branch_id PK
+        varchar branch_name "NOT NULL"
+        varchar ifsc_code UK "NOT NULL"
+        boolean is_active "NOT NULL"
+        int bank_id FK "NOT NULL; ref master_bank.bank_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_benefits_norms {
+        bigint id PK
+        varchar benefit_name "NOT NULL"
+        decimal ceiling_limit "NOT NULL"
+        decimal edli "NOT NULL"
+        decimal edli_admin "NOT NULL"
+        date effective_from "NOT NULL"
+        decimal employee_contribution "NOT NULL"
+        decimal employer_contribution "NOT NULL"
+        decimal employer_eps "NOT NULL"
+        decimal epf_admin "NOT NULL"
+        decimal minimum_limit "NOT NULL"
+        int status "NOT NULL"
+        date effective_to
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_branch {
+        int branch_id PK
+        text address
+        varchar branch_code UK "NOT NULL"
+        varchar branch_name "NOT NULL"
+        varchar email
+        boolean is_active "NOT NULL"
+        boolean is_head_office "NOT NULL"
+        varchar phone
+        int company_id FK "NOT NULL; ref master_company.company_id"
+        int geo_id FK "ref master_geo_tree.geo_id"
+        varchar signatory_name
+        varchar signatory_designation
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_common_lookup {
+        int lookup_id PK
+        varchar category_code "NOT NULL"
+        boolean is_active "NOT NULL"
+        varchar lookup_value "NOT NULL"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_company {
+        int company_id PK
+        varchar cin_no
+        varchar company_code UK "NOT NULL"
+        varchar company_name "NOT NULL"
+        varchar company_reg_no
+        varchar eb_service_no
+        varchar email
+        varchar esi_reg_no
+        varchar gst_no
+        boolean is_active "NOT NULL"
+        varchar logo
+        varchar pan_no
+        varchar pf_reg_no
+        varchar phone
+        varchar website
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_company_bank_account {
+        int bank_account_id PK
+        int company_id FK "NOT NULL; ref master_company.company_id"
+        varchar bank_name "NOT NULL"
+        varchar ifsc_code "NOT NULL"
+        varchar account_number "NOT NULL"
+        varchar account_type "NOT NULL"
+        varchar account_purpose "NOT NULL"
+        varchar city "NOT NULL"
+        varchar status "NOT NULL"
+        boolean is_active "NOT NULL"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_edu_tree {
+        int edu_node_id PK
+        varchar node_name "NOT NULL"
+        varchar node_type "NOT NULL"
+        int parent_node_id FK "ref master_edu_tree.edu_node_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_food_deduction {
+        int id PK
+        int accommodation_provided "NOT NULL"
+        int deduct_on_absent "NOT NULL"
+        int deduct_on_present "NOT NULL"
+        decimal deduction_amount_per_day "NOT NULL"
+        int status
+        int variable_type
+        int salary_category_id FK "ref master_salary_category.id"
+        int variable_id FK "ref master_variable.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_geo_tree {
+        int geo_id PK
+        varchar node_name "NOT NULL"
+        varchar node_type "NOT NULL"
+        int parent_geo_id FK "ref master_geo_tree.geo_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_holiday {
+        int holiday_id PK
+        date holiday_date "NOT NULL"
+        varchar holiday_name "NOT NULL"
+        boolean is_active "NOT NULL"
+        boolean is_restricted_holiday "NOT NULL"
+        int branch_id FK "NOT NULL; ref master_branch.branch_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_job_detail {
+        int job_detail_id PK
+        text description
+        int is_active "NOT NULL"
+        varchar job_name "NOT NULL"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_leave_type {
+        int leave_type_id PK
+        boolean is_active "NOT NULL"
+        boolean is_carry_forward "NOT NULL"
+        boolean is_encashable "NOT NULL"
+        boolean is_paid "NOT NULL"
+        varchar leave_code UK "NOT NULL"
+        varchar leave_name "NOT NULL"
+        int max_carry_forward_days
+        int max_consecutive_days
+        int max_encash_days
+        int min_days_notice
+        boolean requires_attachment "NOT NULL"
+        int yearly_quota "NOT NULL"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_machine {
+        int machine_id PK
+        bigint department_id FK "ref master_common_lookup.lookup_id"
+        bigint division_id FK "ref master_common_lookup.lookup_id"
+        int is_active "NOT NULL"
+        varchar machine_name "NOT NULL"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_permission_settings {
+        int id PK
+        boolean is_active "NOT NULL"
+        boolean is_permission_allowed "NOT NULL"
+        int slots
+        int total_hours
+        int salary_category_id FK, UK "NOT NULL; ref master_salary_category.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_rate_multiplier {
+        int id PK
+        varchar multiplier "NOT NULL"
+        varchar salary_category "NOT NULL"
+        int status
+        int salary_category_id FK "ref master_salary_category.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_recommendation {
+        int recommendation_id PK
+        int is_active "NOT NULL"
+        varchar name "NOT NULL"
+        varchar phone_number "NOT NULL"
+        decimal amt_per_day
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_required_man_power {
+        int id PK
+        int absentees
+        boolean is_active
+        int man_power_needed
+        int weekoff_man_power
+        int department_id FK "NOT NULL; ref master_common_lookup.lookup_id"
+        int division_id FK "NOT NULL; ref master_common_lookup.lookup_id"
+        int shift_id FK "NOT NULL; ref master_shift.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_salary_calculation_settings {
+        int id PK
+        varchar calculation_type
+        boolean is_active "NOT NULL"
+        varchar salary_type "NOT NULL"
+        int salary_category_id FK, UK "NOT NULL; ref master_salary_category.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_salary_category {
+        int id PK
+        varchar category_name "NOT NULL"
+        int salary_type
+        int status
+        decimal working_hours
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_salary_structure {
+        int id PK
+        decimal value "NOT NULL"
+        varchar value_type
+        int salary_category_id FK "NOT NULL; ref master_salary_category.id"
+        int variable_id FK "NOT NULL; ref master_variable.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_shift {
+        int id PK
+        int break_duration_mins
+        int early_in_mins
+        time end_time "NOT NULL"
+        time grace_in_time
+        time grace_out_time
+        boolean is_active "NOT NULL"
+        boolean is_next_day "NOT NULL"
+        int late_out_mins
+        varchar shift_code UK "NOT NULL"
+        varchar shift_name "NOT NULL"
+        time start_time "NOT NULL"
+        int status
+        int work_duration_mins
+        boolean is_rotational "NOT NULL"
+        varchar rotation_weekday
+        int passes_on_to_shift_id FK "ref master_shift.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_travel_deduction {
+        int id PK
+        int salary_category_id FK "logical ref, no DB constraint: master_salary_category.id"
+        int variable_type
+        int variable_id FK "logical ref, no DB constraint: master_variable.id"
+        int accommodation_provided "NOT NULL"
+        decimal deduction_amount_per_day "NOT NULL"
+        decimal km_range_from
+        decimal km_range_to
+        varchar distance_type
+        int status
+        timestamp created_date_time "NOT NULL"
+        timestamp updated_date_time
+        varchar created_by
+        varchar updated_by
+    }
+
+    master_variable {
+        int id PK
+        boolean bonus
+        boolean el
+        boolean esi
+        boolean gratuity
+        boolean ot
+        boolean pf
+        int status
+        int type
+        varchar variable_name
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_work_capacity {
+        int capacity_id PK
+        varchar capacity_name "NOT NULL"
+        varchar description
+        int is_active
+        int machine_count
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_work_grade {
+        int work_grade_id PK
+        bigint department_id FK "ref master_common_lookup.lookup_id"
+        bigint division_id FK "ref master_common_lookup.lookup_id"
+        decimal efficiency
+        varchar grade "NOT NULL"
+        int is_active "NOT NULL"
+        decimal salary
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    master_work_grade_capacity {
+        int work_grade_id PK, FK "ref master_work_grade.work_grade_id"
+        int capacity_id PK, FK "ref master_work_capacity.capacity_id"
+    }
+
+    master_work_grade_job_detail {
+        int work_grade_id PK, FK "ref master_work_grade.work_grade_id"
+        int job_detail_id PK, FK "ref master_job_detail.job_detail_id"
+    }
+
+    %% --- Relationships: ORGANISATION & MASTER REFERENCE DATA ---
+    master_branch ||--o{ bonus_master : "branch_id"
+    master_salary_category ||--o{ bonus_master : "salary_category_id"
+    master_salary_category |o--o{ master_attendance_reward : "salary_category_id"
+    master_variable |o--o{ master_attendance_reward : "variable_id"
+    master_bank ||--o{ master_bank_branch : "bank_id"
+    master_company ||--o{ master_branch : "company_id"
+    master_geo_tree |o--o{ master_branch : "geo_id"
+    master_company ||--o{ master_company_bank_account : "company_id"
+    master_edu_tree |o--o{ master_edu_tree : "parent_node_id"
+    master_salary_category |o--o{ master_food_deduction : "salary_category_id"
+    master_variable |o--o{ master_food_deduction : "variable_id"
+    master_geo_tree |o--o{ master_geo_tree : "parent_geo_id"
+    master_branch ||--o{ master_holiday : "branch_id"
+    master_common_lookup |o--o{ master_machine : "department_id"
+    master_common_lookup |o--o{ master_machine : "division_id"
+    master_salary_category ||--o| master_permission_settings : "salary_category_id"
+    master_salary_category |o--o{ master_rate_multiplier : "salary_category_id"
+    master_common_lookup ||--o{ master_required_man_power : "department_id"
+    master_common_lookup ||--o{ master_required_man_power : "division_id"
+    master_shift ||--o{ master_required_man_power : "shift_id"
+    master_salary_category ||--o| master_salary_calculation_settings : "salary_category_id"
+    master_salary_category ||--o{ master_salary_structure : "salary_category_id"
+    master_variable ||--o{ master_salary_structure : "variable_id"
+    master_shift |o--o{ master_shift : "passes_on_to_shift_id"
+    master_salary_category |o..o{ master_travel_deduction : "salary_category_id"
+    master_variable |o..o{ master_travel_deduction : "variable_id"
+    master_common_lookup |o--o{ master_work_grade : "department_id"
+    master_common_lookup |o--o{ master_work_grade : "division_id"
+    master_work_capacity ||--o{ master_work_grade_capacity : "capacity_id"
+    master_work_grade ||--o{ master_work_grade_capacity : "work_grade_id"
+    master_job_detail ||--o{ master_work_grade_job_detail : "job_detail_id"
+    master_work_grade ||--o{ master_work_grade_job_detail : "work_grade_id"
+
+    %% ================================================================================================
+    %% SECTION: EMPLOYEE CORE  (25 tables)
+    %% emp_master and every per-employee profile, assignment, promotion and exit table
+    %% ================================================================================================
+
+    emp_bank_detail {
+        int id PK
+        varchar ac_no
+        varchar account_type
+        int bank_id FK "ref master_bank.bank_id"
+        varchar branch_name
+        varchar ifsc_code
+        boolean is_primary
+        varchar name_in_bank
+        text passbook_image
+        varchar status
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_benefit_detail {
+        int id PK
+        varchar esi_no
+        boolean is_esi
+        boolean is_food
+        boolean is_pf
+        boolean is_residence
+        boolean is_travel
+        varchar pf_no
+        varchar uan_no
+        varchar uh_id_no
+        decimal vol_pf_pct
+        varchar emp_no FK, UK "NOT NULL; ref emp_master.emp_no"
+        varchar epf_form2_doc
+        varchar esic_pehchan_doc
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_contact_detail {
+        int id PK
+        text address_text
+        varchar address_type
+        varchar email_id
+        boolean is_primary
+        varchar mobile_no
+        int pincode
+        varchar res_email_id
+        varchar res_mobile_no
+        int country_geo_fk FK "ref master_geo_tree.geo_id"
+        int geo_id FK "ref master_geo_tree.geo_id"
+        int district_geo_fk FK "ref master_geo_tree.geo_id"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_education_detail {
+        int id PK
+        varchar score
+        int year_pass
+        int clg_department FK "ref master_common_lookup.lookup_id"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int institute_node_fk FK "ref master_edu_tree.edu_node_id"
+        int qualification_fk FK "ref master_common_lookup.lookup_id"
+        int university_board_fk FK "ref master_edu_tree.edu_node_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_exit_detail {
+        int id PK
+        date approval_date
+        varchar approver_emp_no FK "logical ref, no DB constraint: emp_master.emp_no"
+        text approver_remarks
+        date last_working_day "NOT NULL"
+        text notes
+        varchar other_reason
+        varchar personal_email_address
+        varchar reason_for_exit "NOT NULL"
+        varchar resignation_letter_path
+        varchar status
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_exit_settlement {
+        bigint id PK
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int exit_id FK "NOT NULL; ref emp_exit_detail.id"
+        date settlement_date "NOT NULL"
+        decimal final_month_salary
+        decimal leave_encashment_amount
+        decimal gratuity_amount
+        decimal notice_period_payout
+        decimal other_earnings
+        decimal notice_period_recovery
+        decimal asset_recovery
+        decimal other_deductions
+        decimal net_settlement_amount "NOT NULL"
+        varchar status
+        varchar approved_by
+        timestamp approved_at
+        int notice_period_required_days
+        int notice_period_served_days
+        text remarks
+        bigint version
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_experience_detail {
+        int id PK
+        varchar period
+        text responsibility
+        varchar salary
+        text speciality_skill
+        int company_fk FK "ref master_common_lookup.lookup_id"
+        int exp_designation_fk FK "ref master_common_lookup.lookup_id"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_family_detail {
+        int id PK
+        date dob
+        decimal heirship_pct
+        boolean heirship_status
+        varchar mobile_no
+        varchar occupation
+        varchar relation_name "NOT NULL"
+        varchar uh_id_no
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int relation_type_fk FK "NOT NULL; ref master_common_lookup.lookup_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_fitness_detail {
+        int id PK
+        varchar height
+        varchar id_mark_1
+        varchar id_mark_2
+        boolean physical_challenge
+        varchar weight
+        int blood_group_fk FK "ref master_common_lookup.lookup_id"
+        varchar emp_no FK, UK "NOT NULL; ref emp_master.emp_no"
+        int handicap_cat_fk FK "ref master_common_lookup.lookup_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_grade_assignment {
+        bigint id PK
+        date effective_date "NOT NULL"
+        decimal increment_salary
+        varchar skill
+        varchar status
+        decimal total_salary
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int work_grade_id FK "NOT NULL; ref master_work_grade.work_grade_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_grade_assignment_additional_grades {
+        bigint assignment_id PK, FK "ref emp_grade_assignment.id"
+        int work_grade_id PK, FK "ref master_work_grade.work_grade_id"
+    }
+
+    emp_job_detail {
+        int id PK
+        decimal basic_salary
+        decimal ctc
+        date date_of_joining
+        varchar week_off_day
+        int accommodation_fk FK "ref master_common_lookup.lookup_id"
+        int branch_id FK "ref master_branch.branch_id"
+        int category_fk FK "ref master_common_lookup.lookup_id"
+        int department_fk FK "ref master_common_lookup.lookup_id"
+        int designation_fk FK "ref master_common_lookup.lookup_id"
+        int division_fk FK "ref master_common_lookup.lookup_id"
+        varchar emp_no FK, UK "NOT NULL; ref emp_master.emp_no"
+        int salary_category_fk FK "ref master_salary_category.id"
+        varchar certificate_number
+        varchar certificate_upload_url
+        date certificate_date
+        int certificate_validity_days
+        date certificate_expiry_date
+        varchar certificate_status
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_kyc_detail {
+        int id PK
+        text attachment
+        text attachment_back
+        date expiry_date
+        date issue_date
+        varchar issuing_authority
+        varchar kyc_no
+        varchar name_in_kyc
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int kyc_type_fk FK "ref master_common_lookup.lookup_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_machine_assignment {
+        bigint id PK
+        date effective_from
+        date effective_to
+        varchar efficiency_text
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        varchar job_detail_ids
+        varchar performance
+        int shift_id FK "ref master_shift.id"
+        varchar status
+        varchar work_capacity_ids
+        varchar work_hours
+        int work_grade_id FK "ref master_work_grade.work_grade_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_machine_assignment_machines {
+        bigint assignment_id PK, FK "ref emp_machine_assignment.id"
+        int machine_id PK, FK "ref master_machine.machine_id"
+    }
+
+    emp_master {
+        varchar emp_no PK
+        date dob
+        varchar emp_name "NOT NULL"
+        text family_photo
+        varchar first_name "NOT NULL"
+        varchar gender
+        varchar last_name
+        varchar marital_status
+        varchar middle_name
+        text photo
+        varchar role_ids
+        varchar status
+        int user_id
+        int mother_tongue_fk FK "ref master_common_lookup.lookup_id"
+        int nationality_fk FK "ref master_common_lookup.lookup_id"
+        int religion_fk FK "ref master_common_lookup.lookup_id"
+        int recommendation_id FK "ref master_recommendation.recommendation_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_master_roles {
+        varchar emp_no PK, FK "ref emp_master.emp_no"
+        int role_id PK, FK "ref auth_role.role_id"
+    }
+
+    emp_performance_logs {
+        bigint id PK
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        varchar manager_emp_no FK "logical ref, no DB constraint: emp_master.emp_no"
+        varchar log_type
+        varchar title
+        varchar description
+        date log_date
+        varchar image_url
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_personal_file_report {
+        bigint id PK
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        varchar lang "NOT NULL"
+        varchar storage_key "NOT NULL"
+        timestamp generated_at "NOT NULL"
+        varchar generated_by
+    }
+
+    emp_promotion {
+        int id PK
+        date effective_date "NOT NULL"
+        varchar promotion_type "NOT NULL"
+        varchar status "NOT NULL"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int new_department_fk FK "ref master_common_lookup.lookup_id"
+        int new_designation_fk FK "ref master_common_lookup.lookup_id"
+        int new_division_fk FK "ref master_common_lookup.lookup_id"
+        int new_salary_category_fk FK "ref master_salary_category.id"
+        int old_department_fk FK "ref master_common_lookup.lookup_id"
+        int old_designation_fk FK "ref master_common_lookup.lookup_id"
+        int old_division_fk FK "ref master_common_lookup.lookup_id"
+        int old_salary_category_fk FK "ref master_salary_category.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_reporting_manager {
+        bigint id PK
+        varchar emp_no FK "ref emp_job_detail.emp_no"
+        int priority
+        varchar manager_emp_no FK "ref emp_master.emp_no"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_travel_deduction_assignment {
+        bigint id PK
+        int travel_deduction_id FK "NOT NULL; ref master_travel_deduction.id"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        date effective_from
+        date effective_to
+        varchar status
+        timestamp created_date_time "NOT NULL"
+        timestamp updated_date_time
+        varchar created_by
+        varchar updated_by
+    }
+
+    emp_worker_grade_promotion {
+        bigint id PK
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        date request_date "NOT NULL"
+        int current_grade_id FK "NOT NULL; ref master_work_grade.work_grade_id"
+        int proposed_grade_id FK "NOT NULL; ref master_work_grade.work_grade_id"
+        varchar current_skill
+        varchar proposed_skill "NOT NULL"
+        decimal current_base_salary
+        decimal proposed_base_salary
+        decimal current_increment
+        decimal proposed_increment
+        decimal current_total_salary
+        decimal proposed_total_salary
+        decimal attendance_90d_pct
+        int total_logged_shifts
+        int expected_shifts
+        decimal avg_efficiency_90d
+        decimal worthiness_pct
+        decimal not_recommended_pct
+        varchar recommendation_status
+        varchar status "NOT NULL"
+        int current_level "NOT NULL"
+        text rejection_reason
+        varchar rejected_by
+        timestamp rejected_at
+        varchar supervisor_emp_no FK "logical ref, no DB constraint: emp_master.emp_no"
+        text supervisor_notes
+        timestamp supervisor_action_at
+        varchar manager_emp_no FK "logical ref, no DB constraint: emp_master.emp_no"
+        text manager_notes
+        timestamp manager_action_at
+        varchar gm_emp_no FK "logical ref, no DB constraint: emp_master.emp_no"
+        text gm_notes
+        timestamp gm_action_at
+        varchar md_emp_no FK "logical ref, no DB constraint: emp_master.emp_no"
+        text md_notes
+        timestamp md_action_at
+        int rejected_at_level
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_worker_promotion_additional_grades {
+        bigint promotion_id PK, FK "ref emp_worker_grade_promotion.id"
+        int work_grade_id PK, FK "ref master_work_grade.work_grade_id"
+    }
+
+    emp_worker_promotion_current_grades {
+        bigint promotion_id PK, FK "ref emp_worker_grade_promotion.id"
+        int work_grade_id PK, FK "ref master_work_grade.work_grade_id"
+    }
+
+    %% --- Relationships: EMPLOYEE CORE ---
+    master_bank |o--o{ emp_bank_detail : "bank_id"
+    emp_master ||--o{ emp_bank_detail : "emp_no"
+    emp_master ||--o| emp_benefit_detail : "emp_no"
+    master_geo_tree |o--o{ emp_contact_detail : "country_geo_fk"
+    master_geo_tree |o--o{ emp_contact_detail : "district_geo_fk"
+    emp_master ||--o{ emp_contact_detail : "emp_no"
+    master_geo_tree |o--o{ emp_contact_detail : "geo_id"
+    master_common_lookup |o--o{ emp_education_detail : "clg_department"
+    emp_master ||--o{ emp_education_detail : "emp_no"
+    master_edu_tree |o--o{ emp_education_detail : "institute_node_fk"
+    master_common_lookup |o--o{ emp_education_detail : "qualification_fk"
+    master_edu_tree |o--o{ emp_education_detail : "university_board_fk"
+    emp_master |o..o{ emp_exit_detail : "approver_emp_no"
+    emp_master ||--o{ emp_exit_detail : "emp_no"
+    emp_master ||--o{ emp_exit_settlement : "emp_no"
+    emp_exit_detail ||--o{ emp_exit_settlement : "exit_id"
+    master_common_lookup |o--o{ emp_experience_detail : "company_fk"
+    emp_master ||--o{ emp_experience_detail : "emp_no"
+    master_common_lookup |o--o{ emp_experience_detail : "exp_designation_fk"
+    emp_master ||--o{ emp_family_detail : "emp_no"
+    master_common_lookup ||--o{ emp_family_detail : "relation_type_fk"
+    master_common_lookup |o--o{ emp_fitness_detail : "blood_group_fk"
+    emp_master ||--o| emp_fitness_detail : "emp_no"
+    master_common_lookup |o--o{ emp_fitness_detail : "handicap_cat_fk"
+    emp_master ||--o{ emp_grade_assignment : "emp_no"
+    master_work_grade ||--o{ emp_grade_assignment : "work_grade_id"
+    emp_grade_assignment ||--o{ emp_grade_assignment_additional_grades : "assignment_id"
+    master_work_grade ||--o{ emp_grade_assignment_additional_grades : "work_grade_id"
+    master_common_lookup |o--o{ emp_job_detail : "accommodation_fk"
+    master_branch |o--o{ emp_job_detail : "branch_id"
+    master_common_lookup |o--o{ emp_job_detail : "category_fk"
+    master_common_lookup |o--o{ emp_job_detail : "department_fk"
+    master_common_lookup |o--o{ emp_job_detail : "designation_fk"
+    master_common_lookup |o--o{ emp_job_detail : "division_fk"
+    emp_master ||--o| emp_job_detail : "emp_no"
+    master_salary_category |o--o{ emp_job_detail : "salary_category_fk"
+    emp_master ||--o{ emp_kyc_detail : "emp_no"
+    master_common_lookup |o--o{ emp_kyc_detail : "kyc_type_fk"
+    emp_master ||--o{ emp_machine_assignment : "emp_no"
+    master_shift |o--o{ emp_machine_assignment : "shift_id"
+    master_work_grade |o--o{ emp_machine_assignment : "work_grade_id"
+    emp_machine_assignment ||--o{ emp_machine_assignment_machines : "assignment_id"
+    master_machine ||--o{ emp_machine_assignment_machines : "machine_id"
+    master_common_lookup |o--o{ emp_master : "mother_tongue_fk"
+    master_common_lookup |o--o{ emp_master : "nationality_fk"
+    master_recommendation |o--o{ emp_master : "recommendation_id"
+    master_common_lookup |o--o{ emp_master : "religion_fk"
+    emp_master ||--o{ emp_master_roles : "emp_no"
+    auth_role ||--o{ emp_master_roles : "role_id"
+    emp_master ||--o{ emp_performance_logs : "emp_no"
+    emp_master |o..o{ emp_performance_logs : "manager_emp_no"
+    emp_master ||--o{ emp_personal_file_report : "emp_no"
+    emp_master ||--o{ emp_promotion : "emp_no"
+    master_common_lookup |o--o{ emp_promotion : "new_department_fk"
+    master_common_lookup |o--o{ emp_promotion : "new_designation_fk"
+    master_common_lookup |o--o{ emp_promotion : "new_division_fk"
+    master_salary_category |o--o{ emp_promotion : "new_salary_category_fk"
+    master_common_lookup |o--o{ emp_promotion : "old_department_fk"
+    master_common_lookup |o--o{ emp_promotion : "old_designation_fk"
+    master_common_lookup |o--o{ emp_promotion : "old_division_fk"
+    master_salary_category |o--o{ emp_promotion : "old_salary_category_fk"
+    emp_master |o--o{ emp_reporting_manager : "emp_no"
+    emp_job_detail |o--o{ emp_reporting_manager : "emp_no"
+    emp_master |o--o{ emp_reporting_manager : "manager_emp_no"
+    emp_master ||--o{ emp_travel_deduction_assignment : "emp_no"
+    master_travel_deduction ||--o{ emp_travel_deduction_assignment : "travel_deduction_id"
+    master_work_grade ||--o{ emp_worker_grade_promotion : "current_grade_id"
+    emp_master ||--o{ emp_worker_grade_promotion : "emp_no"
+    emp_master |o..o{ emp_worker_grade_promotion : "gm_emp_no"
+    emp_master |o..o{ emp_worker_grade_promotion : "manager_emp_no"
+    emp_master |o..o{ emp_worker_grade_promotion : "md_emp_no"
+    master_work_grade ||--o{ emp_worker_grade_promotion : "proposed_grade_id"
+    emp_master |o..o{ emp_worker_grade_promotion : "supervisor_emp_no"
+    emp_worker_grade_promotion ||--o{ emp_worker_promotion_additional_grades : "promotion_id"
+    master_work_grade ||--o{ emp_worker_promotion_additional_grades : "work_grade_id"
+    emp_worker_grade_promotion ||--o{ emp_worker_promotion_current_grades : "promotion_id"
+    master_work_grade ||--o{ emp_worker_promotion_current_grades : "work_grade_id"
+
+    %% ================================================================================================
+    %% SECTION: AUTHENTICATION & AUTHORIZATION (RBAC)  (14 tables)
+    %% Users, roles, permissions, entity-operation grants, tokens
+    %% ================================================================================================
+
+    admin_user {
+        bigint id PK
+        timestamp created_at
+        varchar email UK "NOT NULL"
+        varchar first_name
+        boolean is_active "NOT NULL"
+        varchar last_name
+        varchar phone
+        bigint role_id "NOT NULL"
+        timestamp updated_at
+        varchar username UK "NOT NULL"
+    }
+
+    auth_access_role {
+        int access_id PK
+        varchar access_role_name "NOT NULL"
+        boolean is_active "NOT NULL"
+        int entity_operation_id FK "ref auth_entity_operation.entity_operation_id"
+        int role_id FK "NOT NULL; ref auth_role.role_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    auth_entity {
+        int entity_id PK
+        varchar entity_code UK "NOT NULL"
+        varchar entity_name "NOT NULL"
+        boolean is_active "NOT NULL"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    auth_entity_operation {
+        int entity_operation_id PK
+        boolean is_active "NOT NULL"
+        int entity_id FK "NOT NULL; ref auth_entity.entity_id"
+        int auth_operation_id FK "NOT NULL; ref auth_operation.auth_operation_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    auth_operation {
+        int auth_operation_id PK
+        boolean is_active "NOT NULL"
+        varchar auth_operation_name "NOT NULL"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    auth_otp_token {
+        bigint id PK
+        int user_id FK "NOT NULL; ref auth_user.user_id"
+        varchar otp_code "NOT NULL"
+        timestamp expires_at "NOT NULL"
+        boolean used "NOT NULL"
+        timestamp used_at
+        timestamp created_at "NOT NULL"
+    }
+
+    auth_password_history {
+        int id PK
+        timestamp changed_at
+        varchar password_hash "NOT NULL"
+        int user_id FK "NOT NULL; ref auth_user.user_id"
+    }
+
+    auth_permission {
+        int perm_id PK
+        varchar description
+        varchar perm_code UK "NOT NULL"
+        varchar perm_group
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    auth_role {
+        int role_id PK
+        boolean is_active "NOT NULL"
+        varchar role_code UK "NOT NULL"
+        varchar role_description
+        varchar role_display_name
+        varchar role_type
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    auth_role_entity_operation {
+        int reo_id PK
+        int entity_operation_id FK "NOT NULL; ref auth_entity_operation.entity_operation_id"
+        int role_id FK "NOT NULL; ref auth_role.role_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    auth_role_permission {
+        int role_id PK, FK "ref auth_role.role_id"
+        int perm_id PK, FK "ref auth_permission.perm_id"
+    }
+
+    auth_user {
+        int user_id PK
+        boolean can_login "NOT NULL"
+        boolean force_pw_change
+        boolean is_active "NOT NULL"
+        timestamp last_login_at
+        varchar password_hash "NOT NULL"
+        timestamp password_last_changed
+        varchar username UK "NOT NULL"
+        varchar emp_no FK, UK "NOT NULL; ref emp_master.emp_no"
+        int session_version "NOT NULL"
+        boolean is_logged_in "NOT NULL"
+        timestamp last_active_at
+        boolean is_2fa_enabled "NOT NULL"
+        int failed_otp_attempts "NOT NULL"
+        timestamp otp_lockout_until
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    auth_user_role {
+        int user_id PK, FK "ref auth_user.user_id"
+        int role_id PK, FK "ref auth_role.role_id"
+    }
+
+    password_reset_tokens {
+        bigint id PK
+        timestamp created_at "NOT NULL"
+        varchar email "NOT NULL"
+        timestamp expires_at "NOT NULL"
+        varchar token UK "NOT NULL"
+        boolean used "NOT NULL"
+        timestamp used_at
+        int user_id FK "NOT NULL; ref auth_user.user_id"
+    }
+
+    %% --- Relationships: AUTHENTICATION & AUTHORIZATION (RBAC) ---
+    auth_entity_operation |o--o{ auth_access_role : "entity_operation_id"
+    auth_role ||--o{ auth_access_role : "role_id"
+    auth_operation ||--o{ auth_entity_operation : "auth_operation_id"
+    auth_entity ||--o{ auth_entity_operation : "entity_id"
+    auth_user ||--o{ auth_otp_token : "user_id"
+    auth_user ||--o{ auth_password_history : "user_id"
+    auth_entity_operation ||--o{ auth_role_entity_operation : "entity_operation_id"
+    auth_role ||--o{ auth_role_entity_operation : "role_id"
+    auth_permission ||--o{ auth_role_permission : "perm_id"
+    auth_role ||--o{ auth_role_permission : "role_id"
+    emp_master ||--o| auth_user : "emp_no"
+    auth_role ||--o{ auth_user_role : "role_id"
+    auth_user ||--o{ auth_user_role : "user_id"
+    auth_user ||--o{ password_reset_tokens : "user_id"
+
+    %% ================================================================================================
+    %% SECTION: TIME, ATTENDANCE & LEAVE (TAMS)  (15 tables)
+    %% Devices, punches, daily/monthly summaries, OT, permissions, leave
+    %% ================================================================================================
+
+    attendance_device_logs {
+        bigint log_id PK
+        jsonb event_data
+        varchar event_type "NOT NULL"
+        bigint device_id FK "NOT NULL; ref attendance_devices.device_id"
+        timestamp created_date_time
+    }
+
+    attendance_devices {
+        bigint device_id PK
+        varchar android_device_id
+        varchar device_name "NOT NULL"
+        varchar device_username UK "NOT NULL"
+        boolean is_active "NOT NULL"
+        timestamptz last_login_at
+        varchar location_id
+        varchar password_hash "NOT NULL"
+        varchar pin_hash "NOT NULL"
+        int branch_id FK "ref master_branch.branch_id"
+        varchar essl_serial
+        int device_no
+        varchar device_type
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_attend_daily_summary {
+        bigint summary_id PK
+        varchar action_type
+        date attend_date "NOT NULL"
+        time first_in_time
+        boolean is_early_exit "NOT NULL"
+        boolean is_late_entry "NOT NULL"
+        boolean is_resolved "NOT NULL"
+        time last_out_time
+        varchar on_duty_location
+        int on_duty_mins
+        int overtime_mins
+        int permission_mins
+        boolean requires_action "NOT NULL"
+        timestamp resolved_at
+        varchar resolved_by
+        varchar status "NOT NULL"
+        decimal total_work_hours
+        int branch_id FK "NOT NULL; ref master_branch.branch_id"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int shift_id FK "ref master_shift.id"
+        boolean is_manual_override "NOT NULL"
+        varchar shift_source
+        int inferred_shift_id
+        int rostered_shift_id
+        int inference_score
+        int session_count
+        int unworked_gap_mins
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_attend_decide_staging {
+        bigint decide_id PK
+        bigint summary_id FK "NOT NULL; ref emp_attend_daily_summary.summary_id"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int branch_id FK "NOT NULL; ref master_branch.branch_id"
+        date attend_date "NOT NULL"
+        time original_in_time
+        time original_out_time
+        int original_ot_mins
+        decimal original_work_hours
+        varchar original_status
+        time decided_in_time
+        time decided_out_time
+        int decided_ot_mins
+        decimal decided_work_hours
+        varchar decided_status
+        varchar flag_type "NOT NULL"
+        varchar decision "NOT NULL"
+        varchar decided_by
+        timestamp decided_at
+        text admin_remarks
+        varchar shift_name
+        varchar emp_name
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_attend_monthly_summary {
+        bigint monthly_summary_id PK
+        decimal absent_days
+        int half_day_count
+        int holiday_days
+        decimal leave_days
+        decimal lop_days
+        decimal on_duty_days
+        decimal present_days
+        varchar status "NOT NULL"
+        int summary_month "NOT NULL"
+        int summary_year "NOT NULL"
+        decimal total_work_hours
+        int total_working_days
+        int week_off_days
+        int branch_id FK "NOT NULL; ref master_branch.branch_id"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        varchar finalized_by
+        timestamp finalized_at
+        bigint version
+        int holiday_worked_days "NOT NULL"
+        decimal week_off_days_paid
+        decimal el_days "NOT NULL"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_attend_raw_punch {
+        bigint punch_id PK
+        varchar device_id
+        varchar face_device_id
+        decimal face_match_confidence
+        boolean is_early_punch "NOT NULL"
+        varchar punch_direction "NOT NULL"
+        varchar punch_location
+        varchar punch_source
+        timestamp punch_time "NOT NULL"
+        int branch_id FK "NOT NULL; ref master_branch.branch_id"
+        bigint summary_id FK "ref emp_attend_daily_summary.summary_id"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int shift_id FK "ref master_shift.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_attend_unregistered_punch {
+        bigint id PK
+        varchar employee_code "NOT NULL"
+        varchar device_serial "NOT NULL"
+        varchar device_id
+        timestamp punch_time "NOT NULL"
+        varchar punch_direction "NOT NULL"
+        varchar punch_type
+        varchar punch_source
+        varchar status "NOT NULL"
+        varchar resolved_emp_no FK "ref emp_master.emp_no"
+        timestamp resolved_at
+        varchar resolved_by
+        varchar notes
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    emp_earned_leave_calculation {
+        bigint id PK
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int calculation_year "NOT NULL"
+        decimal total_working_days "NOT NULL"
+        decimal calendar_year_working_days "NOT NULL"
+        int eligible_months_count "NOT NULL"
+        decimal opening_remaining_days "NOT NULL"
+        decimal total_eligible_days "NOT NULL"
+        decimal el_days "NOT NULL"
+        decimal remaining_days "NOT NULL"
+        decimal el_taken_days "NOT NULL"
+        decimal el_available_days "NOT NULL"
+        decimal el_paid_days "NOT NULL"
+        decimal el_balance_days "NOT NULL"
+        decimal salary_rate "NOT NULL"
+        decimal el_paid_amount "NOT NULL"
+        boolean is_manually_edited
+        varchar remarks
+        boolean is_paid "NOT NULL"
+        timestamp calculation_date
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_leave_balance {
+        bigint balance_id PK
+        decimal accrued_count "NOT NULL"
+        decimal closing_balance "NOT NULL"
+        decimal encashed_count "NOT NULL"
+        varchar financial_year "NOT NULL"
+        decimal lapsed_count "NOT NULL"
+        decimal opening_balance "NOT NULL"
+        decimal pending_count "NOT NULL"
+        decimal utilized_count "NOT NULL"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int leave_type_id FK "NOT NULL; ref master_leave_type.leave_type_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_leave_request {
+        bigint leave_request_id PK
+        varchar alternate_contact_name
+        timestamp approved_at
+        text approver_comments
+        varchar attachment_path
+        date from_date "NOT NULL"
+        varchar from_day_portion "NOT NULL"
+        decimal number_of_days "NOT NULL"
+        text reason
+        varchar status "NOT NULL"
+        date to_date "NOT NULL"
+        varchar to_day_portion "NOT NULL"
+        varchar approver_emp_no FK "ref emp_master.emp_no"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int leave_type_id FK "NOT NULL; ref master_leave_type.leave_type_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_manual_punch_request {
+        bigint id PK
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        date attend_date "NOT NULL"
+        int branch_id FK "ref master_branch.branch_id"
+        int shift_id FK "ref master_shift.id"
+        varchar proposed_status "NOT NULL"
+        time in_time
+        time out_time
+        int overtime_mins
+        int permission_mins
+        int on_duty_mins
+        text remarks
+        varchar current_status
+        time current_first_in
+        time current_last_out
+        decimal current_work_hours
+        int current_punch_count
+        boolean current_is_manual_override
+        varchar status "NOT NULL"
+        int current_level "NOT NULL"
+        varchar requested_by_emp_no FK "logical ref, no DB constraint: emp_master.emp_no"
+        timestamp requested_at
+        varchar approver_emp_no FK "logical ref, no DB constraint: emp_master.emp_no"
+        text approver_notes
+        timestamp approved_at
+        varchar rejected_by
+        timestamp rejected_at
+        text rejection_reason
+        bigint applied_summary_id FK "ref emp_attend_daily_summary.summary_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_overtime {
+        bigint overtime_id PK
+        timestamp approved_at
+        text comments
+        time ot_end_time "NOT NULL"
+        int ot_minutes "NOT NULL"
+        decimal ot_rate_multiplier
+        time ot_start_time "NOT NULL"
+        date overtime_date "NOT NULL"
+        text reason
+        varchar status "NOT NULL"
+        varchar approver_emp_no FK "ref emp_master.emp_no"
+        int branch_id FK "NOT NULL; ref master_branch.branch_id"
+        bigint summary_id FK "ref emp_attend_daily_summary.summary_id"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        varchar source "NOT NULL"
+        bigint decide_id
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_permission {
+        bigint perm_id PK
+        varchar alternate_emp_name
+        timestamp approved_at
+        varchar client_location
+        varchar client_name
+        text comments
+        int duration_mins "NOT NULL"
+        time from_time "NOT NULL"
+        text reason
+        date req_date "NOT NULL"
+        varchar req_type "NOT NULL"
+        varchar status "NOT NULL"
+        time to_time "NOT NULL"
+        varchar approver_emp_no FK "ref emp_master.emp_no"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_shift_roster {
+        int roster_id PK
+        date effective_from "NOT NULL"
+        date effective_to
+        int branch_id FK "NOT NULL; ref master_branch.branch_id"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int shift_id FK "NOT NULL; ref master_shift.id"
+        varchar source "NOT NULL"
+        boolean is_locked "NOT NULL"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    essl_sync_run_log {
+        bigint run_id PK
+        int accepted "NOT NULL"
+        varchar agent_id
+        int duplicates_skipped "NOT NULL"
+        text error_detail
+        int errors "NOT NULL"
+        timestamp last_punch_time
+        timestamp received_at "NOT NULL"
+        varchar status "NOT NULL"
+        int total_received "NOT NULL"
+    }
+
+    %% --- Relationships: TIME, ATTENDANCE & LEAVE (TAMS) ---
+    attendance_devices ||--o{ attendance_device_logs : "device_id"
+    master_branch |o--o{ attendance_devices : "branch_id"
+    master_branch ||--o{ emp_attend_daily_summary : "branch_id"
+    emp_master ||--o{ emp_attend_daily_summary : "emp_no"
+    master_shift |o--o{ emp_attend_daily_summary : "shift_id"
+    master_branch ||--o{ emp_attend_decide_staging : "branch_id"
+    emp_master ||--o{ emp_attend_decide_staging : "emp_no"
+    emp_attend_daily_summary ||--o{ emp_attend_decide_staging : "summary_id"
+    master_branch ||--o{ emp_attend_monthly_summary : "branch_id"
+    master_branch ||--o{ emp_attend_monthly_summary : "branch_id"
+    emp_master ||--o{ emp_attend_monthly_summary : "emp_no"
+    emp_master ||--o{ emp_attend_monthly_summary : "emp_no"
+    master_branch ||--o{ emp_attend_raw_punch : "branch_id"
+    emp_master ||--o{ emp_attend_raw_punch : "emp_no"
+    master_shift |o--o{ emp_attend_raw_punch : "shift_id"
+    emp_attend_daily_summary |o--o{ emp_attend_raw_punch : "summary_id"
+    emp_master |o--o{ emp_attend_unregistered_punch : "resolved_emp_no"
+    emp_master ||--o{ emp_earned_leave_calculation : "emp_no"
+    emp_master ||--o{ emp_leave_balance : "emp_no"
+    master_leave_type ||--o{ emp_leave_balance : "leave_type_id"
+    emp_master |o--o{ emp_leave_request : "approver_emp_no"
+    emp_master ||--o{ emp_leave_request : "emp_no"
+    master_leave_type ||--o{ emp_leave_request : "leave_type_id"
+    emp_attend_daily_summary |o--o{ emp_manual_punch_request : "applied_summary_id"
+    emp_master |o..o{ emp_manual_punch_request : "approver_emp_no"
+    master_branch |o--o{ emp_manual_punch_request : "branch_id"
+    emp_master ||--o{ emp_manual_punch_request : "emp_no"
+    emp_master |o..o{ emp_manual_punch_request : "requested_by_emp_no"
+    master_shift |o--o{ emp_manual_punch_request : "shift_id"
+    emp_master |o--o{ emp_overtime : "approver_emp_no"
+    master_branch ||--o{ emp_overtime : "branch_id"
+    emp_master ||--o{ emp_overtime : "emp_no"
+    emp_attend_daily_summary |o--o{ emp_overtime : "summary_id"
+    emp_master |o--o{ emp_permission : "approver_emp_no"
+    emp_master ||--o{ emp_permission : "emp_no"
+    master_branch ||--o{ emp_shift_roster : "branch_id"
+    emp_master ||--o{ emp_shift_roster : "emp_no"
+    master_shift ||--o{ emp_shift_roster : "shift_id"
+
+    %% ================================================================================================
+    %% SECTION: SALARY & PAYROLL  (16 tables)
+    %% Salary assignment, payroll runs, payslips, loans, bonus, IT declaration
+    %% ================================================================================================
+
+    emp_allowance_deduction {
+        bigint id PK
+        decimal amount "NOT NULL"
+        int assign_id "NOT NULL"
+        date effective_from_date "NOT NULL"
+        varchar pay_month
+        varchar status "NOT NULL"
+        int variable_id "NOT NULL"
+        varchar variable_name
+        varchar variable_type "NOT NULL"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_bonus_calculation {
+        bigint id PK
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int company_id FK "NOT NULL; ref master_company.company_id"
+        int calculation_year "NOT NULL"
+        bigint bonus_master_id FK "ref bonus_master.id"
+        varchar from_month "NOT NULL"
+        varchar to_month "NOT NULL"
+        decimal opening_earning_salary "NOT NULL"
+        varchar month_1_name
+        decimal month_1_amount "NOT NULL"
+        varchar month_2_name
+        decimal month_2_amount "NOT NULL"
+        varchar month_3_name
+        decimal month_3_amount "NOT NULL"
+        varchar month_4_name
+        decimal month_4_amount "NOT NULL"
+        varchar month_5_name
+        decimal month_5_amount "NOT NULL"
+        varchar month_6_name
+        decimal month_6_amount "NOT NULL"
+        varchar month_7_name
+        decimal month_7_amount "NOT NULL"
+        varchar month_8_name
+        decimal month_8_amount "NOT NULL"
+        varchar month_9_name
+        decimal month_9_amount "NOT NULL"
+        varchar month_10_name
+        decimal month_10_amount "NOT NULL"
+        varchar month_11_name
+        decimal month_11_amount "NOT NULL"
+        varchar month_12_name
+        decimal month_12_amount "NOT NULL"
+        decimal total_earning_salary "NOT NULL"
+        decimal bonus_percentage "NOT NULL"
+        decimal ex_gratia_percentage "NOT NULL"
+        decimal bonus_amount "NOT NULL"
+        decimal ex_gratia_amount "NOT NULL"
+        decimal paid_amount "NOT NULL"
+        varchar status "NOT NULL"
+        boolean is_paid "NOT NULL"
+        timestamp calculation_date
+        boolean is_manually_edited "NOT NULL"
+        varchar remarks
+        decimal total_worked_days
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_it_declaration {
+        bigint id PK
+        timestamp approved_at
+        varchar financial_year "NOT NULL"
+        decimal home_loan_interest
+        decimal hra_rent_monthly
+        varchar landlord_pan
+        decimal nps_80ccd
+        decimal other_deductions
+        text rejection_remarks
+        decimal section_80c
+        jsonb section_80c_detail
+        decimal section_80d
+        varchar status
+        timestamp submitted_at
+        decimal total_declared
+        varchar approved_by FK "ref emp_master.emp_no"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_loan {
+        bigint id PK
+        date disbursed_date
+        decimal emi_amount "NOT NULL"
+        decimal interest_rate
+        decimal outstanding_balance
+        decimal principal "NOT NULL"
+        text sanction_remarks
+        date sanctioned_date "NOT NULL"
+        varchar status
+        int total_installments "NOT NULL"
+        int branch_id FK "ref master_branch.branch_id"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int loan_type_fk FK "NOT NULL; ref master_common_lookup.lookup_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_loan_repayment {
+        bigint id PK
+        decimal emi_amount "NOT NULL"
+        decimal interest_paid
+        decimal outstanding_after
+        varchar pay_month "NOT NULL"
+        decimal principal_paid
+        varchar status
+        bigint loan_id FK "NOT NULL; ref emp_loan.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_overtime_calculation {
+        bigint id PK
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int company_id FK "NOT NULL; ref master_company.company_id"
+        int calculation_year "NOT NULL"
+        int calculation_month "NOT NULL"
+        int salary_category_id FK "ref master_salary_category.id"
+        varchar salary_category_name
+        varchar salary_type
+        decimal base_salary "NOT NULL"
+        decimal daily_salary "NOT NULL"
+        decimal working_hours_per_day "NOT NULL"
+        decimal hourly_salary "NOT NULL"
+        int overtime_minutes "NOT NULL"
+        decimal overtime_hours "NOT NULL"
+        varchar rate_multiplier "NOT NULL"
+        decimal multiplier_value "NOT NULL"
+        decimal overtime_amount "NOT NULL"
+        decimal paid_amount "NOT NULL"
+        varchar status "NOT NULL"
+        boolean is_saved "NOT NULL"
+        timestamp calculation_date
+        varchar remarks
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_payslip {
+        bigint id PK
+        decimal esi_employee
+        decimal esi_employer
+        timestamp generated_at
+        decimal gross_earnings
+        decimal lop_days
+        decimal net_pay
+        decimal paid_days
+        varchar pay_month "NOT NULL"
+        text pdf_url
+        decimal pf_employee
+        decimal pf_employer
+        timestamp published_at
+        varchar status
+        decimal tds_deducted
+        decimal total_deductions
+        int working_days
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        bigint payroll_run_id FK "ref payroll_run.id"
+        varchar published_by FK "ref emp_master.emp_no"
+        decimal worked_days
+        decimal week_off_days
+        decimal holiday_days
+        decimal holiday_worked_days
+        decimal paid_leave_days
+        decimal absent_days
+        int denominator_days
+        decimal paid_weight
+        decimal proration_factor
+        decimal pf_base
+        decimal esi_base
+        decimal pf_eps
+        decimal pf_epf
+        decimal pf_edli
+        decimal pf_admin
+        varchar salary_type
+        varchar calculation_type
+        text computation_notes
+        boolean is_active "NOT NULL"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_payslip_line {
+        bigint id PK
+        decimal amount "NOT NULL"
+        varchar line_type "NOT NULL"
+        varchar variable_name "NOT NULL"
+        bigint payslip_id FK "NOT NULL; ref emp_payslip.id"
+        int variable_id FK "ref master_variable.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    emp_poi {
+        bigint id PK
+        decimal amount_claimed
+        text file_url
+        varchar financial_year "NOT NULL"
+        text rejection_remarks
+        text remarks
+        varchar section "NOT NULL"
+        varchar status
+        timestamp verified_at
+        bigint declaration_id FK "ref emp_it_declaration.id"
+        int doc_type_fk FK "ref master_common_lookup.lookup_id"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        varchar verified_by FK "ref emp_master.emp_no"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    payment_distribution {
+        bigint id PK
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        varchar emp_name "NOT NULL"
+        varchar salary_category
+        varchar earnings_type "NOT NULL"
+        varchar earning_period "NOT NULL"
+        date paid_date "NOT NULL"
+        decimal paid_amount "NOT NULL"
+        varchar bank_ac_no
+        varchar ifsc_code
+        varchar bank_name
+        varchar branch_name
+        varchar division_name
+        varchar department_name
+        varchar status "NOT NULL"
+        varchar remarks
+        bigint company_id
+        varchar company_name
+        bigint company_bank_account_id
+        varchar company_bank_name
+        varchar company_bank_ac_no
+        varchar company_bank_ifsc
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    payroll_run {
+        bigint id PK
+        timestamp approved_at
+        varchar pay_month "NOT NULL"
+        timestamp published_at
+        text remarks
+        timestamp reverted_at
+        varchar run_type "NOT NULL"
+        varchar status "NOT NULL"
+        timestamp triggered_at "NOT NULL"
+        bigint version "NOT NULL"
+        varchar approved_by FK "ref emp_master.emp_no"
+        varchar published_by FK "ref emp_master.emp_no"
+        varchar reverted_by FK "ref emp_master.emp_no"
+        varchar triggered_by FK "NOT NULL; ref emp_master.emp_no"
+        int attempt_no "NOT NULL"
+        boolean is_active "NOT NULL"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    payroll_run_audit {
+        bigint id PK
+        bigint run_id FK "NOT NULL; ref payroll_run.id"
+        int attempt_no
+        varchar pay_month "NOT NULL"
+        varchar action "NOT NULL"
+        varchar from_status
+        varchar to_status
+        varchar actor_emp_no FK "logical ref, no DB constraint: emp_master.emp_no"
+        varchar actor_username
+        timestamp action_at "NOT NULL"
+        text reason
+        varchar scope
+        int employee_count
+        int skipped_count
+        int failed_count
+        decimal sum_gross
+        decimal sum_deductions
+        decimal sum_net
+        timestamp attendance_finalized_at
+        date pf_norms_effective_from
+        date esi_norms_effective_from
+        boolean used_draft_attendance "NOT NULL"
+        bigint duration_ms
+        varchar engine_version
+        timestamp created_date_time "NOT NULL"
+        varchar created_by
+        timestamp updated_date_time
+        varchar updated_by
+    }
+
+    payroll_run_entry {
+        bigint id PK
+        decimal esi_employee
+        decimal esi_employer
+        decimal gross_earnings
+        decimal lop_days
+        decimal net_pay
+        decimal paid_days
+        decimal pf_employee
+        decimal pf_employer
+        varchar status "NOT NULL"
+        decimal tds_deducted
+        decimal total_deductions
+        int working_days
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        bigint run_id FK "NOT NULL; ref payroll_run.id"
+        decimal worked_days
+        decimal week_off_days
+        decimal holiday_days
+        decimal holiday_worked_days
+        decimal paid_leave_days
+        decimal absent_days
+        int denominator_days
+        decimal paid_weight
+        decimal proration_factor
+        decimal pf_base
+        decimal pf_base_uncapped
+        decimal esi_base
+        decimal esi_base_uncapped
+        decimal pf_eps
+        decimal pf_epf
+        decimal pf_edli
+        decimal pf_admin
+        varchar salary_type
+        varchar calculation_type
+        date pf_norms_effective_from
+        date esi_norms_effective_from
+        text computation_notes
+        boolean is_active "NOT NULL"
+        decimal unrecovered_recovery
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    payroll_run_entry_line {
+        bigint id PK
+        decimal amount "NOT NULL"
+        varchar line_type "NOT NULL"
+        varchar variable_name "NOT NULL"
+        bigint entry_id FK "NOT NULL; ref payroll_run_entry.id"
+        int variable_id FK "ref master_variable.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    salary_assignment {
+        bigint id PK
+        timestamp approved_at
+        decimal basic_salary "NOT NULL"
+        date effective_date "NOT NULL"
+        date effective_to
+        decimal increment_amount
+        boolean is_percentage_mode
+        varchar rejection_reason
+        varchar status
+        varchar approved_by FK "ref emp_master.emp_no"
+        varchar emp_no FK "NOT NULL; ref emp_master.emp_no"
+        int category_id FK "NOT NULL; ref master_salary_category.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    salary_assignment_variable {
+        bigint id PK
+        decimal calculated_amount "NOT NULL"
+        varchar variable_name "NOT NULL"
+        bigint salary_assignment_id FK "NOT NULL; ref salary_assignment.id"
+        int variable_id FK "NOT NULL; ref master_variable.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    %% --- Relationships: SALARY & PAYROLL ---
+    emp_master ||--o{ emp_allowance_deduction : "emp_no"
+    bonus_master |o--o{ emp_bonus_calculation : "bonus_master_id"
+    master_company ||--o{ emp_bonus_calculation : "company_id"
+    emp_master ||--o{ emp_bonus_calculation : "emp_no"
+    emp_master |o--o{ emp_it_declaration : "approved_by"
+    emp_master ||--o{ emp_it_declaration : "emp_no"
+    master_branch |o--o{ emp_loan : "branch_id"
+    emp_master ||--o{ emp_loan : "emp_no"
+    master_common_lookup ||--o{ emp_loan : "loan_type_fk"
+    emp_loan ||--o{ emp_loan_repayment : "loan_id"
+    master_company ||--o{ emp_overtime_calculation : "company_id"
+    emp_master ||--o{ emp_overtime_calculation : "emp_no"
+    master_salary_category |o--o{ emp_overtime_calculation : "salary_category_id"
+    emp_master ||--o{ emp_payslip : "emp_no"
+    payroll_run |o--o{ emp_payslip : "payroll_run_id"
+    emp_master |o--o{ emp_payslip : "published_by"
+    emp_payslip ||--o{ emp_payslip_line : "payslip_id"
+    master_variable |o--o{ emp_payslip_line : "variable_id"
+    emp_it_declaration |o--o{ emp_poi : "declaration_id"
+    master_common_lookup |o--o{ emp_poi : "doc_type_fk"
+    emp_master ||--o{ emp_poi : "emp_no"
+    emp_master |o--o{ emp_poi : "verified_by"
+    emp_master ||--o{ payment_distribution : "emp_no"
+    emp_master |o--o{ payroll_run : "approved_by"
+    emp_master |o--o{ payroll_run : "published_by"
+    emp_master |o--o{ payroll_run : "reverted_by"
+    emp_master ||--o{ payroll_run : "triggered_by"
+    emp_master |o..o{ payroll_run_audit : "actor_emp_no"
+    payroll_run ||--o{ payroll_run_audit : "run_id"
+    emp_master ||--o{ payroll_run_entry : "emp_no"
+    payroll_run ||--o{ payroll_run_entry : "run_id"
+    payroll_run_entry ||--o{ payroll_run_entry_line : "entry_id"
+    master_variable |o--o{ payroll_run_entry_line : "variable_id"
+    emp_master |o--o{ salary_assignment : "approved_by"
+    master_salary_category ||--o{ salary_assignment : "category_id"
+    emp_master ||--o{ salary_assignment : "emp_no"
+    salary_assignment ||--o{ salary_assignment_variable : "salary_assignment_id"
+    master_variable ||--o{ salary_assignment_variable : "variable_id"
+
+    %% ================================================================================================
+    %% SECTION: RECRUITMENT  (6 tables)
+    %% Job postings, applications, interviews, offers
+    %% ================================================================================================
+
+    recruitment_application {
+        bigint id PK
+        varchar applicant_email "NOT NULL"
+        varchar applicant_name "NOT NULL"
+        varchar applicant_phone
+        int current_round
+        date date_of_apply
+        date date_of_birth
+        varchar expected_salary
+        varchar experience_years
+        varchar gender
+        timestamp interview_schedule_date
+        varchar last_drawn_salary
+        varchar marital_status
+        varchar mother_tongue
+        varchar nationality
+        varchar photo_url
+        varchar qualification
+        varchar resume_url
+        varchar state
+        varchar status "NOT NULL"
+        bigint interview_configuration_id FK "ref recruitment_interview_configuration.id"
+        bigint job_posting_id FK "NOT NULL; ref recruitment_job_posting.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    recruitment_application_remark {
+        bigint id PK
+        int interview_round
+        text remark_text "NOT NULL"
+        varchar status_updated_to
+        bigint application_id FK "NOT NULL; ref recruitment_application.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    recruitment_interview_configuration {
+        bigint id PK
+        varchar applicant_name
+        varchar department_name
+        date from_date
+        varchar from_time
+        varchar job_title
+        varchar name "NOT NULL"
+        int number_of_rounds "NOT NULL"
+        varchar status "NOT NULL"
+        date to_date
+        varchar to_time
+        bigint job_posting_id FK "NOT NULL; ref recruitment_job_posting.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    recruitment_interview_interviewers {
+        bigint interview_configuration_id FK "NOT NULL; ref recruitment_interview_configuration.id"
+        varchar interviewer
+    }
+
+    recruitment_job_offer {
+        bigint id PK
+        boolean bonus
+        varchar bonus_details
+        boolean casual_leave
+        varchar casual_leave_details
+        boolean earned_leave
+        varchar earned_leave_details
+        boolean esi
+        varchar esi_details
+        boolean food
+        varchar food_details
+        boolean gratuity
+        varchar gratuity_details
+        boolean insurance
+        varchar insurance_details
+        date joining_date
+        varchar offer_letter_url
+        decimal offered_salary
+        boolean pf
+        varchar pf_details
+        boolean residence
+        varchar residence_details
+        varchar status "NOT NULL"
+        boolean travel
+        varchar travel_details
+        decimal voluntary_pf_percentage
+        int category_fk FK "ref master_common_lookup.lookup_id"
+        int department_fk FK "ref master_common_lookup.lookup_id"
+        int designation_fk FK "ref master_common_lookup.lookup_id"
+        int division_fk FK "ref master_common_lookup.lookup_id"
+        bigint application_id FK "NOT NULL; ref recruitment_application.id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    recruitment_job_posting {
+        bigint id PK
+        varchar account_manager
+        varchar client_name
+        varchar date_opened
+        text description "NOT NULL"
+        varchar effective_from
+        varchar effective_to
+        varchar job_type
+        varchar location
+        int number_of_vacancies
+        text required_skills
+        text requirements
+        varchar status "NOT NULL"
+        varchar title "NOT NULL"
+        varchar work_experience
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    %% --- Relationships: RECRUITMENT ---
+    recruitment_interview_configuration |o--o{ recruitment_application : "interview_configuration_id"
+    recruitment_job_posting ||--o{ recruitment_application : "job_posting_id"
+    recruitment_application ||--o{ recruitment_application_remark : "application_id"
+    recruitment_job_posting ||--o{ recruitment_interview_configuration : "job_posting_id"
+    recruitment_interview_configuration ||--o{ recruitment_interview_interviewers : "interview_configuration_id"
+    recruitment_application ||--o{ recruitment_job_offer : "application_id"
+    master_common_lookup |o--o{ recruitment_job_offer : "category_fk"
+    master_common_lookup |o--o{ recruitment_job_offer : "department_fk"
+    master_common_lookup |o--o{ recruitment_job_offer : "designation_fk"
+    master_common_lookup |o--o{ recruitment_job_offer : "division_fk"
+
+    %% ================================================================================================
+    %% SECTION: SYSTEM & AUDIT  (4 tables)
+    %% Background jobs, notifications, todos, Envers revision table
+    %% ================================================================================================
+
+    revinfo {
+        int rev PK
+        varchar ip_address
+        bigint revtstmp
+        varchar username
+    }
+
+    sys_job_run {
+        bigint id PK
+        int employees_failed
+        int employees_ok
+        int employees_skipped
+        int employees_total
+        timestamp finished_at
+        varchar job_type "NOT NULL"
+        varchar period "NOT NULL"
+        text remarks
+        timestamp started_at "NOT NULL"
+        varchar status "NOT NULL"
+        varchar trigger_type "NOT NULL"
+        varchar triggered_by FK "ref emp_master.emp_no"
+        varchar result_storage_key
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    sys_notification {
+        int notification_id PK
+        varchar action_url
+        boolean is_read "NOT NULL"
+        text message "NOT NULL"
+        varchar title "NOT NULL"
+        int user_id FK "NOT NULL; ref auth_user.user_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    sys_todo_item {
+        int id PK
+        text description
+        boolean is_completed "NOT NULL"
+        varchar title "NOT NULL"
+        date todo_date "NOT NULL"
+        int user_id FK "NOT NULL; ref auth_user.user_id"
+        varchar created_by
+        timestamp created_date_time
+        varchar updated_by
+        timestamp updated_date_time
+    }
+
+    %% --- Relationships: SYSTEM & AUDIT ---
+    emp_master |o--o{ sys_job_run : "triggered_by"
+    auth_user ||--o{ sys_notification : "user_id"
+    auth_user ||--o{ sys_todo_item : "user_id"

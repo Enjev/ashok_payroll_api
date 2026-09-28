@@ -99,7 +99,7 @@ public class SalaryAssignmentController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:EDIT')")
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT')")
     @Operation(summary = "Update open assignment")
     public ResponseEntity<ApiResponse<SalaryAssignmentResponse>> update(
             @PathVariable Long id,

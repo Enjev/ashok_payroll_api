@@ -43,8 +43,10 @@ import java.util.Map;
  *       wrong label, because the morning arrival was taken by the night shift and the day was
  *       labelled Shift-3 (employee 12606, 05:39 to 14:05 on the 17th, filed as a Shift-3 day on
  *       the 16th).</li>
- *   <li><b>A night-time arrival stays where it was filed.</b> A night worker arrives around 21:45,
- *       or late at 00:30, and either belongs to the night it started — which is how it was filed.</li>
+ *   <li><b>A night-time arrival goes with its shift.</b> Within {@value #NIGHT_ARRIVAL_WINDOW_HOURS}
+ *       hours of a start of the day's shift it is for that start's date: a night worker's 00:30 is
+ *       for the night before, a Shift-1 worker's 01:54 for that morning. Further from any start it
+ *       stays where it was filed.</li>
  *   <li><b>A stray morning tap counts too.</b> A morning tap is sometimes attached to a day whose
  *       recorded arrival is from another date (employee 10923, 05:37 on 22 September, sits in the
  *       21st's finished day; 13231's own 06:02 on the 15th sits in a day whose recorded arrival is
@@ -54,7 +56,9 @@ import java.util.Map;
  *       arrival — the attendance engine never files a departure further than that from its
  *       arrival, so such a tap cannot be that day's punch-out. That is what keeps departures out:
  *       a night worker's 06:10 after a 21:45 arrival, a twelve-hour night worker's 06:09 after
- *       17:30, a late Shift-2 departure at 00:23 after 13:51 — all 8 to 13 hours. A tap also counts
+ *       17:30, a late Shift-2 departure at 00:23 after 13:51 — all 8 to 13 hours. Nor may it close a
+ *       night stint: a double shift's punch-out (10535, 22:31 in and 02:50 out after an 08:26
+ *       arrival) is far from the day's first arrival but follows a night-time tap. A tap also counts
  *       when it comes at least {@value #AFTER_DEPARTURE_HOURS} hours after the holding day's own
  *       departure, which covers a quick return: 13074 left Shift-2 at 22:19 and was back at 05:25,
  *       under 16 hours from the 13:30 arrival but plainly a new arrival. It is not
@@ -77,10 +81,14 @@ public final class WorkDayArrivals {
     static final int DAYTIME_UNTIL_HOUR = 18;
 
     static final int MORNING_UNTIL_HOUR = 12;
+    /** How far from its shift's start a night-time arrival may be and still be for that shift. */
+    static final int NIGHT_ARRIVAL_WINDOW_HOURS = 5;
     /** The attendance engine's own limit on how far a departure may be from its arrival. */
     static final int NOT_A_DEPARTURE_HOURS = 16;
     /** How long after a day's own departure a morning tap is a fresh arrival, not a repeat tap. */
     static final int AFTER_DEPARTURE_HOURS = 3;
+    /** Taps this close together are one tap made twice. */
+    static final int REPEAT_TAP_MINS = 10;
 
     private WorkDayArrivals() {
     }
@@ -94,10 +102,22 @@ public final class WorkDayArrivals {
      * @param linkedTaps the full timestamps of every tap linked to the day; when none of them is the
      *                   recorded arrival, the stored time on the attendance date is used instead
      * @param lastOut    the day's recorded departure time, or null when it has none
+     * @param inReaderTaps  the linked taps made on a reader registered as IN
+     * @param outReaderTaps the linked taps made on a reader registered as OUT
      */
     public record Candidate(String empNo, LocalDate attendDate, LocalTime firstIn,
                             Integer shiftId, String shiftName, LocalTime shiftStart,
-                            List<LocalDateTime> linkedTaps, LocalTime lastOut) {
+                            List<LocalDateTime> linkedTaps, LocalTime lastOut,
+                            java.util.Set<LocalDateTime> inReaderTaps,
+                            java.util.Set<LocalDateTime> outReaderTaps) {
+
+        /** A day whose readers are all two-way or unregistered. */
+        public Candidate(String empNo, LocalDate attendDate, LocalTime firstIn, Integer shiftId,
+                         String shiftName, LocalTime shiftStart, List<LocalDateTime> linkedTaps,
+                         LocalTime lastOut) {
+            this(empNo, attendDate, firstIn, shiftId, shiftName, shiftStart, linkedTaps, lastOut,
+                    java.util.Set.of(), java.util.Set.of());
+        }
 
         /** A day whose departure is not needed. */
         public Candidate(String empNo, LocalDate attendDate, LocalTime firstIn, Integer shiftId,
@@ -145,9 +165,25 @@ public final class WorkDayArrivals {
         return arrived;
     }
 
-    /** Rules 1 and 2: the date a day's recorded arrival is shown on. */
+    /**
+     * Rules 1 and 2: the date a day's recorded arrival is shown on. A daytime arrival is on its own
+     * date. A night-time one is for the nearest start of the day's shift when it is within
+     * {@value #NIGHT_ARRIVAL_WINDOW_HOURS} hours of it — 12654 came in at 01:54 on the 26th for the
+     * 06:00 shift and left at 14:10 — and otherwise stays where it was filed, because an evening tap
+     * far from any start of its day's shift (11512, 21:37 on a Shift-1 day) says nothing about which
+     * date it was for.
+     */
     static LocalDate dateOfRecordedArrival(Candidate c, LocalDateTime recorded) {
-        return isDaytime(recorded) ? recorded.toLocalDate() : c.attendDate();
+        if (isDaytime(recorded)) return recorded.toLocalDate();
+        if (c.shiftStart() != null) {
+            for (int offset = -1; offset <= 1; offset++) {
+                LocalDateTime start = recorded.toLocalDate().plusDays(offset).atTime(c.shiftStart());
+                if (Math.abs(Duration.between(start, recorded).toMinutes()) <= NIGHT_ARRIVAL_WINDOW_HOURS * 60L) {
+                    return start.toLocalDate();
+                }
+            }
+        }
+        return c.attendDate();
     }
 
     /**
@@ -157,11 +193,37 @@ public final class WorkDayArrivals {
     static boolean isStrayArrival(Candidate c, LocalDateTime tap, LocalDateTime recorded,
                                   LocalDateTime departed) {
         if (tap.getHour() >= MORNING_UNTIL_HOUR) return false;
+        // The reader decides first, as everywhere else: a tap on an OUT reader is a punch-out, and a
+        // tap on an IN reader cannot be closing a stint. Only two-way and unregistered readers
+        // leave it to timing.
+        if (c.outReaderTaps().contains(tap)) return false;
         if (c.attendDate() == null) return true;
         if (recorded == null) return false;
+        if (!c.inReaderTaps().contains(tap) && closesAStint(c, tap, departed)) return false;
         if (Math.abs(Duration.between(recorded, tap).toHours()) >= NOT_A_DEPARTURE_HOURS) return true;
         return departed != null && departed.isAfter(recorded)
                 && Duration.between(departed, tap).toMinutes() >= AFTER_DEPARTURE_HOURS * 60L;
+    }
+
+    /**
+     * Whether this morning tap ends a night stint rather than starting a day: the tap before it on
+     * the same day was at night ({@value #DAYTIME_UNTIL_HOUR}:00 to {@value #DAYTIME_FROM_HOUR}:00),
+     * under {@value #NOT_A_DEPARTURE_HOURS} hours earlier, and is not the day's own departure. A
+     * double shift's punch-out can be 16 hours or more after the day's first arrival — 10535 worked
+     * 08:26-17:37 and 22:31-02:50 — but it follows a night arrival. A real morning arrival follows a
+     * punch-out or a daytime tap: the misfiled days hold the previous afternoon's 14:00 departure
+     * right before the next morning's arrival.
+     */
+    private static boolean closesAStint(Candidate c, LocalDateTime tap, LocalDateTime departed) {
+        // The tap before this one, skipping repeats of it a few minutes earlier: 05:22:29 then
+        // 05:22:31 is one tap, and the earlier of the two must not make the later look like a start.
+        LocalDateTime notBefore = tap.minusMinutes(REPEAT_TAP_MINS);
+        LocalDateTime previous = null;
+        for (LocalDateTime t : c.linkedTaps()) {
+            if (t != null && t.isBefore(notBefore) && (previous == null || t.isAfter(previous))) previous = t;
+        }
+        if (previous == null || previous.equals(departed) || isDaytime(previous)) return false;
+        return Duration.between(previous, tap).toHours() < NOT_A_DEPARTURE_HOURS;
     }
 
     /** The linked tap the day recorded as its departure, the latest match, or null. */

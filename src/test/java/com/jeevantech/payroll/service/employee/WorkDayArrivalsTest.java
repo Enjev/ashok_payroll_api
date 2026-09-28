@@ -121,14 +121,22 @@ class WorkDayArrivalsTest {
     }
 
     @Test
-    @DisplayName("an arrival in the small hours stays on the date it was filed under")
-    void aSmallHoursArrivalKeepsItsFiling() {
-        // 12654 on 26 September: 01:54 on the 26th, on a Shift-1 day filed under the 25th. Too far
-        // from any day-shift start to say which date it was for, so nothing is moved.
+    @DisplayName("a small-hours arrival for the morning shift is on that morning (12654)")
+    void aSmallHoursArrivalGoesWithItsShift() {
+        // 26 September: 01:54 on the IN reader, filed on the 25th's Shift-1 day, out at 14:10.
         Candidate smallHours = day("12654", MON, SHIFT_1, TUE.atTime(1, 54, 17));
 
-        assertThat(WorkDayArrivals.arrivedOn(MON, List.of(smallHours))).containsKey("12654");
-        assertThat(WorkDayArrivals.arrivedOn(TUE, List.of(smallHours))).isEmpty();
+        assertThat(WorkDayArrivals.arrivedOn(TUE, List.of(smallHours))).containsKey("12654");
+        assertThat(WorkDayArrivals.arrivedOn(MON, List.of(smallHours))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("an evening tap far from its day's shift start stays where it was filed (11512)")
+    void anEveningTapFarFromTheShiftKeepsItsFiling() {
+        Candidate evening = day("11512", MON, SHIFT_1, MON.atTime(21, 37, 28));
+
+        assertThat(WorkDayArrivals.arrivedOn(MON, List.of(evening))).containsKey("11512");
+        assertThat(WorkDayArrivals.arrivedOn(TUE, List.of(evening))).isEmpty();
     }
 
     @Test
@@ -290,8 +298,9 @@ class WorkDayArrivalsTest {
     @Test
     @DisplayName("a small-hours arrival attached to the previous finished day shift is listed (11825)")
     void aSmallHoursStrayAfterADayShiftIsListed() {
-        Candidate filedOn24th = day("11825", MON, SHIFT_1, MON.atTime(5, 49, 15),
-                MON.atTime(18, 31, 3), TUE.atTime(1, 44, 54));
+        Candidate filedOn24th = new Candidate("11825", MON, LocalTime.of(5, 49, 15), 1, "S", SHIFT_1,
+                List.of(MON.atTime(5, 49, 15), MON.atTime(18, 31, 3), TUE.atTime(1, 44, 54)),
+                LocalTime.of(18, 31, 3));
 
         assertThat(WorkDayArrivals.arrivedOn(TUE, List.of(filedOn24th)).get("11825").at())
                 .isEqualTo(TUE.atTime(1, 44, 54));
@@ -333,5 +342,75 @@ class WorkDayArrivalsTest {
                 List.of(MON.atTime(21, 42), TUE.atTime(6, 10), TUE.atTime(6, 40)), LocalTime.of(6, 10));
 
         assertThat(WorkDayArrivals.arrivedOn(TUE, List.of(night))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a double shift's own punch-out, 16+ hours after arrival, is never an arrival (10535)")
+    void aLongDaysOwnDepartureIsNotAnArrival() {
+        // Production, 26-27 September: 08:26 in, 17:37 out, 22:31 in, 02:50 out — the 02:50 is the
+        // day's recorded departure, 18 hours after its arrival.
+        Candidate day = new Candidate("10535", MON, LocalTime.of(8, 26), 5, "General-1", LocalTime.of(8, 30),
+                List.of(MON.atTime(8, 26), MON.atTime(17, 37), MON.atTime(22, 31), TUE.atTime(2, 50)),
+                LocalTime.of(2, 50));
+
+        assertThat(WorkDayArrivals.arrivedOn(TUE, List.of(day))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("an arrival recorded as the previous day's punch-out still counts (11780)")
+    void anArrivalMisrecordedAsThePunchOutCounts() {
+        // 15th: 08:20 in; the 16th's 06:02 arrival was paired onto the 15th as its departure, 22h on.
+        // Nothing precedes it for most of a day, so it starts a stint rather than closing one.
+        Candidate day = new Candidate("11780", MON, LocalTime.of(8, 20, 39), 5, "General-1", LocalTime.of(8, 30),
+                List.of(MON.atTime(8, 20, 39), TUE.atTime(6, 2, 45), TUE.atTime(6, 2, 51)),
+                LocalTime.of(6, 2, 51));
+
+        assertThat(WorkDayArrivals.arrivedOn(TUE, List.of(day)).get("11780").at())
+                .isEqualTo(TUE.atTime(6, 2, 45));
+    }
+
+    @Test
+    @DisplayName("a night stint's punch-out after an afternoon arrival is not an arrival (12802)")
+    void aDoubleShiftsNightPunchOutIsNotAnArrival() {
+        Candidate day = new Candidate("12802", MON, LocalTime.of(13, 48), 2, "Shift-2", SHIFT_2,
+                List.of(MON.atTime(13, 48), MON.atTime(21, 45), TUE.atTime(6, 9)), LocalTime.of(6, 9));
+
+        assertThat(WorkDayArrivals.arrivedOn(TUE, List.of(day))).isEmpty();
+    }
+
+    // ── The reader decides first ─────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("a tap on an OUT reader is never an arrival, however it is timed (11968)")
+    void anOutReaderTapIsNeverAnArrival() {
+        Candidate day = new Candidate("11968", MON, LocalTime.of(10, 45, 16), 2, "Shift-2", SHIFT_2,
+                List.of(MON.atTime(10, 45, 16), TUE.atTime(3, 1, 43), TUE.atTime(3, 1, 46)), LocalTime.of(3, 1, 46),
+                java.util.Set.of(MON.atTime(10, 45, 16)), java.util.Set.of(TUE.atTime(3, 1, 43), TUE.atTime(3, 1, 46)));
+
+        assertThat(WorkDayArrivals.arrivedOn(TUE, List.of(day))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a tap on an IN reader after an evening punch-out is an arrival (12999)")
+    void anInReaderTapAfterAnEveningPunchOutIsAnArrival() {
+        // 16th: 05:24 in, 18:02 out, then the 17th's 04:23 arrival on the IN reader and 14:26 out.
+        // The 18:02 is at night by the clock, but the reader says it was a punch-out.
+        Candidate day = new Candidate("12999", MON, LocalTime.of(5, 24, 5), 1, "Shift-1", SHIFT_1,
+                List.of(MON.atTime(5, 24, 5), MON.atTime(18, 2, 4), TUE.atTime(4, 23, 16), TUE.atTime(14, 32, 36)),
+                LocalTime.of(14, 32, 36),
+                java.util.Set.of(MON.atTime(5, 24, 5), TUE.atTime(4, 23, 16)),
+                java.util.Set.of(MON.atTime(18, 2, 4), TUE.atTime(14, 32, 36)));
+
+        assertThat(WorkDayArrivals.arrivedOn(TUE, List.of(day)).get("12999").at()).isEqualTo(TUE.atTime(4, 23, 16));
+    }
+
+    @Test
+    @DisplayName("on a two-way reader, a repeat tap seconds later is the same tap (11515)")
+    void aRepeatTapOnATwoWayReaderIsTheSameTap() {
+        Candidate day = new Candidate("11515", MON, LocalTime.of(9, 44, 52), 5, "General-2", LocalTime.of(9, 0),
+                List.of(MON.atTime(9, 44, 52), MON.atTime(20, 25, 42), TUE.atTime(5, 22, 29), TUE.atTime(5, 22, 31)),
+                LocalTime.of(5, 22, 31));
+
+        assertThat(WorkDayArrivals.arrivedOn(TUE, List.of(day))).as("both taps end the 20:25 stint").isEmpty();
     }
 }
