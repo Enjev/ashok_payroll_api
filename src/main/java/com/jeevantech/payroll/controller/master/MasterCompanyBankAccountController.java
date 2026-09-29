@@ -119,7 +119,7 @@ public class MasterCompanyBankAccountController {
     }
 
     @DeleteMapping("/{bankAccountId}")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:DELETE')")
     @Operation(summary = "Delete bank account", description = "Delete a company bank account")
     public ResponseEntity<ApiResponse<Void>> deleteBankAccount(
             @Parameter(description = "Bank Account ID") @PathVariable("bankAccountId") Integer bankAccountId) {

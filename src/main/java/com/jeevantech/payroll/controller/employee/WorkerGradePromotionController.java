@@ -63,7 +63,7 @@ public class WorkerGradePromotionController {
     }
 
     @GetMapping("/analytics/{empNo}")
-    @PreAuthorize("hasAnyAuthority('WORKER_PROMOTION:VIEW', 'WORKER_PROMOTION:CREATE', 'EMPLOYEE:VIEW_ALL', 'WORKER:VIEW_ALL', 'WORKER:APPLY')")
+    @PreAuthorize("hasAuthority('WORKER_PROMOTION:VIEW_ALL')")
     @Operation(summary = "Get worker 90-day promotion analytics", description = "Fetch 90-day attendance, logged performance, merits/demerits, and intelligent worthiness fit")
     public ResponseEntity<ApiResponse<WorkerPromotionAnalyticsDTO>> getWorkerAnalytics(@PathVariable String empNo) {
         WorkerPromotionAnalyticsDTO analytics = promotionService.getWorkerAnalytics(empNo);
@@ -71,7 +71,7 @@ public class WorkerGradePromotionController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('WORKER_PROMOTION:CREATE', 'EMPLOYEE:CREATE', 'EMPLOYEE:UPDATE', 'WORKER:APPLY')")
+    @PreAuthorize("hasAuthority('WORKER_PROMOTION:CREATE')")
     @Operation(summary = "Initiate worker grade promotion", description = "Create a worker grade promotion request with current analytics snapshot")
     public ResponseEntity<ApiResponse<WorkerPromotionResponseDTO>> createPromotionRequest(
             @Valid @RequestBody WorkerPromotionRequestDTO request,
@@ -98,7 +98,7 @@ public class WorkerGradePromotionController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('WORKER_PROMOTION:VIEW', 'EMPLOYEE:VIEW_ALL', 'WORKER:VIEW_ALL', 'WORKER:APPLY')")
+    @PreAuthorize("hasAuthority('WORKER_PROMOTION:VIEW_ALL')")
     @Operation(summary = "Get promotion request by ID", description = "Fetch full promotion details and multi-tier timeline")
     public ResponseEntity<ApiResponse<WorkerPromotionResponseDTO>> getPromotionById(@PathVariable Long id) {
         WorkerPromotionResponseDTO promotion = promotionService.getPromotionById(id);
@@ -106,7 +106,7 @@ public class WorkerGradePromotionController {
     }
 
     @GetMapping("/search")
-    @PreAuthorize("hasAnyAuthority('WORKER_PROMOTION:VIEW', 'EMPLOYEE:VIEW_ALL', 'WORKER:VIEW_ALL', 'WORKER:APPLY')")
+    @PreAuthorize("hasAuthority('WORKER_PROMOTION:VIEW_ALL')")
     @Operation(summary = "Search worker promotions", description = "Search promotions with filter and pagination")
     public ResponseEntity<ApiResponse<PagedResponse<WorkerPromotionResponseDTO>>> searchPromotions(
             @RequestParam(required = false) String search,
@@ -129,7 +129,7 @@ public class WorkerGradePromotionController {
     }
 
     @GetMapping("/summary")
-    @PreAuthorize("hasAnyAuthority('WORKER_PROMOTION:VIEW', 'EMPLOYEE:VIEW_ALL', 'WORKER:VIEW_ALL', 'WORKER:APPLY')")
+    @PreAuthorize("hasAuthority('WORKER_PROMOTION:VIEW_ALL')")
     @Operation(summary = "Get summary metrics for KPI cards", description = "Total requests, pending approvals, approved count, rejected count")
     public ResponseEntity<ApiResponse<WorkerPromotionSummaryDTO>> getSummaryCounts() {
         WorkerPromotionSummaryDTO summary = promotionService.getSummaryCounts();

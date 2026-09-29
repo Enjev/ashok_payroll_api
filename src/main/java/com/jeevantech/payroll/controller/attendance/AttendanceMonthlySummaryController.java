@@ -35,7 +35,7 @@ import java.util.stream.Collectors;
  *   POST /unfinalize/{id}                   ← revert (FINALIZED → DRAFT)
  * </pre>
  *
- * All endpoints require the {@code ATTENDANCE:ADMIN} authority.
+ * Reads require {@code MONTHLY_SUMMARY:VIEW_ALL}; consolidate needs {@code MONTHLY_SUMMARY:CREATE}; finalize and unfinalize need {@code MONTHLY_SUMMARY:UPDATE}.
  */
 @RestController
 @RequestMapping("/api/v1/attendance/monthly-summary")
@@ -59,10 +59,10 @@ public class AttendanceMonthlySummaryController {
      * @return number of employees successfully consolidated.
      */
     @PostMapping("/consolidate/{year}/{month}")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
     @Operation(summary = "Bulk consolidate monthly attendance",
                description = "Aggregate daily records for all active employees into EmpAttendMonthlySummary rows (DRAFT). "
                            + "Safe to re-run; FINALIZED rows are skipped.")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:CREATE')")
     public ResponseEntity<ApiResponse<Integer>> consolidateAll(
             @Parameter(description = "Year (e.g. 2026)")  @PathVariable int year,
             @Parameter(description = "Month (1–12)")      @PathVariable int month) {
@@ -76,7 +76,7 @@ public class AttendanceMonthlySummaryController {
      * Aggregate daily attendance for a single employee.
      */
     @PostMapping("/consolidate/{empNo}/{year}/{month}")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:CREATE')")
     @Operation(summary = "Consolidate monthly attendance for one employee",
                description = "Re-aggregate daily records for a specific employee. "
                            + "Throws 400 if the record is already FINALIZED.")
@@ -99,7 +99,7 @@ public class AttendanceMonthlySummaryController {
      * Uses a JOIN FETCH query — no N+1 on employee or branch associations.
      */
     @GetMapping("/{year}/{month}")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:VIEW_ALL')")
     @Operation(summary = "Get all monthly summaries for a month",
                description = "Returns every employee's monthly attendance summary (all statuses). "
                            + "Uses JOIN FETCH to prevent N+1 queries.")
@@ -136,7 +136,7 @@ public class AttendanceMonthlySummaryController {
      * Return the monthly summary for a single employee.
      */
     @GetMapping("/{empNo}/{year}/{month}")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL', 'ATTENDANCE:VIEW_OWN')")
+    @PreAuthorize("hasAnyAuthority('MONTHLY_SUMMARY:VIEW_ALL', 'ATTENDANCE:VIEW_OWN')")
     @Operation(summary = "Get monthly summary for one employee")
     public ResponseEntity<ApiResponse<AttendanceMonthlySummaryResponse>> getOne(
             @Parameter(description = "Employee number") @PathVariable String empNo,
@@ -159,7 +159,7 @@ public class AttendanceMonthlySummaryController {
      * A 200 response with a non-empty {@code data} list means partial success.
      */
     @PostMapping("/finalize/{year}/{month}")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:UPDATE')")
     @Operation(summary = "Bulk finalize monthly attendance",
                description = "Lock all DRAFT monthly summaries for the given month. "
                            + "Employees with unresolved anomalies are skipped and listed in the response. "
@@ -183,7 +183,7 @@ public class AttendanceMonthlySummaryController {
      * Blocks if there are unresolved anomalies.
      */
     @PostMapping("/finalize/{monthlySummaryId}")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:UPDATE')")
     @Operation(summary = "Finalize a single monthly summary",
                description = "Lock one employee's monthly attendance. Throws 400 if there are unresolved anomalies.")
     public ResponseEntity<ApiResponse<AttendanceMonthlySummaryResponse>> finalizeOne(
@@ -207,7 +207,7 @@ public class AttendanceMonthlySummaryController {
      * as long as no payroll run has been committed for that period.
      */
     @PostMapping("/unfinalize/{monthlySummaryId}")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:UPDATE')")
     @Operation(summary = "Revert a finalized monthly summary to DRAFT",
                description = "Reverts a FINALIZED monthly summary so it can be re-consolidated. "
                            + "Caller must verify no committed payroll run exists for this period.")

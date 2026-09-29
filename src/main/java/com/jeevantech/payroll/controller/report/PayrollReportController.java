@@ -78,7 +78,7 @@ public class PayrollReportController {
     // ═══════════════════════════════════════════════════════════════════════════════════════════
 
     @GetMapping("/salary-abstract")
-    @PreAuthorize("hasAnyAuthority('SALARY_ABSTRACT:VIEW_ALL', 'PAYSLIP:VIEW_ALL', 'PAYROLL_RUN:CREATE', 'PAYROLL_RUN:APPROVE')")
+    @PreAuthorize("hasAuthority('SALARY_ABSTRACT:VIEW_ALL')")
     @Operation(summary = "Salary abstract for a month, grouped by department / division / branch / category")
     public ResponseEntity<ApiResponse<SalaryAbstractResponse>> salaryAbstract(
             @RequestParam String payMonth,
@@ -89,7 +89,7 @@ public class PayrollReportController {
     }
 
     @GetMapping(value = "/salary-abstract/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    @PreAuthorize("hasAnyAuthority('SALARY_ABSTRACT:EXPORT', 'SALARY_ABSTRACT:VIEW_ALL', 'PAYSLIP:VIEW_ALL', 'PAYROLL_RUN:CREATE', 'PAYROLL_RUN:APPROVE')")
+    @PreAuthorize("hasAnyAuthority('SALARY_ABSTRACT:EXPORT', 'SALARY_ABSTRACT:VIEW_ALL')")
     @Operation(summary = "Salary abstract as PDF")
     public ResponseEntity<byte[]> salaryAbstractPdf(
             @RequestParam String payMonth,
@@ -102,7 +102,7 @@ public class PayrollReportController {
     }
 
     @GetMapping(value = "/salary-abstract/csv", produces = "text/csv")
-    @PreAuthorize("hasAnyAuthority('SALARY_ABSTRACT:EXPORT', 'SALARY_ABSTRACT:VIEW_ALL', 'PAYSLIP:VIEW_ALL', 'PAYROLL_RUN:CREATE', 'PAYROLL_RUN:APPROVE')")
+    @PreAuthorize("hasAnyAuthority('SALARY_ABSTRACT:EXPORT', 'SALARY_ABSTRACT:VIEW_ALL')")
     @Operation(summary = "Salary abstract as CSV")
     public ResponseEntity<byte[]> salaryAbstractCsv(
             @RequestParam String payMonth,
@@ -121,7 +121,7 @@ public class PayrollReportController {
      * @param empNos omit for every ACTIVE employee; pass one value for a single employee's register
      */
     @GetMapping("/attendance-register")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_ALL', 'EMPLOYEE:VIEW_ALL', 'PAYROLL_RUN:CREATE')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE_REGISTER:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_TEAM', 'PAYROLL_RUN:CREATE')")
     @Operation(summary = "Attendance register for a date range, for one employee or all")
     public ResponseEntity<ApiResponse<AttendanceRegisterResponse>> attendanceRegister(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
@@ -133,7 +133,7 @@ public class PayrollReportController {
     }
 
     @GetMapping(value = "/attendance-register/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_ALL', 'EMPLOYEE:VIEW_ALL', 'PAYROLL_RUN:CREATE')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE_REGISTER:EXPORT', 'ATTENDANCE_REGISTER:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_TEAM', 'PAYROLL_RUN:CREATE')")
     @Operation(summary = "Attendance register as PDF")
     public ResponseEntity<byte[]> attendanceRegisterPdf(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
@@ -151,7 +151,7 @@ public class PayrollReportController {
     }
 
     @GetMapping(value = "/attendance-register/csv", produces = "text/csv")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_ALL', 'EMPLOYEE:VIEW_ALL', 'PAYROLL_RUN:CREATE')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE_REGISTER:EXPORT', 'ATTENDANCE_REGISTER:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_TEAM', 'PAYROLL_RUN:CREATE')")
     @Operation(summary = "Attendance register as CSV")
     public ResponseEntity<byte[]> attendanceRegisterCsv(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,

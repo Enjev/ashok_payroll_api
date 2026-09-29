@@ -95,7 +95,7 @@ public class PerformanceLogController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:CREATE', 'EMPLOYEE:UPDATE', 'WORKER:APPLY')")
+    @PreAuthorize("hasAuthority('PERFORMANCE_LOG:CREATE')")
     @Operation(summary = "Create a performance log", description = "Create a new merit or demerit log for an employee inside the caller's visibility scope")
     public ResponseEntity<ApiResponse<PerformanceLogDTO>> createLog(
             @Valid @RequestBody PerformanceLogDTO dto, 
@@ -108,7 +108,7 @@ public class PerformanceLogController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_BRANCHWISE', 'EMPLOYEE:VIEW_DIVISIONWISE', 'EMPLOYEE:VIEW_DEPARTMENTWISE', 'EMPLOYEE:VIEW_OWN', 'WORKER:VIEW_ALL', 'WORKER:APPLY')")
+    @PreAuthorize("hasAuthority('PERFORMANCE_LOG:VIEW_ALL')")
     @Operation(summary = "Get performance logs", description = "Logs are restricted to employees inside the caller's EMPLOYEE:VIEW_* scope, exactly like the Employee listing page")
     public ResponseEntity<ApiResponse<PagedResponse<PerformanceLogDTO>>> getLogs(
             @RequestParam(required = false) String search,
@@ -148,7 +148,7 @@ public class PerformanceLogController {
     }
 
     @GetMapping("/employee/{empNo}")
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_BRANCHWISE', 'EMPLOYEE:VIEW_DIVISIONWISE', 'EMPLOYEE:VIEW_DEPARTMENTWISE', 'EMPLOYEE:VIEW_OWN', 'WORKER:VIEW_ALL') and @employeeScopeResolver.canView(#empNo)")
+    @PreAuthorize("hasAuthority('PERFORMANCE_LOG:VIEW_ALL')")
     @Operation(summary = "Get performance logs for a specific employee", description = "Only callable for employees inside the caller's visibility scope")
     public ResponseEntity<ApiResponse<PagedResponse<PerformanceLogDTO>>> getLogsByEmployee(
             @PathVariable String empNo,
@@ -160,7 +160,7 @@ public class PerformanceLogController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:UPDATE', 'WORKER:APPLY')")
+    @PreAuthorize("hasAuthority('PERFORMANCE_LOG:UPDATE')")
     @Operation(summary = "Update a performance log")
     public ResponseEntity<ApiResponse<PerformanceLogDTO>> updateLog(
             @PathVariable Long id,
@@ -173,7 +173,7 @@ public class PerformanceLogController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:DELETE', 'WORKER:APPLY')")
+    @PreAuthorize("hasAuthority('PERFORMANCE_LOG:DELETE')")
     @Operation(summary = "Delete a performance log")
     public ResponseEntity<ApiResponse<Void>> deleteLog(
             @PathVariable Long id, 

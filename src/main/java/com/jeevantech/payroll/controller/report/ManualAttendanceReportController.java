@@ -29,7 +29,7 @@ public class ManualAttendanceReportController {
 
     @GetMapping
     @Operation(summary = "Get Manual Attendance Report records")
-    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('REPORT_MANUAL_ATTENDANCE:VIEW_ALL')")
     public ResponseEntity<ApiResponse<List<ManualAttendanceReportResponse>>> getManualAttendanceReport(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,

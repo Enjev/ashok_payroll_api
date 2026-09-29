@@ -70,7 +70,7 @@ public class LeaveRequestController {
     }
 
     @PostMapping("/report")
-    @PreAuthorize("hasAnyAuthority('LEAVE:VIEW_ALL', 'LEAVE:APPROVE')")
+    @PreAuthorize("hasAnyAuthority('LEAVE_REPORT:VIEW_ALL', 'LEAVE:VIEW_ALL', 'LEAVE:APPROVE')")
     @Operation(summary = "Get leave requests report (via POST Body)", description = "Retrieve leave requests with complex filters (recommended for reports)")
     public ResponseEntity<ApiResponse<Page<LeaveRequestResponseDTO>>> getLeaveReport(
             @Valid @RequestBody LeaveReportFilterRequest filter,

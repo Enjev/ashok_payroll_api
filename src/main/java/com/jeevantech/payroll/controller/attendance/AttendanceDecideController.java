@@ -32,7 +32,7 @@ public class AttendanceDecideController {
     // ── GET: Pending records (awaiting decision) ──
 
     @GetMapping("/pending")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('ATTENDANCE_CORRECTION:VIEW_ALL')")
     @Operation(summary = "Get pending decide records",
                description = "Fetch all flagged attendance records awaiting admin decision, with optional filters")
     public ResponseEntity<ApiResponse<List<AttendanceDecideResponse>>> getPendingRecords(
@@ -56,7 +56,7 @@ public class AttendanceDecideController {
     // ── GET: History (all decided records) ──
 
     @GetMapping("/history")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('ATTENDANCE_CORRECTION:VIEW_ALL')")
     @Operation(summary = "Get decide history",
                description = "Fetch all decided (approved/edited/rejected) records for audit")
     public ResponseEntity<ApiResponse<List<AttendanceDecideResponse>>> getHistory(
@@ -80,9 +80,9 @@ public class AttendanceDecideController {
     // ── PUT: Approve single record ──
 
     @PutMapping("/{decideId}/approve")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
     @Operation(summary = "Approve a decide record",
                description = "Approve the flagged record as-is; original values are pushed to the attendance register")
+    @PreAuthorize("hasAuthority('ATTENDANCE_CORRECTION:APPROVE')")
     public ResponseEntity<ApiResponse<AttendanceDecideResponse>> approve(
             @Parameter(description = "Decide record ID") @PathVariable Long decideId,
             @Parameter(description = "Optional admin remarks") @RequestParam(required = false) String adminRemarks) {
@@ -94,7 +94,7 @@ public class AttendanceDecideController {
     // ── PUT: Edit single record ──
 
     @PutMapping("/{decideId}/edit")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('ATTENDANCE_CORRECTION:UPDATE')")
     @Operation(summary = "Edit a decide record",
                description = "Override punch times, overtime, or status. The record moves to EDITED state and awaits admin approval.")
     public ResponseEntity<ApiResponse<AttendanceDecideResponse>> edit(
@@ -109,9 +109,9 @@ public class AttendanceDecideController {
     // ── PUT: Reject single record ──
 
     @PutMapping("/{decideId}/reject")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
     @Operation(summary = "Reject a decide record",
                description = "Reject the flagged record; it will be hidden from the attendance register")
+    @PreAuthorize("hasAuthority('ATTENDANCE_CORRECTION:APPROVE')")
     public ResponseEntity<ApiResponse<AttendanceDecideResponse>> reject(
             @Parameter(description = "Decide record ID") @PathVariable Long decideId,
             @Parameter(description = "Optional admin remarks") @RequestParam(required = false) String adminRemarks) {
@@ -123,9 +123,9 @@ public class AttendanceDecideController {
     // ── PUT: Bulk approve ──
 
     @PutMapping("/bulk-approve")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
     @Operation(summary = "Bulk approve decide records",
                description = "Approve multiple flagged records at once; original values pushed to register for each")
+    @PreAuthorize("hasAuthority('ATTENDANCE_CORRECTION:APPROVE')")
     public ResponseEntity<ApiResponse<List<AttendanceDecideResponse>>> bulkApprove(
             @RequestBody AttendanceDecideBulkRequest request) {
 
@@ -138,9 +138,9 @@ public class AttendanceDecideController {
     // ── PUT: Bulk reject ──
 
     @PutMapping("/bulk-reject")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
     @Operation(summary = "Bulk reject decide records",
                description = "Reject multiple flagged records at once; they will be hidden from the register")
+    @PreAuthorize("hasAuthority('ATTENDANCE_CORRECTION:APPROVE')")
     public ResponseEntity<ApiResponse<List<AttendanceDecideResponse>>> bulkReject(
             @RequestBody AttendanceDecideBulkRequest request) {
 
@@ -153,7 +153,7 @@ public class AttendanceDecideController {
     // ── PUT: Revert single record ──
 
     @PutMapping("/{decideId}/revert")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('ATTENDANCE_CORRECTION:APPROVE')")
     @Operation(summary = "Revert a decide record to pending",
                description = "Revert an already decided record back to PENDING status")
     public ResponseEntity<ApiResponse<AttendanceDecideResponse>> revert(
@@ -166,7 +166,7 @@ public class AttendanceDecideController {
     // ── PUT: Bulk edit ──
 
     @PutMapping("/bulk-edit")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('ATTENDANCE_CORRECTION:UPDATE')")
     @Operation(summary = "Bulk edit decide records",
                description = "Apply identical edits (e.g. status) to multiple flagged records at once")
     public ResponseEntity<ApiResponse<List<AttendanceDecideResponse>>> bulkEdit(

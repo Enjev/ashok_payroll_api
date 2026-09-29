@@ -35,7 +35,7 @@ public class HelperController {
     private final HelperService helperService;
 
     @GetMapping
-    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('HELPER:VIEW_ALL')")
     @Operation(summary = "Get list of minor employees (< 18 years old)",
                description = "Returns all employees under 18 years old based on DOB with certificate details.")
     public ResponseEntity<ApiResponse<?>> getUnder18Helpers(
@@ -81,7 +81,7 @@ public class HelperController {
     }
 
     @GetMapping("/{empNo}")
-    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('HELPER:VIEW_ALL')")
     @Operation(summary = "Get helper details by employee number",
                description = "Retrieve helper employee and certificate details using emp_no.")
     public ResponseEntity<ApiResponse<HelperSummaryResponse>> getHelperByEmpNo(

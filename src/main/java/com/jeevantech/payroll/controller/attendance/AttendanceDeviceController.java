@@ -27,7 +27,7 @@ public class AttendanceDeviceController {
     private final AttendanceDeviceService deviceService;
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE_DEVICE:CREATE', 'ATTENDANCE_DEVICE:VIEW')")
+    @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:CREATE')")
     @Operation(summary = "Register device", description = "Register a new attendance kiosk device")
     public ResponseEntity<ApiResponse<DeviceResponse>> registerDevice(
             @Valid @RequestBody DeviceRegistrationRequest request) {

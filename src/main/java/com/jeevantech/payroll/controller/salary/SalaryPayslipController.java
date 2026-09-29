@@ -109,7 +109,7 @@ public class SalaryPayslipController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('PAYSLIP:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('PAYSLIP:CREATE')")
     @Operation(summary = "Create payslip (manual)")
     public ResponseEntity<ApiResponse<Map<String, Object>>> create(@RequestBody Map<String, Object> body) {
         @SuppressWarnings("unchecked")
@@ -125,7 +125,7 @@ public class SalaryPayslipController {
     }
 
     @PutMapping("/{id}/publish")
-    @PreAuthorize("hasAuthority('PAYSLIP:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('PAYSLIP:CREATE')")
     @Operation(summary = "Publish payslip")
     public ResponseEntity<ApiResponse<Map<String, Object>>> publish(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(payslipService.publish(id)));

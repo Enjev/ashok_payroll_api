@@ -97,14 +97,14 @@ public class EmpMachineAssignmentController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('MACHINE_ASSIGNMENT:CREATE', 'ATTENDANCE:ADMIN', 'EMPLOYEE:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('MACHINE_ASSIGNMENT:CREATE', 'EMPLOYEE:UPDATE')")
     public ResponseEntity<Map<String, Long>> assignMachine(@RequestBody MachineAssignmentRequest request) {
         EmpMachineAssignment saved = service.assignMachine(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", saved.getId()));
     }
 
     @PutMapping("/{id}/performance")
-    @PreAuthorize("hasAnyAuthority('MACHINE_ASSIGNMENT:UPDATE', 'ATTENDANCE:ADMIN', 'EMPLOYEE:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('MACHINE_ASSIGNMENT:UPDATE', 'EMPLOYEE:UPDATE')")
     public ResponseEntity<Void> updatePerformance(
             @PathVariable Long id,
             @RequestBody MachineAssignmentRequest request) {
@@ -113,7 +113,7 @@ public class EmpMachineAssignmentController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('MACHINE_ASSIGNMENT:DELETE', 'ATTENDANCE:ADMIN', 'EMPLOYEE:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('MACHINE_ASSIGNMENT:DELETE', 'EMPLOYEE:UPDATE')")
     public ResponseEntity<Void> deleteAssignment(@PathVariable Long id) {
         service.deleteAssignment(id);
         return ResponseEntity.ok().build();

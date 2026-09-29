@@ -38,7 +38,7 @@ public class ShiftInferenceController {
     private final ShiftInferenceComparisonService comparisonService;
 
     @GetMapping("/compare")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('ATTENDANCE_REGISTER:VIEW_ALL')")
     @Operation(summary = "Compare roster-measured days against punch-inferred shifts",
                description = "Replays every punched day in the range through the matcher and returns "
                        + "the divergence, the movement in expected minutes, the late/early flags that "

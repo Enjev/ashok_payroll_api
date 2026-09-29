@@ -36,7 +36,7 @@ public class AttendanceAutomationController {
     private final JobRunService jobRunService;
 
     @PostMapping("/process/daily")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('ATTENDANCE_REGISTER:UPDATE')")
     @Operation(summary = "Process daily attendance for all active employees")
     public ResponseEntity<ApiResponse<Map<String, Object>>> processDailyAll(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
@@ -51,7 +51,7 @@ public class AttendanceAutomationController {
     }
 
     @PostMapping("/process/daily/range")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('ATTENDANCE_REGISTER:UPDATE')")
     @Operation(summary = "Process daily attendance for all active employees in a date range")
     public ResponseEntity<ApiResponse<Map<String, Object>>> processDailyRange(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
@@ -68,7 +68,7 @@ public class AttendanceAutomationController {
     }
 
     @PostMapping("/process/employee/{empNo}")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('ATTENDANCE_REGISTER:UPDATE')")
     @Operation(summary = "Process daily attendance for one employee")
     public ResponseEntity<ApiResponse<Object>> processDailyOne(
             @PathVariable String empNo,
@@ -78,7 +78,7 @@ public class AttendanceAutomationController {
     }
 
     @PostMapping("/monthly/consolidate")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:CREATE')")
     @Operation(summary = "Consolidate monthly attendance for all active employees")
     public ResponseEntity<ApiResponse<Map<String, Object>>> consolidateMonthAll(
             @RequestParam int year,
@@ -101,7 +101,7 @@ public class AttendanceAutomationController {
     }
 
     @PostMapping("/monthly/consolidate/employee/{empNo}")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:CREATE')")
     @Operation(summary = "Consolidate monthly attendance for one employee")
     public ResponseEntity<ApiResponse<Map<String, Object>>> consolidateMonthOne(
             @PathVariable String empNo,
@@ -112,7 +112,7 @@ public class AttendanceAutomationController {
     }
 
     @GetMapping("/monthly-summary/{empNo}")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_OWN', 'ATTENDANCE:VIEW_ALL', 'ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_OWN', 'ATTENDANCE:VIEW_ALL', 'MONTHLY_SUMMARY:VIEW_ALL')")
     @Operation(summary = "Get monthly attendance summary for an employee")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getMonthlySummary(
             @PathVariable String empNo,
@@ -123,7 +123,7 @@ public class AttendanceAutomationController {
     }
 
     @PutMapping("/monthly-summary/{id}/finalize")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:UPDATE')")
     @Operation(summary = "Finalize a monthly attendance summary")
     public ResponseEntity<ApiResponse<Map<String, Object>>> finalizeMonthly(@PathVariable Long id) {
         EmpAttendMonthlySummary m = monthlyAttendanceConsolidationService.finalizeForEmployee(id, "SYSTEM_AUTOMATION");

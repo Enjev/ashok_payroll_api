@@ -48,8 +48,8 @@ public class ManualPunchApprovalController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('MANUAL_PUNCH:CREATE', 'ATTENDANCE:ADMIN')")
     @Operation(summary = "Raise a manual punch-in request", description = "Stored as PENDING; it becomes attendance only once approved")
+    @PreAuthorize("hasAuthority('MANUAL_PUNCH:CREATE')")
     public ResponseEntity<ApiResponse<ManualPunchRequestResponse>> create(
             @Valid @RequestBody ManualAttendanceRequest request, Authentication authentication) {
         ManualPunchRequestResponse created = approvalService.createRequest(request, currentActor(authentication));
@@ -70,7 +70,7 @@ public class ManualPunchApprovalController {
     }
 
     @PostMapping("/{id}/cancel")
-    @PreAuthorize("hasAnyAuthority('MANUAL_PUNCH:CREATE', 'ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('MANUAL_PUNCH:CREATE')")
     @Operation(summary = "Withdraw a pending manual punch-in request")
     public ResponseEntity<ApiResponse<ManualPunchRequestResponse>> cancel(
             @PathVariable Long id, Authentication authentication) {
@@ -79,14 +79,14 @@ public class ManualPunchApprovalController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('MANUAL_PUNCH:VIEW', 'MANUAL_PUNCH:APPROVE', 'ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAnyAuthority('MANUAL_PUNCH:VIEW', 'MANUAL_PUNCH:APPROVE')")
     @Operation(summary = "Get a manual punch-in request", description = "Before/after values and who requested, approved or rejected it")
     public ResponseEntity<ApiResponse<ManualPunchRequestResponse>> getById(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(approvalService.getById(id)));
     }
 
     @GetMapping("/employee/{empNo}")
-    @PreAuthorize("hasAnyAuthority('MANUAL_PUNCH:VIEW', 'MANUAL_PUNCH:APPROVE', 'ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAnyAuthority('MANUAL_PUNCH:VIEW', 'MANUAL_PUNCH:APPROVE')")
     @Operation(summary = "Requests raised for one employee on one day")
     public ResponseEntity<ApiResponse<List<ManualPunchRequestResponse>>> getForEmployeeAndDate(
             @PathVariable String empNo,
@@ -95,7 +95,7 @@ public class ManualPunchApprovalController {
     }
 
     @GetMapping("/search")
-    @PreAuthorize("hasAnyAuthority('MANUAL_PUNCH:VIEW', 'MANUAL_PUNCH:APPROVE', 'ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAnyAuthority('MANUAL_PUNCH:VIEW', 'MANUAL_PUNCH:APPROVE')")
     @Operation(summary = "Search manual punch-in requests", description = "status: PENDING, APPROVED, REJECTED, CANCELLED, or DECIDED (approved + rejected)")
     public ResponseEntity<ApiResponse<PagedResponse<ManualPunchRequestResponse>>> search(
             @RequestParam(required = false) String search,
@@ -118,7 +118,7 @@ public class ManualPunchApprovalController {
     }
 
     @GetMapping("/summary")
-    @PreAuthorize("hasAnyAuthority('MANUAL_PUNCH:VIEW', 'MANUAL_PUNCH:APPROVE', 'ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAnyAuthority('MANUAL_PUNCH:VIEW', 'MANUAL_PUNCH:APPROVE')")
     @Operation(summary = "Counts for the approval KPI cards")
     public ResponseEntity<ApiResponse<ManualPunchSummaryResponse>> summary() {
         return ResponseEntity.ok(ApiResponse.success(approvalService.getSummary()));
