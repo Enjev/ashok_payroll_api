@@ -586,6 +586,15 @@ public class EmployeeService {
     }
 
     @Transactional
+    public void updateStatus(String empNo, String status) {
+        log.info("Updating status for employee: {} to {}", empNo, status);
+        EmpMaster emp = empMasterRepository.findById(empNo)
+                .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
+        emp.setStatus(status);
+        empMasterRepository.save(emp);
+    }
+
+    @Transactional
     public EmployeeResponse updateBasicInfo(String empNo, BasicInfoDTO basicInfo) {
         log.info("Updating basic info for employee: {}", empNo);
         EmpMaster employee = empMasterRepository.findById(empNo)
