@@ -34,7 +34,7 @@ public class AbsenteeismReportController {
 
     @GetMapping
     @Operation(summary = "Get Attendance and Exception Report (paginated)")
-    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('REPORT_ABSENTEEISM:VIEW_ALL')")
     public ResponseEntity<ApiResponse<Page<AbsenteeismReportResponse>>> getAbsenteeismReport(
             @RequestParam String queryType,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
@@ -64,7 +64,7 @@ public class AbsenteeismReportController {
 
     @GetMapping("/export/pdf")
     @Operation(summary = "Export Attendance and Exception Report as PDF")
-    @PreAuthorize("hasAnyAuthority('REPORT_ABSENTEEISM:EXPORT', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('REPORT_ABSENTEEISM:EXPORT', 'REPORT_ABSENTEEISM:VIEW_ALL')")
     public ResponseEntity<byte[]> exportAbsenteeismReportPdf(
             @RequestParam String queryType,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,

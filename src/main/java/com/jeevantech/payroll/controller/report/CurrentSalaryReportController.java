@@ -25,7 +25,7 @@ public class CurrentSalaryReportController {
 
     @GetMapping
     @Operation(summary = "Get Current Salary Detail Report")
-    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL') or hasAuthority('SALARY:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('REPORT_CURRENT_SALARY:VIEW_ALL')")
     public ResponseEntity<ApiResponse<CurrentSalaryReportResponse>> getCurrentSalaryReport(
             @RequestParam(required = false) Integer branchId,
             @RequestParam(required = false) Integer divisionId,

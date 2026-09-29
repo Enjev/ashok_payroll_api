@@ -29,7 +29,7 @@ public class ShiftRosterController {
     private final ShiftRosterService shiftRosterService;
 
     @GetMapping
-    @PreAuthorize("hasAuthority('SHIFT:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('SHIFT:VIEW_ALL', 'SHIFT_ROSTER:VIEW_ALL')")
     @Operation(summary = "Get all roster entries", description = "Retrieve all shift roster assignments with pagination")
     public ResponseEntity<ApiResponse<Page<ShiftRosterResponse>>> getAllRosters(
             @RequestParam(name = "page", defaultValue = "0") int page,
@@ -44,7 +44,7 @@ public class ShiftRosterController {
     }
 
     @GetMapping("/search")
-    @PreAuthorize("hasAuthority('SHIFT:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('SHIFT:VIEW_ALL', 'SHIFT_ROSTER:VIEW_ALL')")
     @Operation(summary = "Search roster entries", description = "Search and filter shift roster assignments")
     public ResponseEntity<ApiResponse<Page<ShiftRosterResponse>>> searchRosters(
             @RequestParam(name = "searchTerm", required = false) String searchTerm,
@@ -68,7 +68,7 @@ public class ShiftRosterController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('SHIFT:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('SHIFT:VIEW_ALL', 'SHIFT_ROSTER:VIEW_ALL')")
     @Operation(summary = "Get roster by ID", description = "Retrieve a specific shift roster assignment")
     public ResponseEntity<ApiResponse<ShiftRosterResponse>> getRosterById(@PathVariable(name = "id") Integer id) {
         return ResponseEntity.ok(ApiResponse.success(shiftRosterService.getRosterById(id)));

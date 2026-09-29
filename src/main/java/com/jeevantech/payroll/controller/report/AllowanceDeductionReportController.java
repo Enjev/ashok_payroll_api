@@ -25,7 +25,7 @@ public class AllowanceDeductionReportController {
 
     @GetMapping
     @Operation(summary = "Get Allowance & Deduction Periodical Report records")
-    @PreAuthorize("hasAnyAuthority('ALLOWANCE_DEDUCTION:VIEW_ALL', 'SALARY:VIEW_ALL', 'ATTENDANCE:VIEW_ALL', 'REPORTS:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('REPORT_ALLOWANCE_DEDUCTION:VIEW_ALL')")
     public ResponseEntity<ApiResponse<AllowanceDeductionReportResponse>> getAllowanceDeductionReport(
             @RequestParam(required = false) String payMonth,
             @RequestParam(required = false) Integer branchId,

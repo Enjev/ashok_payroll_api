@@ -21,7 +21,7 @@ public class RequiredManPowerController {
     private final RequiredManPowerService service;
 
     @PostMapping
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE') or hasAuthority('PAYROLL_SETTINGS:MANAGE')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     public ResponseEntity<ApiResponse<RequiredManPowerResponse>> create(@Valid @RequestBody RequiredManPowerRequest request) {
         RequiredManPowerResponse response = service.create(request);
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -29,7 +29,7 @@ public class RequiredManPowerController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE') or hasAuthority('PAYROLL_SETTINGS:MANAGE')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     public ResponseEntity<ApiResponse<RequiredManPowerResponse>> update(
             @PathVariable Integer id,
             @Valid @RequestBody RequiredManPowerRequest request) {
@@ -38,13 +38,13 @@ public class RequiredManPowerController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW') or hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     public ResponseEntity<ApiResponse<RequiredManPowerResponse>> getById(@PathVariable Integer id) {
         return ResponseEntity.ok(ApiResponse.success("Success", service.getById(id)));
     }
 
     @GetMapping("/search")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW') or hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     public ResponseEntity<ApiResponse<PagedResponse<RequiredManPowerResponse>>> search(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) Boolean isActive,

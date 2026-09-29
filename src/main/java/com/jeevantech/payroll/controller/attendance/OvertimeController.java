@@ -103,7 +103,7 @@ public class OvertimeController {
     }
 
     @GetMapping("/report")
-    @PreAuthorize("hasAuthority('OVERTIME:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('OVERTIME_REPORT:VIEW_ALL', 'OVERTIME:VIEW_ALL')")
     @Operation(summary = "Get overtime report", description = "Get overtime records for reporting/dashboard with optional filters")
     public ResponseEntity<ApiResponse<Page<OvertimeResponse>>> getOvertimeReport(
             @Parameter(description = "Search term for employee name or number") @RequestParam(value = "search", required = false) String search,

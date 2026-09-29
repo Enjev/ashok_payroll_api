@@ -29,7 +29,7 @@ public class AutomaticReportController {
 
     @GetMapping
     @Operation(summary = "Get Automatic Report raw biometric punch records")
-    @PreAuthorize("hasAuthority('ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('REPORT_AUTOMATIC:VIEW_ALL')")
     public ResponseEntity<ApiResponse<List<AutomaticReportResponse>>> getAutomaticReport(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,

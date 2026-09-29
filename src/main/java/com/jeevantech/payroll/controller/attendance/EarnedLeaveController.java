@@ -30,7 +30,7 @@ public class EarnedLeaveController {
 
     @GetMapping
     @Operation(summary = "Get Paged Earned Leave list with filters")
-    @PreAuthorize("hasAnyAuthority('LEAVE:VIEW_ALL', 'LEAVE:VIEW_OWN', 'PAYROLL:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('EARNED_LEAVE:VIEW_ALL', 'LEAVE:VIEW_ALL', 'LEAVE:VIEW_OWN')")
     public ResponseEntity<ApiResponse<PagedResponse<EarnedLeaveSummaryResponse>>> getEarnedLeaves(
             @RequestParam(required = false) Integer year,
             @RequestParam(required = false) String searchTerm,
@@ -58,7 +58,7 @@ public class EarnedLeaveController {
 
     @PostMapping("/sync")
     @Operation(summary = "Batch calculate or sync Earned Leave for a given year")
-    @PreAuthorize("hasAnyAuthority('LEAVE:APPROVE', 'LEAVE_TYPE:CREATE', 'PAYROLL:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('EARNED_LEAVE:UPDATE')")
     public ResponseEntity<ApiResponse<String>> syncEarnedLeave(
             @RequestParam(required = false) Integer year) {
         if (year == null) {
@@ -72,7 +72,7 @@ public class EarnedLeaveController {
 
     @GetMapping("/history")
     @Operation(summary = "Get Employee Month-wise Earned Leave History")
-    @PreAuthorize("hasAnyAuthority('LEAVE:VIEW_ALL', 'LEAVE:VIEW_OWN', 'PAYROLL:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('EARNED_LEAVE:VIEW_ALL', 'LEAVE:VIEW_ALL', 'LEAVE:VIEW_OWN')")
     public ResponseEntity<ApiResponse<EarnedLeaveHistoryResponse>> getEarnedLeaveHistory(
             @Parameter(description = "Employee number", required = true)
             @RequestParam String empNo,
@@ -87,7 +87,7 @@ public class EarnedLeaveController {
 
     @PutMapping("/{id}")
     @Operation(summary = "Update Earned Leave record manually")
-    @PreAuthorize("hasAnyAuthority('LEAVE:APPROVE', 'LEAVE_TYPE:UPDATE', 'PAYROLL:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('EARNED_LEAVE:UPDATE')")
     public ResponseEntity<ApiResponse<EarnedLeaveSummaryResponse>> updateEarnedLeave(
             @PathVariable Long id,
             @RequestBody UpdateEarnedLeaveRequest request) {
@@ -96,7 +96,7 @@ public class EarnedLeaveController {
     }
     @PostMapping("/calculate")
     @Operation(summary = "Calculate and save EL payout amount for selected employees")
-    @PreAuthorize("hasAnyAuthority('LEAVE:APPROVE', 'LEAVE_TYPE:UPDATE', 'PAYROLL:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('EARNED_LEAVE:UPDATE')")
     public ResponseEntity<ApiResponse<List<EarnedLeaveSummaryResponse>>> calculatePayout(
             @Valid @RequestBody EarnedLeavePayoutRequest request) {
         List<EarnedLeaveSummaryResponse> results = earnedLeaveService.calculatePayout(request);
@@ -107,7 +107,7 @@ public class EarnedLeaveController {
 
     @PostMapping("/reset")
     @Operation(summary = "Reset EL payout calculation and status for selected employees")
-    @PreAuthorize("hasAnyAuthority('LEAVE:APPROVE', 'LEAVE_TYPE:UPDATE', 'PAYROLL:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('EARNED_LEAVE:UPDATE')")
     public ResponseEntity<ApiResponse<Integer>> resetPayout(
             @Valid @RequestBody EarnedLeavePayoutRequest request) {
         int count = earnedLeaveService.resetPayout(request);

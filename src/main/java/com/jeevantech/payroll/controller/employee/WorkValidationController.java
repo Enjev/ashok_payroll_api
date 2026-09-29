@@ -27,7 +27,7 @@ public class WorkValidationController {
     private final WorkValidationService workValidationService;
 
     @GetMapping("/data")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_ALL', 'WORKER:VIEW_ALL', 'DASHBOARD:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('REPORT_WORK_VALIDATION:VIEW_ALL')")
     public ResponseEntity<List<WorkValidationResponse>> getWorkValidationReport(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,

@@ -62,14 +62,14 @@ public class SalaryPoiController {
     }
 
     @PutMapping("/{id}/verify")
-    @PreAuthorize("hasAnyAuthority('POI:APPROVE', 'POI:VIEW_ALL', 'SALARY_ASSIGNMENT:APPROVE')")
+    @PreAuthorize("hasAnyAuthority('POI:APPROVE', 'SALARY_ASSIGNMENT:APPROVE')")
     @Operation(summary = "Verify POI")
     public ResponseEntity<ApiResponse<Map<String, Object>>> verify(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(poiService.verify(id)));
     }
 
     @PutMapping("/{id}/reject")
-    @PreAuthorize("hasAnyAuthority('POI:APPROVE', 'POI:VIEW_ALL', 'SALARY_ASSIGNMENT:APPROVE')")
+    @PreAuthorize("hasAnyAuthority('POI:APPROVE', 'SALARY_ASSIGNMENT:APPROVE')")
     @Operation(summary = "Reject POI")
     public ResponseEntity<ApiResponse<Map<String, Object>>> reject(
             @PathVariable Long id,
