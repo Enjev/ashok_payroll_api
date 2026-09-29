@@ -277,9 +277,16 @@ public class MonthlyAttendanceConsolidationService {
      * Consolidate ALL active employees for a month in batches of 200.
      * Skips already-FINALIZED records (they must be explicitly unfinalised first).
      *
+     * <p>Deliberately NOT {@code @Transactional}: each employee commits in a transaction of its own
+     * (through the proxy). With one shared transaction, the FINALIZED guard's ValidationException —
+     * thrown out of the inner {@code @Transactional} call — marked the whole run rollback-only; the
+     * loop caught it and carried on, and at the end every employee's consolidation was rolled back
+     * ("Transaction silently rolled back because it has been marked as rollback-only"). On 29
+     * September that undid 720 employees because one was finalized, and the scheduled run on the 1st
+     * of the month would have done the same.
+     *
      * @return number of employees successfully consolidated.
      */
-    @Transactional
     public int consolidateAllActiveForMonth(int year, int month) {
         int success = 0;
         int failed  = 0;
