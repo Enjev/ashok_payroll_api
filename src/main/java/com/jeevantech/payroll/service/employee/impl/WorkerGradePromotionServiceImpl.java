@@ -23,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -477,6 +478,22 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
         }
 
         int currentLevel = promotion.getCurrentLevel() != null ? promotion.getCurrentLevel() : 1;
+
+        // Every stage of the chain owns its permission (V2_121): L1 APPROVE, L2 APPROVE_HOD,
+        // L3 APPROVE_GM, L4 APPROVE_MD. The endpoint gate only proves the caller holds SOME
+        // stage permission; the stage the record actually stands at must be theirs, or a
+        // supervisor holding L1 could sign rows waiting on the HOD, the GM or the MD.
+        String requiredAuthority = switch (currentLevel) {
+            case 1 -> "WORKER_PROMOTION:APPROVE";
+            case 2 -> "WORKER_PROMOTION:APPROVE_HOD";
+            case 3 -> "WORKER_PROMOTION:APPROVE_GM";
+            default -> "WORKER_PROMOTION:APPROVE_MD";
+        };
+        if (roles == null || !roles.contains(requiredAuthority)) {
+            throw new AccessDeniedException(String.format(
+                    "Sign-off at level %d (%s) requires %s",
+                    currentLevel, levelName(currentLevel), requiredAuthority));
+        }
 
         // No level may be acted on out of turn, and no level may be skipped.
         //

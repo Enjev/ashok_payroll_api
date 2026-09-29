@@ -41,6 +41,7 @@ import static org.mockito.Mockito.when;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.security.access.AccessDeniedException;
 
 /**
  * The promotion workflow is four sequential sign-offs: Supervisor, Head of the Department,
@@ -111,7 +112,7 @@ class WorkerPromotionWorkflowTest {
         requestAt(1, "PENDING_SUPERVISOR");
 
         assertThatThrownBy(() ->
-                service.processApproval(77L, approveAt(2, "HOD says fine"), "HOD01", Set.of()))
+                service.processApproval(77L, approveAt(2, "HOD says fine"), "HOD01", Set.of("WORKER_PROMOTION:APPROVE")))
                 .isInstanceOf(ValidationException.class)
                 .hasMessageContaining("Supervisor sign-off")
                 .hasMessageContaining("cannot be");
@@ -123,7 +124,7 @@ class WorkerPromotionWorkflowTest {
         requestAt(2, "PENDING_MANAGER");
 
         assertThatThrownBy(() ->
-                service.processApproval(77L, approveAt(4, "MD approves"), "MD01", Set.of()))
+                service.processApproval(77L, approveAt(4, "MD approves"), "MD01", Set.of("WORKER_PROMOTION:APPROVE_HOD")))
                 .isInstanceOf(ValidationException.class)
                 .hasMessageContaining("Head of the Department");
     }
@@ -134,14 +135,14 @@ class WorkerPromotionWorkflowTest {
         EmpWorkerGradePromotion p = requestAt(1, "PENDING_SUPERVISOR");
 
         // L1 signs
-        service.processApproval(77L, approveAt(1, "Supervisor: consistent output"), "SUP01", Set.of());
+        service.processApproval(77L, approveAt(1, "Supervisor: consistent output"), "SUP01", Set.of("WORKER_PROMOTION:APPROVE"));
         assertThat(p.getSupervisorNotes()).isEqualTo("Supervisor: consistent output");
         assertThat(p.getSupervisorEmpNo()).isEqualTo("SUP01");
         assertThat(p.getCurrentLevel()).isEqualTo(2);
         assertThat(p.getStatus()).isEqualTo("PENDING_MANAGER");
 
         // L2 signs — must not overwrite L1's remarks
-        service.processApproval(77L, approveAt(2, "HOD: endorsed"), "HOD01", Set.of());
+        service.processApproval(77L, approveAt(2, "HOD: endorsed"), "HOD01", Set.of("WORKER_PROMOTION:APPROVE_HOD"));
         assertThat(p.getSupervisorNotes())
                 .as("the supervisor's justification must survive the HOD's sign-off")
                 .isEqualTo("Supervisor: consistent output");
@@ -156,7 +157,7 @@ class WorkerPromotionWorkflowTest {
     void advancesOneLevelAtATime() {
         EmpWorkerGradePromotion p = requestAt(2, "PENDING_MANAGER");
 
-        service.processApproval(77L, approveAt(2, "HOD ok"), "HOD01", Set.of());
+        service.processApproval(77L, approveAt(2, "HOD ok"), "HOD01", Set.of("WORKER_PROMOTION:APPROVE_HOD"));
 
         assertThat(p.getCurrentLevel()).isEqualTo(3);
         assertThat(p.getStatus()).isEqualTo("PENDING_GM");
@@ -173,7 +174,7 @@ class WorkerPromotionWorkflowTest {
         p.setGmEmpNo("GM01");
         p.setGmActionAt(LocalDateTime.now().minusDays(1));
 
-        service.processApproval(77L, rejectAt(4, "Wage band not approved this cycle"), "MD01", Set.of());
+        service.processApproval(77L, rejectAt(4, "Wage band not approved this cycle"), "MD01", Set.of("WORKER_PROMOTION:APPROVE_MD"));
 
         assertThat(p.getStatus()).isEqualTo("REJECTED");
         assertThat(p.getRejectedAtLevel())
@@ -192,7 +193,7 @@ class WorkerPromotionWorkflowTest {
     void rejectionAtSupervisorRecordsLevelOne() {
         EmpWorkerGradePromotion p = requestAt(1, "PENDING_SUPERVISOR");
 
-        service.processApproval(77L, rejectAt(1, "Attendance below threshold"), "SUP01", Set.of());
+        service.processApproval(77L, rejectAt(1, "Attendance below threshold"), "SUP01", Set.of("WORKER_PROMOTION:APPROVE"));
 
         assertThat(p.getRejectedAtLevel()).isEqualTo(1);
         assertThat(p.getSupervisorActionAt()).isNull();
@@ -255,11 +256,25 @@ class WorkerPromotionWorkflowTest {
     }
 
     @Test
+    @DisplayName("A signer without the stage's permission is refused before any state changes")
+    void signerWithoutStageAuthorityIsRefused() {
+        EmpWorkerGradePromotion p = requestAt(2, "PENDING_MANAGER");
+
+        // Holds only the L1 (supervisor) authority while the request awaits the HOD.
+        assertThatThrownBy(() ->
+                service.processApproval(77L, approveAt(2, "HOD ok"), "HOD01", Set.of("WORKER_PROMOTION:APPROVE")))
+                .isInstanceOf(AccessDeniedException.class);
+
+        assertThat(p.getCurrentLevel()).isEqualTo(2);
+        assertThat(p.getManagerNotes()).as("no remarks may be filed by a refused signer").isNull();
+    }
+
+    @Test
     @DisplayName("A client that sends no level still works, for backwards compatibility")
     void omittedLevelIsAccepted() {
         EmpWorkerGradePromotion p = requestAt(2, "PENDING_MANAGER");
 
-        service.processApproval(77L, approveAt(null, "HOD ok"), "HOD01", Set.of());
+        service.processApproval(77L, approveAt(null, "HOD ok"), "HOD01", Set.of("WORKER_PROMOTION:APPROVE_HOD"));
 
         assertThat(p.getManagerNotes()).isEqualTo("HOD ok");
         assertThat(p.getCurrentLevel()).isEqualTo(3);

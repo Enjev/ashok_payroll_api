@@ -70,8 +70,9 @@ public class MasterCompanyBankAccountController {
         return ResponseEntity.ok(ApiResponse.success(bankAccounts));
     }
 
+    // Dropdown/reference source: any authenticated user (used by salary payment
+    // distribution dialogs, not only the control page).
     @GetMapping("/company/{companyId}/active")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get active bank accounts by company", description = "Retrieve active bank accounts for a specific company")
     public ResponseEntity<ApiResponse<List<CompanyBankAccountResponse>>> getActiveBankAccountsByCompany(
             @Parameter(description = "Company ID") @PathVariable("companyId") Integer companyId) {

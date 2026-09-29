@@ -76,8 +76,8 @@ public class MasterJobDetailController {
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(results)));
     }
 
+    // Dropdown/reference source: any authenticated user.
     @GetMapping("/active")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all active Job Details")
     public ResponseEntity<ApiResponse<List<JobDetailResponse>>> getActiveJobDetails() {
         return ResponseEntity.ok(ApiResponse.success(service.getActiveJobDetails()));

@@ -85,8 +85,8 @@ public class WorkerGradePromotionController {
     }
 
     @PostMapping("/{id}/action")
-    @PreAuthorize("hasAnyAuthority('WORKER_PROMOTION:APPROVE', 'EMPLOYEE:UPDATE', 'WORKER:APPLY')")
-    @Operation(summary = "Approve or reject promotion request", description = "Review and approve/reject at current workflow level")
+    @PreAuthorize("hasAnyAuthority('WORKER_PROMOTION:APPROVE', 'WORKER_PROMOTION:APPROVE_HOD', 'WORKER_PROMOTION:APPROVE_GM', 'WORKER_PROMOTION:APPROVE_MD')")
+    @Operation(summary = "Approve or reject promotion request", description = "Review and approve/reject at current workflow level; the service rejects acting at a level whose own permission (APPROVE / APPROVE_HOD / APPROVE_GM / APPROVE_MD) the caller lacks")
     public ResponseEntity<ApiResponse<WorkerPromotionResponseDTO>> processApproval(
             @PathVariable Long id,
             @Valid @RequestBody WorkerPromotionActionDTO action,

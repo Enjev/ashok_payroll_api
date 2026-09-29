@@ -179,7 +179,7 @@ public class PayrollRunController {
      * <p>Replaces reading run detail out of the free-text {@code remarks} column.</p>
      */
     @GetMapping("/{id}/audit")
-    @PreAuthorize("hasAnyAuthority('PROCESS_PAYROLL', 'HR_OVERVIEW:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_RUN:VIEW_ALL', 'HR_OVERVIEW:VIEW_ALL')")
     public ResponseEntity<ApiResponse<List<PayrollRunAudit>>> getRunAudit(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.<List<PayrollRunAudit>>builder()
                 .status("success")
@@ -195,7 +195,7 @@ public class PayrollRunController {
      * "attempt 3 of 3, previous attempts recalled by X on date Y".</p>
      */
     @GetMapping("/attempts")
-    @PreAuthorize("hasAnyAuthority('PROCESS_PAYROLL', 'HR_OVERVIEW:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_RUN:VIEW_ALL', 'HR_OVERVIEW:VIEW_ALL')")
     public ResponseEntity<ApiResponse<List<PayrollRunResponse>>> getAttempts(
             @RequestParam String payMonth,
             @RequestParam(defaultValue = "FULL_RUN") String runType) {

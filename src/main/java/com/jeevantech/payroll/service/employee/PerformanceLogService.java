@@ -74,9 +74,10 @@ public class PerformanceLogService {
             Integer departmentId,
             Integer designationId,
             Integer categoryId,
+            String empNo,
             Pageable pageable) {
         Page<EmpPerformanceLog> logsPage = performanceLogRepository.findAllWithFilters(
-                search, startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, pageable);
+                search, startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, empNo, pageable);
         return logsPage.map(this::mapToDTO);
     }
 

@@ -143,7 +143,7 @@ public class RoleController {
     // ===== Role Permission Matrix (Legacy UI support) =====
 
     @PostMapping("/getAllRolesPermissions")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all role-permission mappings (Legacy)", description = "Legacy endpoint for fetching role-permission matrix with pagination")
     public ResponseEntity<Map<String, Object>> getAllRolesPermissionsLegacy(
             @RequestBody(required = false) Map<String, Object> request) {

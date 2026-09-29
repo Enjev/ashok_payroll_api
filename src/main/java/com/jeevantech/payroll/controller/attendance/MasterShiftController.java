@@ -32,8 +32,9 @@ public class MasterShiftController {
 
     private final MasterShiftService masterShiftService;
 
+    // Dropdown/reference source: any authenticated user (the shift control
+    // page uses /search + byId below, which stay gated).
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('PAYROLL_SETTINGS:VIEW_ALL', 'SHIFT:VIEW_ALL')")
     @Operation(summary = "Get all shifts", description = "Retrieve all shift master entries")
     public ResponseEntity<ApiResponse<List<ShiftMasterResponse>>> getAllShifts() {
         List<ShiftMasterResponse> shifts = masterShiftService.getAllShifts();
@@ -41,7 +42,6 @@ public class MasterShiftController {
     }
 
     @GetMapping("/active-list")
-    @PreAuthorize("hasAnyAuthority('PAYROLL_SETTINGS:VIEW_ALL', 'SHIFT:VIEW_ALL')")
     @Operation(summary = "Get active shifts", description = "Retrieve all active shift master entries")
     public ResponseEntity<ApiResponse<List<ShiftMasterResponse>>> getActiveShifts() {
         List<ShiftMasterResponse> shifts = masterShiftService.getActiveShifts();

@@ -60,6 +60,7 @@ public interface EmpPerformanceLogRepository extends JpaRepository<EmpPerformanc
            "AND (:departmentId IS NULL OR (j IS NOT NULL AND j.department IS NOT NULL AND j.department.lookupId = :departmentId)) " +
            "AND (:designationId IS NULL OR (j IS NOT NULL AND j.designation IS NOT NULL AND j.designation.lookupId = :designationId)) " +
            "AND (:categoryId IS NULL OR (j IS NOT NULL AND ((j.salaryCategory IS NOT NULL AND j.salaryCategory.id = :categoryId) OR (j.category IS NOT NULL AND j.category.lookupId = :categoryId)))) " +
+           "AND (:empNo IS NULL OR e.empNo = :empNo) " +
            "AND (:search IS NULL OR :search = '' OR LOWER(e.empNo) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :search, '%')))",
            countQuery = "SELECT count(p) FROM EmpPerformanceLog p " +
            "LEFT JOIN p.employee e " +
@@ -71,6 +72,7 @@ public interface EmpPerformanceLogRepository extends JpaRepository<EmpPerformanc
            "AND (:departmentId IS NULL OR (j IS NOT NULL AND j.department IS NOT NULL AND j.department.lookupId = :departmentId)) " +
            "AND (:designationId IS NULL OR (j IS NOT NULL AND j.designation IS NOT NULL AND j.designation.lookupId = :designationId)) " +
            "AND (:categoryId IS NULL OR (j IS NOT NULL AND ((j.salaryCategory IS NOT NULL AND j.salaryCategory.id = :categoryId) OR (j.category IS NOT NULL AND j.category.lookupId = :categoryId)))) " +
+           "AND (:empNo IS NULL OR e.empNo = :empNo) " +
            "AND (:search IS NULL OR :search = '' OR LOWER(e.empNo) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :search, '%')))")
     Page<EmpPerformanceLog> findAllWithFilters(
             @Param("search") String search, 
@@ -81,6 +83,7 @@ public interface EmpPerformanceLogRepository extends JpaRepository<EmpPerformanc
             @Param("departmentId") Integer departmentId,
             @Param("designationId") Integer designationId,
             @Param("categoryId") Integer categoryId,
+            @Param("empNo") String empNo,
             Pageable pageable);
 
     @Query(value = "SELECT p FROM EmpPerformanceLog p " +

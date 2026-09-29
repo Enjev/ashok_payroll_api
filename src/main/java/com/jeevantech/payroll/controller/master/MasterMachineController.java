@@ -75,8 +75,8 @@ public class MasterMachineController {
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(results)));
     }
 
+    // Dropdown/reference source: any authenticated user.
     @GetMapping("/active")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all active Machines")
     public ResponseEntity<ApiResponse<List<MachineResponse>>> getActiveMachines() {
         return ResponseEntity.ok(ApiResponse.success(service.getActiveMachines()));
