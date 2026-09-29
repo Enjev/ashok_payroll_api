@@ -27,6 +27,7 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
@@ -810,21 +811,28 @@ public class AttendanceDecideService {
      * 74 hours of overtime becoming 1,487, including 10347 on 14 September whose 1,092 minutes the
      * reviewer had removed.
      *
-     * <p>So when no overtime request exists but an approved correction does, the register stays at
-     * 0. Minutes a later recompute finds are not lost: the OT flag comes back as a pending
-     * correction, and they become payable only when someone approves them.
+     * <p>So when no overtime request exists but an approved correction does, the register is held
+     * to the OT that correction approved — 0 when the reviewer took it away. A non-zero value here
+     * is an approval from before the gate, which wrote the register directly and raised no
+     * request: 52 September days (293 hours) whose approved minutes the first version of this
+     * hold wiped. Minutes a later recompute finds beyond that are not lost: the OT flag comes back
+     * as a pending correction, and they become payable only when someone approves them.
      */
     private void holdApprovedOutcome(EmpAttendDailySummary summary) {
         if (summary.getSummaryId() == null) return;
-        int current = summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0;
-        if (current == 0) return;
 
-        boolean approved = stagingRepository.findByDailySummarySummaryId(summary.getSummaryId()).stream()
-                .anyMatch(s -> "APPROVED".equals(s.getDecision()));
-        if (approved) {
-            summary.setOvertimeMins(0);
-            log.info("Approved day with no overtime request: overtime_mins {} -> 0 held for emp={} date={}",
-                    current, summary.getEmployee().getEmpNo(), summary.getAttendDate());
+        OptionalInt approvedOt = stagingRepository.findByDailySummarySummaryId(summary.getSummaryId()).stream()
+                .filter(s -> "APPROVED".equals(s.getDecision()))
+                .mapToInt(s -> s.getDecidedOtMins() != null ? s.getDecidedOtMins() : 0)
+                .max();
+        if (approvedOt.isEmpty()) return;
+
+        int current = summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0;
+        int held = approvedOt.getAsInt();
+        if (current != held) {
+            summary.setOvertimeMins(held);
+            log.info("Approved day with no overtime request: overtime_mins {} -> {} held for emp={} date={}",
+                    current, held, summary.getEmployee().getEmpNo(), summary.getAttendDate());
         }
     }
 

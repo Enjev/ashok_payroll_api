@@ -96,6 +96,40 @@ class AttendanceApprovedOvertimeHoldTest {
     }
 
     @Test
+    @DisplayName("OT approved before the gate keeps its approved minutes (10388, 240 of 261)")
+    void preGateApprovedOvertimeIsKept() {
+        existing(flag("OT_ABOVE_THRESHOLD", "APPROVED", 240));
+        EmpAttendDailySummary day = recomputedDay();
+
+        service.syncStagingForSummary(day);
+
+        assertThat(day.getOvertimeMins()).as("the first hold wiped 293 approved hours to 0").isEqualTo(240);
+    }
+
+    @Test
+    @DisplayName("approved minutes come back on a day a recompute left at 0")
+    void approvedOvertimeIsRestoredFromZero() {
+        existing(flag("OT_ABOVE_THRESHOLD", "APPROVED", 240));
+        EmpAttendDailySummary day = recomputedDay();
+        day.setOvertimeMins(0);
+
+        service.syncStagingForSummary(day);
+
+        assertThat(day.getOvertimeMins()).isEqualTo(240);
+    }
+
+    @Test
+    @DisplayName("with a late-in and an OT flag both approved, the day holds the OT the reviewer set (12799)")
+    void theLargestApprovedValueHolds() {
+        existing(flag("LATE_IN", "APPROVED", 210), flag("OT_ABOVE_THRESHOLD", "APPROVED", 250));
+        EmpAttendDailySummary day = recomputedDay();
+
+        service.syncStagingForSummary(day);
+
+        assertThat(day.getOvertimeMins()).isEqualTo(250);
+    }
+
+    @Test
     @DisplayName("a day nobody has decided keeps the overtime its punches show")
     void anUndecidedDayKeepsItsOvertime() {
         existing(flag("OT_ABOVE_THRESHOLD", "PENDING", 1092));
