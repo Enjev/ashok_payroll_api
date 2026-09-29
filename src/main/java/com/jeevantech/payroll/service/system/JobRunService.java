@@ -127,8 +127,17 @@ public class JobRunService {
         try {
             return jobRunRepository.saveAndFlush(run);
         } catch (DataIntegrityViolationException e) {
-            log.warn("Job already running: type={}, period={}", jobType, period);
-            throw new IllegalStateException("A job of type '" + jobType + "' is already running for period '" + period + "'.");
+            // The lock is a unique index on (job_type, period) WHERE status = 'RUNNING', so a
+            // violation USUALLY means a run is in progress — but not always. A label too long for
+            // the column raised the same exception and was reported as "already running", which hid
+            // the real fault. Say "already running" only when a running row actually exists.
+            if (jobRunRepository.findByJobTypeAndPeriodAndStatus(jobType, period, "RUNNING").isPresent()) {
+                log.warn("Job already running: type={}, period={}", jobType, period);
+                throw new IllegalStateException("A job of type '" + jobType + "' is already running for period '" + period + "'.");
+            }
+            log.error("Could not record job run type={} period={}: {}", jobType, period,
+                    e.getMostSpecificCause().getMessage(), e);
+            throw new IllegalStateException("The job could not be started. Please try again, or contact support if it keeps failing.");
         }
     }
 

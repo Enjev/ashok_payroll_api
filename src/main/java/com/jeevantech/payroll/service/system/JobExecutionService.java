@@ -116,10 +116,9 @@ public class JobExecutionService {
             throw new IllegalArgumentException("Start date cannot be after end date");
         }
 
-        String period = startDate.toString() + ".." + endDate.toString();
-        if (period.length() > 20) {
-            period = period.substring(0, 20);
-        }
+        // Not truncated: cutting the label to 20 characters made different ranges starting on the
+        // same day share one label, and so block each other through the job lock.
+        String period = startDate + ".." + endDate;
         JobRun run = jobRunService.startJobRun("ATTENDANCE_RANGE", period, "MANUAL", username);
 
         attendanceProcessingService.processDateRange(startDate, endDate, run.getId());
@@ -135,10 +134,9 @@ public class JobExecutionService {
             throw new IllegalArgumentException("Start date cannot be after end date");
         }
 
-        String period = startDate.toString() + ".." + endDate.toString();
-        if (period.length() > 20) {
-            period = period.substring(0, 20);
-        }
+        // The employee is part of the label: the lock is on (job_type, period), and without it two
+        // single-employee runs over the same dates would block each other.
+        String period = startDate + ".." + endDate + ":" + empNo;
         JobRun run = jobRunService.startJobRun("ATTENDANCE_RANGE", period, "MANUAL", username);
 
         CompletableFuture.runAsync(() -> {
