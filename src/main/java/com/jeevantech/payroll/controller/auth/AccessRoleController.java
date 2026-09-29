@@ -82,7 +82,7 @@ public class AccessRoleController {
 
     @Tag(name = "Access Role Management (Legacy)")
     @PostMapping("/getAllAccessRoles")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all access roles (Legacy)", description = "Legacy endpoint for getting all access roles with pagination")
     public ResponseEntity<Map<String, Object>> getAllAccessRolesLegacy(
             @RequestBody(required = false) Map<String, Object> request) {

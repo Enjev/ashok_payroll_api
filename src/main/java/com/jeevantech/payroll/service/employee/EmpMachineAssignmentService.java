@@ -6,6 +6,7 @@ import com.jeevantech.payroll.entity.employee.EmpMachineAssignment;
 import com.jeevantech.payroll.entity.employee.EmpJobDetail;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.repository.employee.EmpMachineAssignmentRepository;
+import com.jeevantech.payroll.repository.employee.EmpJobDetailRepository;
 import com.jeevantech.payroll.repository.master.MasterWorkCapacityRepository;
 import com.jeevantech.payroll.repository.master.MasterJobDetailRepository;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
@@ -37,6 +39,8 @@ import java.util.Objects;
 public class EmpMachineAssignmentService {
 
     private final EmpMachineAssignmentRepository repository;
+    private final EmpJobDetailRepository empJobDetailRepository;
+    private final EmployeeScopeResolver employeeScopeResolver;
     private final MasterWorkCapacityRepository workCapacityRepository;
     private final MasterJobDetailRepository jobDetailRepository;
     private final MasterMachineRepository machineRepository;
@@ -44,6 +48,49 @@ public class EmpMachineAssignmentService {
     private final EmpWorkGradeAssignmentRepository empWorkGradeAssignmentRepository;
     // Reader types (IN / OUT / two-way), so a punch-out reader's tap is never taken for an arrival.
     private final com.jeevantech.payroll.service.attendance.PunchDirectionResolver punchDirectionResolver;
+
+    // ── Employee visibility scoping ────────────────────────────────────────────────────────────
+    //
+    //  Work Management lists people, so it follows the same visibility rules as the Employee
+    //  listing page: the caller's EMPLOYEE:VIEW_* scope (branch / division / department / own)
+    //  trims the employee numbers before any row is built. Callers with no employee-directory
+    //  view grant resolve to ALL and keep the legacy unrestricted behaviour.
+
+    private Set<String> empNosInScope(Collection<String> empNos, EmployeeScopeResolver.EmployeeScope scope) {
+        if (empNos == null || empNos.isEmpty()) return Set.of();
+        Set<String> wanted = new HashSet<>();
+        empNos.forEach(e -> { if (e != null) wanted.add(e.trim()); });
+        switch (scope.level()) {
+            case ALL:
+                return wanted;
+            case OWN:
+                return scope.ownEmpNo() != null && wanted.contains(scope.ownEmpNo().trim())
+                        ? Set.of(scope.ownEmpNo().trim()) : Set.of();
+            default:
+                break;
+        }
+        Set<String> inScope = new HashSet<>();
+        for (EmpJobDetail jd : empJobDetailRepository.findWithOrgUnitsByEmpNos(wanted)) {
+            boolean matches = switch (scope.level()) {
+                case BRANCH -> jd.getBranch() != null && scope.branchId().equals(jd.getBranch().getBranchId());
+                case DIVISION -> jd.getDivision() != null && scope.divisionId().equals(jd.getDivision().getLookupId());
+                case DEPARTMENT -> jd.getDepartment() != null && scope.departmentId().equals(jd.getDepartment().getLookupId());
+                default -> false;
+            };
+            if (matches && jd.getEmployee() != null) inScope.add(jd.getEmployee().getEmpNo().trim());
+        }
+        return inScope;
+    }
+
+    private List<EmpMachineAssignment> assignmentsInScope(List<EmpMachineAssignment> assignments,
+                                                          EmployeeScopeResolver.EmployeeScope scope) {
+        if (scope.level() == EmployeeScopeResolver.Scope.ALL) return assignments;
+        Set<String> allowed = empNosInScope(assignments.stream()
+                .map(EmpMachineAssignment::getEmpNo).collect(Collectors.toList()), scope);
+        return assignments.stream()
+                .filter(a -> a.getEmpNo() != null && allowed.contains(a.getEmpNo().trim()))
+                .collect(Collectors.toList());
+    }
 
     private void populateAvailableGrades(List<MachineAssignmentResponse> responses) {
         if (responses.isEmpty()) return;
@@ -169,7 +216,8 @@ public class EmpMachineAssignmentService {
 
     public List<MachineAssignmentResponse> getUnassignedEmployees(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
         Map<String, WorkDayArrivals.Arrival> arrivals = arrivalsOn(date);
-        List<Object[]> results = detailRows(arrivals.keySet(), date, arrivals);
+        Set<String> scopedEmpNos = empNosInScope(arrivals.keySet(), employeeScopeResolver.resolve());
+        List<Object[]> results = detailRows(scopedEmpNos, date, arrivals);
         List<EmpMachineAssignment> assigned;
         if (shiftId != null) {
             assigned = repository.findActiveAssignmentsForDateAndShift(date, shiftId);
@@ -246,6 +294,9 @@ public class EmpMachineAssignmentService {
 
     @Transactional(readOnly = true)
     public MachineAssignmentResponse getUnassignedEmployeeByEmpNo(String empNo, LocalDate date) {
+        if (!employeeScopeResolver.canView(empNo)) {
+            return null;
+        }
         Map<String, WorkDayArrivals.Arrival> arrivals = WorkDayArrivals.arrivedOn(date, toCandidates(
                 repository.findArrivalCandidatesForEmployee(empNo, date.minusDays(1), date.plusDays(1))));
         List<Object[]> results = detailRows(List.of(empNo), date, arrivals);
@@ -301,7 +352,8 @@ public class EmpMachineAssignmentService {
 
     public List<MachineAssignmentResponse> getPendingPerformanceAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
         LocalDate queryDate = date != null ? date : LocalDate.now();
-        List<EmpMachineAssignment> assignments = repository.findPendingPerformanceAssignmentsForDate(queryDate);
+        List<EmpMachineAssignment> assignments = assignmentsInScope(
+                repository.findPendingPerformanceAssignmentsForDate(queryDate), employeeScopeResolver.resolve());
         List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, queryDate);
         populateAvailableGrades(responses);
         return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
@@ -310,7 +362,8 @@ public class EmpMachineAssignmentService {
     @Transactional(readOnly = true)
     public List<MachineAssignmentResponse> getCompletedAssignments(LocalDate date, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
         LocalDate queryDate = date != null ? date : LocalDate.now();
-        List<EmpMachineAssignment> assignments = repository.findCompletedAssignmentsForDate(queryDate);
+        List<EmpMachineAssignment> assignments = assignmentsInScope(
+                repository.findCompletedAssignmentsForDate(queryDate), employeeScopeResolver.resolve());
         List<MachineAssignmentResponse> responses = mapAssignmentsWithDetails(assignments, queryDate);
         populateAvailableGrades(responses);
         return filterAssignments(responses, branchId, departmentId, designationId, shiftId);
@@ -318,7 +371,8 @@ public class EmpMachineAssignmentService {
 
     @Transactional(readOnly = true)
     public List<MachineAssignmentResponse> getCompletedAssignmentsByRange(LocalDate startDate, LocalDate endDate, Integer branchId, Integer departmentId, Integer designationId, Integer shiftId) {
-        List<EmpMachineAssignment> assignments = repository.findCompletedAssignmentsBetween(startDate, endDate);
+        List<EmpMachineAssignment> assignments = assignmentsInScope(
+                repository.findCompletedAssignmentsBetween(startDate, endDate), employeeScopeResolver.resolve());
         List<MachineAssignmentResponse> responses = assignments.stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());

@@ -30,7 +30,7 @@ public class OvertimeCalculationController {
 
     @GetMapping
     @Operation(summary = "Get Paged Employee Overtime Calculation List")
-    @PreAuthorize("hasAnyAuthority('OVERTIME:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_ALL', 'PAYROLL:VIEW_ALL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('OVERTIME:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_ALL', 'PAYROLL:VIEW_ALL')")
     public ResponseEntity<ApiResponse<PagedResponse<OvertimeCalculationResponse>>> getOvertimeList(
             @RequestParam(required = false) Integer companyId,
             @RequestParam(required = false) Integer year,
@@ -60,7 +60,7 @@ public class OvertimeCalculationController {
 
     @GetMapping("/{id}/daywise")
     @Operation(summary = "Get Employee Day-Wise Overtime Breakdown for Month")
-    @PreAuthorize("hasAnyAuthority('OVERTIME:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_ALL', 'PAYROLL:VIEW_ALL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('OVERTIME:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_ALL', 'PAYROLL:VIEW_ALL')")
     public ResponseEntity<ApiResponse<OvertimeDaywiseDetailResponse>> getDaywiseOvertimeDetails(@PathVariable Long id) {
         OvertimeDaywiseDetailResponse response = overtimeCalculationService.getDaywiseOvertimeDetails(id);
         return ResponseEntity.ok(ApiResponse.success("Daywise overtime breakdown retrieved successfully", response));
@@ -68,7 +68,7 @@ public class OvertimeCalculationController {
 
     @PostMapping("/sync")
     @Operation(summary = "Calculate / Sync Overtime records from attendance and overtime requests")
-    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'PROCESS_PAYROLL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<Integer>> syncOvertime(@Valid @RequestBody OvertimeCalculationRequest request) {
         int count = overtimeCalculationService.calculateOrSyncOvertime(request);
         return ResponseEntity.ok(ApiResponse.success("Overtime calculation synced for " + count + " employee(s)", count));
@@ -76,7 +76,7 @@ public class OvertimeCalculationController {
 
     @PostMapping("/calculate")
     @Operation(summary = "Calculate Overtime payment for selected employees")
-    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'PROCESS_PAYROLL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<List<OvertimeCalculationResponse>>> calculatePayout(
             @Valid @RequestBody OvertimePayoutRequest request) {
         List<OvertimeCalculationResponse> updated = overtimeCalculationService.calculateSelectedPayout(request);
@@ -85,7 +85,7 @@ public class OvertimeCalculationController {
 
     @PostMapping("/save")
     @Operation(summary = "Save Overtime payment for selected employees")
-    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'PROCESS_PAYROLL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<List<OvertimeCalculationResponse>>> saveCalculatedOvertime(
             @Valid @RequestBody OvertimeSaveRequest request) {
         List<OvertimeCalculationResponse> updated = overtimeCalculationService.saveCalculatedOvertime(request);
@@ -94,7 +94,7 @@ public class OvertimeCalculationController {
 
     @PostMapping("/reset")
     @Operation(summary = "Reset Overtime payment calculation for selected employees")
-    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'PROCESS_PAYROLL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<List<OvertimeCalculationResponse>>> resetPayout(
             @Valid @RequestBody OvertimePayoutRequest request) {
         List<OvertimeCalculationResponse> updated = overtimeCalculationService.resetPayout(request);
@@ -103,7 +103,7 @@ public class OvertimeCalculationController {
 
     @DeleteMapping("/{id}")
     @Operation(summary = "Delete single Overtime Calculation record")
-    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'PROCESS_PAYROLL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<Void>> deleteOvertimeCalculation(@PathVariable Long id) {
         overtimeCalculationService.deleteOvertimeCalculation(id);
         return ResponseEntity.ok(ApiResponse.success("Overtime calculation record deleted successfully", null));
@@ -111,7 +111,7 @@ public class OvertimeCalculationController {
 
     @PostMapping("/delete-batch")
     @Operation(summary = "Delete multiple Overtime Calculation records")
-    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'PROCESS_PAYROLL', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<Integer>> deleteOvertimeCalculationsBatch(
             @RequestBody OvertimeDeleteRequest request) {
         int deleted = overtimeCalculationService.deleteOvertimeCalculationsBatch(request);

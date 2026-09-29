@@ -169,7 +169,7 @@ public class OvertimeController {
     }
 
     @DeleteMapping("/{overtimeId}")
-    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'ROLE_ADMIN', 'ADMIN')")
+    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'OVERTIME:DELETE')")
     @Operation(summary = "Delete OT", description = "Delete an overtime request")
     public ResponseEntity<ApiResponse<Void>> deleteOvertime(
             @Parameter(description = "Overtime ID") @PathVariable("overtimeId") Long overtimeId) {
@@ -178,7 +178,7 @@ public class OvertimeController {
     }
 
     @PostMapping("/delete-batch")
-    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'ROLE_ADMIN', 'ADMIN')")
+    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'OVERTIME:DELETE')")
     @Operation(summary = "Delete OT Batch", description = "Delete multiple overtime requests")
     public ResponseEntity<ApiResponse<Integer>> deleteOvertimeBatch(
             @RequestBody List<Long> overtimeIds) {

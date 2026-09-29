@@ -32,8 +32,9 @@ public class MasterVariableController {
 
     private final MasterVariableService masterVariableService;
 
+    // Dropdown/reference source: any authenticated user (the variable control
+    // page uses /search + byId below, which stay gated by PAYROLL_SETTINGS).
     @GetMapping
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all variables", description = "Retrieve all variable master entries")
     public ResponseEntity<ApiResponse<List<MasterVariableResponse>>> getAllVariables() {
         List<MasterVariableResponse> variables = masterVariableService.getAllVariables();

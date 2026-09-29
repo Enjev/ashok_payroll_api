@@ -27,7 +27,7 @@ public class AuthPermissionController {
     private final AuthPermissionService authPermissionService;
 
     @GetMapping("/permissions")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all permissions", description = "Retrieve all auth permissions with optional group filter")
     public ResponseEntity<ApiResponse<List<PermissionResponse>>> getAllPermissions(
             @Parameter(description = "Filter by permission group") @RequestParam(required = false) String permGroup) {
@@ -36,7 +36,7 @@ public class AuthPermissionController {
     }
 
     @GetMapping("/permissions/{permId}")
-    @PreAuthorize("hasAnyAuthority('VIEW_USERS', 'MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get permission by ID", description = "Retrieve a specific auth permission by ID")
     public ResponseEntity<ApiResponse<PermissionResponse>> getPermissionById(
             @Parameter(description = "Permission ID") @PathVariable Integer permId) {
@@ -45,7 +45,7 @@ public class AuthPermissionController {
     }
 
     @PostMapping("/permissions")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:CREATE')")
     @Operation(summary = "Create permission", description = "Create a new auth permission")
     public ResponseEntity<ApiResponse<PermissionResponse>> createPermission(
             @Valid @RequestBody PermissionRequest request) {
@@ -55,7 +55,7 @@ public class AuthPermissionController {
     }
 
     @PutMapping("/permissions/{permId}")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:UPDATE')")
     @Operation(summary = "Update permission", description = "Update an existing auth permission")
     public ResponseEntity<ApiResponse<PermissionResponse>> updatePermission(
             @Parameter(description = "Permission ID") @PathVariable Integer permId,
@@ -66,7 +66,7 @@ public class AuthPermissionController {
     }
 
     @DeleteMapping("/permissions/{permId}")
-    @PreAuthorize("hasAuthority('MANAGE_ROLES')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:DELETE')")
     @Operation(summary = "Delete permission", description = "Delete an auth permission")
     public ResponseEntity<ApiResponse<Void>> deletePermission(
             @Parameter(description = "Permission ID") @PathVariable Integer permId) {

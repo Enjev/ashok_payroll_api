@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -14,6 +15,19 @@ import java.util.Optional;
 public interface EmpJobDetailRepository extends JpaRepository<EmpJobDetail, Integer> {
 
     Optional<EmpJobDetail> findByEmployee_EmpNo(String empNo);
+
+    /**
+     * Bulk org-unit lookup for visibility scoping of punch / assignment lists
+     * (Work Management). Org relations are fetch-joined so the scope check can
+     * read branch / division / department ids outside a transaction.
+     */
+    @Query("SELECT j FROM EmpJobDetail j " +
+           "JOIN FETCH j.employee " +
+           "LEFT JOIN FETCH j.division " +
+           "LEFT JOIN FETCH j.department " +
+           "LEFT JOIN FETCH j.branch " +
+           "WHERE j.employee.empNo IN :empNos")
+    List<EmpJobDetail> findWithOrgUnitsByEmpNos(@Param("empNos") Collection<String> empNos);
 
     @Query("SELECT j FROM EmpJobDetail j JOIN j.reportingManagers rm WHERE rm.manager.empNo = :managerEmpNo AND (j.employee.status = 'ACTIVE' OR j.employee.status IS NULL)")
     List<EmpJobDetail> findByReportsTo(@Param("managerEmpNo") String managerEmpNo);

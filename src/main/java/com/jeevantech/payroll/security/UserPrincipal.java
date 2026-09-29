@@ -59,8 +59,9 @@ public class UserPrincipal implements UserDetails {
                 authorities.add(new SimpleGrantedAuthority(permission));
             });
 
-            // Add LEGACY permissions from auth_role_permission table
-            // Format: PERM_CODE (e.g., VIEW_USERS, MANAGE_ROLES)
+            // Add LEGACY permissions from auth_role_permission table (retired — kept for
+            // backward compatibility; the table is empty now that all grants use the
+            // ENTITY:OPERATION scheme built above).
             role.getPermissions().forEach(permission -> {
                 authorities.add(new SimpleGrantedAuthority(permission.getPermCode()));
             });

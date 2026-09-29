@@ -227,7 +227,7 @@ public class EmployeeController {
     // -----------------------------------------------------------------------
 
     @GetMapping("/{empNo}")
-    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL') or (hasAuthority('EMPLOYEE:VIEW_OWN') and #empNo == authentication.principal.empNo) or @employeeScopeResolver.canView(#empNo)")
+    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL') or hasAuthority('EMPLOYEE:VIEW_DETAIL') or (hasAuthority('EMPLOYEE:VIEW_OWN') and #empNo == authentication.principal.empNo) or @employeeScopeResolver.canView(#empNo)")
     @Operation(
         summary = "Get employee by ID",
         description = "Retrieve complete employee profile by employee number with resolved lookup values."
@@ -515,7 +515,7 @@ public class EmployeeController {
     // -----------------------------------------------------------------------
 
     @PutMapping("/{empNo}/login-access")
-    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @PreAuthorize("hasAuthority('EMPLOYEE:LOGIN_ACCESS')")
     @Operation(summary = "Toggle user login access", description = "Enable or disable login access for an employee.")
     public ResponseEntity<ApiResponse<Void>> toggleUserAccess(
             @Parameter(description = "Employee number") @PathVariable String empNo,
@@ -533,7 +533,7 @@ public class EmployeeController {
     }
 
     @PutMapping("/{empNo}/two-factor")
-    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @PreAuthorize("hasAuthority('EMPLOYEE:TWO_FA_UPDATE')")
     @Operation(
         summary = "Toggle employee two-factor authentication",
         description = "Enable or disable the login OTP step for an employee's user account. " +
