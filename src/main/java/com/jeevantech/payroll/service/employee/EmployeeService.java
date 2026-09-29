@@ -1845,10 +1845,6 @@ public class EmployeeService {
             result.put("empNoExists", empMasterRepository.existsByEmpNo(empNo.trim()));
         }
 
-        if (email != null && !email.trim().isEmpty()) {
-            result.put("emailExists", contactDetailRepository.existsByEmailId(email.trim().toLowerCase()));
-        }
-
         if (mobile != null && !mobile.trim().isEmpty()) {
             result.put("mobileExists", contactDetailRepository.existsByMobileNo(mobile.trim()));
         }
@@ -1867,6 +1863,7 @@ public class EmployeeService {
         return result;
     }
 }
+
 
 
 
