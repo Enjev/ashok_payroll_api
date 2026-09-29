@@ -222,6 +222,15 @@ public class EmployeeController {
         return ResponseEntity.ok(ApiResponse.success("Family photo updated successfully", null));
     }
 
+    @PatchMapping("/{empNo}/status")
+    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @Operation(summary = "Update employee status", description = "Updates the employee's status (e.g., ACTIVE, INACTIVE).")
+    public ResponseEntity<ApiResponse<Void>> updateEmployeeStatus(
+            @PathVariable String empNo, @RequestBody java.util.Map<String, String> payload) {
+        employeeService.updateStatus(empNo, payload.get("status"));
+        return ResponseEntity.ok(ApiResponse.success("Employee status updated successfully", null));
+    }
+
     // -----------------------------------------------------------------------
     // READ
     // -----------------------------------------------------------------------

@@ -586,6 +586,15 @@ public class EmployeeService {
     }
 
     @Transactional
+    public void updateStatus(String empNo, String status) {
+        log.info("Updating status for employee: {} to {}", empNo, status);
+        EmpMaster emp = empMasterRepository.findById(empNo)
+                .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
+        emp.setStatus(status);
+        empMasterRepository.save(emp);
+    }
+
+    @Transactional
     public EmployeeResponse updateBasicInfo(String empNo, BasicInfoDTO basicInfo) {
         log.info("Updating basic info for employee: {}", empNo);
         EmpMaster employee = empMasterRepository.findById(empNo)
@@ -1845,10 +1854,6 @@ public class EmployeeService {
             result.put("empNoExists", empMasterRepository.existsByEmpNo(empNo.trim()));
         }
 
-        if (email != null && !email.trim().isEmpty()) {
-            result.put("emailExists", contactDetailRepository.existsByEmailId(email.trim().toLowerCase()));
-        }
-
         if (mobile != null && !mobile.trim().isEmpty()) {
             result.put("mobileExists", contactDetailRepository.existsByMobileNo(mobile.trim()));
         }
@@ -1867,6 +1872,7 @@ public class EmployeeService {
         return result;
     }
 }
+
 
 
 
