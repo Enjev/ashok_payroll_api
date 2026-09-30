@@ -11,6 +11,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -48,7 +52,7 @@ public class WorkValidationService {
     private static final List<String> ALL_NON_PRESENT_STATUSES = List.of("ABSENT", "WEEK_OFF", "HOLIDAY", "LEAVE", "ANOMALY");
 
     @Transactional(readOnly = true)
-    public List<WorkValidationResponse> getWorkValidationReport(
+    public Page<WorkValidationResponse> getWorkValidationReport(
             LocalDate startDate,
             LocalDate endDate,
             boolean includeAbsent,
@@ -58,7 +62,9 @@ public class WorkValidationService {
             Integer shiftId,
             String categoryName,
             String status,
-            String attendanceStatus) {
+            String attendanceStatus,
+            String searchTerm,
+            Pageable pageable) {
 
         // ── 1. Fetch attendance records based on what statuses we want ─────────
         List<String> statusFilter = new ArrayList<>(PRESENT_STATUSES);
@@ -171,7 +177,54 @@ public class WorkValidationService {
                 .comparing(WorkValidationResponse::getAttendDate, Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparing(WorkValidationResponse::getEmpNo, Comparator.nullsLast(Comparator.naturalOrder())));
 
-        return responses;
+        // ── 9. Apply Search Term (In-Memory) ──────────────────────────────────
+        if (searchTerm != null && !searchTerm.trim().isEmpty()) {
+            String q = searchTerm.trim().toLowerCase();
+            responses = responses.stream().filter(item ->
+                    (item.getEmpNo() != null && item.getEmpNo().toLowerCase().contains(q)) ||
+                    (item.getEmpName() != null && item.getEmpName().toLowerCase().contains(q)) ||
+                    (item.getAllocatedMachines() != null && item.getAllocatedMachines().toLowerCase().contains(q)) ||
+                    (item.getDepartment() != null && item.getDepartment().toLowerCase().contains(q)) ||
+                    (item.getShiftName() != null && item.getShiftName().toLowerCase().contains(q)) ||
+                    (item.getCategoryName() != null && item.getCategoryName().toLowerCase().contains(q)) ||
+                    (item.getAttendanceStatus() != null && item.getAttendanceStatus().toLowerCase().contains(q)) ||
+                    (item.getAssignmentStatus() != null && item.getAssignmentStatus().toLowerCase().contains(q))
+            ).collect(Collectors.toList());
+        }
+
+        // ── 10. Paginate (In-Memory) ─────────────────────────────────────────
+        int start = (int) pageable.getOffset();
+        int end = Math.min((start + pageable.getPageSize()), responses.size());
+        
+        List<WorkValidationResponse> pageContent;
+        if (start > responses.size()) {
+            pageContent = new ArrayList<>();
+        } else {
+            pageContent = responses.subList(start, end);
+        }
+
+        return new PageImpl<>(pageContent, pageable, responses.size());
+    }
+
+    @Transactional(readOnly = true)
+    public List<WorkValidationResponse> getWorkValidationReportAll(
+            LocalDate startDate,
+            LocalDate endDate,
+            boolean includeAbsent,
+            Integer branchId,
+            Integer divisionId,
+            Integer departmentId,
+            Integer shiftId,
+            String categoryName,
+            String status,
+            String attendanceStatus,
+            String searchTerm) {
+            
+        // We can just call the paginated version with a huge page size to reuse the logic
+        Page<WorkValidationResponse> page = getWorkValidationReport(
+                startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId,
+                categoryName, status, attendanceStatus, searchTerm, PageRequest.of(0, Integer.MAX_VALUE));
+        return page.getContent();
     }
 
     // ── Private Helpers ────────────────────────────────────────────────────────
