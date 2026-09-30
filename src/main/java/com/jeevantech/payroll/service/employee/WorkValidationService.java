@@ -44,6 +44,7 @@ public class WorkValidationService {
     private final MasterMachineRepository machineRepository;
     private final com.jeevantech.payroll.repository.master.MasterWorkGradeRepository masterWorkGradeRepository;
     private final com.jeevantech.payroll.repository.employee.EmpWorkGradeAssignmentRepository gradeAssignmentRepository;
+    private final com.jeevantech.payroll.repository.employee.EmpJobDetailRepository jobDetailRepository;
 
     // Attendance statuses considered "present" (showed up)
     private static final List<String> PRESENT_STATUSES = List.of("PRESENT", "HALF_DAY");
@@ -66,6 +67,16 @@ public class WorkValidationService {
             String searchTerm,
             Pageable pageable) {
 
+        // ── 0. Fetch qualifying employees based on org filters ─────────────────
+        // If they are all null, it returns all employees, but usually they are filtered
+        List<String> qualifyingEmpNos = jobDetailRepository.findEmpNosForWorkValidation(
+                branchId, categoryName, divisionId, departmentId
+        );
+
+        if (qualifyingEmpNos.isEmpty()) {
+            return new PageImpl<>(Collections.emptyList(), pageable, 0);
+        }
+
         // ── 1. Fetch attendance records based on what statuses we want ─────────
         List<String> statusFilter = new ArrayList<>(PRESENT_STATUSES);
         if (includeAbsent) {
@@ -75,11 +86,11 @@ public class WorkValidationService {
             statusFilter = List.of(attendanceStatus);
         }
         List<EmpAttendDailySummary> attendanceRecords =
-                attendSummaryRepository.findByDateRangeAndStatuses(startDate, endDate, statusFilter);
+                attendSummaryRepository.findByEmpNosAndDateRangeAndStatuses(qualifyingEmpNos, startDate, endDate, statusFilter);
 
         // ── 2. Fetch ALL machine assignments (pending + completed) in range ────
         List<EmpMachineAssignment> allAssignments =
-                assignmentRepository.findAllAssignmentsBetween(startDate, endDate);
+                assignmentRepository.findByEmpNosAndAssignmentsBetween(qualifyingEmpNos, startDate, endDate);
 
         // ── 3. Build machine name lookup map ──────────────────────────────────
         List<Integer> machineIds = allAssignments.stream()
