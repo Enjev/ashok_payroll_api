@@ -50,7 +50,9 @@ public class HelperServiceImpl implements HelperService {
             Integer divisionId,
             Integer designationId,
             Integer salaryCategoryId,
-            String certificateStatus) {
+            String certificateStatus,
+            String gender,
+            Integer accommodationId) {
 
         LocalDate today = LocalDate.now();
         LocalDate cutoffDob = today.minusYears(18);
@@ -67,7 +69,9 @@ public class HelperServiceImpl implements HelperService {
                 branchId,
                 divisionId,
                 designationId,
-                salaryCategoryId
+                salaryCategoryId,
+                gender,
+                accommodationId
         );
 
         // H-10: Batch fetch contacts in a single query to eliminate N+1 queries
@@ -115,10 +119,12 @@ public class HelperServiceImpl implements HelperService {
             Integer designationId,
             Integer salaryCategoryId,
             String certificateStatus,
+            String gender,
+            Integer accommodationId,
             Pageable pageable) {
 
         List<HelperSummaryResponse> allHelpers = getUnder18Helpers(
-                searchTerm, departmentId, branchId, divisionId, designationId, salaryCategoryId, certificateStatus);
+                searchTerm, departmentId, branchId, divisionId, designationId, salaryCategoryId, certificateStatus, gender, accommodationId);
 
         int total = allHelpers.size();
         int start = (int) pageable.getOffset();
@@ -330,3 +336,4 @@ public class HelperServiceImpl implements HelperService {
         return "Up to date";
     }
 }
+
