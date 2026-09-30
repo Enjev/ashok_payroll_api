@@ -192,7 +192,7 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
                    .append("LEFT JOIN master_salary_category sc ON jd.salary_category_fk = sc.id ")
                    .append("LEFT JOIN emp_bank_detail bd ON e.emp_no = bd.emp_no AND bd.is_primary = true ")
                    .append("LEFT JOIN master_bank mb ON bd.bank_id = mb.bank_id ")
-                   .append("WHERE pr.pay_month = ? AND pr.is_active = true ")
+                   .append("WHERE pr.pay_month = ? AND pr.is_active = true AND pr.status = 'PUBLISHED' ")
                    .append("  AND NOT EXISTS ( ")
                    .append("    SELECT 1 FROM payment_distribution pd ")
                    .append("    WHERE pd.emp_no = e.emp_no AND pd.earnings_type = 'SALARY' AND pd.earning_period = pr.pay_month ")

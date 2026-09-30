@@ -27,7 +27,7 @@ public class SalaryPoiController {
     private final SalaryPoiService poiService;
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('POI:VIEW_ALL', 'POI:UPLOAD', 'SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN', 'SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT')")
+    @PreAuthorize("hasAnyAuthority('POI:VIEW_ALL', 'POI:UPLOAD', 'SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT') or (hasAuthority('SALARY_ASSIGNMENT:VIEW_OWN') and #empNo == authentication.name)")
     @Operation(summary = "List POI for employee and FY")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> list(
             @RequestParam String empNo,
@@ -37,7 +37,7 @@ public class SalaryPoiController {
     }
 
     @GetMapping("/all")
-    @PreAuthorize("hasAnyAuthority('POI:VIEW_ALL', 'POI:UPLOAD', 'SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN', 'SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT')")
+    @PreAuthorize("hasAnyAuthority('POI:VIEW_ALL', 'POI:UPLOAD', 'SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT')")
     @Operation(summary = "Get all POI by FY")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getAll(@RequestParam String fy) {
         IndianFinancialYear.validateFormat(fy);
@@ -45,7 +45,7 @@ public class SalaryPoiController {
     }
 
     @PostMapping(consumes = "multipart/form-data")
-    @PreAuthorize("hasAnyAuthority('POI:UPLOAD', 'SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT')")
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT') or (hasAuthority('POI:UPLOAD') and #empNo == authentication.name)")
     @Operation(summary = "Upload POI document")
     public ResponseEntity<ApiResponse<Map<String, Object>>> upload(
             @RequestParam String empNo,

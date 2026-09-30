@@ -34,7 +34,7 @@ public interface PayrollRunEntryRepository extends JpaRepository<PayrollRunEntry
                    ") lines ON lines.entry_id = e.id " +
                    "WHERE e.emp_no IN :empNos " +
                    "AND pr.pay_month IN :payMonths " +
-                   "AND pr.status != 'DELETED' " +
+                   "AND pr.is_active = true " +
                    "GROUP BY e.emp_no, pr.pay_month " +
                    "ORDER BY e.emp_no, pr.pay_month", nativeQuery = true)
     List<Object[]> findEarningsByEmpNosAndPayMonths(@Param("empNos") List<String> empNos, @Param("payMonths") List<String> payMonths);

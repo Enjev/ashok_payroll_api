@@ -45,7 +45,7 @@ public class SalaryPayslipController {
      * unpayable, so it is deliberately refused.</p>
      */
     @GetMapping(value = "/{empNo}/{payMonth}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    @PreAuthorize("hasAnyAuthority('PAYSLIP:VIEW_ALL', 'PAYSLIP:VIEW_OWN', 'PAYSLIP:EXPORT')")
+    @PreAuthorize("hasAnyAuthority('PAYSLIP:VIEW_ALL', 'PAYSLIP:EXPORT') or (hasAuthority('PAYSLIP:VIEW_OWN') and #empNo == authentication.name)")
     @Operation(summary = "Download the statutory wage slip (PDF)")
     public ResponseEntity<byte[]> downloadPayslipPdf(@PathVariable String empNo,
                                                      @PathVariable String payMonth) {
@@ -92,6 +92,11 @@ public class SalaryPayslipController {
             @RequestParam(required = false) Integer salaryCategoryId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        boolean isViewAll = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("PAYSLIP:VIEW_ALL"));
+        if (!isViewAll) {
+            empNo = auth.getName();
+        }
         var p = payslipService.list(empNo, month, branchId, divisionId, departmentId, designationId, salaryCategoryId, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "payMonth")));
         Map<String, Object> body = new HashMap<>();
         body.put("content", p.getContent());
@@ -100,7 +105,7 @@ public class SalaryPayslipController {
     }
 
     @GetMapping("/{empNo}/{month}")
-    @PreAuthorize("hasAnyAuthority('PAYSLIP:VIEW_ALL', 'PAYSLIP:VIEW_OWN')")
+    @PreAuthorize("hasAuthority('PAYSLIP:VIEW_ALL') or (hasAuthority('PAYSLIP:VIEW_OWN') and #empNo == authentication.name)")
     @Operation(summary = "Get payslip")
     public ResponseEntity<ApiResponse<Map<String, Object>>> one(
             @PathVariable String empNo,

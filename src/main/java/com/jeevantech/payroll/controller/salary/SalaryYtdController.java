@@ -23,7 +23,7 @@ public class SalaryYtdController {
     private final SalaryYtdService ytdService;
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'PAYSLIP:VIEW_OWN')")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:VIEW_ALL') or (hasAuthority('PAYSLIP:VIEW_OWN') and #empNo == authentication.name)")
     @Operation(summary = "YTD statement")
     public ResponseEntity<ApiResponse<Map<String, Object>>> ytd(
             @RequestParam String empNo,
@@ -33,7 +33,7 @@ public class SalaryYtdController {
     }
 
     @GetMapping("/pf")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'PAYSLIP:VIEW_OWN')")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:VIEW_ALL') or (hasAuthority('PAYSLIP:VIEW_OWN') and #empNo == authentication.name)")
     @Operation(summary = "PF YTD")
     public ResponseEntity<ApiResponse<Map<String, Object>>> pf(
             @RequestParam String empNo,
@@ -43,7 +43,7 @@ public class SalaryYtdController {
     }
 
     @GetMapping("/export")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'PAYSLIP:VIEW_OWN')")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:VIEW_ALL') or (hasAuthority('PAYSLIP:VIEW_OWN') and #empNo == authentication.name)")
     @Operation(summary = "Export placeholder (deferred binary export)")
     public ResponseEntity<ApiResponse<Map<String, String>>> export(
             @RequestParam String empNo,
@@ -57,7 +57,7 @@ public class SalaryYtdController {
     }
 
     @GetMapping("/summary")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'PAYSLIP:VIEW_OWN')")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:VIEW_ALL')")
     @Operation(summary = "Admin summary placeholder")
     public ResponseEntity<ApiResponse<Map<String, String>>> summary(@RequestParam String fy) {
         IndianFinancialYear.validateFormat(fy);
