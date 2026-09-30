@@ -438,7 +438,9 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                "AND (:branchId IS NULL OR j.branch.branchId = :branchId) " +
                "AND (:divisionId IS NULL OR j.division.lookupId = :divisionId) " +
                "AND (:designationId IS NULL OR j.designation.lookupId = :designationId) " +
-               "AND (:salaryCategoryId IS NULL OR j.salaryCategory.id = :salaryCategoryId)")
+               "AND (:salaryCategoryId IS NULL OR j.salaryCategory.id = :salaryCategoryId) " +
+                 "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender)) " +
+                 "AND (:accommodationId IS NULL OR j.accommodation.lookupId = :accommodationId)")
         List<EmpMaster> findMinors(
                 @Param("cutoffDob") java.time.LocalDate cutoffDob,
                 @Param("today") java.time.LocalDate today,
@@ -446,8 +448,10 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                 @Param("departmentId") Integer departmentId,
                 @Param("branchId") Integer branchId,
                 @Param("divisionId") Integer divisionId,
-                @Param("designationId") Integer designationId,
-                @Param("salaryCategoryId") Integer salaryCategoryId);
+                  @Param("designationId") Integer designationId,
+                  @Param("salaryCategoryId") Integer salaryCategoryId,
+                  @Param("gender") String gender,
+                  @Param("accommodationId") Integer accommodationId);
 
         @EntityGraph(attributePaths = {
                 "jobDetail",
@@ -471,3 +475,9 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
         @Query("SELECT COUNT(e) FROM EmpMaster e WHERE e.status = 'ACTIVE' OR e.status IS NULL")
         long countActive();
 }
+
+
+
+
+
+

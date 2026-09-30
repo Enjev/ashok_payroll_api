@@ -60,6 +60,12 @@ public class HelperController {
             @Parameter(description = "Filter by certificate status (Active, Inactive, Not Uploaded)")
             @RequestParam(required = false) String certificateStatus,
 
+            @Parameter(description = "Filter by gender")
+            @RequestParam(required = false) String gender,
+
+            @Parameter(description = "Filter by accommodation ID")
+            @RequestParam(required = false) Integer accommodationId,
+
             @Parameter(description = "Page number (0-based)")
             @RequestParam(required = false) Integer page,
 
@@ -70,12 +76,12 @@ public class HelperController {
             int pageNum = page != null ? Math.max(0, page) : 0;
             int pageSize = size != null ? Math.max(1, size) : 10;
             Page<HelperSummaryResponse> pagedHelpers = helperService.getUnder18HelpersPaged(
-                    searchTerm, departmentId, branchId, divisionId, designationId, salaryCategoryId, certificateStatus, PageRequest.of(pageNum, pageSize));
+                    searchTerm, departmentId, branchId, divisionId, designationId, salaryCategoryId, certificateStatus, gender, accommodationId, PageRequest.of(pageNum, pageSize));
             return ResponseEntity.ok(ApiResponse.success("Helpers retrieved successfully", PagedResponse.from(pagedHelpers)));
         }
 
         List<HelperSummaryResponse> helpers = helperService.getUnder18Helpers(
-                searchTerm, departmentId, branchId, divisionId, designationId, salaryCategoryId, certificateStatus);
+                searchTerm, departmentId, branchId, divisionId, designationId, salaryCategoryId, certificateStatus, gender, accommodationId);
 
         return ResponseEntity.ok(ApiResponse.success("Helpers retrieved successfully", helpers));
     }
@@ -126,3 +132,4 @@ public class HelperController {
         return ResponseEntity.ok(ApiResponse.success("Certificate file uploaded successfully", response));
     }
 }
+
