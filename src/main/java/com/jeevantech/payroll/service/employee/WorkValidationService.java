@@ -68,16 +68,9 @@ public class WorkValidationService {
             Pageable pageable) {
 
         // ── 0. Fetch qualifying employees based on org filters ─────────────────
-        // If they are all null, it returns all employees, but usually they are filtered
-        List<String> qualifyingEmpNos = jobDetailRepository.findEmpNosForWorkValidation(
-                branchId, categoryName, divisionId, departmentId
-        );
+        List<EmpAttendDailySummary> attendanceRecords;
+        List<EmpMachineAssignment> allAssignments;
 
-        if (qualifyingEmpNos.isEmpty()) {
-            return new PageImpl<>(Collections.emptyList(), pageable, 0);
-        }
-
-        // ── 1. Fetch attendance records based on what statuses we want ─────────
         List<String> statusFilter = new ArrayList<>(PRESENT_STATUSES);
         if (includeAbsent) {
             statusFilter.addAll(ALL_NON_PRESENT_STATUSES);
@@ -85,12 +78,23 @@ public class WorkValidationService {
         if (attendanceStatus != null && !attendanceStatus.isEmpty()) {
             statusFilter = List.of(attendanceStatus);
         }
-        List<EmpAttendDailySummary> attendanceRecords =
-                attendSummaryRepository.findByEmpNosAndDateRangeAndStatuses(qualifyingEmpNos, startDate, endDate, statusFilter);
 
-        // ── 2. Fetch ALL machine assignments (pending + completed) in range ────
-        List<EmpMachineAssignment> allAssignments =
-                assignmentRepository.findByEmpNosAndAssignmentsBetween(qualifyingEmpNos, startDate, endDate);
+        if (branchId == null && (categoryName == null || categoryName.trim().isEmpty()) && divisionId == null && departmentId == null) {
+            // No org filters: fetch all for date range
+            attendanceRecords = attendSummaryRepository.findByDateRangeAndStatuses(startDate, endDate, statusFilter);
+            allAssignments = assignmentRepository.findAllAssignmentsBetween(startDate, endDate);
+        } else {
+            List<String> qualifyingEmpNos = jobDetailRepository.findEmpNosForWorkValidation(
+                    branchId, categoryName, divisionId, departmentId
+            );
+
+            if (qualifyingEmpNos.isEmpty()) {
+                return new PageImpl<>(Collections.emptyList(), pageable, 0);
+            }
+
+            attendanceRecords = attendSummaryRepository.findByEmpNosAndDateRangeAndStatuses(qualifyingEmpNos, startDate, endDate, statusFilter);
+            allAssignments = assignmentRepository.findByEmpNosAndAssignmentsBetween(qualifyingEmpNos, startDate, endDate);
+        }
 
         // ── 3. Build machine name lookup map ──────────────────────────────────
         List<Integer> machineIds = allAssignments.stream()
