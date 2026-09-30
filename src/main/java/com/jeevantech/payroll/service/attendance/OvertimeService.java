@@ -53,6 +53,7 @@ public class OvertimeService {
         private final AuthUserRepository authUserRepository;
         private final MasterRateMultiplierRepository rateMultiplierRepository;
         private final EmpShiftRosterRepository shiftRosterRepository;
+        private final OvertimeEligibilityPolicy overtimeEligibility;
 
         @Transactional
         public OvertimeResponse createOvertimeRequest(OvertimeRequest request) {
@@ -62,6 +63,14 @@ public class OvertimeService {
                 EmpMaster employee = empMasterRepository.findById(request.getEmpNo())
                                 .orElseThrow(() -> new ResourceNotFoundException("Employee", "empNo",
                                                 request.getEmpNo()));
+
+                // Link to daily summary if exists
+                EmpAttendDailySummary dailySummary = dailySummaryRepository
+                                .findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), request.getOvertimeDate())
+                                .orElse(null);
+
+                assertEarnsOvertime(request.getEmpNo(), request.getOvertimeDate(),
+                                dailySummary != null ? dailySummary.getStatus() : null);
 
                 String branchCode = request.getBranchCode();
                 if (branchCode == null || branchCode.isBlank()) {
@@ -108,10 +117,6 @@ public class OvertimeService {
                         throw new ValidationException("OT end time must be after OT start time");
                 }
 
-                // Link to daily summary if exists
-                EmpAttendDailySummary dailySummary = dailySummaryRepository
-                                .findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), request.getOvertimeDate())
-                                .orElse(null);
 
                 // Resolve OT Rate Multiplier
                 BigDecimal otRateMultiplier = request.getOtRateMultiplier();
@@ -160,6 +165,14 @@ public class OvertimeService {
                 if (!"PENDING".equals(overtime.getStatus())) {
                         throw new ValidationException("Overtime request is not in PENDING status");
                 }
+
+                // A request raised before the category rule, or before the category was changed, must
+                // not be approvable into pay. Rejecting it stays possible.
+                String empNo = overtime.getEmployee().getEmpNo();
+                assertEarnsOvertime(empNo, overtime.getOvertimeDate(), dailySummaryRepository
+                                .findByEmployeeEmpNoAndAttendDate(empNo, overtime.getOvertimeDate())
+                                .map(EmpAttendDailySummary::getStatus)
+                                .orElse(null));
 
                 EmpMaster approver = empMasterRepository.findById(request.getApproverEmpNo())
                                 .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo",
@@ -476,6 +489,13 @@ public class OvertimeService {
                 log.info("Correction OT {} ({}): set emp_attend_daily_summary.overtime_mins={} for emp={} date={}",
                                 overtime.getOvertimeId(), overtime.getStatus(), otMins,
                                 overtime.getEmployee().getEmpNo(), overtime.getOvertimeDate());
+        }
+
+        /** Staff and Trainees earn no overtime on a working day; see OvertimeEligibilityPolicy. */
+        private void assertEarnsOvertime(String empNo, LocalDate date, String dayStatus) {
+                if (overtimeEligibility != null && !overtimeEligibility.earnsOvertime(empNo, date, dayStatus)) {
+                        throw new ValidationException(overtimeEligibility.notApplicableMessage(empNo));
+                }
         }
 
         /** Globally configured Overtime multiplier, falling back to 1x. */

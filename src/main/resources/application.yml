@@ -122,6 +122,11 @@ app:
     work-sessions:
       enabled: ${WORK_SESSIONS_ENABLED:true}
       effective-from: ${WORK_SESSIONS_EFFECTIVE_FROM:2026-09-01}
+    # Only salary categories marked "Overtime applicable" (master_salary_category.ot_eligible)
+    # earn overtime on a working day; weekly-off and holiday work are unaffected. Dated for the
+    # same reason: earlier days keep the overtime they were paid with. Blank turns the rule off.
+    overtime-by-category:
+      effective-from: ${OT_BY_CATEGORY_EFFECTIVE_FROM:2026-09-01}
   mail:
     # Defaults to the SMTP account itself. The previous default was a gmail.com address
     # while staging authenticates against Zoho, and a provider will not relay mail for a

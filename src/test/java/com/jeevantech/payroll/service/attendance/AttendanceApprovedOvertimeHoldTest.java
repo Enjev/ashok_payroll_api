@@ -44,7 +44,8 @@ class AttendanceApprovedOvertimeHoldTest {
         overtimeService = mock(OvertimeService.class);
         EmpAttendDailySummaryRepository summaryRepository = mock(EmpAttendDailySummaryRepository.class);
         service = new AttendanceDecideService(stagingRepository, summaryRepository, overtimeService,
-                mock(EmpOvertimeRepository.class), mock(MonthlyAttendanceConsolidationService.class));
+                mock(EmpOvertimeRepository.class), mock(MonthlyAttendanceConsolidationService.class),
+                OvertimeEligibilityPolicyFixtures.off());
         when(stagingRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(summaryRepository.save(any())).thenAnswer(i -> i.getArgument(0));
     }

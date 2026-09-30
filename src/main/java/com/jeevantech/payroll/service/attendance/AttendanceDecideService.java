@@ -64,6 +64,9 @@ public class AttendanceDecideService {
     @org.springframework.context.annotation.Lazy
     private final MonthlyAttendanceConsolidationService consolidationService;
 
+    // Staff and Trainees earn no overtime on a working day; see OvertimeEligibilityPolicy.
+    private final OvertimeEligibilityPolicy overtimeEligibility;
+
     // ══════════════════════════════════════════════════════════════
     // STAGING POPULATION — called by AttendanceService after save
     // ══════════════════════════════════════════════════════════════
@@ -88,6 +91,11 @@ public class AttendanceDecideService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void syncStagingForSummary(EmpAttendDailySummary summary) {
         if (summary == null) return;
+
+        // Before the flags are read off it: a day that cannot earn overtime must not raise an
+        // overtime flag for somebody to reject. The engine already withholds it; this covers a day
+        // it does not recompute, such as a manual entry.
+        withholdOvertimeNotEarned(summary);
 
         List<String> flagsToCreate = detectFlags(summary);
         List<EmpAttendDecideStaging> existing = stagingRepository.findByDailySummarySummaryId(summary.getSummaryId());
@@ -411,8 +419,9 @@ public class AttendanceDecideService {
         List<EmpAttendDecideStaging> rows = stagingRepository
                 .findPendingByFilters(startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, searchTrimmed);
         java.util.Map<String, EmpOvertime> otRequests = loadOtRequests(startDate, endDate);
+        java.util.Map<String, OvertimeEligibilityPolicy.Category> categories = loadCategories(rows);
         return rows.stream()
-                .map(r -> toResponse(r, otRequests))
+                .map(r -> toResponse(r, otRequests, categories))
                 .collect(Collectors.toList());
     }
 
@@ -426,8 +435,9 @@ public class AttendanceDecideService {
     @Transactional(readOnly = true)
     public List<AttendanceDecideResponse> getPendingForEmployees(
             List<String> empNos, LocalDate startDate, LocalDate endDate) {
-        return stagingRepository.findPendingByEmployeesAndDateRange(empNos, startDate, endDate)
-                .stream().map(this::toResponse).collect(Collectors.toList());
+        List<EmpAttendDecideStaging> rows = stagingRepository.findPendingByEmployeesAndDateRange(empNos, startDate, endDate);
+        java.util.Map<String, OvertimeEligibilityPolicy.Category> categories = loadCategories(rows);
+        return rows.stream().map(r -> toResponse(r, null, categories)).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
@@ -447,8 +457,9 @@ public class AttendanceDecideService {
         List<EmpAttendDecideStaging> rows = stagingRepository
                 .findAllByFilters(startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, searchTrimmed);
         java.util.Map<String, EmpOvertime> otRequests = loadOtRequests(startDate, endDate);
+        java.util.Map<String, OvertimeEligibilityPolicy.Category> categories = loadCategories(rows);
         return rows.stream()
-                .map(r -> toResponse(r, otRequests))
+                .map(r -> toResponse(r, otRequests, categories))
                 .collect(Collectors.toList());
     }
 
@@ -509,6 +520,10 @@ public class AttendanceDecideService {
         LocalTime decidedOut = req.getDecidedOutTime() != null ? req.getDecidedOutTime() : record.getOriginalOutTime();
         Integer   decidedOt  = req.getDecidedOtMins()  != null ? req.getDecidedOtMins()  : record.getOriginalOtMins();
         String    decidedSt  = req.getDecidedStatus()  != null ? req.getDecidedStatus()  : record.getOriginalStatus();
+        if (decidedOt != null && decidedOt > 0 && overtimeEligibility != null
+                && !overtimeEligibility.earnsOvertime(record.getEmployee().getEmpNo(), record.getAttendDate(), decidedSt)) {
+            decidedOt = 0;
+        }
 
         // Recalculate work hours if both punch times present
         BigDecimal decidedHours = null;
@@ -750,6 +765,15 @@ public class AttendanceDecideService {
         int decidedOt = record.getDecidedOtMins() != null ? record.getDecidedOtMins() : 0;
         String empNo = record.getEmployee().getEmpNo();
 
+        if (decidedOt > 0 && !earnsOvertime(managed)) {
+            // Approving a Staff or Trainee working day settles its times and status, never overtime.
+            // The record says so, so the correction history does not show minutes that were not paid.
+            log.info("Correction {} approved for emp={} date={}: {} OT mins dropped, overtime is not "
+                    + "applicable to the salary category", record.getDecideId(), empNo, record.getAttendDate(), decidedOt);
+            record.setDecidedOtMins(0);
+            decidedOt = 0;
+        }
+
         if (decidedOt > 0) {
             overtimeService.raiseFromAttendanceCorrection(record, decidedOt);
             // Anything already sitting on the register for this day is pre-gate and unapproved.
@@ -836,8 +860,40 @@ public class AttendanceDecideService {
         }
     }
 
+    /**
+     * Takes overtime off a day whose employee's salary category does not earn it. Returns true when
+     * the day cannot earn overtime, so the caller stops there.
+     */
+    private boolean withholdOvertimeNotEarned(EmpAttendDailySummary summary) {
+        if (earnsOvertime(summary)) return false;
+
+        int current = summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0;
+        if (current != 0) {
+            summary.setOvertimeMins(0);
+            log.info("Overtime not applicable to the salary category: overtime_mins {} -> 0 for emp={} date={}",
+                    current, summary.getEmployee().getEmpNo(), summary.getAttendDate());
+        }
+        return true;
+    }
+
+    private boolean earnsOvertime(EmpAttendDailySummary summary) {
+        return overtimeEligibility == null || summary.getEmployee() == null
+                || overtimeEligibility.earnsOvertime(
+                        summary.getEmployee().getEmpNo(), summary.getAttendDate(), summary.getStatus());
+    }
+
     private void enforceOtGate(EmpAttendDailySummary summary) {
         String empNo = summary.getEmployee().getEmpNo();
+
+        // A category that earns no overtime is not held to any decision about it: whatever a
+        // correction approved, or an overtime request asked for, the day carries none. The request
+        // is withdrawn so it cannot be approved into pay from the Overtime Approvals queue.
+        if (withholdOvertimeNotEarned(summary)) {
+            overtimeService.cancelCorrectionOvertime(empNo, summary.getAttendDate(),
+                    "Overtime is not applicable to this employee's salary category");
+            return;
+        }
+
         String otStatus = overtimeService.getCorrectionOtStatus(empNo, summary.getAttendDate());
         if (otStatus == null) {
             holdApprovedOutcome(summary);
@@ -939,16 +995,34 @@ public class AttendanceDecideService {
         return day != null && day.getUnworkedGapMins() != null && day.getUnworkedGapMins() > 0;
     }
 
-    private AttendanceDecideResponse toResponse(EmpAttendDecideStaging r) {
-        return toResponse(r, null);
+    /** Each row's salary category, in one query for the whole list. */
+    private java.util.Map<String, OvertimeEligibilityPolicy.Category> loadCategories(List<EmpAttendDecideStaging> rows) {
+        if (overtimeEligibility == null || rows.isEmpty()) return java.util.Collections.emptyMap();
+        return overtimeEligibility.categoriesOf(rows.stream()
+                .map(r -> r.getEmployee().getEmpNo()).collect(Collectors.toSet()));
     }
 
-    private AttendanceDecideResponse toResponse(EmpAttendDecideStaging r, java.util.Map<String, EmpOvertime> otRequests) {
+    private AttendanceDecideResponse toResponse(EmpAttendDecideStaging r) {
+        return toResponse(r, null, null);
+    }
+
+    private AttendanceDecideResponse toResponse(EmpAttendDecideStaging r, java.util.Map<String, EmpOvertime> otRequests,
+                                                java.util.Map<String, OvertimeEligibilityPolicy.Category> categories) {
         EmpOvertime otRequest = otRequests != null
                 ? otRequests.get(r.getEmployee().getEmpNo() + "|" + r.getAttendDate())
                 : overtimeRepository.findCorrectionRequest(r.getEmployee().getEmpNo(), r.getAttendDate()).orElse(null);
 
+        OvertimeEligibilityPolicy.Category category = null;
+        if (overtimeEligibility != null) {
+            category = categories != null
+                    ? categories.get(r.getEmployee().getEmpNo())
+                    : overtimeEligibility.categoryOf(r.getEmployee().getEmpNo());
+        }
+
         return AttendanceDecideResponse.builder()
+                .salaryCategoryName(category != null ? category.name() : null)
+                .categoryEarnsOvertime(overtimeEligibility == null
+                        || overtimeEligibility.categoryEarnsOvertime(category, r.getAttendDate()))
                 .otApprovalStatus(otRequest != null ? otRequest.getStatus() : null)
                 .otRequestId(otRequest != null ? otRequest.getOvertimeId() : null)
                 .otApprovedMins(otRequest != null && "APPROVED".equals(otRequest.getStatus())
