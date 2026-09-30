@@ -82,6 +82,10 @@ public class AttendanceService {
     // between them is neither worked hours nor overtime. See WorkSessions and WorkSessionPolicy.
     private final WorkSessionPolicy workSessionPolicy;
 
+    // From its cutover date only salary categories marked "Overtime applicable" earn overtime on a
+    // working day. See OvertimeEligibilityPolicy.
+    private final OvertimeEligibilityPolicy overtimeEligibility;
+
     // Lazy injection to avoid circular dependency (AttendanceDecideService → dailySummaryRepo)
     @org.springframework.context.annotation.Lazy
     private final AttendanceDecideService attendanceDecideService;
@@ -564,6 +568,12 @@ public class AttendanceService {
         String status = validateManualAttendance(request);
         LocalDate attendDate = request.getAttendDate();
 
+        // Before anything is written: a Staff or Trainee working day carries no overtime.
+        if (request.getOvertimeMins() != null && request.getOvertimeMins() > 0 && overtimeEligibility != null
+                && !overtimeEligibility.earnsOvertime(request.getEmpNo(), attendDate, status)) {
+            throw new ValidationException(overtimeEligibility.notApplicableMessage(request.getEmpNo()));
+        }
+
         EmpMaster employee = empMasterRepository.findById(request.getEmpNo())
                 .orElseThrow(() -> new ResourceNotFoundException("Employee", "empNo", request.getEmpNo()));
         MasterBranch branch = resolveManualEntryBranch(request, employee);
@@ -874,6 +884,20 @@ public class AttendanceService {
         }
     }
 
+    /**
+     * The overtime the day may carry: none on a working day for an employee whose salary category
+     * earns no overtime (Staff, Trainee). Their hours and status are still measured in full, and a
+     * short day is still flagged — only the overtime is withheld.
+     */
+    private int overtimeTheDayEarns(EmpAttendDailySummary summary, long otMins) {
+        if (otMins <= 0) return 0;
+        if (overtimeEligibility != null && !overtimeEligibility.earnsOvertime(
+                summary.getEmployee().getEmpNo(), summary.getAttendDate(), summary.getStatus())) {
+            return 0;
+        }
+        return (int) otMins;
+    }
+
     private boolean sessionsApply(EmpAttendDailySummary summary) {
         return workSessionPolicy != null && workSessionPolicy.appliesTo(summary.getAttendDate());
     }
@@ -1103,7 +1127,7 @@ public class AttendanceService {
                 summary.setStatus(totalOdMins > 0 ? "ON_DUTY" : "PRESENT");
                 long otMins = workedMins > expectedWorkMins ? (workedMins - expectedWorkMins) : 0;
                 otMins = (otMins >= 60) ? otMins : 0;
-                summary.setOvertimeMins((int) otMins);
+                summary.setOvertimeMins(overtimeTheDayEarns(summary, otMins));
             } else if (clearsHalfDay) {
                 // HALF_DAY_PERMISSION is deliberately no longer produced. Permission caps at two hours
                 // and a half day starts at four, so permission can never be what accounts for the
@@ -1131,7 +1155,7 @@ public class AttendanceService {
                     otMins = workedMins > expectedWorkMins ? (workedMins - expectedWorkMins) : 0;
                 }
                 otMins = (otMins >= 60) ? otMins : 0;
-                summary.setOvertimeMins((int) otMins);
+                summary.setOvertimeMins(overtimeTheDayEarns(summary, otMins));
             } else {
                 summary.setStatus("ANOMALY");
                 summary.setRequiresAction(true);

@@ -46,7 +46,8 @@ class AttendanceDecideSplitSessionsTest {
         EmpAttendDailySummaryRepository dailySummaryRepository = mock(EmpAttendDailySummaryRepository.class);
         service = new AttendanceDecideService(stagingRepository, dailySummaryRepository,
                 mock(OvertimeService.class), mock(EmpOvertimeRepository.class),
-                mock(MonthlyAttendanceConsolidationService.class));
+                mock(MonthlyAttendanceConsolidationService.class),
+                OvertimeEligibilityPolicyFixtures.off());
 
         saved = new ArrayList<>();
         when(stagingRepository.save(any())).thenAnswer(inv -> {

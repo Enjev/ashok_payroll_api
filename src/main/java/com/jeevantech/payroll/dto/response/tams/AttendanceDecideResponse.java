@@ -113,6 +113,13 @@ public class AttendanceDecideResponse {
             + "minutes that are payable for this day", example = "0")
     private Integer otApprovedMins;
 
+    @Schema(description = "The employee's salary category", example = "Staff")
+    private String salaryCategoryName;
+
+    @Schema(description = "False when the salary category earns no overtime on a working day of this "
+            + "date. Weekly-off and holiday work may still carry overtime.", example = "true")
+    private Boolean categoryEarnsOvertime;
+
     // ── Work sessions: the stints the day's taps show (see WorkSessions) ──
 
     @Schema(description = "The day's work sessions in time order. More than one means the time between "

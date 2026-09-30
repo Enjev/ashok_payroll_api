@@ -62,7 +62,7 @@ class AttendanceDecideStaleFlagTest {
                 mock(MonthlyAttendanceConsolidationService.class);
 
         service = new AttendanceDecideService(stagingRepository, dailySummaryRepository,
-                overtimeService, overtimeRepository, consolidation);
+                overtimeService, overtimeRepository, consolidation, OvertimeEligibilityPolicyFixtures.off());
 
         deleted = new ArrayList<>();
         doAnswer(inv -> { deleted.add(inv.getArgument(0)); return null; })

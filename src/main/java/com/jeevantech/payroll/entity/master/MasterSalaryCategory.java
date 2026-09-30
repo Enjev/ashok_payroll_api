@@ -36,6 +36,11 @@ public class MasterSalaryCategory extends BaseAuditEntity {
     @Column(name = "status")
     private Integer status; // 1: Active, 0: Inactive
 
+    /** Whether employees in this category earn overtime on a working day. See OvertimeEligibilityPolicy. */
+    @Builder.Default
+    @Column(name = "ot_eligible", nullable = false)
+    private Boolean otEligible = true;
+
     @OneToMany(mappedBy = "salaryCategory", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<MasterSalaryStructure> salaryStructures;
 }

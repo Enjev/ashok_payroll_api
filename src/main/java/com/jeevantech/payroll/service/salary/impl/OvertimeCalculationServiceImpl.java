@@ -51,6 +51,7 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
     private final MasterRateMultiplierRepository rateMultiplierRepository;
     private final EmpAttendDailySummaryRepository dailySummaryRepository;
     private final EmpOvertimeRepository empOvertimeRepository;
+    private final com.jeevantech.payroll.service.attendance.OvertimeEligibilityPolicy overtimeEligibility;
 
     @Override
     @Transactional
@@ -269,6 +270,12 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
             List<EmpAttendDailySummary> empDailies = dailyMap.getOrDefault(empNo, Collections.emptyList());
             for (EmpAttendDailySummary ds : empDailies) {
                 if (ds != null && ds.getOvertimeMins() != null && ds.getOvertimeMins() > 0) {
+                    // The engine and the corrections already keep it off a Staff or Trainee working
+                    // day; this is the last line, so a day not yet recomputed is not paid either.
+                    if (overtimeEligibility != null
+                            && !overtimeEligibility.earnsOvertime(salaryCat, ds.getAttendDate(), ds.getStatus())) {
+                        continue;
+                    }
                     totalOtMins += ds.getOvertimeMins();
                 }
             }

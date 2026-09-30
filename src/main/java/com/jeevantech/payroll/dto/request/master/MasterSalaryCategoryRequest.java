@@ -18,6 +18,8 @@ public class MasterSalaryCategoryRequest {
     private Integer salaryTypeId; // From MasterCommonLookup (Monthly/Bi-weekly etc.)
     private BigDecimal workingHours;
     private Integer status;
+    /** Whether the category earns overtime on working days. Null on update keeps the current setting. */
+    private Boolean otEligible;
     private List<SalaryStructureRequest> salaryStructures;
 
     @Data

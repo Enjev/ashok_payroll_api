@@ -41,6 +41,7 @@ public class MasterSalaryCategoryService {
         category.setCategoryName(request.getCategoryName());
         category.setWorkingHours(request.getWorkingHours());
         category.setStatus(request.getStatus() != null ? request.getStatus() : 1);
+        category.setOtEligible(request.getOtEligible() == null || request.getOtEligible());
 
         // Handle Salary Type (store as Integer lookup ID)
         if (request.getSalaryTypeId() != null) {
@@ -76,6 +77,12 @@ public class MasterSalaryCategoryService {
         category.setCategoryName(request.getCategoryName());
         category.setWorkingHours(request.getWorkingHours());
         category.setStatus(request.getStatus() != null ? request.getStatus() : 1);
+        if (request.getOtEligible() != null && !request.getOtEligible().equals(category.getOtEligible())) {
+            // Takes effect on the next recompute of each day; days already paid are not revisited.
+            log.info("Salary category {} ({}): overtime on working days {} -> {}", id, category.getCategoryName(),
+                    category.getOtEligible(), request.getOtEligible());
+            category.setOtEligible(request.getOtEligible());
+        }
 
         // Handle Salary Type (store as Integer lookup ID)
         if (request.getSalaryTypeId() != null) {
@@ -172,6 +179,7 @@ public class MasterSalaryCategoryService {
                 .categoryName(category.getCategoryName())
                 .workingHours(category.getWorkingHours())
                 .status(category.getStatus())
+                .otEligible(category.getOtEligible() == null || category.getOtEligible())
                 .createdBy(category.getCreatedBy())
                 .createdDateTime(category.getCreatedDateTime())
                 .updatedBy(category.getUpdatedBy())
