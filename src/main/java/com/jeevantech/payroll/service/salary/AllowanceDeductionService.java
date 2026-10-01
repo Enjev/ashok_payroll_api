@@ -9,6 +9,9 @@ import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.salary.EmpAllowanceDeductionRepository;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -134,10 +137,10 @@ public class AllowanceDeductionService {
                     String effectiveFromDate) {
 
         Specification<EmpAllowanceDeduction> spec = (root, query, cb) -> {
-            var predicates = new ArrayList<jakarta.persistence.criteria.Predicate>();
+            var predicates = new ArrayList<Predicate>();
 
-            jakarta.persistence.criteria.Join<Object, Object> empJoin = root.join("employee", jakarta.persistence.criteria.JoinType.LEFT);
-            jakarta.persistence.criteria.Join<Object, Object> jobJoin = empJoin.join("jobDetail", jakarta.persistence.criteria.JoinType.LEFT);
+            Join<Object, Object> empJoin = root.join("employee", JoinType.LEFT);
+            Join<Object, Object> jobJoin = empJoin.join("jobDetail", JoinType.LEFT);
 
             if (searchTerm != null && !searchTerm.isBlank()) {
                 String s = "%" + searchTerm.trim().toLowerCase() + "%";
@@ -148,13 +151,13 @@ public class AllowanceDeductionService {
             }
 
             if (departmentId != null) {
-                predicates.add(cb.equal(jobJoin.join("department", jakarta.persistence.criteria.JoinType.LEFT).get("lookupId"), departmentId));
+                predicates.add(cb.equal(jobJoin.join("department", JoinType.LEFT).get("lookupId"), departmentId));
             }
             if (designationId != null) {
-                predicates.add(cb.equal(jobJoin.join("designation", jakarta.persistence.criteria.JoinType.LEFT).get("lookupId"), designationId));
+                predicates.add(cb.equal(jobJoin.join("designation", JoinType.LEFT).get("lookupId"), designationId));
             }
             if (divisionId != null) {
-                predicates.add(cb.equal(jobJoin.join("division", jakarta.persistence.criteria.JoinType.LEFT).get("lookupId"), divisionId));
+                predicates.add(cb.equal(jobJoin.join("division", JoinType.LEFT).get("lookupId"), divisionId));
             }
             if (categoryId != null) {
                 predicates.add(cb.or(
@@ -167,7 +170,7 @@ public class AllowanceDeductionService {
                 predicates.add(cb.equal(cb.lower(empJoin.get("gender")), gender.trim().toLowerCase()));
             }
             if (accommodation != null && !accommodation.isBlank()) {
-                var accomJoin = jobJoin.join("accommodation", jakarta.persistence.criteria.JoinType.LEFT);
+                var accomJoin = jobJoin.join("accommodation", JoinType.LEFT);
                 try {
                     Integer accomId = Integer.parseInt(accommodation.trim());
                     predicates.add(cb.equal(accomJoin.get("lookupId"), accomId));
@@ -177,7 +180,7 @@ public class AllowanceDeductionService {
             }
 
             if (branchId != null) {
-                predicates.add(cb.equal(jobJoin.join("branch", jakarta.persistence.criteria.JoinType.LEFT).get("branchId"), branchId));
+                predicates.add(cb.equal(jobJoin.join("branch", JoinType.LEFT).get("branchId"), branchId));
             }
 
             if (variableType != null && !variableType.isBlank()) {
@@ -192,7 +195,7 @@ public class AllowanceDeductionService {
                 predicates.add(cb.equal(root.get("effectiveFromDate"), date));
             }
 
-            return cb.and(predicates.toArray(new jakarta.persistence.criteria.Predicate[0]));
+            return cb.and(predicates.toArray(new Predicate[0]));
         };
 
         var page = assignmentRepository.findAll(spec, pageable);
