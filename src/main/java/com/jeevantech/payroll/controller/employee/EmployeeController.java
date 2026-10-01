@@ -353,9 +353,59 @@ public class EmployeeController {
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(employees)));
     }
 
+    /**
+     * Lightweight employee list for the Bulk Manual Attendance employee picker.
+     *
+     * <p>Uses a lean JPQL projection so that even a 1 000-employee result set
+     * completes in a single DB round-trip — no photo URL generation, no
+     * reporting-manager collection load, no contact-detail batch fetch.
+     */
+    @GetMapping("/bulk-select")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_BRANCHWISE', 'EMPLOYEE:VIEW_DIVISIONWISE', 'EMPLOYEE:VIEW_DEPARTMENTWISE', 'EMPLOYEE:VIEW_OWN')")
+    @Operation(
+        summary = "Bulk-select employee picker (lightweight)",
+        description = "Returns only the fields needed by the Bulk Manual Attendance picker " +
+                      "(empNo, empName, department, designation, branchName, branchId). " +
+                      "Runs a single JPQL projection query — no entity hydration, no MinIO calls."
+    )
+    public ResponseEntity<ApiResponse<PagedResponse<com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse>>>
+            getEmployeesForBulkSelect(
+                    @RequestParam(required = false) String searchTerm,
+                    @RequestParam(required = false) Integer departmentId,
+                    @RequestParam(required = false) Integer designationId,
+                    @RequestParam(required = false) Integer branchId,
+                    @RequestParam(required = false) Integer divisionId,
+                    @RequestParam(required = false) Integer categoryId,
+                    @RequestParam(required = false) Integer shiftId,
+                    @RequestParam(defaultValue = "ACTIVE") String status,
+                    @RequestParam(defaultValue = "0")   int page,
+                    @RequestParam(defaultValue = "500") int size) {
+
+        // Cap at 2000 to avoid accidental memory pressure while still supporting large batches
+        int effectiveSize = Math.min(size, 2000);
+        Pageable pageable = PageRequest.of(page, effectiveSize, Sort.by("empNo").ascending());
+
+        EmployeeSearchCriteria criteria = EmployeeSearchCriteria.builder()
+                .searchTerm(searchTerm)
+                .departmentId(departmentId)
+                .designationId(designationId)
+                .branchId(branchId)
+                .divisionId(divisionId)
+                .categoryId(categoryId)
+                .shiftId(shiftId)
+                .status(status)
+                .build();
+
+        Page<com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse> result =
+                employeeService.searchEmployeesForBulkSelect(criteria, pageable);
+
+        return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(result)));
+    }
+
     @GetMapping("/ids")
     @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_BRANCHWISE', 'EMPLOYEE:VIEW_DIVISIONWISE', 'EMPLOYEE:VIEW_DEPARTMENTWISE', 'EMPLOYEE:VIEW_OWN')")
     @Operation(summary = "Get filtered employee IDs", description = "Get a flat list of employee numbers matching the filter criteria.")
+
     public ResponseEntity<ApiResponse<List<String>>> getFilteredEmployeeIds(
             @Parameter(description = "Search term for name or employee number")
             @RequestParam(required = false) String searchTerm,

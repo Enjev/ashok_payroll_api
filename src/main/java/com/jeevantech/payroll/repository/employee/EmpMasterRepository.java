@@ -299,6 +299,55 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         @Param("gender") String gender,
                         Limit limit);
 
+        /**
+         * Lightweight projection for the Bulk Manual Attendance employee picker.
+         *
+         * <p>Returns only empNo, empName, department, designation, branchName, branchId,
+         * and salary-category — exactly what the picker table renders. No entity hydration,
+         * no @EntityGraph, no lazy-collection access, no MinIO presigned-URL calls.
+         *
+         * <p>Supports the same filter dimensions as searchEmployees (branch, division,
+         * department, designation, category, shift, searchTerm, status). Shift filtering
+         * uses EXISTS exactly as the full query does.
+         */
+        @Query("SELECT new com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse(" +
+                        "e.empNo, e.empName, dept.lookupValue, desg.lookupValue, br.branchName, salCat.categoryName, br.branchId) " +
+                        "FROM EmpMaster e " +
+                        "LEFT JOIN e.jobDetail j " +
+                        "LEFT JOIN j.department dept " +
+                        "LEFT JOIN j.designation desg " +
+                        "LEFT JOIN j.branch br " +
+                        "LEFT JOIN j.division div " +
+                        "LEFT JOIN j.salaryCategory salCat " +
+                        "WHERE (:searchTerm IS NULL OR :searchTerm = '' OR " +
+                        "       LOWER(e.empName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
+                        "       LOWER(e.empNo)   LIKE LOWER(CONCAT('%', :searchTerm, '%'))) " +
+                        "AND (:departmentId IS NULL OR (dept IS NOT NULL AND dept.lookupId = :departmentId)) " +
+                        "AND (:designationId IS NULL OR (desg IS NOT NULL AND desg.lookupId = :designationId)) " +
+                        "AND (:branchId IS NULL OR (br IS NOT NULL AND br.branchId = :branchId)) " +
+                        "AND (:divisionId IS NULL OR (div IS NOT NULL AND div.lookupId = :divisionId)) " +
+                        "AND (:categoryId IS NULL OR (salCat IS NOT NULL AND salCat.id = :categoryId)) " +
+                        "AND (:shiftId IS NULL OR EXISTS (" +
+                        "       SELECT 1 FROM EmpShiftRoster sr " +
+                        "       WHERE sr.employee = e AND sr.shift.shiftId = :shiftId)) " +
+                        "AND (:status IS NULL OR :status = '' OR " +
+                        "     (:status = 'ACTIVE' AND (e.status = 'ACTIVE' OR e.status IS NULL)) OR " +
+                        "     (:status = 'INACTIVE' AND (e.status = 'INACTIVE' OR e.status = 'RESIGNED' OR e.status = 'EXITED')) OR " +
+                        "     (:status NOT IN ('ACTIVE', 'INACTIVE') AND e.status = :status)) " +
+                        "ORDER BY e.empNo ASC")
+        org.springframework.data.domain.Page<com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse>
+        searchForBulkSelect(
+                        @Param("searchTerm") String searchTerm,
+                        @Param("departmentId") Integer departmentId,
+                        @Param("designationId") Integer designationId,
+                        @Param("branchId") Integer branchId,
+                        @Param("divisionId") Integer divisionId,
+                        @Param("categoryId") Integer categoryId,
+                        @Param("shiftId") Integer shiftId,
+                        @Param("status") String status,
+                        org.springframework.data.domain.Pageable pageable);
+
+
         @Query("SELECT COUNT(e) > 0 FROM EmpMaster e WHERE e.empNo = :empNo")
         boolean existsByEmpNo(@Param("empNo") String empNo);
 
@@ -389,7 +438,9 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                "AND (:branchId IS NULL OR j.branch.branchId = :branchId) " +
                "AND (:divisionId IS NULL OR j.division.lookupId = :divisionId) " +
                "AND (:designationId IS NULL OR j.designation.lookupId = :designationId) " +
-               "AND (:salaryCategoryId IS NULL OR j.salaryCategory.id = :salaryCategoryId)")
+               "AND (:salaryCategoryId IS NULL OR j.salaryCategory.id = :salaryCategoryId) " +
+                 "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender)) " +
+                 "AND (:accommodationId IS NULL OR j.accommodation.lookupId = :accommodationId)")
         List<EmpMaster> findMinors(
                 @Param("cutoffDob") java.time.LocalDate cutoffDob,
                 @Param("today") java.time.LocalDate today,
@@ -397,8 +448,10 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                 @Param("departmentId") Integer departmentId,
                 @Param("branchId") Integer branchId,
                 @Param("divisionId") Integer divisionId,
-                @Param("designationId") Integer designationId,
-                @Param("salaryCategoryId") Integer salaryCategoryId);
+                  @Param("designationId") Integer designationId,
+                  @Param("salaryCategoryId") Integer salaryCategoryId,
+                  @Param("gender") String gender,
+                  @Param("accommodationId") Integer accommodationId);
 
         @EntityGraph(attributePaths = {
                 "jobDetail",
@@ -422,3 +475,9 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
         @Query("SELECT COUNT(e) FROM EmpMaster e WHERE e.status = 'ACTIVE' OR e.status IS NULL")
         long countActive();
 }
+
+
+
+
+
+

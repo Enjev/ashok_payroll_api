@@ -517,12 +517,36 @@ public class MonthlyAttendanceConsolidationService {
     }
 
     public AttendanceMonthlySummaryResponse toResponse(EmpAttendMonthlySummary m, Integer unresolvedCount) {
+        com.jeevantech.payroll.entity.employee.EmpJobDetail job = (m.getEmployee() != null) ? m.getEmployee().getJobDetail() : null;
+        Integer divisionId = (job != null && job.getDivision() != null) ? job.getDivision().getLookupId() : null;
+        String divisionName = (job != null && job.getDivision() != null) ? job.getDivision().getLookupValue() : null;
+        Integer departmentId = (job != null && job.getDepartment() != null) ? job.getDepartment().getLookupId() : null;
+        String departmentName = (job != null && job.getDepartment() != null) ? job.getDepartment().getLookupValue() : null;
+        Integer designationId = (job != null && job.getDesignation() != null) ? job.getDesignation().getLookupId() : null;
+        String designationName = (job != null && job.getDesignation() != null) ? job.getDesignation().getLookupValue() : null;
+        Integer salaryCategoryId = (job != null && job.getSalaryCategory() != null) ? job.getSalaryCategory().getId() : null;
+        String salaryCategoryName = (job != null && job.getSalaryCategory() != null) ? job.getSalaryCategory().getCategoryName() : null;
+        Integer accommodationId = (job != null && job.getAccommodation() != null) ? job.getAccommodation().getLookupId() : null;
+        String accommodationName = (job != null && job.getAccommodation() != null) ? job.getAccommodation().getLookupValue() : null;
+        String gender = (m.getEmployee() != null) ? m.getEmployee().getGender() : null;
+
         return AttendanceMonthlySummaryResponse.builder()
                 .monthlySummaryId(m.getMonthlySummaryId())
                 .empNo(m.getEmployee().getEmpNo())
                 .empName(m.getEmployee().getEmpName())
                 .branchId(m.getBranch().getBranchId())
                 .branchName(m.getBranch().getBranchName())
+                .divisionId(divisionId)
+                .divisionName(divisionName)
+                .departmentId(departmentId)
+                .departmentName(departmentName)
+                .designationId(designationId)
+                .designationName(designationName)
+                .salaryCategoryId(salaryCategoryId)
+                .salaryCategoryName(salaryCategoryName)
+                .accommodationId(accommodationId)
+                .accommodationName(accommodationName)
+                .gender(gender)
                 .summaryYear(m.getSummaryYear())
                 .summaryMonth(m.getSummaryMonth())
                 .totalWorkingDays(m.getTotalWorkingDays())

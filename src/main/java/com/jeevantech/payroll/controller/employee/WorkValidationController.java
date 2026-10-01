@@ -8,8 +8,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import java.time.LocalDate;
 import java.util.List;
+import com.jeevantech.payroll.dto.response.ApiResponse;
 
 /**
  * REST controller for the Work Validation Report.
@@ -28,7 +32,7 @@ public class WorkValidationController {
 
     @GetMapping("/data")
     @PreAuthorize("hasAuthority('REPORT_WORK_VALIDATION:VIEW_ALL')")
-    public ResponseEntity<List<WorkValidationResponse>> getWorkValidationReport(
+    public ResponseEntity<ApiResponse<Page<WorkValidationResponse>>> getWorkValidationReport(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
             @RequestParam(required = false, defaultValue = "false") boolean includeAbsent,
@@ -38,11 +42,39 @@ public class WorkValidationController {
             @RequestParam(required = false) Integer shiftId,
             @RequestParam(required = false) String categoryName,
             @RequestParam(required = false) String status,
-            @RequestParam(required = false) String attendanceStatus) {
+            @RequestParam(required = false) String attendanceStatus,
+            @RequestParam(required = false) String searchTerm,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
 
-        List<WorkValidationResponse> data = workValidationService.getWorkValidationReport(
-                startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId, categoryName, status, attendanceStatus);
+        Pageable pageable = (page != null && size != null)
+                ? PageRequest.of(page, size)
+                : PageRequest.of(0, Integer.MAX_VALUE);
 
-        return ResponseEntity.ok(data);
+        Page<WorkValidationResponse> data = workValidationService.getWorkValidationReport(
+                startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId, categoryName, status, attendanceStatus, searchTerm, pageable);
+
+        return ResponseEntity.ok(ApiResponse.success("Work validation report retrieved successfully", data));
+    }
+    
+    @GetMapping("/data/all")
+    @PreAuthorize("hasAnyAuthority('REPORT_WORK_VALIDATION:EXPORT', 'REPORT_WORK_VALIDATION:VIEW_ALL')")
+    public ResponseEntity<ApiResponse<List<WorkValidationResponse>>> getWorkValidationReportAll(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false, defaultValue = "false") boolean includeAbsent,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer divisionId,
+            @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer shiftId,
+            @RequestParam(required = false) String categoryName,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String attendanceStatus,
+            @RequestParam(required = false) String searchTerm) {
+
+        List<WorkValidationResponse> data = workValidationService.getWorkValidationReportAll(
+                startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId, categoryName, status, attendanceStatus, searchTerm);
+
+        return ResponseEntity.ok(ApiResponse.success("Work validation export data retrieved successfully", data));
     }
 }

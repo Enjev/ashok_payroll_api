@@ -19,13 +19,13 @@ public class MobileDashboardController {
     private final JobApplicationService applicationService;
 
     @GetMapping
-    @PreAuthorize("hasAuthority('RECRUITMENT:VIEW')")
+    @PreAuthorize("hasAnyAuthority('RECRUITMENT:VIEW', 'JOB_POSTING:VIEW_ALL', 'JOB_POSTING:VIEW_OWN', 'APPLICATION:VIEW_ALL', 'APPLICATION:VIEW_OWN', 'INTERVIEW:VIEW_ALL', 'INTERVIEW:VIEW_OWN')")
     public ResponseEntity<RecruitmentDashboardDTO> getOverview() {
         return ResponseEntity.ok(dashboardService.getDashboardOverview());
     }
 
     @GetMapping("/pipeline")
-    @PreAuthorize("hasAuthority('RECRUITMENT:VIEW')")
+    @PreAuthorize("hasAnyAuthority('RECRUITMENT:VIEW', 'JOB_POSTING:VIEW_ALL', 'JOB_POSTING:VIEW_OWN', 'APPLICATION:VIEW_ALL', 'APPLICATION:VIEW_OWN', 'INTERVIEW:VIEW_ALL', 'INTERVIEW:VIEW_OWN')")
     public ResponseEntity<com.jeevantech.payroll.dto.recruitment.InterviewPipelineDTO> getInterviewPipeline() {
         return ResponseEntity.ok(applicationService.getInterviewPipeline());
     }
