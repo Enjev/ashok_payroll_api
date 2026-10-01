@@ -107,12 +107,79 @@ public class AttendanceMonthlySummaryController {
             @Parameter(description = "Year")                  @PathVariable int year,
             @Parameter(description = "Month (1–12)")          @PathVariable int month,
             @Parameter(description = "Page number (0-based)") @RequestParam(required = false) Integer page,
-            @Parameter(description = "Page size")             @RequestParam(required = false) Integer size) {
+            @Parameter(description = "Page size")             @RequestParam(required = false) Integer size,
+            @RequestParam(required = false) String branch,
+            @RequestParam(required = false) String division,
+            @RequestParam(required = false) String department,
+            @RequestParam(required = false) String designation,
+            @RequestParam(required = false) String salaryCategory,
+            @RequestParam(required = false) String accommodation,
+            @RequestParam(required = false) String gender,
+            @RequestParam(required = false) String search) {
 
         List<AttendanceMonthlySummaryResponse> responses = consolidationService.getAllForMonth(year, month)
                 .stream()
                 .map(consolidationService::toResponse)
                 .collect(Collectors.toList());
+
+        if (branch != null && !branch.isBlank()) {
+            String b = branch.trim().toLowerCase();
+            responses = responses.stream().filter(r ->
+                    (r.getBranchId() != null && String.valueOf(r.getBranchId()).equals(b)) ||
+                    (r.getBranchName() != null && r.getBranchName().trim().equalsIgnoreCase(b))
+            ).collect(Collectors.toList());
+        }
+        if (division != null && !division.isBlank()) {
+            String d = division.trim().toLowerCase();
+            responses = responses.stream().filter(r ->
+                    (r.getDivisionId() != null && String.valueOf(r.getDivisionId()).equals(d)) ||
+                    (r.getDivisionName() != null && r.getDivisionName().trim().equalsIgnoreCase(d))
+            ).collect(Collectors.toList());
+        }
+        if (department != null && !department.isBlank()) {
+            String dp = department.trim().toLowerCase();
+            responses = responses.stream().filter(r ->
+                    (r.getDepartmentId() != null && String.valueOf(r.getDepartmentId()).equals(dp)) ||
+                    (r.getDepartmentName() != null && r.getDepartmentName().trim().equalsIgnoreCase(dp))
+            ).collect(Collectors.toList());
+        }
+        if (designation != null && !designation.isBlank()) {
+            String ds = designation.trim().toLowerCase();
+            responses = responses.stream().filter(r ->
+                    (r.getDesignationId() != null && String.valueOf(r.getDesignationId()).equals(ds)) ||
+                    (r.getDesignationName() != null && r.getDesignationName().trim().equalsIgnoreCase(ds))
+            ).collect(Collectors.toList());
+        }
+        if (salaryCategory != null && !salaryCategory.isBlank()) {
+            String sc = salaryCategory.trim().toLowerCase();
+            responses = responses.stream().filter(r ->
+                    (r.getSalaryCategoryId() != null && String.valueOf(r.getSalaryCategoryId()).equals(sc)) ||
+                    (r.getSalaryCategoryName() != null && r.getSalaryCategoryName().trim().equalsIgnoreCase(sc))
+            ).collect(Collectors.toList());
+        }
+        if (accommodation != null && !accommodation.isBlank()) {
+            String ac = accommodation.trim().toLowerCase();
+            responses = responses.stream().filter(r ->
+                    (r.getAccommodationId() != null && String.valueOf(r.getAccommodationId()).equals(ac)) ||
+                    (r.getAccommodationName() != null && r.getAccommodationName().trim().equalsIgnoreCase(ac))
+            ).collect(Collectors.toList());
+        }
+        if (gender != null && !gender.isBlank()) {
+            String g = gender.trim().toLowerCase();
+            responses = responses.stream().filter(r ->
+                    r.getGender() != null && r.getGender().trim().equalsIgnoreCase(g)
+            ).collect(Collectors.toList());
+        }
+        if (search != null && !search.isBlank()) {
+            String q = search.trim().toLowerCase();
+            responses = responses.stream().filter(r ->
+                    (r.getEmpNo() != null && r.getEmpNo().toLowerCase().contains(q)) ||
+                    (r.getEmpName() != null && r.getEmpName().toLowerCase().contains(q))
+            ).collect(Collectors.toList());
+        }
+
+        long finalized = responses.stream().filter(r -> "FINALIZED".equalsIgnoreCase(r.getStatus())).count();
+        long draft = responses.size() - finalized;
 
         if (page != null || size != null) {
             int pageNum = page != null ? Math.max(0, page) : 0;
@@ -124,8 +191,11 @@ public class AttendanceMonthlySummaryController {
                     ? responses.subList(start, end)
                     : List.of();
             Page<AttendanceMonthlySummaryResponse> paged = new PageImpl<>(pagedContent, PageRequest.of(pageNum, pageSize), total);
+            PagedResponse<AttendanceMonthlySummaryResponse> pagedResp = PagedResponse.from(paged);
+            pagedResp.setFinalizedCount(finalized);
+            pagedResp.setDraftCount(draft);
             return ResponseEntity.ok(ApiResponse.success(
-                    "Fetched " + total + " monthly summary record(s)", PagedResponse.from(paged)));
+                    "Fetched " + total + " monthly summary record(s)", pagedResp));
         }
 
         return ResponseEntity.ok(ApiResponse.success(
