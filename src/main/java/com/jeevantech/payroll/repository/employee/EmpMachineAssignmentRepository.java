@@ -58,6 +58,15 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
     @EntityGraph(attributePaths = {"machineIds", "employee", "employee.jobDetail",
             "employee.jobDetail.division", "employee.jobDetail.department",
             "employee.jobDetail.salaryCategory", "employee.jobDetail.branch", "shift"})
+    @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.empNo IN :empNos AND ema.effectiveFrom >= :startDate AND ema.effectiveFrom <= :endDate")
+    List<EmpMachineAssignment> findByEmpNosAndAssignmentsBetween(
+            @Param("empNos") java.util.Collection<String> empNos,
+            @Param("startDate") LocalDate startDate, 
+            @Param("endDate") LocalDate endDate);
+
+    @EntityGraph(attributePaths = {"machineIds", "employee", "employee.jobDetail",
+            "employee.jobDetail.division", "employee.jobDetail.department",
+            "employee.jobDetail.salaryCategory", "employee.jobDetail.branch", "shift"})
     @Query("SELECT ema FROM EmpMachineAssignment ema WHERE ema.effectiveFrom >= :startDate AND ema.effectiveFrom <= :endDate")
     List<EmpMachineAssignment> findAllAssignmentsBetween(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
 

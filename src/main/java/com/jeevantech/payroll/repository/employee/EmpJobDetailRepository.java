@@ -65,6 +65,17 @@ public interface EmpJobDetailRepository extends JpaRepository<EmpJobDetail, Inte
      */
     @Query("SELECT j.employee.empNo FROM EmpJobDetail j " +
            "WHERE (:branchId      IS NULL OR j.branch.branchId          = :branchId) " +
+           "AND   (:categoryName  IS NULL OR j.salaryCategory.categoryName = :categoryName) " +
+           "AND   (:divisionId    IS NULL OR j.division.lookupId        = :divisionId) " +
+           "AND   (:departmentId  IS NULL OR j.department.lookupId      = :departmentId)")
+    List<String> findEmpNosForWorkValidation(
+            @Param("branchId")      Integer branchId,
+            @Param("categoryName")  String categoryName,
+            @Param("divisionId")    Integer divisionId,
+            @Param("departmentId")  Integer departmentId);
+
+    @Query("SELECT j.employee.empNo FROM EmpJobDetail j " +
+           "WHERE (:branchId      IS NULL OR j.branch.branchId          = :branchId) " +
            "AND   (:categoryId    IS NULL OR j.salaryCategory.id        = :categoryId) " +
            "AND   (:divisionId    IS NULL OR j.division.lookupId        = :divisionId) " +
            "AND   (:departmentId  IS NULL OR j.department.lookupId      = :departmentId) " +

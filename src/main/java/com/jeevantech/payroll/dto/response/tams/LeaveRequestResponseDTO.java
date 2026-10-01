@@ -38,6 +38,24 @@ public class LeaveRequestResponseDTO {
     @Schema(description = "Department ID", example = "101")
     private Integer departmentId;
 
+
+    @Schema(description = "Branch ID", example = "1")
+    private Integer branchId;
+
+    @Schema(description = "Division ID", example = "1")
+    private Integer divisionId;
+
+    @Schema(description = "Designation ID", example = "1")
+    private Integer designationId;
+
+    @Schema(description = "Salary Category ID", example = "1")
+    private Integer salaryCategoryId;
+
+    @Schema(description = "Gender", example = "Male")
+    private String gender;
+
+    @Schema(description = "Accommodation ID", example = "1")
+    private Integer accommodationId;
     // Leave Type Info
     @Schema(description = "Leave type ID", example = "1")
     private Integer leaveTypeId;
@@ -142,4 +160,5 @@ public class LeaveRequestResponseDTO {
         return fromDate.format(formatter) + " - " + toDate.format(formatter);
     }
 }
+
 

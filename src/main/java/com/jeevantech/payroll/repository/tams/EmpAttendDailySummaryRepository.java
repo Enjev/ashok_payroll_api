@@ -9,6 +9,7 @@ import org.springframework.stereotype.Repository;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Collection;
 
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -19,6 +20,18 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
     Optional<EmpAttendDailySummary> findByEmployeeEmpNoAndAttendDate(String empNo, LocalDate attendDate);
 
     List<EmpAttendDailySummary> findByEmployeeEmpNoOrderByAttendDateDesc(String empNo);
+
+    @EntityGraph(attributePaths = {"employee", "employee.jobDetail",
+            "employee.jobDetail.division", "employee.jobDetail.department",
+            "employee.jobDetail.salaryCategory", "employee.jobDetail.branch",
+            "shift"})
+    @Query("SELECT s FROM EmpAttendDailySummary s WHERE s.employee.empNo IN :empNos AND s.attendDate BETWEEN :startDate AND :endDate " +
+           "AND s.status IN :statuses ORDER BY s.employee.empNo ASC, s.attendDate ASC")
+    List<EmpAttendDailySummary> findByEmpNosAndDateRangeAndStatuses(
+            @Param("empNos") Collection<String> empNos,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            @Param("statuses") List<String> statuses);
 
     @EntityGraph(attributePaths = {"employee", "employee.jobDetail", "employee.jobDetail.branch", "employee.jobDetail.division", "employee.jobDetail.department", "employee.jobDetail.designation", "employee.jobDetail.category", "employee.fitnessDetail", "employee.benefitDetail", "branch", "shift", "punches"})
     @Query("SELECT s FROM EmpAttendDailySummary s WHERE s.employee.empNo = :empNo AND " +

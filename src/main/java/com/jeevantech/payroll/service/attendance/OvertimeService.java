@@ -121,18 +121,7 @@ public class OvertimeService {
                 // Resolve OT Rate Multiplier
                 BigDecimal otRateMultiplier = request.getOtRateMultiplier();
                 if (otRateMultiplier == null || otRateMultiplier.compareTo(BigDecimal.ONE) == 0) {
-                        List<MasterRateMultiplier> otRates = rateMultiplierRepository.findBySalaryCategoryAndStatus("Overtime", 1);
-                        if (!otRates.isEmpty() && otRates.get(0).getMultiplier() != null) {
-                                try {
-                                        String clean = otRates.get(0).getMultiplier().replaceAll("[^0-9.]", "");
-                                        otRateMultiplier = new BigDecimal(clean);
-                                } catch (NumberFormatException e) {
-                                        log.warn("Invalid Overtime multiplier configured globally: {}", otRates.get(0).getMultiplier());
-                                        otRateMultiplier = BigDecimal.ONE;
-                                }
-                        } else {
-                                otRateMultiplier = BigDecimal.ONE;
-                        }
+                        otRateMultiplier = resolveDefaultOtMultiplier(request.getEmpNo());
                 }
 
                 EmpOvertime overtime = EmpOvertime.builder()
@@ -359,8 +348,10 @@ public class OvertimeService {
                         boolean minutesChanged = existing.getOtMinutes() == null
                                         || existing.getOtMinutes() != otMinutes;
 
-                        if (!minutesChanged && "PENDING".equals(existing.getStatus())) {
+                        if (!minutesChanged) {
                                 existing.setDecideId(decide.getDecideId());
+                                // Update rate multiplier in case it changed since the request was raised
+                                existing.setOtRateMultiplier(resolveDefaultOtMultiplier(empNo));
                                 return overtimeRepository.save(existing);
                         }
 
@@ -389,7 +380,7 @@ public class OvertimeService {
                                 .otStartTime(otStart)
                                 .otEndTime(otEnd)
                                 .otMinutes(otMinutes)
-                                .otRateMultiplier(resolveDefaultOtMultiplier())
+                                .otRateMultiplier(resolveDefaultOtMultiplier(empNo))
                                 .approver(resolveApprover(null, empNo))
                                 .status("PENDING")
                                 .reason(reason)
@@ -499,7 +490,22 @@ public class OvertimeService {
         }
 
         /** Globally configured Overtime multiplier, falling back to 1x. */
-        private BigDecimal resolveDefaultOtMultiplier() {
+        private BigDecimal resolveDefaultOtMultiplier(String empNo) {
+                if (empNo != null) {
+                        EmpJobDetail job = jobDetailRepository.findByEmployee_EmpNo(empNo).orElse(null);
+                        if (job != null && job.getSalaryCategory() != null) {
+                                String categoryName = job.getSalaryCategory().getCategoryName();
+                                List<MasterRateMultiplier> otRates = rateMultiplierRepository.findBySalaryCategoryAndStatus(categoryName, 1);
+                                if (!otRates.isEmpty() && otRates.get(0).getMultiplier() != null) {
+                                        try {
+                                                return new BigDecimal(otRates.get(0).getMultiplier().replaceAll("[^0-9.]", ""));
+                                        } catch (NumberFormatException e) {
+                                                log.warn("Invalid Overtime multiplier configured for {}: {}", categoryName, otRates.get(0).getMultiplier());
+                                        }
+                                }
+                        }
+                }
+
                 List<MasterRateMultiplier> otRates = rateMultiplierRepository.findBySalaryCategoryAndStatus("Overtime", 1);
                 if (!otRates.isEmpty() && otRates.get(0).getMultiplier() != null) {
                         try {
@@ -711,3 +717,5 @@ public class OvertimeService {
         return count;
     }
 }
+
+

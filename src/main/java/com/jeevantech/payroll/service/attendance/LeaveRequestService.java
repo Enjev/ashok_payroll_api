@@ -594,10 +594,13 @@ public class LeaveRequestService {
                         && entity.getEmployee().getJobDetail().getDepartment() != null
                                 ? entity.getEmployee().getJobDetail().getDepartment().getLookupValue()
                                 : null)
-                .departmentId(entity.getEmployee().getJobDetail() != null
-                        && entity.getEmployee().getJobDetail().getDepartment() != null
-                                ? entity.getEmployee().getJobDetail().getDepartment().getLookupId()
-                                : null)
+                .departmentId(entity.getEmployee().getJobDetail() != null && entity.getEmployee().getJobDetail().getDepartment() != null ? entity.getEmployee().getJobDetail().getDepartment().getLookupId() : null)
+                .branchId(entity.getEmployee().getJobDetail() != null && entity.getEmployee().getJobDetail().getBranch() != null ? entity.getEmployee().getJobDetail().getBranch().getBranchId() : null)
+                .divisionId(entity.getEmployee().getJobDetail() != null && entity.getEmployee().getJobDetail().getDivision() != null ? entity.getEmployee().getJobDetail().getDivision().getLookupId() : null)
+                .designationId(entity.getEmployee().getJobDetail() != null && entity.getEmployee().getJobDetail().getDesignation() != null ? entity.getEmployee().getJobDetail().getDesignation().getLookupId() : null)
+                .salaryCategoryId(entity.getEmployee().getJobDetail() != null && entity.getEmployee().getJobDetail().getSalaryCategory() != null ? entity.getEmployee().getJobDetail().getSalaryCategory().getId() : null)
+                .gender(entity.getEmployee().getGender())
+                .accommodationId(entity.getEmployee().getJobDetail() != null && entity.getEmployee().getJobDetail().getAccommodation() != null ? entity.getEmployee().getJobDetail().getAccommodation().getLookupId() : null)
                 .leaveTypeId(entity.getLeaveType().getLeaveTypeId())
                 .leaveCode(entity.getLeaveType().getLeaveCode())
                 .leaveName(entity.getLeaveType().getLeaveName())
@@ -621,3 +624,6 @@ public class LeaveRequestService {
                 .build();
     }
 }
+
+
+
