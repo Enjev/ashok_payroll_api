@@ -220,27 +220,68 @@ public class EmployeeExitService {
 
     private ResignationResponse convertToResponse(EmpExitDetail exitDetail) {
         EmpMaster employee = exitDetail.getEmployee();
-        EmpJobDetail jobDetail = empJobDetailRepository.findByEmployee_EmpNo(employee.getEmpNo())
-                .orElse(null);
+        EmpJobDetail jobDetail = employee != null && employee.getJobDetail() != null
+                ? employee.getJobDetail()
+                : (employee != null ? empJobDetailRepository.findByEmployee_EmpNo(employee.getEmpNo()).orElse(null) : null);
 
         String designationName = "-";
+        Integer designationId = null;
         String departmentName = "-";
+        Integer departmentId = null;
+        String branchName = "-";
+        Integer branchId = null;
+        String divisionName = "-";
+        Integer divisionId = null;
+        String salaryCategoryName = "-";
+        Integer salaryCategoryId = null;
+        String accommodationName = "-";
+        Integer accommodationId = null;
+        String gender = employee != null ? employee.getGender() : null;
         
         if (jobDetail != null) {
             if (jobDetail.getDesignation() != null) {
                 designationName = jobDetail.getDesignation().getLookupValue();
+                designationId = jobDetail.getDesignation().getLookupId();
             }
             if (jobDetail.getDepartment() != null) {
                 departmentName = jobDetail.getDepartment().getLookupValue();
+                departmentId = jobDetail.getDepartment().getLookupId();
+            }
+            if (jobDetail.getBranch() != null) {
+                branchName = jobDetail.getBranch().getBranchName();
+                branchId = jobDetail.getBranch().getBranchId();
+            }
+            if (jobDetail.getDivision() != null) {
+                divisionName = jobDetail.getDivision().getLookupValue();
+                divisionId = jobDetail.getDivision().getLookupId();
+            }
+            if (jobDetail.getSalaryCategory() != null) {
+                salaryCategoryName = jobDetail.getSalaryCategory().getCategoryName();
+                salaryCategoryId = jobDetail.getSalaryCategory().getId();
+            }
+            if (jobDetail.getAccommodation() != null) {
+                accommodationName = jobDetail.getAccommodation().getLookupValue();
+                accommodationId = jobDetail.getAccommodation().getLookupId();
             }
         }
 
         return ResignationResponse.builder()
                 .id(exitDetail.getId())
-                .empNo(employee.getEmpNo())
-                .employeeName(employee.getFirstName() + " " + (employee.getLastName() != null ? employee.getLastName() : ""))
+                .empNo(employee != null ? employee.getEmpNo() : "")
+                .employeeName(employee != null ? (employee.getFirstName() + " " + (employee.getLastName() != null ? employee.getLastName() : "")).trim() : "")
                 .designation(designationName)
+                .designationId(designationId)
                 .department(departmentName)
+                .departmentId(departmentId)
+                .branch(branchName)
+                .branchId(branchId)
+                .division(divisionName)
+                .divisionId(divisionId)
+                .salaryCategory(salaryCategoryName)
+                .salaryCategoryId(salaryCategoryId)
+                .accommodation(accommodationName)
+                .accommodationId(accommodationId)
+                .gender(gender)
                 .lastWorkingDay(exitDetail.getLastWorkingDay())
                 .reasonForExit(exitDetail.getReasonForExit())
                 .otherReason(exitDetail.getOtherReason())

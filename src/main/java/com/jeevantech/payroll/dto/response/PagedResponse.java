@@ -33,6 +33,12 @@ public class PagedResponse<T> {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private BigDecimal totalAmount;
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Long finalizedCount;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Long draftCount;
+
     /**
      * Backward-compatibility alias for currentPage (0-based page index)
      */

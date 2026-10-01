@@ -20,7 +20,9 @@ public class SalaryAssignmentResponse {
     private String empNo;
     private String empName;
     private String departmentName;
+    private Integer departmentId;
     private String designationName;
+    private Integer designationId;
     private Integer salaryCategoryId;
     private String salaryCategoryName;
     private BigDecimal totalSalary;
