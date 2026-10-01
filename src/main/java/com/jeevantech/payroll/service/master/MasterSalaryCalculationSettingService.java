@@ -40,6 +40,7 @@ public class MasterSalaryCalculationSettingService {
 
     @Transactional
     public MasterSalaryCalculationSetting createSetting(MasterSalaryCalculationSetting setting) {
+        validateSettingData(setting);
         if (setting.getSalaryCategory() == null || setting.getSalaryCategory().getId() == null) {
             throw new ValidationException("Salary Category ID is required");
         }
@@ -58,6 +59,7 @@ public class MasterSalaryCalculationSettingService {
 
     @Transactional
     public MasterSalaryCalculationSetting updateSetting(Integer id, MasterSalaryCalculationSetting updatedSetting) {
+        validateSettingData(updatedSetting);
         MasterSalaryCalculationSetting existing = getSettingById(id);
 
         if (updatedSetting.getSalaryCategory() != null && updatedSetting.getSalaryCategory().getId() != null) {
@@ -79,4 +81,26 @@ public class MasterSalaryCalculationSettingService {
 
         return salaryCalculationSettingRepository.save(existing);
     }
+
+
+    private void validateSettingData(MasterSalaryCalculationSetting setting) {
+        if (setting.getSalaryType() == null || setting.getSalaryType().trim().isEmpty()) {
+            throw new ValidationException("Salary type is required");
+        }
+        if (setting.getCalculationType() == null || setting.getCalculationType().trim().isEmpty()) {
+            throw new ValidationException("Calculation type is required");
+        }
+        String ct = setting.getCalculationType().trim().toUpperCase();
+        if (!ct.equals("ACTUAL_MONTH_DAYS") && !ct.equals("FIXED_30_DAYS") && !ct.equals("FIXED_26_DAYS") && !ct.equals("7_DAYS") && !ct.equals("DAYS_7") && !ct.equals("6_DAYS") && !ct.equals("DAYS_6") && !ct.equals("5_DAYS") && !ct.equals("DAYS_5")) {
+            throw new ValidationException("Invalid calculation type: " + setting.getCalculationType());
+        }
+        String st = setting.getSalaryType().trim().toUpperCase();
+        if (st.equals("MONTHLY") && (ct.contains("DAYS_7") || ct.contains("DAYS_6") || ct.contains("DAYS_5") || ct.contains("7_DAYS") || ct.contains("6_DAYS") || ct.contains("5_DAYS"))) {
+            throw new ValidationException("MONTHLY salary type cannot use daily calculation type " + ct);
+        }
+        if (st.equals("DAILY") && (ct.equals("ACTUAL_MONTH_DAYS") || ct.equals("FIXED_30_DAYS") || ct.equals("FIXED_26_DAYS"))) {
+            throw new ValidationException("DAILY salary type cannot use monthly calculation type " + ct);
+        }
+    }
+
 }
