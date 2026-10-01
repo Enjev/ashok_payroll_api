@@ -113,8 +113,9 @@ public class OvertimeService {
                 // Calculate OT minutes
                 Duration duration = Duration.between(request.getOtStartTime(), request.getOtEndTime());
                 int otMinutes = (int) duration.toMinutes();
-                if (otMinutes <= 0) {
-                        throw new ValidationException("OT end time must be after OT start time");
+                if (otMinutes < 0) otMinutes += 24 * 60;
+                if (otMinutes <= 0 || otMinutes >= 24 * 60) {
+                        throw new ValidationException("OT duration must be between 1 minute and 24 hours");
                 }
 
 
