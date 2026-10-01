@@ -590,6 +590,34 @@ public class EmployeeService {
         log.info("Updating status for employee: {} to {}", empNo, status);
         EmpMaster emp = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
+        
+        String currentStatus = emp.getStatus() != null ? emp.getStatus().toUpperCase() : "DRAFT";
+        String newStatus = status.toUpperCase();
+
+        if (currentStatus.equals(newStatus)) {
+            return;
+        }
+
+        if (("ACTIVE".equals(currentStatus) || "APPROVED".equals(currentStatus)) &&
+            ("PENDING".equals(newStatus) || "APPROVAL PENDING".equals(newStatus))) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Cannot change from Active/Approved to Approval Pending.");
+        }
+
+        if (("EXITED".equals(currentStatus) || "LEFT".equals(currentStatus)) &&
+            !("EXITED".equals(newStatus) || "LEFT".equals(newStatus))) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Cannot change status of an exited employee. Reverse exit data first.");
+        }
+
+        if ("DRAFT".equals(currentStatus) && ("ACTIVE".equals(newStatus) || "APPROVED".equals(newStatus))) {
+            List<String> missingFields = new ArrayList<>();
+            if (emp.getGender() == null || emp.getGender().isEmpty()) missingFields.add("Gender");
+            if (emp.getDob() == null) missingFields.add("Date of Birth");
+            
+            if (!missingFields.isEmpty()) {
+                throw new com.jeevantech.payroll.exception.ValidationException("Cannot activate employee. Missing: " + String.join(", ", missingFields));
+            }
+        }
+
         emp.setStatus(status);
         empMasterRepository.save(emp);
     }

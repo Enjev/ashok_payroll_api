@@ -247,7 +247,7 @@ public class AllowanceDeductionReportServiceImpl implements AllowanceDeductionRe
         for (MasterVariable mv : previewVarsToRun) {
             try {
                 Map<String, Object> previewResult = previewService.preview(
-                        criteria, PageRequest.of(0, 5000), mv.getId(), finalPayMonth);
+                        criteria, PageRequest.of(0, Integer.MAX_VALUE), mv.getId(), finalPayMonth);
                 @SuppressWarnings("unchecked")
                 List<AllowanceDeductionPreviewResponse> pRows = (List<AllowanceDeductionPreviewResponse>) previewResult.get("content");
                 if (pRows != null) {

@@ -1,4 +1,4 @@
-﻿package com.jeevantech.payroll.dto.request.tams;
+package com.jeevantech.payroll.dto.request.tams;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;

@@ -121,7 +121,13 @@ public class OvertimeService {
                 // Resolve OT Rate Multiplier
                 BigDecimal otRateMultiplier = request.getOtRateMultiplier();
                 if (otRateMultiplier == null || otRateMultiplier.compareTo(BigDecimal.ONE) == 0) {
-                        List<MasterRateMultiplier> otRates = rateMultiplierRepository.findBySalaryCategoryAndStatus("Overtime", 1);
+                        List<MasterRateMultiplier> otRates = null;
+                        if (employee != null && employee.getJobDetail() != null && employee.getJobDetail().getSalaryCategory() != null) {
+                                otRates = rateMultiplierRepository.findBySalaryCategoryAndMasterSalaryCategory_IdAndStatus("Overtime", employee.getJobDetail().getSalaryCategory().getId(), 1);
+                        }
+                        if (otRates == null || otRates.isEmpty()) {
+                                otRates = rateMultiplierRepository.findBySalaryCategoryAndStatus("Overtime", 1);
+                        }
                         if (!otRates.isEmpty() && otRates.get(0).getMultiplier() != null) {
                                 try {
                                         String clean = otRates.get(0).getMultiplier().replaceAll("[^0-9.]", "");
@@ -389,7 +395,7 @@ public class OvertimeService {
                                 .otStartTime(otStart)
                                 .otEndTime(otEnd)
                                 .otMinutes(otMinutes)
-                                .otRateMultiplier(resolveDefaultOtMultiplier())
+                                .otRateMultiplier(resolveDefaultOtMultiplier(decide.getEmployee()))
                                 .approver(resolveApprover(null, empNo))
                                 .status("PENDING")
                                 .reason(reason)
@@ -499,8 +505,14 @@ public class OvertimeService {
         }
 
         /** Globally configured Overtime multiplier, falling back to 1x. */
-        private BigDecimal resolveDefaultOtMultiplier() {
-                List<MasterRateMultiplier> otRates = rateMultiplierRepository.findBySalaryCategoryAndStatus("Overtime", 1);
+        private BigDecimal resolveDefaultOtMultiplier(EmpMaster employee) {
+                List<MasterRateMultiplier> otRates = null;
+                        if (employee != null && employee.getJobDetail() != null && employee.getJobDetail().getSalaryCategory() != null) {
+                                otRates = rateMultiplierRepository.findBySalaryCategoryAndMasterSalaryCategory_IdAndStatus("Overtime", employee.getJobDetail().getSalaryCategory().getId(), 1);
+                        }
+                        if (otRates == null || otRates.isEmpty()) {
+                                otRates = rateMultiplierRepository.findBySalaryCategoryAndStatus("Overtime", 1);
+                        }
                 if (!otRates.isEmpty() && otRates.get(0).getMultiplier() != null) {
                         try {
                                 return new BigDecimal(otRates.get(0).getMultiplier().replaceAll("[^0-9.]", ""));

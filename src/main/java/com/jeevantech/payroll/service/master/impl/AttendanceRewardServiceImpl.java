@@ -24,6 +24,7 @@ public class AttendanceRewardServiceImpl implements AttendanceRewardService {
     @Override
     @Transactional
     public AttendanceRewardDTO createAttendanceReward(AttendanceRewardDTO dto) {
+        validateReward(dto, null);
         MasterAttendanceReward entity = new MasterAttendanceReward();
         MasterSalaryCategory category = categoryRepository.findById(dto.getSalaryCategoryId())
                 .orElseThrow(() -> new ResourceNotFoundException("Salary category", "id", dto.getSalaryCategoryId()));
@@ -46,6 +47,7 @@ public class AttendanceRewardServiceImpl implements AttendanceRewardService {
     @Override
     @Transactional
     public AttendanceRewardDTO updateAttendanceReward(Integer id, AttendanceRewardDTO dto) {
+        validateReward(dto, id);
         MasterAttendanceReward entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Attendance reward", "id", id));
 
@@ -88,6 +90,24 @@ public class AttendanceRewardServiceImpl implements AttendanceRewardService {
         repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Attendance reward", "id", id));
         repository.deleteById(id);
+    }
+
+    private void validateReward(AttendanceRewardDTO dto, Integer excludeId) {
+        if (dto.getMinLeaves() != null && dto.getMaxLeaves() != null && dto.getMinLeaves().compareTo(dto.getMaxLeaves()) > 0) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Minimum leaves cannot be greater than maximum leaves");
+        }
+        
+        java.util.List<MasterAttendanceReward> existing = repository.findAll().stream()
+            .filter(r -> r.getSalaryCategory() != null && r.getSalaryCategory().getId().equals(dto.getSalaryCategoryId()))
+            .filter(r -> excludeId == null || !r.getId().equals(excludeId))
+            .filter(r -> r.getStatus() != null && r.getStatus() == 1)
+            .toList();
+            
+        for (MasterAttendanceReward r : existing) {
+            if (dto.getMinLeaves().compareTo(r.getMaxLeaves()) <= 0 && dto.getMaxLeaves().compareTo(r.getMinLeaves()) >= 0) {
+                throw new com.jeevantech.payroll.exception.ValidationException("Leave range overlaps with an existing active rule in this category");
+            }
+        }
     }
 
     private AttendanceRewardDTO mapToDTO(MasterAttendanceReward entity) {

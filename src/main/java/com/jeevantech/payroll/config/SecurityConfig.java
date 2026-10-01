@@ -75,7 +75,7 @@ public class SecurityConfig {
         // file name the server had chosen and fell back to a generic one — losing the
         // FirstName_EmpNo_Language.pdf convention entirely.
         configuration.setExposedHeaders(Arrays.asList(
-                "Authorization", "Content-Type", "Content-Disposition", "X-Total-Count"));
+                "Authorization", "Content-Type", "Content-Disposition", "X-Total-Count", "x-correlation-id", "Retry-After"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 
@@ -96,7 +96,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                             // Auth endpoints — always public
-                            "/api/v1/auth/**",
+                            "/api/v1/auth/login", "/api/v1/auth/verify-2fa", "/api/v1/auth/resend-2fa", "/api/v1/auth/signup", "/api/v1/auth/forgot-password", "/api/v1/auth/validate-reset-token", "/api/v1/auth/reset-password", "/api/v1/auth/refresh",
                             "/api/v1/device-auth/**",
                             // NOTE: /api/v1/files/** used to be listed here as "File serving —
                             // public". It is not file serving: the only controller on that path

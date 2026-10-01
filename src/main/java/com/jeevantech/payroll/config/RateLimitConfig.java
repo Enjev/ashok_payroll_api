@@ -41,11 +41,16 @@ public class RateLimitConfig {
     public static final int BATCH_TRIGGER_LIMIT = 1;
     public static final Duration BATCH_TRIGGER_REFILL_DURATION = Duration.ofMinutes(1);
 
+    // Rate limit: 5 device auth attempts per minute per deviceId
+    public static final int DEVICE_AUTH_LIMIT = 5;
+    public static final Duration DEVICE_AUTH_REFILL_DURATION = Duration.ofMinutes(1);
+
     // Store buckets per IP address
     private final Map<String, Bucket> loginBuckets = new ConcurrentHashMap<>();
     private final Map<String, Bucket> registerBuckets = new ConcurrentHashMap<>();
     private final Map<String, Bucket> passwordResetBuckets = new ConcurrentHashMap<>();
     private final Map<String, Bucket> batchTriggerBuckets = new ConcurrentHashMap<>();
+    private final Map<String, Bucket> deviceAuthBuckets = new ConcurrentHashMap<>();
 
     /**
      * Get or create a bucket for login rate limiting.
@@ -111,6 +116,19 @@ public class RateLimitConfig {
                 .build();
     }
 
+    public Bucket getDeviceAuthBucket(String deviceId) {
+        return deviceAuthBuckets.computeIfAbsent(deviceId, this::createDeviceAuthBucket);
+    }
+
+    private Bucket createDeviceAuthBucket(String key) {
+        return Bucket.builder()
+                .addLimit(Bandwidth.builder()
+                        .capacity(DEVICE_AUTH_LIMIT)
+                        .refillIntervally(DEVICE_AUTH_LIMIT, DEVICE_AUTH_REFILL_DURATION)
+                        .build())
+                .build();
+    }
+
     /**
      * Clear all rate limit buckets (for testing or admin reset).
      */
@@ -119,6 +137,7 @@ public class RateLimitConfig {
         registerBuckets.clear();
         passwordResetBuckets.clear();
         batchTriggerBuckets.clear();
+        deviceAuthBuckets.clear();
     }
 }
 

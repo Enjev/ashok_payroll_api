@@ -57,7 +57,7 @@ public class LeaveTypeRequest {
     @Builder.Default
     private Integer maxEncashDays = 0;
 
-    @Min(value = 1, message = "Max consecutive days must be at least 1")
+    @Min(value = 0, message = "Max consecutive days cannot be negative")
     @Schema(description = "Maximum consecutive days allowed", example = "3")
     private Integer maxConsecutiveDays;
 

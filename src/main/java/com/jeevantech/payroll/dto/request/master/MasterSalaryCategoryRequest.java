@@ -14,6 +14,7 @@ import java.util.List;
 @AllArgsConstructor
 public class MasterSalaryCategoryRequest {
     private Integer id;
+    @jakarta.validation.constraints.NotBlank(message = "Category name is required")
     private String categoryName;
     private Integer salaryTypeId; // From MasterCommonLookup (Monthly/Bi-weekly etc.)
     private BigDecimal workingHours;
@@ -27,6 +28,7 @@ public class MasterSalaryCategoryRequest {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class SalaryStructureRequest {
+        @jakarta.validation.constraints.NotNull(message = "Variable ID is required")
         private Integer variableId;
         private BigDecimal value;
     }

@@ -537,6 +537,15 @@ public class EmpMachineAssignmentService {
         LocalDate assignmentDate = request.getDate() != null ? request.getDate() : LocalDate.now();
 
         if (request.getMachineIds() != null && !request.getMachineIds().isEmpty()) {
+            // Check if this employee already has an assignment for this date+shift (A37 fix)
+            boolean hasDuplicate = repository.findAll().stream().anyMatch(a ->
+                "ACTIVE".equals(a.getStatus()) &&
+                a.getEmpNo().equals(request.getEmpNo()) &&
+                a.getEffectiveFrom().equals(assignmentDate) &&
+                java.util.Objects.equals(a.getShiftId(), request.getShiftId()));
+            if (hasDuplicate) {
+                throw new com.jeevantech.payroll.exception.ValidationException("Employee already has a machine assignment for this date and shift.");
+            }
             List<EmpMachineAssignment> existingAssignments;
             if (request.getShiftId() != null) {
                 existingAssignments = repository.findActiveAssignmentsForDateAndShift(assignmentDate, request.getShiftId());

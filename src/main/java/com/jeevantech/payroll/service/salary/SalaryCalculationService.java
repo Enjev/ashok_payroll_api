@@ -494,13 +494,10 @@ public class SalaryCalculationService {
         MasterSalaryCalculationSetting setting = categoryId != null ? ctx.calcSettingByCategory.get(categoryId) : null;
 
         String salaryTypeLabel = null;
-        if (setting != null && setting.getSalaryType() != null && !setting.getSalaryType().isBlank()) {
-            salaryTypeLabel = setting.getSalaryType();
-        } else if (assignment.getSalaryCategory() != null
-                && assignment.getSalaryCategory().getSalaryType() != null) {
-            // Fall back to the category's lookup — populated in practice even when the
-            // calculation-settings table is empty.
+        if (assignment.getSalaryCategory() != null && assignment.getSalaryCategory().getSalaryType() != null) {
             salaryTypeLabel = ctx.salaryTypeLookup.get(assignment.getSalaryCategory().getSalaryType());
+        } else if (setting != null && setting.getSalaryType() != null && !setting.getSalaryType().isBlank()) {
+            salaryTypeLabel = setting.getSalaryType();
         }
         if (salaryTypeLabel == null || salaryTypeLabel.isBlank()) {
             ctx.skippedWithReason.put(empNo,
@@ -821,7 +818,7 @@ public class SalaryCalculationService {
                 .calculationType(r.getCalculationType() != null ? r.getCalculationType().name() : null)
                 .pfNormsEffectiveFrom(ctx.pfNorms != null ? ctx.pfNorms.effectiveFrom() : null)
                 .esiNormsEffectiveFrom(ctx.esiNorms != null ? ctx.esiNorms.effectiveFrom() : null)
-                .computationNotes(r.getNotes().isEmpty() ? null : String.join("\n", r.getNotes()))
+                .computationNotes(r.getNotes().isEmpty() ? null : String.join("", r.getNotes()))
                 .status("COMPUTED")
                 .build();
 

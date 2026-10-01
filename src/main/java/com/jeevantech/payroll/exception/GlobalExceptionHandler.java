@@ -21,8 +21,17 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import jakarta.validation.ConstraintViolationException;
 
 @Slf4j
 @RestControllerAdvice
@@ -269,18 +278,21 @@ public class GlobalExceptionHandler {
                 log.error("Validation error: {}", ex.getMessage());
 
                 List<ErrorResponse.FieldError> fieldErrors = new ArrayList<>();
+                List<String> messages = new ArrayList<>();
                 ex.getBindingResult().getAllErrors().forEach(error -> {
-                        String fieldName = ((FieldError) error).getField();
+                        String fieldName = error instanceof FieldError ? ((FieldError) error).getField() : error.getObjectName();
                         String errorMessage = error.getDefaultMessage();
                         fieldErrors.add(ErrorResponse.FieldError.builder()
                                         .field(fieldName)
                                         .message(errorMessage)
                                         .build());
+                        messages.add(fieldName + " " + errorMessage);
                 });
 
+                String joinedMessage = messages.isEmpty() ? "Validation failed" : "Validation failed: " + String.join(", ", messages);
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
-                                .message("Validation failed")
+                                .message(joinedMessage)
                                 .errors(fieldErrors)
                                 .timestamp(LocalDateTime.now())
                                 .path(request.getRequestURI())
@@ -354,6 +366,64 @@ public class GlobalExceptionHandler {
                                 .build();
 
                 return jsonError(HttpStatus.BAD_REQUEST, error);
+        }
+
+        @ExceptionHandler({
+                HttpMessageNotReadableException.class,
+                MethodArgumentTypeMismatchException.class,
+                MissingServletRequestParameterException.class,
+                ConstraintViolationException.class,
+                DateTimeParseException.class
+        })
+        public ResponseEntity<ErrorResponse> handleBadRequestExceptions(Exception ex, HttpServletRequest request) {
+                log.error("Bad request exception at {}: {}", request.getRequestURI(), ex.getMessage());
+                
+                String message = "The request could not be processed due to invalid parameters or malformed data.";
+                // Do not leak internal exception details to the client
+                
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(message)
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+                return jsonError(HttpStatus.BAD_REQUEST, error);
+        }
+
+        @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+        public ResponseEntity<ErrorResponse> handleMethodNotSupportedException(HttpRequestMethodNotSupportedException ex, HttpServletRequest request) {
+                log.warn("Method not supported at {}: {}", request.getRequestURI(), ex.getMessage());
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(ex.getMessage())
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+                return jsonError(HttpStatus.METHOD_NOT_ALLOWED, error);
+        }
+
+        @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+        public ResponseEntity<ErrorResponse> handleMediaTypeNotSupportedException(HttpMediaTypeNotSupportedException ex, HttpServletRequest request) {
+                log.warn("Media type not supported at {}: {}", request.getRequestURI(), ex.getMessage());
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(ex.getMessage())
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+                return jsonError(HttpStatus.UNSUPPORTED_MEDIA_TYPE, error);
+        }
+
+        @ExceptionHandler(MaxUploadSizeExceededException.class)
+        public ResponseEntity<ErrorResponse> handleMaxUploadSizeExceededException(MaxUploadSizeExceededException ex, HttpServletRequest request) {
+                log.warn("Max upload size exceeded at {}: {}", request.getRequestURI(), ex.getMessage());
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message("File size exceeds the configured maximum limit.")
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+                return jsonError(HttpStatus.PAYLOAD_TOO_LARGE, error);
         }
 
         /**
@@ -439,4 +509,7 @@ public class GlobalExceptionHandler {
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .body(error);
         }
+
+
+
 }

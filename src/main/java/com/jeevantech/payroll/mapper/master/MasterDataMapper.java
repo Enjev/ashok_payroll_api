@@ -23,7 +23,7 @@ public interface MasterDataMapper {
     @Mapping(target = "companyId", ignore = true)
     MasterCompany toCompanyEntity(CompanyRequest request);
 
-    @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
+    
     @Mapping(target = "createdBy", ignore = true)
     @Mapping(target = "createdDateTime", ignore = true)
     @Mapping(target = "updatedBy", ignore = true)
@@ -46,7 +46,7 @@ public interface MasterDataMapper {
     @Mapping(target = "geoLocation", ignore = true)
     MasterBranch toBranchEntity(BranchRequest request);
 
-    @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
+    
     @Mapping(target = "company", ignore = true)
     @Mapping(target = "geoLocation", ignore = true)
     @Mapping(target = "createdBy", ignore = true)
@@ -67,7 +67,7 @@ public interface MasterDataMapper {
     @Mapping(target = "graceOutTime", ignore = true)
     MasterShift toShiftEntity(ShiftMasterRequest request);
 
-    @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
+    
     @Mapping(target = "createdBy", ignore = true)
     @Mapping(target = "createdDateTime", ignore = true)
     @Mapping(target = "updatedBy", ignore = true)
@@ -85,7 +85,7 @@ public interface MasterDataMapper {
     @Mapping(target = "updatedBy", ignore = true)
     MasterJobDetail toJobDetailEntity(JobDetailRequest request);
 
-    @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
+    
     @Mapping(target = "createdBy", ignore = true)
     @Mapping(target = "createdDateTime", ignore = true)
     @Mapping(target = "updatedBy", ignore = true)
@@ -114,7 +114,7 @@ public interface MasterDataMapper {
     @Mapping(target = "updatedBy", ignore = true)
     MasterWorkGrade toWorkGradeEntity(WorkGradeRequest request);
 
-    @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
+    
     @Mapping(target = "createdBy", ignore = true)
     @Mapping(target = "createdDateTime", ignore = true)
     @Mapping(target = "updatedBy", ignore = true)
@@ -142,7 +142,7 @@ public interface MasterDataMapper {
     @Mapping(target = "updatedBy", ignore = true)
     MasterMachine toMachineEntity(MachineRequest request);
 
-    @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
+    
     @Mapping(target = "createdBy", ignore = true)
     @Mapping(target = "createdDateTime", ignore = true)
     @Mapping(target = "updatedBy", ignore = true)
