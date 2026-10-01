@@ -13,8 +13,11 @@ public class EarnedLeaveFilterRequest {
     private Integer year;
     private String searchTerm;
     private Integer branchId;
+    private Integer divisionId;
     private Integer departmentId;
+    private Integer designationId;
     private Integer categoryId;
+    private Integer salaryCategoryId;
     private String eligibilityStatus; // ALL, ELIGIBLE (>=240), INELIGIBLE (<240)
     
     @Builder.Default
@@ -22,4 +25,8 @@ public class EarnedLeaveFilterRequest {
     
     @Builder.Default
     private Integer size = 10;
+
+    public Integer getEffectiveCategoryId() {
+        return categoryId != null ? categoryId : salaryCategoryId;
+    }
 }

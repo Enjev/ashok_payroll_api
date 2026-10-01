@@ -35,18 +35,26 @@ public class EarnedLeaveController {
             @RequestParam(required = false) Integer year,
             @RequestParam(required = false) String searchTerm,
             @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer divisionId,
             @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer designationId,
             @RequestParam(required = false) Integer categoryId,
+            @RequestParam(required = false) Integer salaryCategoryId,
             @RequestParam(required = false) String eligibilityStatus,
             @RequestParam(defaultValue = "0") Integer page,
             @RequestParam(defaultValue = "10") Integer size) {
+
+        Integer effectiveCatId = categoryId != null ? categoryId : salaryCategoryId;
 
         EarnedLeaveFilterRequest request = EarnedLeaveFilterRequest.builder()
                 .year(year)
                 .searchTerm(searchTerm)
                 .branchId(branchId)
+                .divisionId(divisionId)
                 .departmentId(departmentId)
-                .categoryId(categoryId)
+                .designationId(designationId)
+                .categoryId(effectiveCatId)
+                .salaryCategoryId(effectiveCatId)
                 .eligibilityStatus(eligibilityStatus)
                 .page(page)
                 .size(size)
