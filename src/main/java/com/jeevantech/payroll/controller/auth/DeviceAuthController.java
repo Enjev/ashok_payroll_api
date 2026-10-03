@@ -31,12 +31,10 @@ public class DeviceAuthController {
     }
 
     @PostMapping("/validate-pin")
-    @Operation(summary = "Validate PIN", description = "Validate 6-digit PIN for kiosk management mode access")
+    @Operation(summary = "Validate PIN", description = "Validate 6-digit PIN for kiosk management mode access. Returns 401 on wrong PIN after consuming rate-limit token.")
     public ResponseEntity<ApiResponse<Map<String, Boolean>>> validatePin(
             @Valid @RequestBody PinValidationRequest request) {
-        boolean valid = deviceService.validatePin(request);
-        return ResponseEntity.ok(ApiResponse.success(
-                valid ? "PIN validated successfully" : "Invalid PIN",
-                Map.of("valid", valid)));
+        deviceService.validatePin(request); // throws InvalidCredentialsException on wrong PIN
+        return ResponseEntity.ok(ApiResponse.success("PIN validated successfully", Map.of("valid", true)));
     }
 }

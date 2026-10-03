@@ -34,11 +34,7 @@ public class EmpMachineAssignmentController {
         if (date == null) {
             date = LocalDate.now();
         }
-        try {
-            return ResponseEntity.ok(com.jeevantech.payroll.dto.response.ApiResponse.success(service.getUnassignedEmployees(date, branchId, departmentId, designationId, shiftId)));
-        } catch (Exception e) {
-            return ResponseEntity.status(500).body(com.jeevantech.payroll.dto.response.ApiResponse.error("Error: " + e.getMessage()));
-        }
+        return ResponseEntity.ok(com.jeevantech.payroll.dto.response.ApiResponse.success(service.getUnassignedEmployees(date, branchId, departmentId, designationId, shiftId)));
     }
 
     @GetMapping("/unassigned/{empNo}")
@@ -49,11 +45,7 @@ public class EmpMachineAssignmentController {
         if (date == null) {
             date = LocalDate.now();
         }
-        try {
-            return ResponseEntity.ok(com.jeevantech.payroll.dto.response.ApiResponse.success(service.getUnassignedEmployeeByEmpNo(empNo, date)));
-        } catch (Exception e) {
-            return ResponseEntity.status(500).body(com.jeevantech.payroll.dto.response.ApiResponse.error("Error: " + e.getMessage()));
-        }
+        return ResponseEntity.ok(com.jeevantech.payroll.dto.response.ApiResponse.success(service.getUnassignedEmployeeByEmpNo(empNo, date)));
     }
 
     @GetMapping("/pending-performance")

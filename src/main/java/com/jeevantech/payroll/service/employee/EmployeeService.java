@@ -610,6 +610,11 @@ public class EmployeeService {
 
         if ("DRAFT".equals(currentStatus) && ("ACTIVE".equals(newStatus) || "APPROVED".equals(newStatus))) {
             List<String> missingFields = new ArrayList<>();
+            if (emp.getFirstName() == null || emp.getFirstName().trim().isEmpty()) {
+                if (emp.getEmpName() == null || emp.getEmpName().trim().isEmpty()) {
+                    missingFields.add("Name");
+                }
+            }
             if (emp.getGender() == null || emp.getGender().isEmpty()) missingFields.add("Gender");
             if (emp.getDob() == null) missingFields.add("Date of Birth");
             

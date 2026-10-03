@@ -266,7 +266,7 @@ public class PayrollRunService {
             failRun(run, ve.getMessage());
         } catch (Exception e) {
             log.error("PayrollRun #{} failed during async compute: {}", runId, e.getMessage(), e);
-            failRun(run, e.getMessage());
+            failRun(run, "An unexpected error occurred during calculation. Please contact support.");
         }
     }
 

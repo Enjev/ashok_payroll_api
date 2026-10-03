@@ -847,7 +847,7 @@ public class SalaryCalculationService {
         }
         for (EmpAllowanceDeduction e : adHoc) {
             String vt = e.getVariableType() != null ? e.getVariableType().toUpperCase().trim() : "DEDUCTION";
-            String lineType = ("ALLOWANCE".equals(vt) || "INCENTIVE".equals(vt) || "EARNING".equals(vt)) ? "ALLOWANCE" : "DEDUCTION";
+            String lineType = ("ALLOWANCE".equals(vt) || "INCENTIVE".equals(vt) || "EARNING".equals(vt)) ? "EARNING" : "DEDUCTION";
             entry.getLines().add(line(entry, e.getVariableName(), nz(e.getAmount()), lineType));
         }
         return entry;
