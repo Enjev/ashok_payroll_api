@@ -140,6 +140,7 @@ public class OvertimeService {
                         } else {
                                 otRateMultiplier = BigDecimal.ONE;
                         }
+                        otRateMultiplier = resolveDefaultOtMultiplier(request.getEmpNo());
                 }
 
                 EmpOvertime overtime = EmpOvertime.builder()
@@ -366,8 +367,10 @@ public class OvertimeService {
                         boolean minutesChanged = existing.getOtMinutes() == null
                                         || existing.getOtMinutes() != otMinutes;
 
-                        if (!minutesChanged && "PENDING".equals(existing.getStatus())) {
+                        if (!minutesChanged) {
                                 existing.setDecideId(decide.getDecideId());
+                                // Update rate multiplier in case it changed since the request was raised
+                                existing.setOtRateMultiplier(resolveDefaultOtMultiplier(empNo));
                                 return overtimeRepository.save(existing);
                         }
 
@@ -724,3 +727,5 @@ public class OvertimeService {
         return count;
     }
 }
+
+

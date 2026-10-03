@@ -19,7 +19,9 @@ public interface HelperService {
             Integer divisionId,
             Integer designationId,
             Integer salaryCategoryId,
-            String certificateStatus);
+            String certificateStatus,
+            String gender,
+            Integer accommodationId);
 
     Page<HelperSummaryResponse> getUnder18HelpersPaged(
             String searchTerm,
@@ -29,6 +31,8 @@ public interface HelperService {
             Integer designationId,
             Integer salaryCategoryId,
             String certificateStatus,
+            String gender,
+            Integer accommodationId,
             Pageable pageable);
 
     HelperSummaryResponse getHelperByEmpNo(String empNo);
@@ -37,3 +41,4 @@ public interface HelperService {
 
     Map<String, String> uploadCertificateFile(MultipartFile file);
 }
+

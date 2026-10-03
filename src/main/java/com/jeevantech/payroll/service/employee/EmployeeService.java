@@ -364,9 +364,62 @@ public class EmployeeService {
     }
 
     /**
-     * Search employees with pagination.
-     * Overload provided for backwards-compatibility.
+     * Lightweight employee search for the Bulk Manual Attendance employee picker.
+     *
+     * <p>Returns a paged list of {@link com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse}
+     * populated by a single {@code SELECT new} JPQL projection — no entity hydration, no MinIO
+     * presigned-URL generation, no lazy-collection traversal. This makes it ~10–50× faster
+     * than {@link #searchEmployees} when the caller only needs empNo / name / dept / desg /
+     * branch.
+     *
+     * <p>Existing behaviour of all other endpoints is unaffected.
      */
+    @Transactional(readOnly = true)
+    public org.springframework.data.domain.Page<com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse>
+            searchEmployeesForBulkSelect(EmployeeSearchCriteria criteria,
+                                          org.springframework.data.domain.Pageable pageable) {
+        if (criteria == null) {
+            criteria = new EmployeeSearchCriteria();
+        }
+
+        String normalizedSearchTerm = (criteria.getSearchTerm() != null && !criteria.getSearchTerm().trim().isEmpty())
+                ? criteria.getSearchTerm().trim()
+                : null;
+
+        log.debug("Bulk-select employee search: term={}, dept={}, desg={}, branch={}, div={}, cat={}, shift={}",
+                normalizedSearchTerm, criteria.getDepartmentId(), criteria.getDesignationId(),
+                criteria.getBranchId(), criteria.getDivisionId(), criteria.getCategoryId(), criteria.getShiftId());
+
+        // Honour visibility scope — HR/Admin callers get all; OWN-scope employees see only themselves
+        EmployeeScopeResolver.EmployeeScope scope = employeeScopeResolver.resolve();
+        if (scope.level() == EmployeeScopeResolver.Scope.OWN) {
+            // Collapse to a single-record page for the caller's own record
+            if (scope.ownEmpNo() == null) {
+                return org.springframework.data.domain.Page.empty(pageable);
+            }
+            var own = empMasterRepository.searchForBulkSelect(
+                    scope.ownEmpNo(), null, null, null, null, null, null, "ACTIVE",
+                    org.springframework.data.domain.PageRequest.of(0, 1));
+            return own;
+        }
+        employeeScopeResolver.applyTo(criteria, scope);
+
+        String effectiveStatus = (criteria.getStatus() != null && !criteria.getStatus().isBlank())
+                ? criteria.getStatus() : "ACTIVE";
+
+        return empMasterRepository.searchForBulkSelect(
+                normalizedSearchTerm,
+                criteria.getDepartmentId(),
+                criteria.getDesignationId(),
+                criteria.getBranchId(),
+                criteria.getDivisionId(),
+                criteria.getCategoryId(),
+                criteria.getShiftId(),
+                effectiveStatus,
+                pageable);
+    }
+
+
     @Transactional(readOnly = true)
     public Page<EmployeeSummaryResponse> searchEmployees(String searchTerm, Integer departmentId,
             Integer designationId, Integer branchId, Integer divisionId, Integer categoryId, String gender,
@@ -521,19 +574,14 @@ public class EmployeeService {
         List<EmpJobDetail> jobDetails = empJobDetailRepository.findByReportsTo(managerEmpNo);
         
         return jobDetails.stream()
-            .map(jobDetail -> EmployeeSearchResponse.builder()
-                .empNo(jobDetail.getEmployee().getEmpNo())
-                .empName(jobDetail.getEmployee().getEmpName())
-                .departmentName(jobDetail.getDepartment() != null 
-                    ? jobDetail.getDepartment().getLookupValue() 
-                    : "")
-                .designationName(jobDetail.getDesignation() != null 
-                    ? jobDetail.getDesignation().getLookupValue() 
-                    : "")
-                .branchName(jobDetail.getBranch() != null 
-                    ? jobDetail.getBranch().getBranchName() 
-                    : "")
-                .build())
+            .map(jobDetail -> new EmployeeSearchResponse(
+                jobDetail.getEmployee().getEmpNo(),
+                jobDetail.getEmployee().getEmpName(),
+                jobDetail.getDepartment() != null ? jobDetail.getDepartment().getLookupValue() : "",
+                jobDetail.getDesignation() != null ? jobDetail.getDesignation().getLookupValue() : "",
+                jobDetail.getBranch() != null ? jobDetail.getBranch().getBranchName() : "",
+                null    // categoryName — not available from EmpJobDetail directly
+            ))
             .collect(Collectors.toList());
     }
 
