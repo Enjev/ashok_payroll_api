@@ -86,14 +86,14 @@ public class PersonalFileBulkExportRunner {
                     ok++;
                 } catch (Exception e) {
                     failed++;
-                    failures.add(empNo + ": " + e.getMessage());
+                    failures.add(empNo + ": Report could not be generated");
                     log.warn("Bulk export #{}: {} failed: {}", runId, empNo, e.getMessage());
                 }
             }
         } catch (IOException e) {
             log.error("Bulk export #{} failed while building the archive: {}", runId, e.getMessage(), e);
             jobRunService.finishJobRun(runId, "FAILED", empNos.size(), ok, failed, 0,
-                    "Could not build the export archive: " + e.getMessage());
+                    "Could not build the export archive. Please contact support.");
             return;
         }
 
@@ -110,7 +110,7 @@ public class PersonalFileBulkExportRunner {
                 log.error("Bulk export #{}: reports generated but archive upload failed: {}",
                         runId, e.getMessage(), e);
                 jobRunService.finishJobRun(runId, "FAILED", empNos.size(), ok, failed, 0,
-                        "Reports generated but the archive could not be stored: " + e.getMessage());
+                        "Reports generated but the archive could not be stored. Please try again.");
                 return;
             }
         }

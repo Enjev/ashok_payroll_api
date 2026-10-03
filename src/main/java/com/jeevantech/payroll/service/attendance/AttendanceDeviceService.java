@@ -213,7 +213,7 @@ public class AttendanceDeviceService {
         log.info("Reset password for device ID: {}", deviceId);
     }
 
-    public boolean validatePin(PinValidationRequest request) {
+    public void validatePin(PinValidationRequest request) {
         rateLimitService.checkDeviceAuthRateLimit(String.valueOf(request.getDeviceId()));
         AttendanceDevice device = findDeviceById(request.getDeviceId());
 
@@ -224,8 +224,8 @@ public class AttendanceDeviceService {
 
         if (!valid) {
             log.warn("Invalid PIN attempt for device: id={}", device.getDeviceId());
+            throw new InvalidCredentialsException("Invalid PIN");
         }
-        return valid;
     }
 
     // ==================== Face Punch (Server-to-Server) ====================
