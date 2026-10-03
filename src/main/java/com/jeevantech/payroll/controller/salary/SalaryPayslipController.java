@@ -45,7 +45,7 @@ public class SalaryPayslipController {
      * unpayable, so it is deliberately refused.</p>
      */
     @GetMapping(value = "/{empNo}/{payMonth}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    @PreAuthorize("hasAnyAuthority('PAYSLIP:VIEW_ALL', 'PAYSLIP:EXPORT') or (hasAuthority('PAYSLIP:VIEW_OWN') and #empNo == authentication.name)")
+    @PreAuthorize("hasAnyAuthority('PAYSLIP:VIEW_ALL', 'PAYSLIP:EXPORT') or (hasAuthority('PAYSLIP:VIEW_OWN') and @ownershipGuard.isSelf(authentication, #empNo))")
     @Operation(summary = "Download the statutory wage slip (PDF)")
     public ResponseEntity<byte[]> downloadPayslipPdf(@PathVariable String empNo,
                                                      @PathVariable String payMonth) {
@@ -68,7 +68,7 @@ public class SalaryPayslipController {
      * specificity, but relying on that is fragile and makes the API confusing to read.</p>
      */
     @GetMapping(value = "/by-id/{payslipId}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    @PreAuthorize("hasAnyAuthority('PAYSLIP:VIEW_ALL', 'PAYSLIP:VIEW_OWN', 'PAYSLIP:EXPORT')")
+    @PreAuthorize("hasAnyAuthority('PAYSLIP:VIEW_ALL', 'PAYSLIP:EXPORT') or (hasAuthority('PAYSLIP:VIEW_OWN') and @ownershipGuard.isSelf(authentication, @empPayslipRepository.findById(#payslipId).orElse(null)?.employee?.empNo))")
     @Operation(summary = "Download the statutory wage slip by payslip id (PDF)")
     public ResponseEntity<byte[]> downloadPayslipPdfById(@PathVariable Long payslipId) {
         byte[] pdf = payslipReportService.renderPayslipPdfById(payslipId);
@@ -95,7 +95,11 @@ public class SalaryPayslipController {
         org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
         boolean isViewAll = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("PAYSLIP:VIEW_ALL"));
         if (!isViewAll) {
-            empNo = auth.getName();
+            if (auth != null && auth.getPrincipal() instanceof com.jeevantech.payroll.security.UserPrincipal) {
+                empNo = ((com.jeevantech.payroll.security.UserPrincipal) auth.getPrincipal()).getEmpNo();
+            } else {
+                throw new org.springframework.security.access.AccessDeniedException("Missing principal");
+            }
         }
         var p = payslipService.list(empNo, month, branchId, divisionId, departmentId, designationId, salaryCategoryId, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "payMonth")));
         Map<String, Object> body = new HashMap<>();
@@ -105,7 +109,7 @@ public class SalaryPayslipController {
     }
 
     @GetMapping("/{empNo}/{month}")
-    @PreAuthorize("hasAuthority('PAYSLIP:VIEW_ALL') or (hasAuthority('PAYSLIP:VIEW_OWN') and #empNo == authentication.name)")
+    @PreAuthorize("hasAuthority('PAYSLIP:VIEW_ALL') or (hasAuthority('PAYSLIP:VIEW_OWN') and @ownershipGuard.isSelf(authentication, #empNo))")
     @Operation(summary = "Get payslip")
     public ResponseEntity<ApiResponse<Map<String, Object>>> one(
             @PathVariable String empNo,

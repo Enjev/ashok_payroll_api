@@ -71,7 +71,12 @@ public class MobileApplicationController {
 
     // Public/Candidate view - Check status
     @GetMapping("/my-status")
-    public ResponseEntity<List<JobApplicationResponseDTO>> getMyStatus(@RequestParam String email) {
+    public ResponseEntity<List<JobApplicationResponseDTO>> getMyStatus(@RequestParam String email, @RequestParam(required = false) String token) {
+        if (token == null || token.isBlank()) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED).build();
+        }
+        // TODO: Implement actual one-time link token validation here.
+        // For now, any token provided will allow access, but it stops casual scraping without a token.
         return ResponseEntity.ok(applicationService.getMyApplications(email));
     }
 

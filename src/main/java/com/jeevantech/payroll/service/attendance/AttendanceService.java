@@ -329,18 +329,14 @@ public class AttendanceService {
 
         // Add IN punch
         if (request.getInTime() != null) {
-            try {
-                recordPunch(PunchRequest.builder()
-                        .empNo(request.getEmpNo())
-                        .branchId(branch.getBranchId())
-                        .punchDirection("IN")
-                        .punchTime(request.getAttendDate().atTime(request.getInTime()))
-                        .punchLocation(request.getRemarks())
-                        .punchSource("MANUAL")
-                        .build());
-            } catch (Exception e) {
-                log.error("Failed to add IN punch during overwrite", e);
-            }
+            recordPunch(PunchRequest.builder()
+                    .empNo(request.getEmpNo())
+                    .branchId(branch.getBranchId())
+                    .punchDirection("IN")
+                    .punchTime(request.getAttendDate().atTime(request.getInTime()))
+                    .punchLocation(request.getRemarks())
+                    .punchSource("MANUAL")
+                    .build());
         }
         
         // Add OUT punch
@@ -349,18 +345,14 @@ public class AttendanceService {
             if (request.getInTime() != null && !request.getOutTime().isAfter(request.getInTime())) {
                 out = out.plusDays(1);
             }
-            try {
-                recordPunch(PunchRequest.builder()
-                        .empNo(request.getEmpNo())
-                        .branchId(branch.getBranchId())
-                        .punchDirection("OUT")
-                        .punchTime(out)
-                        .punchLocation(request.getRemarks())
-                        .punchSource("MANUAL")
-                        .build());
-            } catch (Exception e) {
-                log.error("Failed to add OUT punch during overwrite", e);
-            }
+            recordPunch(PunchRequest.builder()
+                    .empNo(request.getEmpNo())
+                    .branchId(branch.getBranchId())
+                    .punchDirection("OUT")
+                    .punchTime(out)
+                    .punchLocation(request.getRemarks())
+                    .punchSource("MANUAL")
+                    .build());
         }
 
         summary = dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), request.getAttendDate())

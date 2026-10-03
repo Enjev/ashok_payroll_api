@@ -151,4 +151,21 @@ public interface MasterDataMapper {
     @Mapping(target = "department", ignore = true)
     @Mapping(target = "machineId", ignore = true)
     void updateMachineFromRequest(MachineRequest request, @MappingTarget MasterMachine entity);
+
+    @AfterMapping
+    default void clearWorkGradeOptionalFields(WorkGradeRequest request, @MappingTarget MasterWorkGrade entity) {
+        if (request.getEfficiency() == null) {
+            entity.setEfficiency(null);
+        }
+        if (request.getSalary() == null) {
+            entity.setSalary(null);
+        }
+    }
+
+    @AfterMapping
+    default void clearRecommendationOptionalFields(RecommendationRequest request, @MappingTarget MasterRecommendation entity) {
+        if (request.getAmtPerDay() == null) {
+            entity.setAmtPerDay(null);
+        }
+    }
 }

@@ -60,6 +60,12 @@ public class SalaryLoanService {
         return loanRepository.findAll(spec, pageable).map(this::toLoanMap);
     }
 
+    @Transactional(readOnly = true)
+    public Map<String, Object> get(Long id) {
+        return loanRepository.findById(id).map(this::toLoanMap)
+                .orElseThrow(() -> new com.jeevantech.payroll.exception.ResourceNotFoundException("Loan", "id", id));
+    }
+
     @Transactional
     public Map<String, Object> create(String empNo, Integer loanTypeLookupId, Integer branchId,
                                         BigDecimal principal, java.time.LocalDate sanctionedDate,

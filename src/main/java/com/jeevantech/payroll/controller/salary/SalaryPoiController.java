@@ -27,7 +27,7 @@ public class SalaryPoiController {
     private final SalaryPoiService poiService;
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('POI:VIEW_ALL', 'POI:UPLOAD', 'SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT') or (hasAuthority('SALARY_ASSIGNMENT:VIEW_OWN') and #empNo == authentication.name)")
+    @PreAuthorize("hasAnyAuthority('POI:VIEW_ALL', 'POI:UPLOAD', 'SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT') or (hasAuthority('SALARY_ASSIGNMENT:VIEW_OWN') and @ownershipGuard.isSelf(authentication, #empNo))")
     @Operation(summary = "List POI for employee and FY")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> list(
             @RequestParam String empNo,
@@ -45,7 +45,7 @@ public class SalaryPoiController {
     }
 
     @PostMapping(consumes = "multipart/form-data")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT') or (hasAuthority('POI:UPLOAD') and #empNo == authentication.name)")
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT') or (hasAuthority('POI:UPLOAD') and @ownershipGuard.isSelf(authentication, #empNo))")
     @Operation(summary = "Upload POI document")
     public ResponseEntity<ApiResponse<Map<String, Object>>> upload(
             @RequestParam String empNo,

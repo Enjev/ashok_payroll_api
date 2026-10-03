@@ -35,6 +35,17 @@ public class SalaryLoanController {
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        
+        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        boolean hasGlobalView = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("LOAN:VIEW_ALL") || a.getAuthority().equals("LOAN:CREATE"));
+        if (!hasGlobalView) {
+            if (auth.getPrincipal() instanceof com.jeevantech.payroll.security.UserPrincipal) {
+                empNo = ((com.jeevantech.payroll.security.UserPrincipal) auth.getPrincipal()).getEmpNo();
+            } else {
+                throw new org.springframework.security.access.AccessDeniedException("Missing principal");
+            }
+        }
+        
         var p = loanService.list(empNo, status, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id")));
         Map<String, Object> body = new HashMap<>();
         body.put("content", p.getContent());
@@ -59,8 +70,15 @@ public class SalaryLoanController {
                 body.getFirstPayMonth())));
     }
 
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('LOAN:VIEW_ALL', 'LOAN:CREATE') or (hasAuthority('LOAN:VIEW_OWN') and @ownershipGuard.isSelf(authentication, @empLoanRepository.findById(#id).orElse(null)?.employee?.empNo))")
+    @Operation(summary = "Get loan details")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> get(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(loanService.get(id)));
+    }
+
     @GetMapping("/{id}/schedule")
-    @PreAuthorize("hasAnyAuthority('LOAN:VIEW_ALL', 'LOAN:VIEW_OWN', 'LOAN:CREATE')")
+    @PreAuthorize("hasAnyAuthority('LOAN:VIEW_ALL', 'LOAN:CREATE') or (hasAuthority('LOAN:VIEW_OWN') and @ownershipGuard.isSelf(authentication, @empLoanRepository.findById(#id).orElse(null)?.employee?.empNo))")
     @Operation(summary = "Repayment schedule")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> schedule(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(loanService.schedule(id)));
