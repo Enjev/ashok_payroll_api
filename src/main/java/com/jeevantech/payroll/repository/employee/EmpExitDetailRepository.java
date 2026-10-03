@@ -14,7 +14,17 @@ import java.util.Optional;
 public interface EmpExitDetailRepository extends JpaRepository<EmpExitDetail, Integer> {
     Optional<EmpExitDetail> findByEmployeeEmpNo(String empNo);
     
-    List<EmpExitDetail> findByStatus(String status);
+    @Query("SELECT e FROM EmpExitDetail e " +
+           "JOIN FETCH e.employee emp " +
+           "LEFT JOIN FETCH emp.jobDetail jd " +
+           "LEFT JOIN FETCH jd.branch " +
+           "LEFT JOIN FETCH jd.department " +
+           "LEFT JOIN FETCH jd.designation " +
+           "LEFT JOIN FETCH jd.division " +
+           "LEFT JOIN FETCH jd.salaryCategory " +
+           "LEFT JOIN FETCH jd.accommodation " +
+           "WHERE e.status = :status")
+    List<EmpExitDetail> findByStatus(@Param("status") String status);
     
     @Query("SELECT e FROM EmpExitDetail e WHERE e.employee.empNo = :empNo AND e.status = :status")
     List<EmpExitDetail> findByEmployeeEmpNoAndStatus(@Param("empNo") String empNo, @Param("status") String status);

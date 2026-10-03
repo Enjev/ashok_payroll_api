@@ -90,6 +90,7 @@ public class AllowanceDeductionController {
             @RequestParam(required = false) Integer designationId,
             @RequestParam(required = false) Integer divisionId,
             @RequestParam(required = false) Integer categoryId,
+            @RequestParam(required = false) Integer salaryCategoryId,
             @RequestParam(required = false) String gender,
             @RequestParam(required = false) String accommodation,
             @RequestParam(required = false) Integer branchId,
@@ -97,9 +98,11 @@ public class AllowanceDeductionController {
             @RequestParam(required = false) String variableName,
             @RequestParam(required = false) String effectiveFromDate) {
 
+        Integer effectiveCategoryId = salaryCategoryId != null ? salaryCategoryId : categoryId;
+
         var pageData = service.listAssignments(
                 PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "assignId")),
-                searchTerm, departmentId, designationId, divisionId, categoryId,
+                searchTerm, departmentId, designationId, divisionId, effectiveCategoryId,
                 gender, accommodation, branchId, variableType, variableName, effectiveFromDate);
         Map<String, Object> body = new HashMap<>();
         body.put("content", pageData.getContent());

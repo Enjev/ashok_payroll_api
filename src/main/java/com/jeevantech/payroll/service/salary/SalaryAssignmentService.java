@@ -432,13 +432,17 @@ public class SalaryAssignmentService {
         
         String empName = a.getEmployee().getEmpName();
         String deptName = null;
+        Integer deptId = null;
         String desigName = null;
+        Integer desigId = null;
         if (a.getEmployee().getJobDetail() != null) {
             if (a.getEmployee().getJobDetail().getDepartment() != null) {
                 deptName = a.getEmployee().getJobDetail().getDepartment().getLookupValue();
+                deptId = a.getEmployee().getJobDetail().getDepartment().getLookupId();
             }
             if (a.getEmployee().getJobDetail().getDesignation() != null) {
                 desigName = a.getEmployee().getJobDetail().getDesignation().getLookupValue();
+                desigId = a.getEmployee().getJobDetail().getDesignation().getLookupId();
             }
         }
 
@@ -447,7 +451,9 @@ public class SalaryAssignmentService {
                 .empNo(a.getEmployee().getEmpNo())
                 .empName(empName)
                 .departmentName(deptName)
+                .departmentId(deptId)
                 .designationName(desigName)
+                .designationId(desigId)
                 .salaryCategoryId(a.getSalaryCategory().getId())
                 .salaryCategoryName(a.getSalaryCategory().getCategoryName())
                 .totalSalary(a.getBasicSalary())

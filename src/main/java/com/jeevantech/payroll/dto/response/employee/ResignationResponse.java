@@ -29,8 +29,41 @@ public class ResignationResponse {
     @Schema(description = "Employee designation")
     private String designation;
 
+    @Schema(description = "Employee designation ID")
+    private Integer designationId;
+
     @Schema(description = "Employee department")
     private String department;
+
+    @Schema(description = "Employee department ID")
+    private Integer departmentId;
+
+    @Schema(description = "Employee branch")
+    private String branch;
+
+    @Schema(description = "Employee branch ID")
+    private Integer branchId;
+
+    @Schema(description = "Employee division")
+    private String division;
+
+    @Schema(description = "Employee division ID")
+    private Integer divisionId;
+
+    @Schema(description = "Salary category")
+    private String salaryCategory;
+
+    @Schema(description = "Salary category ID")
+    private Integer salaryCategoryId;
+
+    @Schema(description = "Gender")
+    private String gender;
+
+    @Schema(description = "Accommodation")
+    private String accommodation;
+
+    @Schema(description = "Accommodation ID")
+    private Integer accommodationId;
 
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     @Schema(description = "Last working day", example = "2026-06-15")

@@ -24,6 +24,8 @@ import com.jeevantech.payroll.service.attendance.EarnedLeaveService;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -93,17 +95,37 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                 predicates.add(cb.or(empNoMatch, empNameMatch));
             }
 
-            // Join jobDetail for branch, department, category filters
-            if (request.getBranchId() != null || request.getDepartmentId() != null || request.getCategoryId() != null) {
+            // Join jobDetail for branch, division, department, designation, category filters
+            Integer catFilterId = request.getEffectiveCategoryId();
+            if (request.getBranchId() != null || request.getDivisionId() != null
+                    || request.getDepartmentId() != null || request.getDesignationId() != null
+                    || catFilterId != null) {
                 Join<EmpMaster, EmpJobDetail> jobJoin = empJoin.join("jobDetail", JoinType.LEFT);
                 if (request.getBranchId() != null) {
                     predicates.add(cb.equal(jobJoin.get("branch").get("branchId"), request.getBranchId()));
                 }
+                if (request.getDivisionId() != null) {
+                    predicates.add(cb.equal(jobJoin.get("division").get("lookupId"), request.getDivisionId()));
+                }
                 if (request.getDepartmentId() != null) {
                     predicates.add(cb.equal(jobJoin.get("department").get("lookupId"), request.getDepartmentId()));
                 }
-                if (request.getCategoryId() != null) {
-                    predicates.add(cb.equal(jobJoin.get("category").get("lookupId"), request.getCategoryId()));
+                if (request.getDesignationId() != null) {
+                    predicates.add(cb.equal(jobJoin.get("designation").get("lookupId"), request.getDesignationId()));
+                }
+                if (catFilterId != null) {
+                    Subquery<String> saSubquery = query.subquery(String.class);
+                    Root<EmpSalaryAssignment> saRoot = saSubquery.from(EmpSalaryAssignment.class);
+                    saSubquery.select(saRoot.get("employee").get("empNo"))
+                            .where(
+                                    cb.equal(saRoot.get("salaryCategory").get("id"), catFilterId),
+                                    cb.equal(saRoot.get("status"), "ACTIVE"),
+                                    cb.isNull(saRoot.get("effectiveTo"))
+                            );
+                    predicates.add(cb.or(
+                            cb.equal(jobJoin.get("salaryCategory").get("id"), catFilterId),
+                            empJoin.get("empNo").in(saSubquery)
+                    ));
                 }
             }
 
@@ -308,12 +330,13 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
         BigDecimal basicSalary = salaryAssignment.getBasicSalary();
         String categoryName = "";
         if (emp.getJobDetail() != null) {
-            if (emp.getJobDetail().getCategory() != null) {
-                categoryName = emp.getJobDetail().getCategory().getLookupValue();
-            } else if (emp.getJobDetail().getSalaryCategory() != null) {
+            if (emp.getJobDetail().getSalaryCategory() != null) {
                 categoryName = emp.getJobDetail().getSalaryCategory().getCategoryName();
+            } else if (emp.getJobDetail().getCategory() != null) {
+                categoryName = emp.getJobDetail().getCategory().getLookupValue();
             }
-        } else if (salaryAssignment.getSalaryCategory() != null) {
+        }
+        if ((categoryName == null || categoryName.isEmpty()) && salaryAssignment.getSalaryCategory() != null) {
             categoryName = salaryAssignment.getSalaryCategory().getCategoryName();
         }
 
@@ -564,11 +587,23 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                 branch = job.getBranch().getBranchName();
                 branchId = job.getBranch().getBranchId();
             }
-            if (job.getCategory() != null) {
+            if (job.getSalaryCategory() != null) {
+                category = job.getSalaryCategory().getCategoryName();
+                categoryId = job.getSalaryCategory().getId();
+            } else if (job.getCategory() != null) {
                 category = job.getCategory().getLookupValue();
                 categoryId = job.getCategory().getLookupId();
             }
             doj = job.getDateOfJoining();
+        }
+
+        if (("-".equals(category) || categoryId == null) && emp != null && emp.getEmpNo() != null) {
+            java.util.Optional<EmpSalaryAssignment> activeSaOpt = salaryAssignmentRepository
+                    .findFirstByEmployee_EmpNoAndStatusAndEffectiveToIsNull(emp.getEmpNo(), "ACTIVE");
+            if (activeSaOpt.isPresent() && activeSaOpt.get().getSalaryCategory() != null) {
+                category = activeSaOpt.get().getSalaryCategory().getCategoryName();
+                categoryId = activeSaOpt.get().getSalaryCategory().getId();
+            }
         }
 
         boolean isEligible = calc.getTotalWorkingDays() != null
