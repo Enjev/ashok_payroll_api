@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import jakarta.validation.Valid;
 
 import java.util.List;
 
@@ -26,7 +27,7 @@ public class PromotionController {
     @PostMapping
     @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
     @Operation(summary = "Create promotion", description = "Create a new promotion record for an employee")
-    public ResponseEntity<ApiResponse<String>> createPromotion(@jakarta.validation.Valid @RequestBody PromotionRequestDTO request) {
+    public ResponseEntity<ApiResponse<String>> createPromotion(@Valid @RequestBody PromotionRequestDTO request) {
         promotionService.createPromotion(request);
         return ResponseEntity.ok(ApiResponse.success("Promotion saved successfully", null));
     }
