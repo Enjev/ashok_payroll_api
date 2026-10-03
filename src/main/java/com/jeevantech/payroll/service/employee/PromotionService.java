@@ -86,7 +86,7 @@ public class PromotionService {
             MasterSalaryCategory newCat = salaryCategoryRepository.findById(catId)
                     .orElseThrow(() -> new ResourceNotFoundException("SalaryCategory", "id", catId));
             promotion.setNewSalaryCategory(newCat);
-            currentJobDetail.setSalaryCategory(newCat);
+            // JobDetail's salary category will be synced when the Salary Increment is actually confirmed.
         }
 
         // 3. Update Reporting Managers
