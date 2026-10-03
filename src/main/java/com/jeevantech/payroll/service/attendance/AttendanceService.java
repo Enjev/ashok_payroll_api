@@ -298,6 +298,84 @@ public class AttendanceService {
     }
 
     @Transactional
+    public AttendanceSummaryResponse overwritePunches(com.jeevantech.payroll.dto.request.tams.OverwritePunchRequest request) {
+        log.info("Overwriting punches for emp={} on date={}", request.getEmpNo(), request.getAttendDate());
+
+        EmpMaster employee = empMasterRepository.findByEmpNoWithJobDetail(request.getEmpNo())
+                .filter(e -> "ACTIVE".equals(e.getStatus()))
+                .orElseThrow(() -> new ResourceNotFoundException("Active Employee", "empNo", request.getEmpNo()));
+        
+        EmpJobDetail job = employee.getJobDetail();
+        MasterBranch branch = job != null ? job.getBranch() : null;
+        if (branch == null) {
+            throw new ResourceNotFoundException("Branch", "empNo", request.getEmpNo());
+        }
+
+        EmpAttendDailySummary summary = dailySummaryRepository
+                .findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), request.getAttendDate())
+                .orElseGet(() -> dailySummaryRepository.save(
+                        createDailySummary(employee, branch, request.getAttendDate(), null, null)));
+
+        // Remove existing punches
+        List<EmpAttendRawPunch> existingPunches = new java.util.ArrayList<>(summary.getPunches());
+        for (EmpAttendRawPunch p : existingPunches) {
+            summary.getPunches().remove(p);
+            punchRepository.delete(p);
+        }
+        
+        // Force an update to clear out times before adding new ones
+        updateDailySummary(summary);
+        summary = dailySummaryRepository.save(summary);
+
+        // Add IN punch
+        if (request.getInTime() != null) {
+            try {
+                recordPunch(PunchRequest.builder()
+                        .empNo(request.getEmpNo())
+                        .branchId(branch.getBranchId())
+                        .punchDirection("IN")
+                        .punchTime(request.getAttendDate().atTime(request.getInTime()))
+                        .punchLocation(request.getRemarks())
+                        .punchSource("MANUAL")
+                        .build());
+            } catch (Exception e) {
+                log.error("Failed to add IN punch during overwrite", e);
+            }
+        }
+        
+        // Add OUT punch
+        if (request.getOutTime() != null) {
+            LocalDateTime out = request.getAttendDate().atTime(request.getOutTime());
+            if (request.getInTime() != null && !request.getOutTime().isAfter(request.getInTime())) {
+                out = out.plusDays(1);
+            }
+            try {
+                recordPunch(PunchRequest.builder()
+                        .empNo(request.getEmpNo())
+                        .branchId(branch.getBranchId())
+                        .punchDirection("OUT")
+                        .punchTime(out)
+                        .punchLocation(request.getRemarks())
+                        .punchSource("MANUAL")
+                        .build());
+            } catch (Exception e) {
+                log.error("Failed to add OUT punch during overwrite", e);
+            }
+        }
+
+        summary = dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), request.getAttendDate())
+                .orElseThrow(() -> new IllegalStateException("Summary not found after overwriting punches"));
+
+        if (request.getInTime() == null && request.getOutTime() == null) {
+            syncCorrectionsAfterCommit(summary);
+        }
+        
+        scheduleMonthlyReconsolidation(request.getEmpNo(), request.getAttendDate());
+
+        return mapToAttendanceSummaryResponse(summary);
+    }
+
+    @Transactional
     public AttendanceSummaryResponse deletePunch(Long punchId) {
         log.info("Deleting punch with ID: {}", punchId);
         EmpAttendRawPunch punch = punchRepository.findById(punchId)

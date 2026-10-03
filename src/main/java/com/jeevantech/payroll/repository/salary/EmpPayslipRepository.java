@@ -13,7 +13,7 @@ import java.util.Optional;
 
 public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
 
-    Optional<EmpPayslip> findByEmployee_EmpNoAndPayMonth(String empNo, String payMonth);
+    Optional<EmpPayslip> findByEmployee_EmpNoAndPayMonthAndIsActiveTrue(String empNo, String payMonth);
 
     List<EmpPayslip> findByPayMonth(String payMonth);
 
@@ -34,7 +34,8 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
            "AND (:divisionId IS NULL OR jd.division.lookupId = :divisionId) " +
            "AND (:departmentId IS NULL OR jd.department.lookupId = :departmentId) " +
            "AND (:designationId IS NULL OR jd.designation.lookupId = :designationId) " +
-           "AND (:salaryCategoryId IS NULL OR jd.salaryCategory.id = :salaryCategoryId)")
+           "AND (:salaryCategoryId IS NULL OR jd.salaryCategory.id = :salaryCategoryId) " +
+           "AND p.isActive = true")
     Page<EmpPayslip> findFiltered(
             @Param("empNo") String empNo,
             @Param("month") String month,
@@ -45,7 +46,7 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
             @Param("salaryCategoryId") Integer salaryCategoryId,
             Pageable pageable);
 
-    @Query("SELECT p FROM EmpPayslip p WHERE p.employee.empNo = :empNo AND p.payMonth BETWEEN :fromMonth AND :toMonth ORDER BY p.payMonth")
+    @Query("SELECT p FROM EmpPayslip p WHERE p.employee.empNo = :empNo AND p.payMonth BETWEEN :fromMonth AND :toMonth AND p.isActive = true ORDER BY p.payMonth")
     List<EmpPayslip> findByEmpNoAndPayMonthRange(
             @Param("empNo") String empNo,
             @Param("fromMonth") String fromMonth,

@@ -11,6 +11,7 @@ import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -56,6 +57,7 @@ public class AssetContentController {
      *            having to know which shape it is.
      */
     @GetMapping("/content")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_OWN', 'EMPLOYEE:UPDATE_OWN')")
     @Operation(summary = "Stream a stored asset",
             description = "Serves the object's bytes from the API origin, so the browser never "
                     + "has to reach the storage host directly.")

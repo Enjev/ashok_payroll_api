@@ -104,7 +104,7 @@ public class SalaryAbstractService {
             String lineType = str(r[1]);
             String variable = str(r[2]);
             BigDecimal amt  = dec(r[3]);
-            boolean earning = "EARNING".equalsIgnoreCase(lineType);
+            boolean earning = "EARNING".equalsIgnoreCase(lineType) || "ALLOWANCE".equalsIgnoreCase(lineType);
             (earning ? earnByGroup : dedByGroup)
                     .computeIfAbsent(group, k -> new LinkedHashMap<>())
                     .merge(variable, amt, BigDecimal::add);

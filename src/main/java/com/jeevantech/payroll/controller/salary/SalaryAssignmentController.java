@@ -38,7 +38,7 @@ public class SalaryAssignmentController {
     private final SalaryCertificateReportService salaryCertificateReportService;
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN')")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:VIEW_ALL') or (hasAuthority('SALARY_ASSIGNMENT:VIEW_OWN') and #empNo == authentication.name)")
     @Operation(summary = "List assignments")
     public ResponseEntity<ApiResponse<Map<String, Object>>> list(
             @RequestParam(required = false) String empNo,
@@ -57,7 +57,7 @@ public class SalaryAssignmentController {
     }
 
     @GetMapping("/{empNo}/current")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN')")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:VIEW_ALL') or (hasAuthority('SALARY_ASSIGNMENT:VIEW_OWN') and #empNo == authentication.name)")
     @Operation(summary = "Current active assignment â€” returns null data if no assignment exists")
     public ResponseEntity<ApiResponse<SalaryAssignmentResponse>> current(@PathVariable String empNo) {
         SalaryAssignmentResponse response = assignmentService.getCurrent(empNo).orElse(null);
@@ -65,21 +65,21 @@ public class SalaryAssignmentController {
     }
 
     @GetMapping("/{empNo}/history")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN')")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:VIEW_ALL') or (hasAuthority('SALARY_ASSIGNMENT:VIEW_OWN') and #empNo == authentication.name)")
     @Operation(summary = "Assignment history")
     public ResponseEntity<ApiResponse<List<SalaryAssignmentResponse>>> history(@PathVariable String empNo) {
         return ResponseEntity.ok(ApiResponse.success(assignmentService.history(empNo)));
     }
 
     @GetMapping("/{empNo}/audit")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN')")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:VIEW_ALL') or (hasAuthority('SALARY_ASSIGNMENT:VIEW_OWN') and #empNo == authentication.name)")
     @Operation(summary = "Audit logs for assignment")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getAuditHistory(@PathVariable String empNo) {
         return ResponseEntity.ok(ApiResponse.success(assignmentService.getAuditHistory(empNo)));
     }
 
     @GetMapping("/{empNo}/salary-certificate/download")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN')")
+    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:VIEW_ALL') or (hasAuthority('SALARY_ASSIGNMENT:VIEW_OWN') and #empNo == authentication.name)")
     @Operation(summary = "Download employee salary certificate as PDF")
     public ResponseEntity<Resource> downloadSalaryCertificate(@PathVariable String empNo) {
         byte[] pdfBytes = salaryCertificateReportService.generateSalaryCertificatePdf(empNo);

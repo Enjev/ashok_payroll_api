@@ -23,10 +23,11 @@ public interface MasterCompanyRepository extends JpaRepository<MasterCompany, In
     List<MasterCompany> findByCompanyNameContainingIgnoreCase(String companyName);
     
     @Query("SELECT c FROM MasterCompany c WHERE " +
+           "(:isActive IS NULL OR c.isActive = :isActive) AND " +
            "(:searchTerm IS NULL OR :searchTerm = '' OR " +
            "LOWER(c.companyName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
            "LOWER(c.companyCode) LIKE LOWER(CONCAT('%', :searchTerm, '%')))")
-    Page<MasterCompany> searchCompanies(@Param("searchTerm") String searchTerm, Pageable pageable);
+    Page<MasterCompany> searchCompanies(@Param("searchTerm") String searchTerm, @Param("isActive") Boolean isActive, Pageable pageable);
 
     /**
      * Count active branches for this company.

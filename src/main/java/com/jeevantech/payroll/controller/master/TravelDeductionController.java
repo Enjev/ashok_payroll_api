@@ -47,6 +47,7 @@ public class TravelDeductionController {
     public ResponseEntity<ApiResponse<TravelDeductionDTO>> update(
             @PathVariable(name = "id") Integer id,
             @Valid @RequestBody TravelDeductionDTO request) {
+        request.setId(id);
         TravelDeductionDTO response = service.updateTravelDeduction(id, request);
         return ResponseEntity.ok(ApiResponse.success("Travel deduction updated successfully", response));
     }

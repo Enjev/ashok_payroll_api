@@ -75,8 +75,8 @@ public class FileStorageService {
             log.info("File uploaded: {}", objectName);
             return objectName;
         } catch (Exception e) {
-            log.error("Failed to upload file {}: {}", originalName, e.getMessage());
-            throw new FileUploadException("Failed to upload file: " + e.getMessage());
+            log.error("Failed to upload file {}: {}", originalName, e.getMessage(), e);
+            throw new FileUploadException("The file could not be uploaded. Please try again.");
         }
     }
 
@@ -98,8 +98,8 @@ public class FileStorageService {
             log.info("File uploaded: {}", objectName);
             return objectName;
         } catch (Exception e) {
-            log.error("Failed to upload generated file {}: {}", filename, e.getMessage());
-            throw new FileUploadException("Failed to upload file: " + e.getMessage());
+            log.error("Failed to upload generated file {}: {}", filename, e.getMessage(), e);
+            throw new FileUploadException("The file could not be uploaded. Please try again.");
         }
     }
 

@@ -494,13 +494,10 @@ public class SalaryCalculationService {
         MasterSalaryCalculationSetting setting = categoryId != null ? ctx.calcSettingByCategory.get(categoryId) : null;
 
         String salaryTypeLabel = null;
-        if (setting != null && setting.getSalaryType() != null && !setting.getSalaryType().isBlank()) {
-            salaryTypeLabel = setting.getSalaryType();
-        } else if (assignment.getSalaryCategory() != null
-                && assignment.getSalaryCategory().getSalaryType() != null) {
-            // Fall back to the category's lookup — populated in practice even when the
-            // calculation-settings table is empty.
+        if (assignment.getSalaryCategory() != null && assignment.getSalaryCategory().getSalaryType() != null) {
             salaryTypeLabel = ctx.salaryTypeLookup.get(assignment.getSalaryCategory().getSalaryType());
+        } else if (setting != null && setting.getSalaryType() != null && !setting.getSalaryType().isBlank()) {
+            salaryTypeLabel = setting.getSalaryType();
         }
         if (salaryTypeLabel == null || salaryTypeLabel.isBlank()) {
             ctx.skippedWithReason.put(empNo,
@@ -579,13 +576,48 @@ public class SalaryCalculationService {
         if (assignment.getSalaryCategory() != null) {
             Integer catId = assignment.getSalaryCategory().getId();
             if (!hasAdHocFood) {
-                for (com.jeevantech.payroll.entity.master.MasterFoodDeduction fd : ctx.foodDeductionsByCategoryId.getOrDefault(catId, List.of())) {
-                    BigDecimal rate = fd.getDeductionAmountPerDay();
+                Integer empAccomLookupId = null;
+                EmpMaster empObj = ctx.employeeByEmpNo.get(empNo);
+                if (empObj != null && empObj.getJobDetail() != null && empObj.getJobDetail().getAccommodation() != null) {
+                    empAccomLookupId = empObj.getJobDetail().getAccommodation().getLookupId();
+                }
+
+                // Pass 1: try to find exact lookupId match for accommodation > 1 (Hostel, PG, etc)
+                com.jeevantech.payroll.entity.master.MasterFoodDeduction matchedRule = null;
+                for (com.jeevantech.payroll.entity.master.MasterFoodDeduction r : ctx.foodDeductionsByCategoryId.getOrDefault(catId, List.of())) {
+                    Integer ruleAccom = r.getAccommodationProvided();
+                    boolean match = (ruleAccom == null) || 
+                                    (ruleAccom == 0 && empAccomLookupId == null) || 
+                                    (ruleAccom == 1 && empAccomLookupId != null) || 
+                                    (empAccomLookupId != null && ruleAccom.equals(empAccomLookupId));
+                    if (match && ruleAccom != null && ruleAccom > 1) {
+                        matchedRule = r;
+                        break;
+                    }
+                }
+                // Pass 2: fallback to legacy match if no exact match found
+                if (matchedRule == null) {
+                    for (com.jeevantech.payroll.entity.master.MasterFoodDeduction r : ctx.foodDeductionsByCategoryId.getOrDefault(catId, List.of())) {
+                        Integer ruleAccom = r.getAccommodationProvided();
+                        boolean match = (ruleAccom == null) || 
+                                        (ruleAccom == 0 && empAccomLookupId == null) || 
+                                        (ruleAccom == 1 && empAccomLookupId != null) || 
+                                        (empAccomLookupId != null && ruleAccom.equals(empAccomLookupId));
+                        if (match) {
+                            matchedRule = r;
+                            break;
+                        }
+                    }
+                }
+
+                if (matchedRule != null) {
+                    BigDecimal rate = matchedRule.getDeductionAmountPerDay();
                     if (rate != null && rate.signum() > 0) {
-                        // Formula: Mess Fee = (Present + On Duty + Holiday Worked) * Food Deduction Master Amount per Day
-                        // Note: days.worked() = Present + On Duty, days.holidayWorked() = Holiday Worked
-                        BigDecimal deductDays = days.worked().add(days.holidayWorked());
-                        if (fd.getDeductOnAbsent() != null && fd.getDeductOnAbsent() == 1) {
+                        BigDecimal deductDays = BigDecimal.ZERO;
+                        if (matchedRule.getDeductOnPresent() != null && matchedRule.getDeductOnPresent() == 1) {
+                            deductDays = deductDays.add(days.worked()).add(days.holidayWorked());
+                        }
+                        if (matchedRule.getDeductOnAbsent() != null && matchedRule.getDeductOnAbsent() == 1) {
                             deductDays = deductDays.add(days.absent());
                         }
                         deductDays = deductDays.min(BigDecimal.valueOf(calendarDaysInPeriod));
@@ -821,7 +853,7 @@ public class SalaryCalculationService {
                 .calculationType(r.getCalculationType() != null ? r.getCalculationType().name() : null)
                 .pfNormsEffectiveFrom(ctx.pfNorms != null ? ctx.pfNorms.effectiveFrom() : null)
                 .esiNormsEffectiveFrom(ctx.esiNorms != null ? ctx.esiNorms.effectiveFrom() : null)
-                .computationNotes(r.getNotes().isEmpty() ? null : String.join("\n", r.getNotes()))
+                .computationNotes(r.getNotes().isEmpty() ? null : String.join("", r.getNotes()))
                 .status("COMPUTED")
                 .build();
 
@@ -850,7 +882,7 @@ public class SalaryCalculationService {
         }
         for (EmpAllowanceDeduction e : adHoc) {
             String vt = e.getVariableType() != null ? e.getVariableType().toUpperCase().trim() : "DEDUCTION";
-            String lineType = ("ALLOWANCE".equals(vt) || "INCENTIVE".equals(vt) || "EARNING".equals(vt)) ? "ALLOWANCE" : "DEDUCTION";
+            String lineType = ("ALLOWANCE".equals(vt) || "INCENTIVE".equals(vt) || "EARNING".equals(vt)) ? "EARNING" : "DEDUCTION";
             entry.getLines().add(line(entry, e.getVariableName(), nz(e.getAmount()), lineType));
         }
         return entry;

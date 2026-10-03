@@ -151,10 +151,6 @@ public class AuthController {
      * Extract client IP address, handling proxy headers.
      */
     private String getClientIP(HttpServletRequest request) {
-        String xfHeader = request.getHeader("X-Forwarded-For");
-        if (xfHeader != null && !xfHeader.isEmpty()) {
-            return xfHeader.split(",")[0].trim();
-        }
         return request.getRemoteAddr();
     }
 }

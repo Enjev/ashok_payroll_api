@@ -107,6 +107,7 @@ public class MasterBranchController {
     @Operation(summary = "Search Branches", description = "Search branches with pagination")
     public ResponseEntity<ApiResponse<Map<String, Object>>> searchBranches(
             @Parameter(description = "Search term for branch name, code, or company name") @RequestParam(value = "searchTerm", required = false) String searchTerm,
+            @Parameter(description = "Active status filter") @RequestParam(value = "isActive", required = false) Boolean isActive,
             @Parameter(description = "Page number (0-based)") @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "Page size") @RequestParam(defaultValue = "20") int size,
             @Parameter(description = "Sort field") @RequestParam(defaultValue = "branchName") String sortBy,
@@ -118,7 +119,7 @@ public class MasterBranchController {
         
         Pageable pageable = PageRequest.of(page, size, sort);
         
-        Page<BranchResponse> branches = branchService.searchBranches(searchTerm, pageable);
+        Page<BranchResponse> branches = branchService.searchBranches(searchTerm, isActive, pageable);
         
         Map<String, Object> response = new HashMap<>();
         response.put("content", branches.getContent());

@@ -638,6 +638,39 @@ public class EmployeeService {
         log.info("Updating status for employee: {} to {}", empNo, status);
         EmpMaster emp = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
+        
+        String currentStatus = emp.getStatus() != null ? emp.getStatus().toUpperCase() : "DRAFT";
+        String newStatus = status.toUpperCase();
+
+        if (currentStatus.equals(newStatus)) {
+            return;
+        }
+
+        if (("ACTIVE".equals(currentStatus) || "APPROVED".equals(currentStatus)) &&
+            ("PENDING".equals(newStatus) || "APPROVAL PENDING".equals(newStatus))) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Cannot change from Active/Approved to Approval Pending.");
+        }
+
+        if (("EXITED".equals(currentStatus) || "LEFT".equals(currentStatus)) &&
+            !("EXITED".equals(newStatus) || "LEFT".equals(newStatus))) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Cannot change status of an exited employee. Reverse exit data first.");
+        }
+
+        if ("DRAFT".equals(currentStatus) && ("ACTIVE".equals(newStatus) || "APPROVED".equals(newStatus))) {
+            List<String> missingFields = new ArrayList<>();
+            if (emp.getFirstName() == null || emp.getFirstName().trim().isEmpty()) {
+                if (emp.getEmpName() == null || emp.getEmpName().trim().isEmpty()) {
+                    missingFields.add("Name");
+                }
+            }
+            if (emp.getGender() == null || emp.getGender().isEmpty()) missingFields.add("Gender");
+            if (emp.getDob() == null) missingFields.add("Date of Birth");
+            
+            if (!missingFields.isEmpty()) {
+                throw new com.jeevantech.payroll.exception.ValidationException("Cannot activate employee. Missing: " + String.join(", ", missingFields));
+            }
+        }
+
         emp.setStatus(status);
         empMasterRepository.save(emp);
     }
@@ -652,8 +685,13 @@ public class EmployeeService {
         if (basicInfo.getMiddleName() != null) employee.setMiddleName(basicInfo.getMiddleName());
         if (basicInfo.getLastName() != null) employee.setLastName(basicInfo.getLastName());
         boolean isDraft = employee.getStatus() == null || employee.getStatus().equals("DRAFT");
-        if (isDraft) {
-            if (basicInfo.getDob() != null) employee.setDob(basicInfo.getDob());
+        if (basicInfo.getDob() != null) {
+            if (!isDraft && employee.getDob() != null && !basicInfo.getDob().equals(employee.getDob())) {
+                throw new com.jeevantech.payroll.exception.ValidationException("Cannot update DOB for non-draft employees.");
+            }
+            if (isDraft) {
+                employee.setDob(basicInfo.getDob());
+            }
         }
 
         if (basicInfo.getFirstName() != null) {
@@ -662,12 +700,25 @@ public class EmployeeService {
             employee.setEmpName(computed);
         }
 
-        if (isDraft) {
-            if (basicInfo.getGenderId() != null) {
-                MasterCommonLookup g = getLookup(basicInfo.getGenderId());
-                if (g != null) employee.setGender(g.getLookupValue());
-            } else if (basicInfo.getGender() != null) {
-                employee.setGender(basicInfo.getGender());
+        if (basicInfo.getGenderId() != null || basicInfo.getGender() != null) {
+            if (!isDraft) {
+                String newGender = null;
+                if (basicInfo.getGenderId() != null) {
+                    MasterCommonLookup g = getLookup(basicInfo.getGenderId());
+                    if (g != null) newGender = g.getLookupValue();
+                } else {
+                    newGender = basicInfo.getGender();
+                }
+                if (newGender != null && employee.getGender() != null && !newGender.equals(employee.getGender())) {
+                    throw new com.jeevantech.payroll.exception.ValidationException("Cannot update gender for non-draft employees.");
+                }
+            } else {
+                if (basicInfo.getGenderId() != null) {
+                    MasterCommonLookup g = getLookup(basicInfo.getGenderId());
+                    if (g != null) employee.setGender(g.getLookupValue());
+                } else if (basicInfo.getGender() != null) {
+                    employee.setGender(basicInfo.getGender());
+                }
             }
         }
 
@@ -678,11 +729,23 @@ public class EmployeeService {
             employee.setMaritalStatus(basicInfo.getMaritalStatus());
         }
 
-        if (isDraft) {
-            if (basicInfo.getNationalityId() != null) {
-                employee.setNationality(getLookupByCategory(basicInfo.getNationalityId(), "NATION", "nationality"));
-            } else if (basicInfo.getNationality() != null) {
-                employee.setNationality(getLookupByValue("NATION", basicInfo.getNationality()));
+        if (basicInfo.getNationalityId() != null || basicInfo.getNationality() != null) {
+            if (!isDraft) {
+                MasterCommonLookup newNationality = null;
+                if (basicInfo.getNationalityId() != null) {
+                    newNationality = getLookupByCategory(basicInfo.getNationalityId(), "NATION", "nationality");
+                } else if (basicInfo.getNationality() != null) {
+                    newNationality = getLookupByValue("NATION", basicInfo.getNationality());
+                }
+                if (newNationality != null && employee.getNationality() != null && !newNationality.getLookupId().equals(employee.getNationality().getLookupId())) {
+                    throw new com.jeevantech.payroll.exception.ValidationException("Cannot update nationality for non-draft employees.");
+                }
+            } else {
+                if (basicInfo.getNationalityId() != null) {
+                    employee.setNationality(getLookupByCategory(basicInfo.getNationalityId(), "NATION", "nationality"));
+                } else if (basicInfo.getNationality() != null) {
+                    employee.setNationality(getLookupByValue("NATION", basicInfo.getNationality()));
+                }
             }
         }
 

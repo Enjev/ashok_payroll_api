@@ -1,5 +1,7 @@
 package com.jeevantech.payroll.validation;
 
+import jakarta.validation.groups.Default;
+
 /**
  * Spring Validation Groups for the Employee domain.
  *
@@ -49,12 +51,12 @@ public final class ValidationGroups {
      * Only format/range constraints are enforced; @NotNull / @NotBlank
      * constraints are NOT applied unless they are also in this group.
      */
-    public interface DraftSave {}
+    public interface DraftSave extends Default {}
 
     /**
      * Validation group for full (active) saves.
      * All constraints — required-field AND format/range — are enforced.
      * Use this for the standard CREATE and UPDATE endpoints.
      */
-    public interface FullSave {}
+    public interface FullSave extends Default {}
 }

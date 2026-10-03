@@ -22,6 +22,7 @@ public class CompanyRequest {
 
     @NotBlank(message = "Company code is required")
     @Size(max = 20, message = "Company code must not exceed 20 characters")
+    @Pattern(regexp = "^[a-zA-Z0-9]+$", message = "Company code must be alphanumeric")
     @Schema(description = "Unique company code", example = "JTECH001", requiredMode = Schema.RequiredMode.REQUIRED)
     private String companyCode;
 

@@ -14,6 +14,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import jakarta.validation.Valid;
 
 import java.util.HashMap;
 import java.util.List;
@@ -32,7 +33,7 @@ public class MasterSalaryCategoryController {
     @Operation(summary = "Create Salary Category")
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     public ResponseEntity<ApiResponse<MasterSalaryCategoryResponse>> create(
-            @RequestBody MasterSalaryCategoryRequest request) {
+            @Valid @RequestBody MasterSalaryCategoryRequest request) {
         MasterSalaryCategoryResponse response = categoryService.createCategory(request);
         return ResponseEntity.ok(ApiResponse.success("Salary category created successfully", response));
     }
@@ -42,7 +43,7 @@ public class MasterSalaryCategoryController {
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     public ResponseEntity<ApiResponse<MasterSalaryCategoryResponse>> update(
             @PathVariable(name = "id") Integer id,
-            @RequestBody MasterSalaryCategoryRequest request) {
+            @Valid @RequestBody MasterSalaryCategoryRequest request) {
         MasterSalaryCategoryResponse response = categoryService.updateCategory(id, request);
         return ResponseEntity.ok(ApiResponse.success("Salary category updated successfully", response));
     }

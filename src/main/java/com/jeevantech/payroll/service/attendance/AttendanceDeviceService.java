@@ -14,6 +14,7 @@ import com.jeevantech.payroll.repository.master.MasterBranchRepository;
 import com.jeevantech.payroll.repository.tams.AttendanceDeviceLogRepository;
 import com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository;
 import com.jeevantech.payroll.security.JwtTokenProvider;
+import com.jeevantech.payroll.service.system.RateLimitService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -36,6 +37,7 @@ public class AttendanceDeviceService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final AttendanceService attendanceService;
+    private final RateLimitService rateLimitService;
 
     // ==================== Device CRUD ====================
 
@@ -150,6 +152,7 @@ public class AttendanceDeviceService {
 
     @Transactional
     public DeviceLoginResponse deviceLogin(DeviceLoginRequest request) {
+        rateLimitService.checkDeviceAuthRateLimit(request.getUsername());
         AttendanceDevice device = deviceRepository.findByDeviceUsername(request.getUsername())
                 .orElseThrow(() -> new InvalidCredentialsException("Invalid device credentials"));
 
@@ -202,7 +205,16 @@ public class AttendanceDeviceService {
                 .build();
     }
 
-    public boolean validatePin(PinValidationRequest request) {
+    public void resetDevicePassword(Long deviceId, String newPassword) {
+        AttendanceDevice device = findDeviceById(deviceId);
+        device.setPasswordHash(passwordEncoder.encode(newPassword));
+        deviceRepository.save(device);
+        logDeviceEvent(device, "PASSWORD_RESET", "{\"status\": \"success\"}");
+        log.info("Reset password for device ID: {}", deviceId);
+    }
+
+    public void validatePin(PinValidationRequest request) {
+        rateLimitService.checkDeviceAuthRateLimit(String.valueOf(request.getDeviceId()));
         AttendanceDevice device = findDeviceById(request.getDeviceId());
 
         boolean valid = passwordEncoder.matches(request.getPin(), device.getPinHash());
@@ -212,8 +224,8 @@ public class AttendanceDeviceService {
 
         if (!valid) {
             log.warn("Invalid PIN attempt for device: id={}", device.getDeviceId());
+            throw new InvalidCredentialsException("Invalid PIN");
         }
-        return valid;
     }
 
     // ==================== Face Punch (Server-to-Server) ====================

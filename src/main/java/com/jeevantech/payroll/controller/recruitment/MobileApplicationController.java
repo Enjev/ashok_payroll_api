@@ -10,9 +10,11 @@ import com.jeevantech.payroll.dto.recruitment.InterviewActionRequestDTO;
 import com.jeevantech.payroll.service.recruitment.JobApplicationService;
 import com.jeevantech.payroll.service.recruitment.JobOfferService;
 import com.jeevantech.payroll.service.storage.FileStorageService;
+import com.jeevantech.payroll.service.storage.FileValidationService;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,6 +24,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @RestController
 @RequestMapping("/api/v1/mobile/applications")
 @RequiredArgsConstructor
@@ -30,6 +33,7 @@ public class MobileApplicationController {
     private final JobApplicationService applicationService;
     private final JobOfferService jobOfferService;
     private final FileStorageService fileStorageService;
+    private final FileValidationService fileValidationService;
 
     // Public/Candidate view - Apply for a job
     @PostMapping
@@ -39,22 +43,29 @@ public class MobileApplicationController {
     }
 
     // Public/Candidate view - Upload document/photo
+    // File type and size are validated before storage so an attacker cannot
+    // upload a PHP/HTML/shell script disguised as a resume via this public route.
     @PostMapping("/upload")
     public ResponseEntity<ApiResponse<Map<String, String>>> uploadApplicantFile(
             @RequestParam("file") MultipartFile file,
             @RequestParam("type") String type) {
-        
+
         if (file.isEmpty()) {
             return ResponseEntity.badRequest().body(ApiResponse.error("File is empty"));
         }
 
         String folder = switch (type) {
             case "resume" -> "applicant-resumes";
-            case "photo" -> "applicant-photos";
-            default -> "applicant-documents";
+            case "photo"  -> "applicant-photos";
+            default       -> "applicant-documents";
         };
 
+        // Validate: extension allowlist + magic-byte sniff + 5 MB cap
+        // Uses DOCUMENT profile: jpg/jpeg/png/pdf/doc/docx only
+        fileValidationService.validate(file, FileValidationService.Profile.DOCUMENT);
+
         String objectKey = fileStorageService.uploadFile(file, folder);
+        log.info("Applicant file uploaded type={}, size={}, key={}", type, file.getSize(), objectKey);
         return ResponseEntity.ok(ApiResponse.success("Uploaded successfully", Map.of("key", objectKey)));
     }
 

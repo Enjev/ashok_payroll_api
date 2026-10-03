@@ -28,5 +28,7 @@ public interface MasterRateMultiplierRepository extends JpaRepository<MasterRate
     List<MasterRateMultiplier> findByStatus(Integer status);
 
     List<MasterRateMultiplier> findBySalaryCategoryAndStatus(String salaryCategory, Integer status);
+
+    List<MasterRateMultiplier> findBySalaryCategoryAndMasterSalaryCategory_IdAndStatus(String salaryCategory, Integer categoryId, Integer status);
 }
 

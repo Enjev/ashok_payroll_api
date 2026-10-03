@@ -26,6 +26,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.ArrayList;
 
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
@@ -38,6 +39,9 @@ public class SecurityConfig {
     private final InternalApiKeyFilter internalApiKeyFilter;
     private final com.jeevantech.payroll.filter.SyncAgentAuthFilter syncAgentAuthFilter;
 
+    /** True when the "dev" Spring profile is active. Swagger is public only in dev. */
+    @Value("${spring.profiles.active:prod}")
+    private String activeProfile;
     @Value("${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:4200,http://localhost:8081,http://localhost:8082,http://localhost:8083}")
     private String corsAllowedOrigins;
 
@@ -75,7 +79,7 @@ public class SecurityConfig {
         // file name the server had chosen and fell back to a generic one — losing the
         // FirstName_EmpNo_Language.pdf convention entirely.
         configuration.setExposedHeaders(Arrays.asList(
-                "Authorization", "Content-Type", "Content-Disposition", "X-Total-Count"));
+                "Authorization", "Content-Type", "Content-Disposition", "X-Total-Count", "x-correlation-id", "Retry-After"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 
@@ -86,6 +90,45 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+
+        // Build the list of always-public paths dynamically.
+        // Swagger/API-docs are public only in the 'dev' profile so they are not
+        // browsable by anonymous callers in production.
+        List<String> publicPaths = new ArrayList<>(Arrays.asList(
+            // Auth endpoints — always public
+            "/api/v1/auth/login", "/api/v1/auth/verify-2fa", "/api/v1/auth/resend-2fa",
+            "/api/v1/auth/signup", "/api/v1/auth/forgot-password",
+            "/api/v1/auth/validate-reset-token", "/api/v1/auth/reset-password",
+            "/api/v1/auth/refresh",
+            "/api/v1/device-auth/**",
+            // Public job board — candidates can browse without login
+            "/api/v1/mobile/jobs",
+            "/api/v1/mobile/jobs/{id}",
+            // Candidate self-service — apply, upload, check status
+            "/api/v1/mobile/applications/upload",
+            "/api/v1/mobile/applications/my-status",
+            // Actuator health probes (admin actuator is protected below)
+            "/actuator/health",
+            "/actuator/health/**",
+            "/actuator/info",
+            // Spring Boot's internal error dispatcher — MUST be public.
+            // Without this exemption Spring Security intercepts the internal /error
+            // forward and responds with 401 instead of the real error code.
+            "/error"
+        ));
+
+        // Swagger / API docs — public only in dev
+        boolean isDevProfile = Arrays.stream(activeProfile.split(","))
+                .map(String::trim)
+                .anyMatch("dev"::equalsIgnoreCase);
+        if (isDevProfile) {
+            publicPaths.add("/v3/api-docs/**");
+            publicPaths.add("/swagger-ui/**");
+            publicPaths.add("/swagger-ui.html");
+        }
+
+        String[] publicPathArray = publicPaths.toArray(String[]::new);
+
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(AbstractHttpConfigurer::disable) // CSRF disabled: stateless JWT API — no session cookies are used
@@ -94,48 +137,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(
-                            // Auth endpoints — always public
-                            "/api/v1/auth/**",
-                            "/api/v1/device-auth/**",
-                            // NOTE: /api/v1/files/** used to be listed here as "File serving —
-                            // public". It is not file serving: the only controller on that path
-                            // uploads files and mints presigned storage URLs. Public access meant
-                            // POST /files/refresh-url would turn any object key into a working
-                            // download link for anyone who could reach the API — scanned Aadhaar
-                            // cards, bank passbooks, PF forms. It now falls through to
-                            // anyRequest().authenticated() below. Nothing legitimate relied on the
-                            // exemption: /files/upload already carried @PreAuthorize, the client
-                            // sends a Bearer token on both calls, and the public candidate flow has
-                            // its own endpoints under /api/v1/mobile/applications.
-                            // Public job board — candidates can browse without login
-                            "/api/v1/mobile/jobs",
-                            "/api/v1/mobile/jobs/{id}",
-                            // Candidate self-service — apply, upload, check status
-                            "/api/v1/mobile/applications/upload",
-                            "/api/v1/mobile/applications/my-status",
-                            // Swagger / API docs
-                            "/v3/api-docs/**",
-                            "/swagger-ui/**",
-                            "/swagger-ui.html",
-                            // Actuator health probes
-                            "/actuator/health",
-                            "/actuator/health/**",
-                            "/actuator/info",
-                            // Spring Boot's internal error dispatcher — MUST be public.
-                            // When a handler throws (e.g. ResourceNotFoundException → 404, or a
-                            // content-negotiation failure on the payslip PDF endpoint), the
-                            // servlet container forwards the request internally to /error so
-                            // BasicErrorController can write the structured JSON error body.
-                            // Without this exemption Spring Security intercepts that forward,
-                            // finds no authenticated principal, and responds with 401 instead of
-                            // the real error code — causing the frontend's Axios interceptor to
-                            // treat every 4xx/5xx from a binary-response endpoint as a
-                            // token-expiry and force-logout the user. Industry standard: any
-                            // Spring Boot application with a custom security config should
-                            // include /error here (see Spring Security reference docs §9.2).
-                            "/error"
-                        ).permitAll()
+                        .requestMatchers(publicPathArray).permitAll()
                         // POST to /api/v1/mobile/applications is public (candidate submit)
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/mobile/applications").permitAll()
                         // Admin actuator requires ADMIN authority

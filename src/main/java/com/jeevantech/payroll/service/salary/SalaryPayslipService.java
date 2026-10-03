@@ -45,7 +45,7 @@ public class SalaryPayslipService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> get(String empNo, String month) {
-        EmpPayslip p = payslipRepository.findByEmployee_EmpNoAndPayMonth(empNo, month)
+        EmpPayslip p = payslipRepository.findByEmployee_EmpNoAndPayMonthAndIsActiveTrue(empNo, month)
                 .orElseThrow(() -> new ResourceNotFoundException("Payslip", "empNo,month", empNo + "/" + month));
         return toDetailMap(p);
     }
@@ -55,7 +55,7 @@ public class SalaryPayslipService {
                                              List<Map<String, Object>> lines) {
         EmpMaster emp = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee", "empNo", empNo));
-        if (payslipRepository.findByEmployee_EmpNoAndPayMonth(empNo, payMonth).isPresent()) {
+        if (payslipRepository.findByEmployee_EmpNoAndPayMonthAndIsActiveTrue(empNo, payMonth).isPresent()) {
             throw new com.jeevantech.payroll.exception.ValidationException("Payslip already exists for this month");
         }
         EmpPayslip p = EmpPayslip.builder()

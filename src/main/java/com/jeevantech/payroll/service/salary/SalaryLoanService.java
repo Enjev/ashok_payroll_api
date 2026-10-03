@@ -137,7 +137,7 @@ public class SalaryLoanService {
     }
 
     @Transactional
-    public Map<String, Object> recordManualRepayment(Long loanId, String type, BigDecimal amount, String strategy, String remarks) {
+    public Map<String, Object> recordManualRepayment(Long loanId, String type, BigDecimal amount, String strategy, String remarks, java.time.LocalDate paymentDate) {
         EmpLoan loan = loanRepository.findById(loanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Loan", "id", loanId));
 
@@ -154,12 +154,32 @@ public class SalaryLoanService {
             if (pendingRepayments.isEmpty()) throw new ValidationException("No pending installments to prepay.");
             EmpLoanRepayment earliest = pendingRepayments.get(0);
             earliest.setStatus("PAID");
-            earliest.setPrincipalPaid(earliest.getEmiAmount().subtract(earliest.getInterestPaid()).max(BigDecimal.ZERO));
+            earliest.setPaymentDate(paymentDate);
+            if (amount != null && amount.compareTo(BigDecimal.ZERO) > 0) {
+                earliest.setEmiAmount(amount);
+                earliest.setPrincipalPaid(amount.subtract(earliest.getInterestPaid()).max(BigDecimal.ZERO));
+            } else {
+                earliest.setPrincipalPaid(earliest.getEmiAmount().subtract(earliest.getInterestPaid()).max(BigDecimal.ZERO));
+            }
             loan.setOutstandingBalance(loan.getOutstandingBalance().subtract(earliest.getPrincipalPaid()).max(BigDecimal.ZERO));
             if (loan.getOutstandingBalance().compareTo(BigDecimal.ZERO) <= 0) {
                 loan.setStatus("CLOSED");
             }
         } else if ("FULL_CLOSURE".equals(type)) {
+            BigDecimal closureAmount = (amount != null && amount.compareTo(BigDecimal.ZERO) > 0) ? amount : loan.getOutstandingBalance();
+            
+            EmpLoanRepayment closureRecord = EmpLoanRepayment.builder()
+                    .loan(loan)
+                    .payMonth(paymentDate != null ? java.time.YearMonth.from(paymentDate).toString() : java.time.YearMonth.now().toString())
+                    .emiAmount(closureAmount)
+                    .principalPaid(closureAmount)
+                    .interestPaid(BigDecimal.ZERO)
+                    .outstandingAfter(BigDecimal.ZERO)
+                    .status("PAID")
+                    .paymentDate(paymentDate)
+                    .build();
+            loan.getRepayments().add(closureRecord);
+            
             loan.setOutstandingBalance(BigDecimal.ZERO);
             loan.setStatus("CLOSED");
             for (EmpLoanRepayment r : pendingRepayments) {
@@ -169,7 +189,22 @@ public class SalaryLoanService {
             if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
                 throw new ValidationException("Invalid part payment amount");
             }
-            loan.setOutstandingBalance(loan.getOutstandingBalance().subtract(amount).max(BigDecimal.ZERO));
+            
+            BigDecimal newOutstanding = loan.getOutstandingBalance().subtract(amount).max(BigDecimal.ZERO);
+            
+            EmpLoanRepayment partPaymentRecord = EmpLoanRepayment.builder()
+                    .loan(loan)
+                    .payMonth(paymentDate != null ? java.time.YearMonth.from(paymentDate).toString() : java.time.YearMonth.now().toString())
+                    .emiAmount(amount)
+                    .principalPaid(amount)
+                    .interestPaid(BigDecimal.ZERO)
+                    .outstandingAfter(newOutstanding)
+                    .status("PAID")
+                    .paymentDate(paymentDate)
+                    .build();
+            loan.getRepayments().add(partPaymentRecord);
+
+            loan.setOutstandingBalance(newOutstanding);
             if (loan.getOutstandingBalance().compareTo(BigDecimal.ZERO) <= 0) {
                 loan.setStatus("CLOSED");
                 for (EmpLoanRepayment r : pendingRepayments) {

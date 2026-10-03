@@ -79,6 +79,21 @@ public class RateLimitService {
     }
 
     /**
+     * Check device auth rate limit for a device ID.
+     * @throws RateLimitExceededException if rate limit is exceeded
+     */
+    public void checkDeviceAuthRateLimit(String deviceId) {
+        Bucket bucket = rateLimitConfig.getDeviceAuthBucket(deviceId);
+        if (!bucket.tryConsume(1)) {
+            log.warn("Device auth rate limit exceeded for deviceId: {}", deviceId);
+            throw new RateLimitExceededException(
+                    "Too many device authentication attempts. Please try again in 1 minute.",
+                    RateLimitConfig.DEVICE_AUTH_REFILL_DURATION.toSeconds()
+            );
+        }
+    }
+
+    /**
      * Get remaining login attempts for an IP address.
      */
     public long getRemainingLoginAttempts(String ipAddress) {

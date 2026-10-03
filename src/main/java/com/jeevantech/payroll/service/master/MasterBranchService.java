@@ -199,15 +199,15 @@ public class MasterBranchService {
     }
     
     @Transactional(readOnly = true)
-    public Page<BranchResponse> searchBranches(String searchTerm, Pageable pageable) {
+    public Page<BranchResponse> searchBranches(String searchTerm, Boolean isActive, Pageable pageable) {
         // Trim and normalize search term
         String normalizedSearchTerm = (searchTerm != null && !searchTerm.trim().isEmpty()) 
                 ? searchTerm.trim() 
                 : null;
         
-        log.info("Searching branches with term: {}", normalizedSearchTerm);
+        log.info("Searching branches with term: {}, isActive: {}", normalizedSearchTerm, isActive);
         
-        Page<MasterBranch> branches = branchRepository.searchBranches(normalizedSearchTerm, pageable);
+        Page<MasterBranch> branches = branchRepository.searchBranches(normalizedSearchTerm, isActive, pageable);
         return branches.map(this::mapToResponse);
     }
 

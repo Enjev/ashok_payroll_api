@@ -40,4 +40,7 @@ public class EmpLoanRepayment extends BaseAuditEntity {
 
     @Column(name = "status", length = 20)
     private String status;
+
+    @Column(name = "payment_date")
+    private java.time.LocalDate paymentDate;
 }

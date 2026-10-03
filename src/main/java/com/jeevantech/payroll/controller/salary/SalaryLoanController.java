@@ -45,20 +45,18 @@ public class SalaryLoanController {
     @PostMapping
     @PreAuthorize("hasAuthority('LOAN:CREATE')")
     @Operation(summary = "Create loan and repayment schedule")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> create(@RequestBody Map<String, Object> body) {
-        BigDecimal ir = body.get("interestRate") != null ? new BigDecimal(body.get("interestRate").toString()) : null;
-        Integer branchId = body.get("branchId") != null ? Integer.parseInt(body.get("branchId").toString()) : null;
+    public ResponseEntity<ApiResponse<Map<String, Object>>> create(@jakarta.validation.Valid @RequestBody com.jeevantech.payroll.dto.request.salary.LoanCreateRequest body) {
         return ResponseEntity.ok(ApiResponse.success("Created", loanService.create(
-                (String) body.get("empNo"),
-                Integer.parseInt(body.get("loanTypeLookupId").toString()),
-                branchId,
-                new BigDecimal(body.get("principal").toString()),
-                LocalDate.parse(body.get("sanctionedDate").toString()),
-                Integer.parseInt(body.get("totalInstallments").toString()),
-                new BigDecimal(body.get("emiAmount").toString()),
-                ir,
-                body.get("remarks") != null ? body.get("remarks").toString() : null,
-                body.get("firstPayMonth") != null ? body.get("firstPayMonth").toString() : null)));
+                body.getEmpNo(),
+                body.getLoanTypeLookupId(),
+                body.getBranchId(),
+                body.getPrincipal(),
+                body.getSanctionedDate(),
+                body.getTotalInstallments(),
+                body.getEmiAmount(),
+                body.getInterestRate(),
+                body.getRemarks(),
+                body.getFirstPayMonth())));
     }
 
     @GetMapping("/{id}/schedule")
@@ -80,12 +78,13 @@ public class SalaryLoanController {
     @Operation(summary = "Record a manual repayment")
     public ResponseEntity<ApiResponse<Map<String, Object>>> manualRepayment(
             @PathVariable Long id,
-            @RequestBody Map<String, Object> body) {
-        String type = body.get("paymentType") != null ? body.get("paymentType").toString() : null;
-        BigDecimal amount = body.get("amount") != null ? new BigDecimal(body.get("amount").toString()) : null;
-        String strategy = body.get("partPaymentStrategy") != null ? body.get("partPaymentStrategy").toString() : null;
-        String remarks = body.get("remarks") != null ? body.get("remarks").toString() : null;
-        
-        return ResponseEntity.ok(ApiResponse.success(loanService.recordManualRepayment(id, type, amount, strategy, remarks)));
+            @jakarta.validation.Valid @RequestBody com.jeevantech.payroll.dto.request.salary.ManualRepaymentRequest body) {
+        return ResponseEntity.ok(ApiResponse.success(loanService.recordManualRepayment(
+                id, 
+                body.getPaymentType(), 
+                body.getAmount(), 
+                body.getPartPaymentStrategy(), 
+                body.getRemarks(),
+                body.getPaymentDate())));
     }
 }

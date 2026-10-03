@@ -42,12 +42,14 @@ public class PromotionService {
         EmpJobDetail currentJobDetail = jobDetailRepository.findByEmployee_EmpNo(request.getEmpNo())
                 .orElseThrow(() -> new ResourceNotFoundException("JobDetail", "empNo", request.getEmpNo()));
 
+        boolean isImmediate = !request.getEffectiveDate().isAfter(java.time.LocalDate.now());
+
         // 1. Create Promotion History Record (Snapshot)
         EmpPromotion promotion = EmpPromotion.builder()
                 .employee(employee)
                 .effectiveDate(request.getEffectiveDate())
                 .promotionType(request.getPromotionType())
-                .status("APPROVED") // Defaulting to APPROVED as per current workflow
+                .status(isImmediate ? "APPROVED" : "PENDING")
                 .oldDepartment(currentJobDetail.getDepartment())
                 .oldDesignation(currentJobDetail.getDesignation())
                 .oldDivision(currentJobDetail.getDivision())
@@ -60,7 +62,7 @@ public class PromotionService {
             MasterCommonLookup newDept = lookupRepository.findById(deptId)
                     .orElseThrow(() -> new ResourceNotFoundException("Lookup", "id", deptId));
             promotion.setNewDepartment(newDept);
-            currentJobDetail.setDepartment(newDept);
+            if (isImmediate) currentJobDetail.setDepartment(newDept);
         }
 
         if (request.getNewDesignation() != null) {
@@ -68,7 +70,7 @@ public class PromotionService {
             MasterCommonLookup newDesig = lookupRepository.findById(desigId)
                     .orElseThrow(() -> new ResourceNotFoundException("Lookup", "id", desigId));
             promotion.setNewDesignation(newDesig);
-            currentJobDetail.setDesignation(newDesig);
+            if (isImmediate) currentJobDetail.setDesignation(newDesig);
         }
 
         if (request.getNewDivision() != null) {
@@ -76,7 +78,7 @@ public class PromotionService {
             MasterCommonLookup newDiv = lookupRepository.findById(divId)
                     .orElseThrow(() -> new ResourceNotFoundException("Lookup", "id", divId));
             promotion.setNewDivision(newDiv);
-            currentJobDetail.setDivision(newDiv);
+            if (isImmediate) currentJobDetail.setDivision(newDiv);
         }
 
         // Salary category is only relevant for WITH_SALARY promotions
@@ -86,17 +88,12 @@ public class PromotionService {
             MasterSalaryCategory newCat = salaryCategoryRepository.findById(catId)
                     .orElseThrow(() -> new ResourceNotFoundException("SalaryCategory", "id", catId));
             promotion.setNewSalaryCategory(newCat);
-            currentJobDetail.setSalaryCategory(newCat);
         }
 
         // 3. Update Reporting Managers
-        if (request.getNewReportingManager() != null) {
-            // Explicitly delete old managers and flush to DB BEFORE inserting new ones.
-            // Using collection.clear() alone defers the DELETE, causing a unique constraint
-            // violation when re-inserting the same manager.
+        if (isImmediate && request.getNewReportingManager() != null) {
             reportingManagerRepository.deleteByEmpNo(employee.getEmpNo());
             reportingManagerRepository.flush();
-            // Also clear the in-memory collection so Hibernate doesn't re-insert stale entries
             currentJobDetail.getReportingManagers().clear();
 
             for (int i = 0; i < request.getNewReportingManager().size(); i++) {
@@ -118,7 +115,9 @@ public class PromotionService {
 
         // Save records
         promotionRepository.save(promotion);
-        jobDetailRepository.save(currentJobDetail);
+        if (isImmediate) {
+            jobDetailRepository.save(currentJobDetail);
+        }
     }
 
     public List<PromotionResponseDTO> getPromotionHistory(String empNo) {
