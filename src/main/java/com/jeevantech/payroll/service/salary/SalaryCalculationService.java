@@ -576,13 +576,48 @@ public class SalaryCalculationService {
         if (assignment.getSalaryCategory() != null) {
             Integer catId = assignment.getSalaryCategory().getId();
             if (!hasAdHocFood) {
-                for (com.jeevantech.payroll.entity.master.MasterFoodDeduction fd : ctx.foodDeductionsByCategoryId.getOrDefault(catId, List.of())) {
-                    BigDecimal rate = fd.getDeductionAmountPerDay();
+                Integer empAccomLookupId = null;
+                EmpMaster empObj = ctx.employeeByEmpNo.get(empNo);
+                if (empObj != null && empObj.getJobDetail() != null && empObj.getJobDetail().getAccommodation() != null) {
+                    empAccomLookupId = empObj.getJobDetail().getAccommodation().getLookupId();
+                }
+
+                // Pass 1: try to find exact lookupId match for accommodation > 1 (Hostel, PG, etc)
+                com.jeevantech.payroll.entity.master.MasterFoodDeduction matchedRule = null;
+                for (com.jeevantech.payroll.entity.master.MasterFoodDeduction r : ctx.foodDeductionsByCategoryId.getOrDefault(catId, List.of())) {
+                    Integer ruleAccom = r.getAccommodationProvided();
+                    boolean match = (ruleAccom == null) || 
+                                    (ruleAccom == 0 && empAccomLookupId == null) || 
+                                    (ruleAccom == 1 && empAccomLookupId != null) || 
+                                    (empAccomLookupId != null && ruleAccom.equals(empAccomLookupId));
+                    if (match && ruleAccom != null && ruleAccom > 1) {
+                        matchedRule = r;
+                        break;
+                    }
+                }
+                // Pass 2: fallback to legacy match if no exact match found
+                if (matchedRule == null) {
+                    for (com.jeevantech.payroll.entity.master.MasterFoodDeduction r : ctx.foodDeductionsByCategoryId.getOrDefault(catId, List.of())) {
+                        Integer ruleAccom = r.getAccommodationProvided();
+                        boolean match = (ruleAccom == null) || 
+                                        (ruleAccom == 0 && empAccomLookupId == null) || 
+                                        (ruleAccom == 1 && empAccomLookupId != null) || 
+                                        (empAccomLookupId != null && ruleAccom.equals(empAccomLookupId));
+                        if (match) {
+                            matchedRule = r;
+                            break;
+                        }
+                    }
+                }
+
+                if (matchedRule != null) {
+                    BigDecimal rate = matchedRule.getDeductionAmountPerDay();
                     if (rate != null && rate.signum() > 0) {
-                        // Formula: Mess Fee = (Present + On Duty + Holiday Worked) * Food Deduction Master Amount per Day
-                        // Note: days.worked() = Present + On Duty, days.holidayWorked() = Holiday Worked
-                        BigDecimal deductDays = days.worked().add(days.holidayWorked());
-                        if (fd.getDeductOnAbsent() != null && fd.getDeductOnAbsent() == 1) {
+                        BigDecimal deductDays = BigDecimal.ZERO;
+                        if (matchedRule.getDeductOnPresent() != null && matchedRule.getDeductOnPresent() == 1) {
+                            deductDays = deductDays.add(days.worked()).add(days.holidayWorked());
+                        }
+                        if (matchedRule.getDeductOnAbsent() != null && matchedRule.getDeductOnAbsent() == 1) {
                             deductDays = deductDays.add(days.absent());
                         }
                         deductDays = deductDays.min(BigDecimal.valueOf(calendarDaysInPeriod));

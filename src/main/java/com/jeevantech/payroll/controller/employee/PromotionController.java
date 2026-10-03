@@ -26,7 +26,7 @@ public class PromotionController {
     @PostMapping
     @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
     @Operation(summary = "Create promotion", description = "Create a new promotion record for an employee")
-    public ResponseEntity<ApiResponse<String>> createPromotion(@RequestBody PromotionRequestDTO request) {
+    public ResponseEntity<ApiResponse<String>> createPromotion(@jakarta.validation.Valid @RequestBody PromotionRequestDTO request) {
         promotionService.createPromotion(request);
         return ResponseEntity.ok(ApiResponse.success("Promotion saved successfully", null));
     }
