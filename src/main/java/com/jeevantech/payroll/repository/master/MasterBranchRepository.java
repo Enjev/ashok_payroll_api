@@ -35,11 +35,12 @@ public interface MasterBranchRepository extends JpaRepository<MasterBranch, Inte
     Optional<MasterBranch> findByBranchNameIgnoreCase(String branchName);
     
     @Query("SELECT b FROM MasterBranch b LEFT JOIN FETCH b.company c WHERE " +
+           "(:isActive IS NULL OR b.isActive = :isActive) AND " +
            "(:searchTerm IS NULL OR :searchTerm = '' OR " +
            "LOWER(b.branchName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
            "LOWER(b.branchCode) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
            "LOWER(c.companyName) LIKE LOWER(CONCAT('%', :searchTerm, '%')))")
-    Page<MasterBranch> searchBranches(@Param("searchTerm") String searchTerm, Pageable pageable);
+    Page<MasterBranch> searchBranches(@Param("searchTerm") String searchTerm, @Param("isActive") Boolean isActive, Pageable pageable);
 
     /**
      * Count active employees assigned to this branch.

@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.attendance;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.master.ShiftMasterRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.master.ShiftMasterResponse;
@@ -63,7 +64,7 @@ public class MasterShiftController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
         
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
         
         Page<ShiftMasterResponse> shifts = masterShiftService.searchShifts(searchTerm, isActive, pageable);
         

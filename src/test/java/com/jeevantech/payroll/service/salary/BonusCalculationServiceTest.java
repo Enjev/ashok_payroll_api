@@ -305,7 +305,7 @@ class BonusCalculationServiceTest {
         when(bonusCalculationRepository.findAll(any(Specification.class), any(PageRequest.class))).thenReturn(page);
 
         PagedResponse<BonusCalculationResponse> resp = bonusCalculationService.getBonusList(
-                1, 2025, null, null, null, null, null, null, null, PageRequest.of(0, 10));
+                1, 2025, null, null, null, null, null, null, null, null, null, PageRequest.of(0, 10));
 
         assertNotNull(resp);
         assertEquals(1, resp.getTotalElements());

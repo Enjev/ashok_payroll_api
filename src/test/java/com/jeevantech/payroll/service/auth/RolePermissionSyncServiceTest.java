@@ -91,7 +91,7 @@ class RolePermissionSyncServiceTest {
         Environment environment = mock(Environment.class);
         when(environment.getActiveProfiles()).thenReturn(new String[] { "staging" });
 
-        service = new RolePermissionSyncService(roleRepository, entityOperations, mappings, jdbc, environment);
+        service = new RolePermissionSyncService(mock(com.jeevantech.payroll.security.CachedUserPrincipalLoader.class), roleRepository, entityOperations, mappings, jdbc, environment);
         service.setClock(new Clock() {
             @Override
             public java.time.ZoneId getZone() {

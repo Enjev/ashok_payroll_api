@@ -13,6 +13,7 @@ import com.jeevantech.payroll.entity.tams.EmpLeaveRequest;
 import com.jeevantech.payroll.exception.DuplicateResourceException;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.exception.ValidationException;
+import java.util.Map;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.master.MasterLeaveTypeRepository;
 import com.jeevantech.payroll.repository.tams.EmpLeaveBalanceRepository;
@@ -29,7 +30,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -55,6 +58,7 @@ public class LeaveRequestService {
     private final com.jeevantech.payroll.repository.auth.AuthUserRepository authUserRepository;
     private final AttendanceProcessingService attendanceProcessingService;
     private final FileStorageService fileStorageService;
+    private final com.jeevantech.payroll.repository.master.MasterHolidayRepository holidayRepository;
 
     // ==================== Apply Leave ====================
 
@@ -86,9 +90,12 @@ public class LeaveRequestService {
         }
 
         // Calculate number of days
-        BigDecimal numberOfDays = calculateLeaveDays(
+        BigDecimal numberOfDays = calculateLeaveDays(request.getEmpNo(),
                 request.getFromDate(), request.getToDate(),
                 request.getFromDayPortion(), request.getToDayPortion());
+        if (numberOfDays.signum() <= 0) {
+            throw new ValidationException(NO_WORKING_DAYS_MESSAGE);
+        }
 
         // Validate leave balance
         validateLeaveBalance(employee.getEmpNo(), leaveType, numberOfDays);
@@ -371,10 +378,11 @@ public class LeaveRequestService {
 
     @Transactional(readOnly = true)
     public Page<LeaveRequestResponseDTO> getAllLeaves(String search, String status, Integer departmentId,
-            Integer branchId, Pageable pageable) {
-        log.info("Fetching leave report with search: {}, status: {}, departmentId: {}, branchId: {}", search, status,
-                departmentId, branchId);
-        return leaveRequestRepository.findByFilters(null, search, status, departmentId, branchId, null, null, null, null, pageable)
+            Integer branchId, LocalDate fromDate, LocalDate toDate, Pageable pageable) {
+        log.info("Fetching leave report with search: {}, status: {}, departmentId: {}, branchId: {}, from: {}, to: {}", search, status,
+                departmentId, branchId, fromDate, toDate);
+        requireValidRange(fromDate, toDate);
+        return leaveRequestRepository.findReportByFilters(null, search, status, departmentId, branchId, fromDate, toDate, null, null, pageable)
                 .map(this::mapToResponseDTO);
     }
 
@@ -395,6 +403,94 @@ public class LeaveRequestService {
                 .map(this::mapToResponseDTO);
     }
 
+
+    /** Safety limit for a single leave report export; the response says when it was hit. */
+    public static final int REPORT_EXPORT_LIMIT = 20000;
+    private static final int REPORT_CHUNK = 500;
+
+    private static void requireValidRange(LocalDate fromDate, LocalDate toDate) {
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw new ValidationException("From date must not be after to date");
+        }
+    }
+
+    /** Totals over ALL rows matching the report filters (same filters as the list), so tiles never depend on the loaded page. */
+    @Transactional(readOnly = true)
+    public com.jeevantech.payroll.dto.response.tams.LeaveReportSummaryResponse getLeaveReportSummary(
+            String search, String status, Integer departmentId, Integer branchId,
+            LocalDate fromDate, LocalDate toDate) {
+        requireValidRange(fromDate, toDate);
+        LocalDate today = LocalDate.now();
+        long total = 0, pending = 0, approved = 0, rejected = 0, onLeaveToday = 0;
+        Map<String, Long> byStatus = new java.util.TreeMap<>();
+        Map<String, Long> byLeaveType = new java.util.TreeMap<>();
+        Map<String, Long> byDepartment = new java.util.TreeMap<>();
+        int pageNo = 0;
+        Page<EmpLeaveRequest> chunk;
+        do {
+            chunk = leaveRequestRepository.findReportByFilters(null, search, status, departmentId, branchId,
+                    fromDate, toDate, null, null, org.springframework.data.domain.PageRequest.of(pageNo++, REPORT_CHUNK));
+            for (EmpLeaveRequest lr : chunk.getContent()) {
+                total++;
+                String st = lr.getStatus() == null ? "" : lr.getStatus().toString().toUpperCase();
+                byStatus.merge(st.isEmpty() ? "UNKNOWN" : st, 1L, Long::sum);
+                if (lr.getLeaveType() != null && lr.getLeaveType().getLeaveName() != null) {
+                    byLeaveType.merge(lr.getLeaveType().getLeaveName(), 1L, Long::sum);
+                }
+                if (lr.getEmployee() != null && lr.getEmployee().getJobDetail() != null
+                        && lr.getEmployee().getJobDetail().getDepartment() != null
+                        && lr.getEmployee().getJobDetail().getDepartment().getLookupValue() != null) {
+                    byDepartment.merge(lr.getEmployee().getJobDetail().getDepartment().getLookupValue(), 1L, Long::sum);
+                }
+                switch (st) {
+                    case "PENDING" -> pending++;
+                    case "APPROVED" -> {
+                        approved++;
+                        if (lr.getFromDate() != null && lr.getToDate() != null
+                                && !today.isBefore(lr.getFromDate()) && !today.isAfter(lr.getToDate())) {
+                            onLeaveToday++;
+                        }
+                    }
+                    case "REJECTED" -> rejected++;
+                    default -> { }
+                }
+            }
+        } while (chunk.hasNext());
+        return com.jeevantech.payroll.dto.response.tams.LeaveReportSummaryResponse.builder()
+                .total(total).pending(pending).approved(approved).rejected(rejected).onLeaveToday(onLeaveToday)
+                .byStatus(byStatus).byLeaveType(byLeaveType).byDepartment(byDepartment)
+                .build();
+    }
+
+    /** Every row matching the report filters, read in chunks, bounded by {@link #REPORT_EXPORT_LIMIT}. */
+    @Transactional(readOnly = true)
+    public com.jeevantech.payroll.dto.response.tams.LeaveReportExportResponse exportLeaveReport(
+            String search, String status, Integer departmentId, Integer branchId,
+            LocalDate fromDate, LocalDate toDate) {
+        requireValidRange(fromDate, toDate);
+        List<LeaveRequestResponseDTO> all = new java.util.ArrayList<>();
+        long totalElements = 0;
+        int pageNo = 0;
+        while (all.size() < REPORT_EXPORT_LIMIT) {
+            Page<EmpLeaveRequest> chunk = leaveRequestRepository.findReportByFilters(null, search, status, departmentId,
+                    branchId, fromDate, toDate, null, null,
+                    org.springframework.data.domain.PageRequest.of(pageNo, REPORT_CHUNK));
+            totalElements = chunk.getTotalElements();
+            for (EmpLeaveRequest lr : chunk.getContent()) {
+                if (all.size() >= REPORT_EXPORT_LIMIT) {
+                    break;
+                }
+                all.add(mapToResponseDTO(lr));
+            }
+            if (!chunk.hasNext()) {
+                break;
+            }
+            pageNo++;
+        }
+        return com.jeevantech.payroll.dto.response.tams.LeaveReportExportResponse.builder()
+                .rows(all).totalElements(totalElements).truncated(totalElements > all.size())
+                .limit(REPORT_EXPORT_LIMIT).build();
+    }
 
     @Transactional(readOnly = true)
     public boolean isEmployeeOnLeave(String empNo, LocalDate date) {
@@ -437,30 +533,46 @@ public class LeaveRequestService {
     }
 
     /**
-     * Calculate the number of leave days based on date range and day portions
+     * Number of leave days to charge for a range: working days only. The employee's week-off day(s)
+     * (job detail) and the branch's mandatory public holidays are excluded; restricted (optional)
+     * holidays still count because the employee may choose to work them. Half-day portions count 0.5.
+     * This one method is used by apply, the balance check and the calculate-days endpoint.
      */
-    private BigDecimal calculateLeaveDays(LocalDate fromDate, LocalDate toDate,
+    public BigDecimal calculateLeaveDays(String empNo, LocalDate fromDate, LocalDate toDate,
             String fromDayPortion, String toDayPortion) {
-        long daysBetween = ChronoUnit.DAYS.between(fromDate, toDate) + 1;
-        BigDecimal total = BigDecimal.valueOf(daysBetween);
-
-        // Single day leave
-        if (fromDate.equals(toDate)) {
-            if (!"FULL".equals(fromDayPortion)) {
-                return new BigDecimal("0.5");
-            }
-            return BigDecimal.ONE;
+        if (fromDate == null || toDate == null) {
+            throw new ValidationException("Please choose the from and to dates.");
         }
-
-        // Multi-day leave - adjust for half days
-        if (!"FULL".equals(fromDayPortion)) {
-            total = total.subtract(new BigDecimal("0.5"));
+        if (toDate.isBefore(fromDate)) {
+            throw new ValidationException("The to date cannot be before the from date.");
         }
-        if (!"FULL".equals(toDayPortion)) {
-            total = total.subtract(new BigDecimal("0.5"));
+        EmpJobDetail job = jobDetailRepository.findByEmployee_EmpNo(empNo).orElse(null);
+        String weekOff = job != null ? job.getWeekOffDay() : null;
+        Set<LocalDate> holidays = new HashSet<>();
+        if (job != null && job.getBranch() != null) {
+            holidayRepository.findByBranchAndDateRange(job.getBranch().getBranchId(), fromDate, toDate)
+                    .stream()
+                    .filter(h -> !Boolean.TRUE.equals(h.getIsRestrictedHoliday()))
+                    .forEach(h -> holidays.add(h.getHolidayDate()));
         }
+        return LeaveDayCounter.count(fromDate, toDate, fromDayPortion, toDayPortion,
+                d -> holidays.contains(d) || LeaveDayCounter.isWeekOff(d, weekOff));
+    }
 
-        return total;
+    /** Result for the apply screen: the server's day count plus a message when nothing would be charged. */
+    public LeaveDaysResponse previewLeaveDays(String empNo, LocalDate fromDate, LocalDate toDate,
+            String fromDayPortion, String toDayPortion) {
+        BigDecimal days = calculateLeaveDays(empNo, fromDate, toDate,
+                fromDayPortion == null ? "FULL" : fromDayPortion, toDayPortion == null ? "FULL" : toDayPortion);
+        long calendarDays = ChronoUnit.DAYS.between(fromDate, toDate) + 1;
+        return new LeaveDaysResponse(days, calendarDays,
+                days.signum() == 0 ? NO_WORKING_DAYS_MESSAGE : null);
+    }
+
+    public static final String NO_WORKING_DAYS_MESSAGE =
+            "The selected dates have no working days (all are week-offs or public holidays), so no leave is needed.";
+
+    public record LeaveDaysResponse(BigDecimal numberOfDays, long calendarDays, String message) {
     }
 
     /**

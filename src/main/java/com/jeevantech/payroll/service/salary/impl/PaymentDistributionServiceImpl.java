@@ -192,7 +192,7 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
                    .append("LEFT JOIN master_salary_category sc ON jd.salary_category_fk = sc.id ")
                    .append("LEFT JOIN emp_bank_detail bd ON e.emp_no = bd.emp_no AND bd.is_primary = true ")
                    .append("LEFT JOIN master_bank mb ON bd.bank_id = mb.bank_id ")
-                   .append("WHERE pr.pay_month = ? AND pr.is_active = true ")
+                   .append("WHERE pr.pay_month = ? AND pr.is_active = true AND pr.status = 'PUBLISHED' ")
                    .append("  AND NOT EXISTS ( ")
                    .append("    SELECT 1 FROM payment_distribution pd ")
                    .append("    WHERE pd.emp_no = e.emp_no AND pd.earnings_type = 'SALARY' AND pd.earning_period = pr.pay_month ")
@@ -415,6 +415,14 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
             sql.append(" AND jd.salary_category_fk = ? ");
             params.add(filter.getSalaryCategoryId());
         }
+        if (filter.getGender() != null && !filter.getGender().isBlank()) {
+            sql.append(" AND LOWER(e.gender) = ? ");
+            params.add(filter.getGender().trim().toLowerCase());
+        }
+        if (filter.getAccommodationId() != null) {
+            sql.append(" AND jd.accommodation_fk = ? ");
+            params.add(filter.getAccommodationId());
+        }
         if (filter.getSearchTerm() != null && !filter.getSearchTerm().trim().isEmpty()) {
             String term = "%" + filter.getSearchTerm().trim().toLowerCase() + "%";
             sql.append(" AND (LOWER(e.emp_no) LIKE ? OR LOWER(e.emp_name) LIKE ?) ");
@@ -470,6 +478,10 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
 
         int savedCount = 0;
         List<PaymentDistribution> toSave = new ArrayList<>();
+        // Amounts and bank details come from the published records, never from the request:
+        // one trusted candidate lookup per (earnings type, period), keyed by employee.
+        Map<String, Map<String, PaymentDistributionItemDTO>> trustedByGroup = new HashMap<>();
+        List<String> notPayable = new ArrayList<>();
 
         for (PaymentDistributionItemDTO item : request.getItems()) {
             String empNo = item.getEmpNo();
@@ -485,22 +497,37 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
                 continue;
             }
 
+            final String groupType = itemType;
+            final String groupPeriod = itemPeriod;
+            PaymentDistributionItemDTO trusted = trustedByGroup
+                    .computeIfAbsent(groupType + "|" + groupPeriod, k -> loadTrustedCandidates(groupType, groupPeriod))
+                    .get(empNo.trim());
+            if (trusted == null) {
+                notPayable.add(empNo);
+                continue;
+            }
+            if (item.getPaidAmount() != null && trusted.getPaidAmount() != null
+                    && item.getPaidAmount().compareTo(trusted.getPaidAmount()) != 0) {
+                log.warn("Payment distribution: ignoring client amount {} for empNo {} ({} {}); using {}",
+                        item.getPaidAmount(), empNo, itemType, itemPeriod, trusted.getPaidAmount());
+            }
+
             EmpMaster empRef = empMasterRepository.getReferenceById(empNo);
 
             PaymentDistribution dist = PaymentDistribution.builder()
                     .employee(empRef)
-                    .empName(item.getEmpName() != null ? item.getEmpName() : empNo)
-                    .salaryCategory(item.getSalaryCategory())
+                    .empName(trusted.getEmpName() != null ? trusted.getEmpName() : empNo)
+                    .salaryCategory(trusted.getSalaryCategory())
                     .earningsType(itemType)
                     .earningPeriod(itemPeriod)
                     .paidDate(item.getPaidDate() != null ? item.getPaidDate() : paidDate)
-                    .paidAmount(item.getPaidAmount() != null ? item.getPaidAmount() : BigDecimal.ZERO)
-                    .bankAcNo(item.getBankAcNo())
-                    .ifscCode(item.getIfscCode())
-                    .bankName(item.getBankName())
-                    .branchName(item.getBranchName())
-                    .divisionName(item.getDivisionName())
-                    .departmentName(item.getDepartmentName())
+                    .paidAmount(trusted.getPaidAmount() != null ? trusted.getPaidAmount() : BigDecimal.ZERO)
+                    .bankAcNo(trusted.getBankAcNo())
+                    .ifscCode(trusted.getIfscCode())
+                    .bankName(trusted.getBankName())
+                    .branchName(trusted.getBranchName())
+                    .divisionName(trusted.getDivisionName())
+                    .departmentName(trusted.getDepartmentName())
                     .companyId(request.getCompanyId() != null ? request.getCompanyId() : item.getCompanyId())
                     .companyName(request.getCompanyName() != null ? request.getCompanyName() : item.getCompanyName())
                     .companyBankAccountId(request.getCompanyBankAccountId() != null ? request.getCompanyBankAccountId() : item.getCompanyBankAccountId())
@@ -516,11 +543,39 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
 
         }
 
+        if (!notPayable.isEmpty()) {
+            // Nothing has been saved yet, and the transaction rolls back on this exception.
+            throw new com.jeevantech.payroll.exception.ValidationException(
+                    "These employees have no pending published payment for the selected type and period: "
+                            + String.join(", ", notPayable));
+        }
+
         if (!toSave.isEmpty()) {
             paymentDistributionRepository.saveAll(toSave);
         }
 
         return savedCount;
+    }
+
+    /**
+     * The pending, payable records for one earnings type and period, straight from the published
+     * source tables (net pay, bank detail), keyed by employee number. This is the only source the
+     * saved amount and bank details are taken from.
+     */
+    private Map<String, PaymentDistributionItemDTO> loadTrustedCandidates(String earningsType, String period) {
+        PaymentDistributionFilterRequest filter = PaymentDistributionFilterRequest.builder()
+                .earningsType(earningsType)
+                .earningPeriod(period)
+                .page(0)
+                .size(Integer.MAX_VALUE)
+                .build();
+        Map<String, PaymentDistributionItemDTO> byEmp = new HashMap<>();
+        for (PaymentDistributionItemDTO row : getPendingCandidates(filter).getContent()) {
+            if (row.getEmpNo() != null) {
+                byEmp.putIfAbsent(row.getEmpNo().trim(), row);
+            }
+        }
+        return byEmp;
     }
 
     @Override
@@ -764,7 +819,7 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
                         entryParams.addAll(empNos);
 
                         jdbcTemplate.update(
-                            "UPDATE payroll_run_entry SET status = 'COMPUTED', updated_at = NOW() " +
+                            "UPDATE payroll_run_entry SET status = 'COMPUTED', updated_date_time = NOW() " +
                             "WHERE run_id IN (SELECT id FROM payroll_run WHERE pay_month = ? AND is_active = true) " +
                             "  AND emp_no IN (" + placeholders + ")",
                             entryParams.toArray()
@@ -775,7 +830,7 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
                         payslipParams.addAll(empNos);
 
                         jdbcTemplate.update(
-                            "UPDATE emp_payslip SET status = 'PUBLISHED', updated_at = NOW() " +
+                            "UPDATE emp_payslip SET status = 'PUBLISHED', updated_date_time = NOW() " +
                             "WHERE pay_month = ? AND emp_no IN (" + placeholders + ")",
                             payslipParams.toArray()
                         );

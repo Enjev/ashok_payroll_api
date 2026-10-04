@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.master;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.master.BenefitsNormsRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.master.BenefitsNormsResponse;
@@ -53,7 +54,7 @@ public class BenefitsNormsController {
      * Otherwise creates new record
      */
     @PostMapping
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
+    @PreAuthorize("hasAuthority(#request.id == null ? 'PAYROLL_SETTINGS:CREATE' : 'PAYROLL_SETTINGS:UPDATE')")
     @Operation(summary = "Create or Update Benefits Norms",
             description = "Create new benefits norms or update existing one. Provide ID to update.")
     public ResponseEntity<ApiResponse<BenefitsNormsResponse>> createOrUpdateBenefitsNorms(
@@ -175,7 +176,7 @@ public class BenefitsNormsController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         Page<BenefitsNormsResponse> pageResponse = benefitsNormsService.searchBenefitsNorms(searchTerm, pageable);
 
@@ -210,7 +211,7 @@ public class BenefitsNormsController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         Page<BenefitsNormsResponse> pageResponse = benefitsNormsService.getAllBenefitsNorms(pageable);
 
@@ -230,7 +231,7 @@ public class BenefitsNormsController {
      * Deactivate Benefits Norms (Soft Delete)
      */
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:DELETE')")
     @Operation(summary = "Deactivate Benefits Norms",
             description = "Deactivate benefits norms record (soft delete)")
     public ResponseEntity<ApiResponse<String>> deactivateBenefitsNorms(

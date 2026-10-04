@@ -147,7 +147,7 @@ public class MasterDataService {
         
         if (totalCount > 0) {
             String categoryName = getCategoryDisplayName(categoryCode);
-            throw new IllegalStateException(
+            throw new com.jeevantech.payroll.exception.ValidationException(
                     String.format(
                             "Cannot deactivate/delete %s '%s'. %d employee%s currently assigned to this %s. Please reassign employee%s before proceeding.",
                             categoryName, lookupValue, totalCount, totalCount == 1 ? " is" : "s are", categoryName,
@@ -168,7 +168,7 @@ public class MasterDataService {
         
         if (totalCount > 0) {
             String categoryName = getCategoryDisplayName(categoryCode);
-            throw new IllegalStateException(
+            throw new com.jeevantech.payroll.exception.ValidationException(
                     String.format(
                             "Cannot edit %s '%s' to '%s'. %d employee%s currently assigned to this %s. Please reassign employee%s before editing.",
                             categoryName, oldLookupValue, newLookupValue, totalCount, totalCount == 1 ? " is" : "s are", categoryName,
@@ -553,7 +553,7 @@ public class MasterDataService {
         // Check if this university has child institutions
         List<MasterEduTree> children = eduTreeRepository.findByParentNodeId(eduNodeId);
         if (!children.isEmpty()) {
-            throw new IllegalArgumentException(
+            throw new com.jeevantech.payroll.exception.ValidationException(
                     "Cannot delete University that has " + children.size() +
                             " child Institution(s). Please delete or reassign the institutions first.");
         }

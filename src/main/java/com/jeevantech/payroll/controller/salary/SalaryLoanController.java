@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.salary;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.service.salary.SalaryLoanService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -35,7 +36,18 @@ public class SalaryLoanController {
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        var p = loanService.list(empNo, status, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id")));
+        
+        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        boolean hasGlobalView = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("LOAN:VIEW_ALL") || a.getAuthority().equals("LOAN:CREATE"));
+        if (!hasGlobalView) {
+            if (auth.getPrincipal() instanceof com.jeevantech.payroll.security.UserPrincipal) {
+                empNo = ((com.jeevantech.payroll.security.UserPrincipal) auth.getPrincipal()).getEmpNo();
+            } else {
+                throw new org.springframework.security.access.AccessDeniedException("Missing principal");
+            }
+        }
+        
+        var p = loanService.list(empNo, status, PageRequest.of(page, PaginationConfig.capSize(size), Sort.by(Sort.Direction.DESC, "id")));
         Map<String, Object> body = new HashMap<>();
         body.put("content", p.getContent());
         body.put("totalElements", p.getTotalElements());
@@ -45,24 +57,29 @@ public class SalaryLoanController {
     @PostMapping
     @PreAuthorize("hasAuthority('LOAN:CREATE')")
     @Operation(summary = "Create loan and repayment schedule")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> create(@RequestBody Map<String, Object> body) {
-        BigDecimal ir = body.get("interestRate") != null ? new BigDecimal(body.get("interestRate").toString()) : null;
-        Integer branchId = body.get("branchId") != null ? Integer.parseInt(body.get("branchId").toString()) : null;
+    public ResponseEntity<ApiResponse<Map<String, Object>>> create(@jakarta.validation.Valid @RequestBody com.jeevantech.payroll.dto.request.salary.LoanCreateRequest body) {
         return ResponseEntity.ok(ApiResponse.success("Created", loanService.create(
-                (String) body.get("empNo"),
-                Integer.parseInt(body.get("loanTypeLookupId").toString()),
-                branchId,
-                new BigDecimal(body.get("principal").toString()),
-                LocalDate.parse(body.get("sanctionedDate").toString()),
-                Integer.parseInt(body.get("totalInstallments").toString()),
-                new BigDecimal(body.get("emiAmount").toString()),
-                ir,
-                body.get("remarks") != null ? body.get("remarks").toString() : null,
-                body.get("firstPayMonth") != null ? body.get("firstPayMonth").toString() : null)));
+                body.getEmpNo(),
+                body.getLoanTypeLookupId(),
+                body.getBranchId(),
+                body.getPrincipal(),
+                body.getSanctionedDate(),
+                body.getTotalInstallments(),
+                body.getEmiAmount(),
+                body.getInterestRate(),
+                body.getRemarks(),
+                body.getFirstPayMonth())));
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('LOAN:VIEW_ALL', 'LOAN:CREATE') or (hasAuthority('LOAN:VIEW_OWN') and @ownershipGuard.isSelf(authentication, @empLoanRepository.findById(#id).orElse(null)?.employee?.empNo))")
+    @Operation(summary = "Get loan details")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> get(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(loanService.get(id)));
     }
 
     @GetMapping("/{id}/schedule")
-    @PreAuthorize("hasAnyAuthority('LOAN:VIEW_ALL', 'LOAN:VIEW_OWN', 'LOAN:CREATE')")
+    @PreAuthorize("hasAnyAuthority('LOAN:VIEW_ALL', 'LOAN:CREATE') or (hasAuthority('LOAN:VIEW_OWN') and @ownershipGuard.isSelf(authentication, @empLoanRepository.findById(#id).orElse(null)?.employee?.empNo))")
     @Operation(summary = "Repayment schedule")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> schedule(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(loanService.schedule(id)));
@@ -80,12 +97,13 @@ public class SalaryLoanController {
     @Operation(summary = "Record a manual repayment")
     public ResponseEntity<ApiResponse<Map<String, Object>>> manualRepayment(
             @PathVariable Long id,
-            @RequestBody Map<String, Object> body) {
-        String type = body.get("paymentType") != null ? body.get("paymentType").toString() : null;
-        BigDecimal amount = body.get("amount") != null ? new BigDecimal(body.get("amount").toString()) : null;
-        String strategy = body.get("partPaymentStrategy") != null ? body.get("partPaymentStrategy").toString() : null;
-        String remarks = body.get("remarks") != null ? body.get("remarks").toString() : null;
-        
-        return ResponseEntity.ok(ApiResponse.success(loanService.recordManualRepayment(id, type, amount, strategy, remarks)));
+            @jakarta.validation.Valid @RequestBody com.jeevantech.payroll.dto.request.salary.ManualRepaymentRequest body) {
+        return ResponseEntity.ok(ApiResponse.success(loanService.recordManualRepayment(
+                id, 
+                body.getPaymentType(), 
+                body.getAmount(), 
+                body.getPartPaymentStrategy(), 
+                body.getRemarks(),
+                body.getPaymentDate())));
     }
 }

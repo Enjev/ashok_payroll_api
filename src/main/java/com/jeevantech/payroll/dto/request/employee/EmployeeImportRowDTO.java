@@ -17,7 +17,7 @@ import java.util.List;
 public class EmployeeImportRowDTO {
 
     private int rowNumber;
-    private String status; // VALID or FAILED
+    private String status; // validate: VALID, FAILED, SKIPPED_EXISTING; confirm: CREATED, FAILED, SKIPPED_EXISTING
 
     // Bio-Data
     private String empNo;

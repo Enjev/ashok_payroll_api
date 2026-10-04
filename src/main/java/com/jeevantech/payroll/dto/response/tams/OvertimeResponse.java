@@ -57,6 +57,21 @@ public class OvertimeResponse {
     @Schema(description = "Designation name", example = "Operator")
     private String designation;
 
+    @Schema(description = "Salary category ID", example = "2")
+    private Integer salaryCategoryId;
+
+    @Schema(description = "Salary category name", example = "WORKER")
+    private String salaryCategory;
+
+    @Schema(description = "Employee gender", example = "Male")
+    private String gender;
+
+    @Schema(description = "Accommodation ID", example = "3")
+    private Integer accommodationId;
+
+    @Schema(description = "Accommodation name", example = "Hostel")
+    private String accommodation;
+
     @Schema(description = "Overtime date", example = "2024-12-25")
     private LocalDate overtimeDate;
 

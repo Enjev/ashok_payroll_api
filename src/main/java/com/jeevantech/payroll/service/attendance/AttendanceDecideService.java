@@ -246,11 +246,11 @@ public class AttendanceDecideService {
             return flags; // Anomaly records — return early, no further flags needed
         }
 
-        // Holiday punch (punched on a holiday). HOLIDAY_WORKED is included deliberately: that status
-        // is what earns the 2x premium, so the day has to stay locked until a human has agreed the
-        // work happened. Without this the promoted day would carry no flag, resolve itself, and pay
-        // double with nobody having looked at it.
-        if (("HOLIDAY".equals(status) || "HOLIDAY_WORKED".equals(status)) && hasPunches(summary)) {
+        // Holiday punch: a punch on a holiday that did NOT earn HOLIDAY_WORKED (too short to count as
+        // worked) still goes to a person. A holiday that did earn HOLIDAY_WORKED is a clean worked day
+        // and goes straight into the register as HW; only a late in / early out on it (flagged below)
+        // is raised for review, so the reviewer sees the actual deviation, not a blanket "holiday punch".
+        if ("HOLIDAY".equals(status) && hasPunches(summary)) {
             flags.add("HOLIDAY_PUNCH");
         }
 
@@ -406,6 +406,33 @@ public class AttendanceDecideService {
     }
 
     // ══════════════════════════════════════════════════════════════
+    // IRREGULARITY RANKING
+    // ══════════════════════════════════════════════════════════════
+
+    /** Employees ranked by how often their own punching lands in correction; see {@link IrregularityScoring}. */
+    @Transactional(readOnly = true)
+    public List<IrregularityScoring.Ranked> getIrregularityRanking(
+            LocalDate startDate, LocalDate endDate, String search,
+            Integer branchId, Integer divisionId, Integer departmentId, Integer designationId,
+            Integer categoryId, int limit) {
+        String searchTrimmed = (search != null && !search.trim().isEmpty()) ? search.trim() : null;
+        List<IrregularityScoring.Occurrence> occurrences = stagingRepository.findIrregularityRows(
+                        startDate, endDate, IrregularityScoring.countedFlags(),
+                        branchId, divisionId, departmentId, designationId, categoryId, searchTrimmed)
+                .stream()
+                .map(r -> new IrregularityScoring.Occurrence((String) r[0], (String) r[1], (String) r[2],
+                        (String) r[3], (LocalDate) r[4],
+                        "PENDING".equals(r[5]) || "EDITED".equals(r[5])))
+                .toList();
+
+        java.util.Map<String, Integer> workingDays = new java.util.HashMap<>();
+        for (Object[] r : dailySummaryRepository.countWorkingDaysByEmployee(startDate, endDate)) {
+            workingDays.put((String) r[0], ((Number) r[1]).intValue());
+        }
+        return IrregularityScoring.rank(occurrences, workingDays, limit);
+    }
+
+    // ══════════════════════════════════════════════════════════════
     // READ — pending and history
     // ══════════════════════════════════════════════════════════════
 
@@ -461,6 +488,50 @@ public class AttendanceDecideService {
         return rows.stream()
                 .map(r -> toResponse(r, otRequests, categories))
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * One page of the history, counted in employee-days. Page numbers start at 1.
+     */
+    @Transactional(readOnly = true)
+    public com.jeevantech.payroll.dto.response.tams.AttendanceDecideHistoryPage getHistoryPage(
+            LocalDate startDate, LocalDate endDate, String search,
+            Integer branchId, Integer divisionId, Integer departmentId, Integer designationId,
+            Integer categoryId, int page, int size) {
+        String searchTrimmed = (search != null && !search.trim().isEmpty()) ? search.trim() : null;
+        int safeSize = Math.max(1, Math.min(size, 100));
+        int safePage = Math.max(1, page);
+
+        List<Object[]> keys = stagingRepository.findHistoryDayKeys(
+                startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, searchTrimmed);
+        int from = Math.min((safePage - 1) * safeSize, keys.size());
+        List<Object[]> slice = keys.subList(from, Math.min(from + safeSize, keys.size()));
+        if (slice.isEmpty()) {
+            return new com.jeevantech.payroll.dto.response.tams.AttendanceDecideHistoryPage(
+                    List.of(), keys.size(), safePage, safeSize);
+        }
+
+        java.util.Set<String> wanted = new java.util.HashSet<>();
+        java.util.Set<String> empNos = new java.util.HashSet<>();
+        java.util.Set<LocalDate> dates = new java.util.HashSet<>();
+        for (Object[] k : slice) {
+            wanted.add(k[1] + "|" + k[0]);
+            empNos.add((String) k[1]);
+            dates.add((LocalDate) k[0]);
+        }
+        List<EmpAttendDecideStaging> rows = stagingRepository.findByEmpNosAndDates(empNos, dates).stream()
+                .filter(r -> wanted.contains(r.getEmployee().getEmpNo() + "|" + r.getAttendDate()))
+                .toList();
+
+        LocalDate min = dates.stream().min(LocalDate::compareTo).orElse(startDate);
+        LocalDate max = dates.stream().max(LocalDate::compareTo).orElse(endDate);
+        java.util.Map<String, EmpOvertime> otRequests = loadOtRequests(min, max);
+        java.util.Map<String, OvertimeEligibilityPolicy.Category> categories = loadCategories(rows);
+        List<AttendanceDecideResponse> content = rows.stream()
+                .map(r -> toResponse(r, otRequests, categories))
+                .collect(Collectors.toList());
+        return new com.jeevantech.payroll.dto.response.tams.AttendanceDecideHistoryPage(
+                content, keys.size(), safePage, safeSize);
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -519,7 +590,18 @@ public class AttendanceDecideService {
         LocalTime decidedIn  = req.getDecidedInTime()  != null ? req.getDecidedInTime()  : record.getOriginalInTime();
         LocalTime decidedOut = req.getDecidedOutTime() != null ? req.getDecidedOutTime() : record.getOriginalOutTime();
         Integer   decidedOt  = req.getDecidedOtMins()  != null ? req.getDecidedOtMins()  : record.getOriginalOtMins();
-        String    decidedSt  = req.getDecidedStatus()  != null ? req.getDecidedStatus()  : record.getOriginalStatus();
+        String    decidedSt  = record.getOriginalStatus();
+        if (req.getDecidedStatus() != null) {
+            // Same whitelist as manual entry: consolidation has no branch for an unknown status,
+            // so a typo would make the day count as nothing at all.
+            String requested = req.getDecidedStatus().trim().toUpperCase();
+            if (!AttendanceService.ASSIGNABLE_STATUSES.contains(requested)) {
+                throw new ValidationException("Unknown attendance status [" + req.getDecidedStatus()
+                        + "]. Allowed: " + AttendanceService.ASSIGNABLE_STATUSES.stream().sorted()
+                        .collect(Collectors.joining(", ")));
+            }
+            decidedSt = requested;
+        }
         if (decidedOt != null && decidedOt > 0 && overtimeEligibility != null
                 && !overtimeEligibility.earnsOvertime(record.getEmployee().getEmpNo(), record.getAttendDate(), decidedSt)) {
             decidedOt = 0;

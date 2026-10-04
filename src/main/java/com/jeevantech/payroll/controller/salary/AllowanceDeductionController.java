@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.salary;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.employee.EmployeeSearchCriteria;
 import com.jeevantech.payroll.dto.request.salary.AssignEmployeesRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
@@ -62,7 +63,7 @@ public class AllowanceDeductionController {
         Sort sort = sortDir.equalsIgnoreCase("desc")
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
-        PageRequest pageable = PageRequest.of(Math.max(page, 0), Math.max(size, 1), sort);
+        PageRequest pageable = PageRequest.of(Math.max(page, 0), PaginationConfig.capSize(Math.max(size, 1)), sort);
 
         EmployeeSearchCriteria criteria = EmployeeSearchCriteria.builder()
                 .searchTerm(searchTerm)
@@ -96,14 +97,15 @@ public class AllowanceDeductionController {
             @RequestParam(required = false) Integer branchId,
             @RequestParam(required = false) String variableType,
             @RequestParam(required = false) String variableName,
-            @RequestParam(required = false) String effectiveFromDate) {
+            @RequestParam(required = false) String effectiveFromDate,
+            @RequestParam(required = false) String payMonth) {
 
         Integer effectiveCategoryId = salaryCategoryId != null ? salaryCategoryId : categoryId;
 
         var pageData = service.listAssignments(
-                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "assignId")),
+                PageRequest.of(page, PaginationConfig.capSize(size), Sort.by(Sort.Direction.DESC, "assignId")),
                 searchTerm, departmentId, designationId, divisionId, effectiveCategoryId,
-                gender, accommodation, branchId, variableType, variableName, effectiveFromDate);
+                gender, accommodation, branchId, variableType, variableName, effectiveFromDate, payMonth);
         Map<String, Object> body = new HashMap<>();
         body.put("content", pageData.getContent());
         body.put("totalElements", pageData.getTotalElements());

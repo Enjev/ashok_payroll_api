@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.master;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.master.MasterWorkCapacityDto;
 import com.jeevantech.payroll.service.master.MasterWorkCapacityService;
 import lombok.RequiredArgsConstructor;
@@ -45,7 +46,7 @@ public class MasterWorkCapacityController {
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return ResponseEntity.ok(service.searchWorkCapacity(search, page, size));
+        return ResponseEntity.ok(service.searchWorkCapacity(search, page, PaginationConfig.capSize(size)));
     }
 
     // Dropdown/reference source: any authenticated user.

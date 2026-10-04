@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.auth;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.auth.AssignPermissionRequest;
 import com.jeevantech.payroll.dto.request.auth.RoleRequest;
 import com.jeevantech.payroll.dto.request.auth.UpdateRolePermissionRequest;
@@ -93,7 +94,7 @@ public class RoleController {
                 ? org.springframework.data.domain.Sort.by(sortBy).descending()
                 : org.springframework.data.domain.Sort.by(sortBy).ascending();
 
-        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size, sort);
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         Page<RoleResponse> roles = roleService.searchRoles(searchTerm, pageable);
 
@@ -175,7 +176,7 @@ public class RoleController {
             }
         }
 
-        Page<Map<String, Object>> result = roleService.getRolePermissions(searchTerm, page, size);
+        Page<Map<String, Object>> result = roleService.getRolePermissions(searchTerm, page, PaginationConfig.capSize(size));
 
         Map<String, Object> pageData = new HashMap<>();
         pageData.put("pageNumber", result.getNumber() + 1);

@@ -245,7 +245,7 @@ public class MasterShiftService {
     private void validateDeactivation(Integer shiftId, String shiftName) {
         long activeRosterCount = masterShiftRepository.countActiveRostersByShift(shiftId);
         if (activeRosterCount > 0) {
-            throw new IllegalStateException(
+            throw new com.jeevantech.payroll.exception.ValidationException(
                 String.format("Cannot deactivate shift '%s'. %d active roster entr%s currently using this shift. Please update roster assignments first.",
                     shiftName, activeRosterCount, activeRosterCount == 1 ? "y is" : "ies are"));
         }
@@ -255,7 +255,7 @@ public class MasterShiftService {
         /*
         long attendanceCount = masterShiftRepository.countAttendanceByShift(shiftId);
         if (attendanceCount > 0) {
-            throw new IllegalStateException(
+            throw new com.jeevantech.payroll.exception.ValidationException(
                 String.format("Cannot deactivate shift '%s'. %d attendance record%s exist for this shift. Historical data cannot be modified.",
                     shiftName, attendanceCount, attendanceCount == 1 ? "" : "s"));
         }

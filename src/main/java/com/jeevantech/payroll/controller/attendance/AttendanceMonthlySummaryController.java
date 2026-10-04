@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.attendance;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.PagedResponse;
 import com.jeevantech.payroll.dto.response.tams.AttendanceMonthlySummaryResponse;
@@ -183,7 +184,7 @@ public class AttendanceMonthlySummaryController {
 
         if (page != null || size != null) {
             int pageNum = page != null ? Math.max(0, page) : 0;
-            int pageSize = size != null ? Math.max(1, size) : 10;
+            int pageSize = size != null ? PaginationConfig.capSize(Math.max(1, size)) : 10;
             int total = responses.size();
             int start = Math.min(pageNum * pageSize, total);
             int end = Math.min(start + pageSize, total);

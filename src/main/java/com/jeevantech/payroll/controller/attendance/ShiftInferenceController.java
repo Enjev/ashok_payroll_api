@@ -50,7 +50,7 @@ public class ShiftInferenceController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
 
         if (toDate.isBefore(fromDate)) {
-            throw new IllegalArgumentException("toDate must not be before fromDate");
+            throw new com.jeevantech.payroll.exception.ValidationException("toDate must not be before fromDate");
         }
         ShiftInferenceComparisonResponse result = comparisonService.compare(fromDate, toDate);
         return ResponseEntity.ok(ApiResponse.success("Shift inference comparison generated", result));

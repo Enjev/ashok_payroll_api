@@ -190,6 +190,31 @@ class EarnedLeaveServiceTest {
     }
 
     @Test
+    @DisplayName("calculatePayout rejects an empty selection unless selectAll is explicit")
+    void testCalculatePayoutRequiresSelection() {
+        for (List<String> empty : Arrays.asList(null, List.<String>of())) {
+            EarnedLeavePayoutRequest request = EarnedLeavePayoutRequest.builder()
+                    .calculationYear(2025).empNos(empty).build();
+            assertThrows(com.jeevantech.payroll.exception.ValidationException.class,
+                    () -> earnedLeaveService.calculatePayout(request));
+        }
+        verify(calculationRepository, never()).findByCalculationYear(anyInt());
+        verify(calculationRepository, never()).saveAll(anyList());
+    }
+
+    @Test
+    @DisplayName("calculatePayout with selectAll=true still pays everyone for the year")
+    void testCalculatePayoutSelectAll() {
+        EarnedLeavePayoutRequest request = EarnedLeavePayoutRequest.builder()
+                .calculationYear(2025).selectAll(true).build();
+        when(calculationRepository.findByCalculationYear(2025)).thenReturn(List.of(elCalc));
+        when(calculationRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
+
+        assertEquals(1, earnedLeaveService.calculatePayout(request).size());
+        assertTrue(elCalc.getIsPaid());
+    }
+
+    @Test
     @DisplayName("resetPayout should reset isPaid to false and paid amount to 0")
     void testResetPayout() {
         elCalc.setIsPaid(true);

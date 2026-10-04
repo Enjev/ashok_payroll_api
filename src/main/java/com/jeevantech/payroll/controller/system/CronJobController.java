@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.system;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.system.JobHealthResponseDTO;
 import com.jeevantech.payroll.dto.system.JobRunRequestDTO;
@@ -55,7 +56,7 @@ public class CronJobController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
-        Pageable pageable = PageRequest.of(page, Math.min(size, 100), Sort.by(Sort.Direction.DESC, "startedAt"));
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), Sort.by(Sort.Direction.DESC, "startedAt"));
         Page<JobRunResponseDTO> history = jobRunService.getFilteredJobs(jobType, status, triggerType, period, pageable);
         return ResponseEntity.ok(ApiResponse.success(history));
     }

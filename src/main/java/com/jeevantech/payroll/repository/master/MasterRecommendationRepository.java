@@ -15,7 +15,7 @@ import java.util.Optional;
 public interface MasterRecommendationRepository extends JpaRepository<MasterRecommendation, Integer> {
 
     @Query("SELECT r FROM MasterRecommendation r WHERE " +
-           "(:search IS NULL OR LOWER(r.name) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(r.phoneNumber) LIKE LOWER(CONCAT('%', :search, '%')))")
+           "(CAST(:search AS text) IS NULL OR LOWER(r.name) LIKE LOWER(CONCAT('%', CAST(:search AS text), '%')) OR LOWER(r.phoneNumber) LIKE LOWER(CONCAT('%', CAST(:search AS text), '%')))")
     Page<MasterRecommendation> searchRecommendations(@Param("search") String search, Pageable pageable);
 
     @Query("SELECT r FROM MasterRecommendation r WHERE r.isActive = 1 ORDER BY r.name ASC")

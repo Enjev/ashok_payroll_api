@@ -44,10 +44,11 @@ public class BenefitsNorms extends BaseAuditEntity {
     private Long id;
 
     /**
-     * Name of the benefit (e.g., "PF", "ESI")
-     * Unique identifier for benefit type
+     * Name of the benefit (e.g., "PF", "ESI").
+     * Not unique on its own: one benefit can have several dated versions. Uniqueness is
+     * (benefit_name, effective_from), enforced by uq_bn_benefit_effective_from.
      */
-    @Column(name = "benefit_name", nullable = false, unique = true, length = 100)
+    @Column(name = "benefit_name", nullable = false, length = 100)
     private String benefitName;
 
     /**

@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.employee;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.employee.WorkerPromotionActionDTO;
 import com.jeevantech.payroll.dto.request.employee.WorkerPromotionRequestDTO;
 import com.jeevantech.payroll.dto.response.ApiResponse;
@@ -121,7 +122,7 @@ public class WorkerGradePromotionController {
             @RequestParam(defaultValue = "desc") String sortDir) {
 
         Sort sort = sortDir.equalsIgnoreCase("desc") ? Sort.by(sortBy).descending() : Sort.by(sortBy).ascending();
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
         Page<WorkerPromotionResponseDTO> results = promotionService.searchPromotions(
                 search, status, level, branchId, departmentId, divisionId, pageable);
 

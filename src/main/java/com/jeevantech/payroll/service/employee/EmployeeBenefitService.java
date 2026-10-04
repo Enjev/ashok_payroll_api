@@ -21,6 +21,33 @@ public class EmployeeBenefitService {
 
     private final BenefitMapper benefitMapper;
     private final EmpBenefitDetailRepository benefitDetailRepository;
+    private final com.jeevantech.payroll.repository.employee.EmpTravelDeductionAssignmentRepository travelAssignmentRepository;
+    private final com.jeevantech.payroll.repository.master.MasterFoodDeductionRepository foodDeductionRepository;
+
+    /** Travel / Food / Residence as payroll actually sees them today (read only, never stored). */
+    public record DerivedFlags(boolean travel, boolean food, boolean residence) {
+    }
+
+    /**
+     * Travel: an ACTIVE travel deduction assignment on a live rule covers today.
+     * Food: the employee's salary category has an active food rule that matches their accommodation.
+     * Residence: the employee has an accommodation set.
+     */
+    @Transactional(readOnly = true)
+    public DerivedFlags deriveFlags(EmpMaster employee, java.time.LocalDate today) {
+        if (employee == null) {
+            return new DerivedFlags(false, false, false);
+        }
+        var job = employee.getJobDetail();
+        Integer accomId = job != null && job.getAccommodation() != null ? job.getAccommodation().getLookupId() : null;
+        boolean travel = employee.getEmpNo() != null && travelAssignmentRepository.existsCoveringDate(employee.getEmpNo(), today);
+        boolean food = false;
+        if (job != null && job.getSalaryCategory() != null) {
+            var rules = foodDeductionRepository.findBySalaryCategoryIdAndStatus(job.getSalaryCategory().getId(), 1);
+            food = com.jeevantech.payroll.service.salary.FoodDeductionRules.select(rules, accomId) != null;
+        }
+        return new DerivedFlags(travel, food, accomId != null);
+    }
 
     /**
      * Save or update benefit details for an employee.
@@ -46,24 +73,26 @@ public class EmployeeBenefitService {
         }
 
         // Map fields
+        // The dates travel with their flag: when a client sends the flag it also sends the dates,
+        // and an empty date clears an earlier one (that is how "covered from the start" is restored).
         if (dto.getIsPf() != null) {
+            requireOrdered("PF", dto.getPfEffectiveFrom(), dto.getPfEffectiveTo());
             benefit.setIsPf(dto.getIsPf());
+            benefit.setPfEffectiveFrom(dto.getPfEffectiveFrom());
+            benefit.setPfEffectiveTo(dto.getPfEffectiveTo());
         }
         if (dto.getIsEsi() != null) {
+            requireOrdered("ESI", dto.getEsiEffectiveFrom(), dto.getEsiEffectiveTo());
             benefit.setIsEsi(dto.getIsEsi());
+            benefit.setEsiEffectiveFrom(dto.getEsiEffectiveFrom());
+            benefit.setEsiEffectiveTo(dto.getEsiEffectiveTo());
         }
         if (dto.getVolPfPct() != null) {
             benefit.setVolPfPct(dto.getVolPfPct());
         }
-        if (dto.getIsTravel() != null) {
-            benefit.setIsTravel(dto.getIsTravel());
-        }
-        if (dto.getIsFood() != null) {
-            benefit.setIsFood(dto.getIsFood());
-        }
-        if (dto.getIsResidence() != null) {
-            benefit.setIsResidence(dto.getIsResidence());
-        }
+        // isTravel / isFood / isResidence are no longer editable: payroll uses the travel deduction
+        // assignments, the food rule and the employee's accommodation. Incoming values are ignored and the
+        // old columns are left untouched; the view shows the derived values instead (see deriveFlags).
         if (dto.getPfNo() != null) {
             benefit.setPfNo(dto.getPfNo());
         }
@@ -89,6 +118,13 @@ public class EmployeeBenefitService {
         employee.setBenefitDetail(benefit);
     }
 
+    private static void requireOrdered(String benefit, java.time.LocalDate from, java.time.LocalDate to) {
+        if (from != null && to != null && to.isBefore(from)) {
+            throw new com.jeevantech.payroll.exception.ValidationException(
+                    benefit + " end date cannot be before its start date.");
+        }
+    }
+
     /**
      * Build BenefitResponse from entity using MapStruct.
      */
@@ -96,6 +132,13 @@ public class EmployeeBenefitService {
         if (benefit == null) {
             return null;
         }
-        return benefitMapper.toResponse(benefit);
+        BenefitResponse response = benefitMapper.toResponse(benefit);
+        if (response != null && benefit.getEmployee() != null) {
+            DerivedFlags flags = deriveFlags(benefit.getEmployee(), java.time.LocalDate.now());
+            response.setIsTravel(flags.travel());
+            response.setIsFood(flags.food());
+            response.setIsResidence(flags.residence());
+        }
+        return response;
     }
 }

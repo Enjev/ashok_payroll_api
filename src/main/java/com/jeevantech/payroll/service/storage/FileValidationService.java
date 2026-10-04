@@ -50,7 +50,7 @@ public class FileValidationService {
 
     private final long maxBytes;
 
-    public FileValidationService(@Value("${app.upload.max-file-size-mb:10}") long maxFileSizeMb) {
+    public FileValidationService(@Value("${app.upload.max-file-size-mb:5}") long maxFileSizeMb) {
         this.maxBytes = maxFileSizeMb * 1024L * 1024L;
     }
 

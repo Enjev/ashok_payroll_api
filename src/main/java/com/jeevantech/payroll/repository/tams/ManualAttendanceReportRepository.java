@@ -24,7 +24,7 @@ public interface ManualAttendanceReportRepository extends JpaRepository<EmpAtten
             "  b.branch_id AS branchId, " +
             "  COALESCE(b.branch_name, '-') AS branchName, " +
             "  COALESCE(ds.attend_date, CAST(p.punch_time AS DATE)) AS attendDate, " +
-            "  COALESCE(ds.status, 'PRESENT') AS status, " +
+            "  COALESCE(ds.status, 'UNKNOWN') AS status, " +
             "  COALESCE(p.shift_id, ds.shift_id) AS shiftId, " +
             "  COALESCE(ms_p.shift_name, ms_ds.shift_name, '-') AS shiftName, " +
             "  p.punch_time AS punchTime, " +

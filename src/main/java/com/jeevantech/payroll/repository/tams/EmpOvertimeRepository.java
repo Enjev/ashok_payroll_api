@@ -146,7 +146,7 @@ public interface EmpOvertimeRepository extends JpaRepository<EmpOvertime, Long> 
            "AND (:branchId IS NULL OR b.branchId = :branchId) " +
            "AND (CAST(:startDate AS date) IS NULL OR o.overtimeDate >= :startDate) " +
            "AND (CAST(:endDate AS date) IS NULL OR o.overtimeDate <= :endDate) " +
-           "ORDER BY o.overtimeDate ASC, divn.lookupValue ASC, dept.lookupValue ASC",
+           "ORDER BY o.overtimeDate ASC, divn.lookupValue ASC, dept.lookupValue ASC, e.empNo ASC, o.overtimeId ASC",
            countQuery = "SELECT count(o) FROM EmpOvertime o " +
            "LEFT JOIN o.employee e " +
            "LEFT JOIN o.branch b " +
@@ -172,4 +172,32 @@ public interface EmpOvertimeRepository extends JpaRepository<EmpOvertime, Long> 
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate,
             Pageable pageable);
+
+    /**
+     * Server-side totals for the overtime report: one row per status with the record count and the
+     * summed OT minutes, for exactly the same filters as {@link #findByFilters}.
+     * Row layout: [status (String), count (Long), sum of otMinutes (Long)].
+     */
+    @Query("SELECT o.status, COUNT(o), COALESCE(SUM(o.otMinutes), 0) FROM EmpOvertime o " +
+           "LEFT JOIN o.employee e " +
+           "LEFT JOIN o.branch b " +
+           "LEFT JOIN e.jobDetail jd " +
+           "WHERE (:search IS NULL OR :search = '' OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :search, '%')) OR e.empNo LIKE CONCAT('%', :search, '%')) " +
+           "AND (:status IS NULL OR :status = '' OR o.status = :status) " +
+           "AND (:divisionId IS NULL OR (jd IS NOT NULL AND jd.division IS NOT NULL AND jd.division.lookupId = :divisionId)) " +
+           "AND (:departmentId IS NULL OR (jd IS NOT NULL AND jd.department IS NOT NULL AND jd.department.lookupId = :departmentId)) " +
+           "AND (:designationId IS NULL OR (jd IS NOT NULL AND jd.designation IS NOT NULL AND jd.designation.lookupId = :designationId)) " +
+           "AND (:branchId IS NULL OR b.branchId = :branchId) " +
+           "AND (CAST(:startDate AS date) IS NULL OR o.overtimeDate >= :startDate) " +
+           "AND (CAST(:endDate AS date) IS NULL OR o.overtimeDate <= :endDate) " +
+           "GROUP BY o.status")
+    List<Object[]> summarizeByFilters(
+            @Param("search") String search,
+            @Param("status") String status,
+            @Param("divisionId") Integer divisionId,
+            @Param("departmentId") Integer departmentId,
+            @Param("designationId") Integer designationId,
+            @Param("branchId") Integer branchId,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
 }

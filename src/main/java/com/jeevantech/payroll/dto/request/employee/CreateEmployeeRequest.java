@@ -3,6 +3,9 @@ package com.jeevantech.payroll.dto.request.employee;
 import com.jeevantech.payroll.validation.ValidationGroups;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Past;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.AssertTrue;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -31,8 +34,12 @@ import java.util.List;
 @AllArgsConstructor
 public class CreateEmployeeRequest {
 
-    // Employee number — injected by controller on PUT; auto-assigned on POST
+    // Employee number — injected by controller on PUT; auto-assigned on POST.
+    // Format check has no group (Default), so it applies to draft and full saves; absent value is allowed.
+    @Pattern(regexp = "^[0-9]{4,10}$", message = "Employee number must be 4 to 10 digits")
     private String empNo;
+    
+    @Pattern(regexp = "^[0-9]{4,10}$", message = "Employee number must be 4 to 10 digits")
     private String employeeNo; // Payload alias
 
     // -- Name fields --
@@ -50,22 +57,30 @@ public class CreateEmployeeRequest {
     private String gender;
     private Integer genderId;
 
-    @com.fasterxml.jackson.annotation.JsonIgnore
-    @jakarta.validation.constraints.AssertTrue(groups = ValidationGroups.FullSave.class, message = "Employee name or first name is required")
+    @JsonIgnore
+    @AssertTrue(groups = ValidationGroups.FullSave.class, message = "Employee name or first name is required")
     public boolean isNameValid() {
         return (empName != null && !empName.trim().isEmpty()) || (firstName != null && !firstName.trim().isEmpty());
     }
 
-    @com.fasterxml.jackson.annotation.JsonIgnore
-    @jakarta.validation.constraints.AssertTrue(groups = ValidationGroups.FullSave.class, message = "Gender is required")
+    @JsonIgnore
+    @AssertTrue(groups = ValidationGroups.FullSave.class, message = "Gender is required")
     public boolean isGenderValid() {
         return (gender != null && !gender.trim().isEmpty()) || genderId != null;
     }
 
     // -- Date of birth --
     @NotNull(groups = ValidationGroups.FullSave.class, message = "Date of birth is required")
+    // @Past has no group (Default): checked on draft and full saves when a dob is given.
     @Past(message = "Date of birth must be in the past")
     private LocalDate dob;
+    
+    @JsonIgnore
+    @AssertTrue(message = "Employee must be at least 15 years old")
+    public boolean isAgeValid() {
+        if (dob == null) return true; // Let @NotNull handle missing dob
+        return java.time.Period.between(dob, java.time.LocalDate.now()).getYears() >= 15;
+    }
 
     private String maritalStatus;
     private Integer maritalStatusId;

@@ -61,6 +61,7 @@ public class ContactDetailDTO {
     private Integer countryGeoId;    // Country from Form 7
     private Integer districtGeoId;   // District from Form 7
 
+    // Pincode range (6 digits) has no group (Default): checked on draft and full saves.
     @Min(value = 100000, message = "Pincode must be 6 digits")
     @Max(value = 999999, message = "Pincode must be 6 digits")
     private Integer pincode;

@@ -79,12 +79,15 @@ public interface EmpJobDetailRepository extends JpaRepository<EmpJobDetail, Inte
            "AND   (:categoryId    IS NULL OR j.salaryCategory.id        = :categoryId) " +
            "AND   (:divisionId    IS NULL OR j.division.lookupId        = :divisionId) " +
            "AND   (:departmentId  IS NULL OR j.department.lookupId      = :departmentId) " +
-           "AND   (:designationId IS NULL OR j.designation.lookupId     = :designationId)")
+           "AND   (:designationId IS NULL OR j.designation.lookupId     = :designationId) " +
+           "AND   (:searchPattern = '' OR LOWER(j.employee.empNo) LIKE :searchPattern " +
+           "       OR LOWER(j.employee.empName) LIKE :searchPattern)")
     List<String> findQualifyingEmpNos(
             @Param("branchId")      Integer branchId,
             @Param("categoryId")    Integer categoryId,
             @Param("divisionId")    Integer divisionId,
             @Param("departmentId")  Integer departmentId,
-            @Param("designationId") Integer designationId);
+            @Param("designationId") Integer designationId,
+            @Param("searchPattern") String searchPattern);
 
 }

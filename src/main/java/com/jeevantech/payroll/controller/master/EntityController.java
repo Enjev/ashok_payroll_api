@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.master;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.auth.EntityOperationRequest;
 import com.jeevantech.payroll.dto.request.auth.EntityRequest;
 import com.jeevantech.payroll.dto.request.auth.OperationRequest;
@@ -96,7 +97,7 @@ public class EntityController {
                 ? org.springframework.data.domain.Sort.by(sortBy).descending()
                 : org.springframework.data.domain.Sort.by(sortBy).ascending();
 
-        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size, sort);
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         Page<EntityResponse> entities = entityService.searchEntities(searchTerm, pageable);
 
@@ -173,7 +174,7 @@ public class EntityController {
                 ? org.springframework.data.domain.Sort.by(sortBy).descending()
                 : org.springframework.data.domain.Sort.by(sortBy).ascending();
 
-        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size, sort);
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         Page<OperationResponse> operations = entityService.searchOperations(searchTerm, pageable);
 
@@ -250,7 +251,7 @@ public class EntityController {
                 ? org.springframework.data.domain.Sort.by(sortBy).descending()
                 : org.springframework.data.domain.Sort.by(sortBy).ascending();
 
-        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size, sort);
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         Page<EntityOperationResponse> entityOperations = entityService.searchEntityOperations(searchTerm, pageable);
 

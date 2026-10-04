@@ -5,6 +5,8 @@ import com.jeevantech.payroll.dto.request.tams.OvertimeReportFilterRequest;
 import com.jeevantech.payroll.dto.request.tams.OvertimeRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.tams.ApproverInfoResponse;
+import com.jeevantech.payroll.dto.response.tams.OvertimeReportExportResponse;
+import com.jeevantech.payroll.dto.response.tams.OvertimeReportSummaryResponse;
 import com.jeevantech.payroll.dto.response.tams.OvertimeResponse;
 import com.jeevantech.payroll.service.attendance.OvertimeService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -127,6 +129,46 @@ public class OvertimeController {
                 .build();
         Page<OvertimeResponse> report = overtimeService.getOvertimeReport(filter, pageable);
         return ResponseEntity.ok(ApiResponse.success(report));
+    }
+
+    private static OvertimeReportFilterRequest reportFilter(String search, String status, Integer divisionId,
+            Integer departmentId, Integer designationId, Integer branchId, LocalDate startDate, LocalDate endDate) {
+        return OvertimeReportFilterRequest.builder()
+                .search(search).status(status).divisionId(divisionId).departmentId(departmentId)
+                .designationId(designationId).branchId(branchId).startDate(startDate).endDate(endDate)
+                .build();
+    }
+
+    @GetMapping("/report/summary")
+    @PreAuthorize("hasAnyAuthority('OVERTIME_REPORT:VIEW_ALL', 'OVERTIME:VIEW_ALL')")
+    @Operation(summary = "Overtime report totals", description = "Counts and hours over ALL rows matching the report filters (same filters as /report)")
+    public ResponseEntity<ApiResponse<OvertimeReportSummaryResponse>> getOvertimeReportSummary(
+            @RequestParam(value = "search", required = false) String search,
+            @RequestParam(value = "status", required = false) String status,
+            @RequestParam(value = "divisionId", required = false) Integer divisionId,
+            @RequestParam(value = "departmentId", required = false) Integer departmentId,
+            @RequestParam(value = "designationId", required = false) Integer designationId,
+            @RequestParam(value = "branchId", required = false) Integer branchId,
+            @RequestParam(value = "startDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(value = "endDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+        return ResponseEntity.ok(ApiResponse.success(overtimeService.getOvertimeReportSummary(
+                reportFilter(search, status, divisionId, departmentId, designationId, branchId, startDate, endDate))));
+    }
+
+    @GetMapping("/report/export")
+    @PreAuthorize("hasAnyAuthority('OVERTIME_REPORT:EXPORT', 'OVERTIME_REPORT:VIEW_ALL', 'OVERTIME:EXPORT', 'OVERTIME:VIEW_ALL')")
+    @Operation(summary = "Overtime report export data", description = "Every row matching the report filters (read in chunks on the server, bounded by a safety limit that is reported in the response)")
+    public ResponseEntity<ApiResponse<OvertimeReportExportResponse>> exportOvertimeReport(
+            @RequestParam(value = "search", required = false) String search,
+            @RequestParam(value = "status", required = false) String status,
+            @RequestParam(value = "divisionId", required = false) Integer divisionId,
+            @RequestParam(value = "departmentId", required = false) Integer departmentId,
+            @RequestParam(value = "designationId", required = false) Integer designationId,
+            @RequestParam(value = "branchId", required = false) Integer branchId,
+            @RequestParam(value = "startDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(value = "endDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+        return ResponseEntity.ok(ApiResponse.success(overtimeService.exportOvertimeReport(
+                reportFilter(search, status, divisionId, departmentId, designationId, branchId, startDate, endDate))));
     }
 
     @GetMapping("/{overtimeId}")

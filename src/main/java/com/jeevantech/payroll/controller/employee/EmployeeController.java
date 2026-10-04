@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.employee;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.employee.*;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.PagedResponse;
@@ -326,7 +327,7 @@ public class EmployeeController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
         EmployeeSearchCriteria criteria = EmployeeSearchCriteria.builder()
                 .searchTerm(searchTerm)
                 .departmentId(departmentId)
@@ -381,8 +382,8 @@ public class EmployeeController {
                     @RequestParam(defaultValue = "0")   int page,
                     @RequestParam(defaultValue = "500") int size) {
 
-        // Cap at 2000 to avoid accidental memory pressure while still supporting large batches
-        int effectiveSize = Math.min(size, 2000);
+        // Same cap as every other list; callers needing every employee page through or use /ids
+        int effectiveSize = PaginationConfig.capSize(size);
         Pageable pageable = PageRequest.of(page, effectiveSize, Sort.by("empNo").ascending());
 
         EmployeeSearchCriteria criteria = EmployeeSearchCriteria.builder()

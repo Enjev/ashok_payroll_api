@@ -88,6 +88,7 @@ public class PayrollRunService {
     private final SalaryCalculationService salaryCalculationService;
     private final EmpPayslipRepository payslipRepository;
     private final PayrollRunAuditRepository auditRepository;
+    private final SalaryLoanService loanService;
 
     /**
      * How long after publishing a run may still be recalled without a privileged override.
@@ -266,7 +267,7 @@ public class PayrollRunService {
             failRun(run, ve.getMessage());
         } catch (Exception e) {
             log.error("PayrollRun #{} failed during async compute: {}", runId, e.getMessage(), e);
-            failRun(run, e.getMessage());
+            failRun(run, "An unexpected error occurred during calculation. Please contact support.");
         }
     }
 
@@ -509,6 +510,15 @@ public class PayrollRunService {
 
         payslipRepository.saveAll(payslipsToSave);
 
+        // Loan instalments for this month came out of these payslips, so mark them paid and link
+        // them to this run (so a recall can restore exactly these).
+        int loanInstalments = loanService.markInstalmentsPaid(
+                payslipsToSave.stream().map(p -> p.getEmployee().getEmpNo()).collect(java.util.stream.Collectors.toList()),
+                run.getPayMonth(), runId, java.time.LocalDate.now());
+        if (loanInstalments > 0) {
+            log.info("PayrollRun #{}: {} loan instalment(s) marked paid.", runId, loanInstalments);
+        }
+
         // F17: Persist run-level totals in remarks for Finance reconciliation
         String runSummary = String.format(
                 "Published: %d payslips | NeedsReview: %d | Gross: %s | Deductions: %s | Net: %s",
@@ -589,6 +599,12 @@ public class PayrollRunService {
         List<PayrollRunEntry> entries = payrollRunEntryRepository.findByPayrollRun_Id(runId);
         entries.forEach(e -> e.setIsActive(false));
         payrollRunEntryRepository.saveAll(entries);
+
+        // Put back the loan instalments this run had marked as paid.
+        int restoredInstalments = loanService.restoreInstalments(runId);
+        if (restoredInstalments > 0) {
+            log.info("PayrollRun #{}: {} loan instalment(s) restored to pending.", runId, restoredInstalments);
+        }
 
         run.setStatus("REVERTED");
         run.setIsActive(false);        // frees the month, so the next attempt can be created

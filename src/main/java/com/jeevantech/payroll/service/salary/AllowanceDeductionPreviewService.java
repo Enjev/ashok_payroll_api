@@ -21,6 +21,8 @@ import com.jeevantech.payroll.repository.tams.EmpAttendMonthlySummaryRepository;
 import com.jeevantech.payroll.service.employee.EmployeeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -66,8 +68,18 @@ import java.util.stream.Collectors;
 @Slf4j
 public class AllowanceDeductionPreviewService {
 
-    /** Safety cap: the preview fetches employees unpaged; this guards runaway result sets. */
-    private static final int MAX_PREVIEW_EMPLOYEES = 5000;
+    /**
+     * Employees are read in chunks of this size (one page at a time), so a large company is never
+     * truncated to a single fixed-size fetch.
+     */
+    private static final int EMPLOYEE_SCAN_CHUNK = 500;
+
+    /**
+     * Sanity ceiling on the number of employees scanned for one preview. It is far above any real
+     * headcount; if it is ever reached the result is flagged {@code truncated} so the UI can warn
+     * instead of silently under-counting.
+     */
+    private static final int MAX_PREVIEW_EMPLOYEES = 50000;
 
     private final MasterVariableRepository variableRepository;
     private final EmployeeService employeeService;
@@ -94,10 +106,24 @@ public class AllowanceDeductionPreviewService {
 
         // 1. Employees matching the same filters as the employee list page, fetched unpaged.
         //    Sorting is pushed to the DB; pagination happens after the eligibility filter.
-        Pageable unpaged = PageRequest.of(0, MAX_PREVIEW_EMPLOYEES, pageable.getSort());
-        List<EmployeeSummaryResponse> employees = employeeService.searchEmployees(criteria, unpaged).getContent();
+        Sort scanSort = pageable.getSort().isSorted() ? pageable.getSort() : Sort.by("empNo").ascending();
+        List<EmployeeSummaryResponse> employees = new ArrayList<>();
+        boolean truncated = false;
+        for (int chunk = 0; ; chunk++) {
+            Page<EmployeeSummaryResponse> batch = employeeService.searchEmployees(
+                    criteria, PageRequest.of(chunk, EMPLOYEE_SCAN_CHUNK, scanSort));
+            employees.addAll(batch.getContent());
+            if (!batch.hasNext()) {
+                break;
+            }
+            if (employees.size() >= MAX_PREVIEW_EMPLOYEES) {
+                truncated = true;
+                log.warn("Allowance/deduction preview stopped after {} employees (ceiling reached)", employees.size());
+                break;
+            }
+        }
         if (employees.isEmpty()) {
-            return buildPage(List.of(), pageable, 0);
+            return buildPage(List.of(), pageable, 0, false);
         }
 
         List<String> empNos = employees.stream()
@@ -185,7 +211,7 @@ public class AllowanceDeductionPreviewService {
         int total = eligible.size();
         int from = Math.min((int) pageable.getOffset(), total);
         int to = Math.min(from + pageable.getPageSize(), total);
-        return buildPage(eligible.subList(from, to), pageable, total);
+        return buildPage(eligible.subList(from, to), pageable, total, truncated);
     }
 
     // ── Master-data grouping ──────────────────────────────────────────────────
@@ -255,50 +281,19 @@ public class AllowanceDeductionPreviewService {
                 ? BigDecimal.valueOf(attend.getHolidayWorkedDays())
                 : BigDecimal.ZERO;
 
-        // Formula: Mess Fee = (Present + On Duty + Holiday Worked) * Food Deduction Master Amount per Day
-        BigDecimal deductDays = present.add(onDuty).add(holidayWorked);
-        if (rule.getDeductOnAbsent() != null && rule.getDeductOnAbsent() == 1) {
-            deductDays = deductDays.add(nz(attend.getAbsentDays()));
-        }
-        deductDays = deductDays.min(BigDecimal.valueOf(calendarDays));
+        // Mess Fee = chargeable days x the rule's amount per day. The chargeable days come from the
+        // same class payroll uses: present days only when "deduct on present" is on, plus absent
+        // days when "deduct on absent" is on.
+        BigDecimal deductDays = FoodDeductionRules.chargeableDays(
+                rule, present.add(onDuty).add(holidayWorked), nz(attend.getAbsentDays()), calendarDays);
 
         BigDecimal amount = rate.multiply(deductDays);
         return new FoodResult(amount, deductDays.stripTrailingZeros().toPlainString() + " days × ₹" + rate.toPlainString() + "/day");
     }
 
     private MasterFoodDeduction findMatchingFoodRule(List<MasterFoodDeduction> rules, Integer accomLookupId) {
-        // Pass 1: exact lookupId match (current master-data convention).
-        for (MasterFoodDeduction r : rules) {
-            if (accommodationMatches(r.getAccommodationProvided(), accomLookupId)
-                    && r.getAccommodationProvided() != null
-                    && r.getAccommodationProvided() > 1) {
-                return r;
-            }
-        }
-        // Pass 2: legacy 1/0/any semantics.
-        for (MasterFoodDeduction r : rules) {
-            if (accommodationMatches(r.getAccommodationProvided(), accomLookupId)) {
-                return r;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * {@code ruleAccom} stores an accommodation lookupId. Legacy rows store {@code 1} = any
-     * hosteller, {@code 0} = day scholar, {@code null} = rule applies to everyone.
-     */
-    private boolean accommodationMatches(Integer ruleAccom, Integer empAccomLookupId) {
-        if (ruleAccom == null) {
-            return true;
-        }
-        if (ruleAccom == 0) {
-            return empAccomLookupId == null;
-        }
-        if (ruleAccom == 1) {
-            return empAccomLookupId != null;
-        }
-        return empAccomLookupId != null && ruleAccom.equals(empAccomLookupId);
+        // The same selector payroll uses, so preview and payroll cannot disagree.
+        return FoodDeductionRules.select(rules, accomLookupId);
     }
 
     /**
@@ -385,8 +380,9 @@ public class AllowanceDeductionPreviewService {
     }
 
     private Map<String, Object> buildPage(List<AllowanceDeductionPreviewResponse> content,
-                                          Pageable pageable, long total) {
+                                          Pageable pageable, long total, boolean truncated) {
         Map<String, Object> body = new HashMap<>();
+        body.put("truncated", truncated);
         body.put("content", content);
         body.put("totalElements", total);
         body.put("totalPages", total == 0 ? 0 : (int) Math.ceil((double) total / pageable.getPageSize()));

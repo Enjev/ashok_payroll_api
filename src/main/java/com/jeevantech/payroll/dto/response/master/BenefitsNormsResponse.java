@@ -47,6 +47,10 @@ public class BenefitsNormsResponse {
     @JsonFormat(pattern = "yyyy-MM-dd")
     private LocalDate effectiveFrom;
 
+    /** Last day this version applies (the day before the next version starts); null while it is the latest. */
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    private LocalDate effectiveTo;
+
     private Integer status;
 
     /**

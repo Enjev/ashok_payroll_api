@@ -128,11 +128,12 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
             Integer designationId,
             Integer categoryId,
             Integer shiftId,
+            String searchTerm,
             Pageable pageable) {
 
         List<AbsenteeismReportResponse> all = computeAll(
                 queryType, startDate, endDate, threshold,
-                branchId, divisionId, departmentId, designationId, categoryId, shiftId);
+                branchId, divisionId, departmentId, designationId, categoryId, shiftId, searchTerm);
 
         int total     = all.size();
         int fromIndex = (int) pageable.getOffset();
@@ -160,10 +161,11 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
             Integer departmentId,
             Integer designationId,
             Integer categoryId,
-            Integer shiftId) {
+            Integer shiftId,
+            String searchTerm) {
 
         return computeAll(queryType, startDate, endDate, threshold,
-                branchId, divisionId, departmentId, designationId, categoryId, shiftId);
+                branchId, divisionId, departmentId, designationId, categoryId, shiftId, searchTerm);
     }
 
     // -----------------------------------------------------------------------
@@ -180,7 +182,8 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
             Integer departmentId,
             Integer designationId,
             Integer categoryId,
-            Integer shiftId) {
+            Integer shiftId,
+            String searchTerm) {
 
         // 1. Normalise inputs
         if (startDate == null) startDate = LocalDate.now();
@@ -194,12 +197,13 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
 
         log.info("[AbsenteeismReport] type={} range=[{},{}] threshold={} filters: branch={} div={} dept={} desg={} cat={} shift={}",
                 qt, startDate, endDate, effectiveThreshold,
-                branchId, divisionId, departmentId, designationId, categoryId, shiftId);
+                branchId, divisionId, departmentId, designationId, categoryId, shiftId, searchTerm);
 
         // ── Step 1: resolve qualifying employee IDs ──────────────────────────
         long t1 = System.currentTimeMillis();
         List<String> empNos = jobDetailRepo.findQualifyingEmpNos(
-                branchId, categoryId, divisionId, departmentId, designationId);
+                branchId, categoryId, divisionId, departmentId, designationId,
+                toSearchPattern(searchTerm));
 
         if (empNos.isEmpty()) {
             log.info("[AbsenteeismReport] No employees match the dimension filters — returning empty.");
@@ -396,6 +400,16 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
     // Utility
     // -----------------------------------------------------------------------
 
+    /**
+     * Lower-cased LIKE pattern for the employee number / name search, or "" when there is no
+     * search (an empty string rather than null keeps Postgres from having to infer a parameter type).
+     */
+    static String toSearchPattern(String searchTerm) {
+        if (searchTerm == null || searchTerm.isBlank()) return "";
+        String t = searchTerm.trim().toLowerCase(Locale.ROOT);
+        return "%" + t + "%";
+    }
+
     private boolean isAbsenceType(String qt) {
         return "CONTINUOUS".equals(qt) || "TOTAL_IN_PERIOD".equals(qt);
     }
@@ -427,11 +441,11 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
     public byte[] exportToPdf(
             String queryType, LocalDate startDate, LocalDate endDate, int threshold,
             Integer branchId, Integer divisionId, Integer departmentId, Integer designationId,
-            Integer categoryId, Integer shiftId, String groupType) {
+            Integer categoryId, Integer shiftId, String searchTerm, String groupType) {
 
         List<AbsenteeismReportResponse> allData = getReportAll(
                 queryType, startDate, endDate, threshold,
-                branchId, divisionId, departmentId, designationId, categoryId, shiftId);
+                branchId, divisionId, departmentId, designationId, categoryId, shiftId, searchTerm);
 
         // Group data based on groupType
         Map<String, List<AbsenteeismReportResponse>> groupedData = new LinkedHashMap<>();

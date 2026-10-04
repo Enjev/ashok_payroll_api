@@ -27,6 +27,9 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.stream.Collectors;
+import org.springframework.security.core.Authentication;
+import com.jeevantech.payroll.service.employee.EmployeeScopeResolver;
 
 @Slf4j
 @RestController
@@ -38,9 +41,10 @@ public class EmployeeExitController {
 
     private final EmployeeExitService employeeExitService;
     private final RelievingOrderReportService relievingOrderReportService;
+    private final EmployeeScopeResolver employeeScopeResolver;
 
     @PostMapping("/{empNo}/resignations")
-    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE') or hasAuthority('EMPLOYEE:UPDATE_OWN') or authentication.name == #empNo")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:UPDATE', 'EXIT_PROCESS:UPDATE') or (hasAnyAuthority('EXIT_PROCESS:APPLY', 'EMPLOYEE:UPDATE_OWN') and @ownershipGuard.isSelf(authentication, #empNo))")
     @Operation(summary = "Initiate exit process", description = "Record the exit details for an employee")
     public ResponseEntity<ApiResponse<ResignationResponse>> initiateExitProcess(
             @Parameter(description = "Employee number", example = "EMP001") @PathVariable String empNo,
@@ -74,7 +78,7 @@ public class EmployeeExitController {
     }
 
     @PutMapping("/resignations/{exitId}/withdraw")
-    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE') or hasAuthority('EMPLOYEE:UPDATE_OWN') or authentication.name == #request.empNo")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:UPDATE', 'EXIT_PROCESS:UPDATE') or (hasAnyAuthority('EXIT_PROCESS:APPLY', 'EMPLOYEE:UPDATE_OWN') and @ownershipGuard.isSelf(authentication, @employeeExitService.empNoOfExit(#exitId)))")
     @Operation(summary = "Withdraw resignation", description = "Withdraw a pending resignation request")
     public ResponseEntity<ApiResponse<ResignationResponse>> withdrawResignation(
             @Parameter(description = "Exit Detail ID") @PathVariable Integer exitId,
@@ -95,7 +99,7 @@ public class EmployeeExitController {
     }
 
     @GetMapping("/{empNo}/resignations")
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_OWN')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EXIT_PROCESS:VIEW_ALL') or (hasAnyAuthority('EMPLOYEE:VIEW_BRANCHWISE', 'EMPLOYEE:VIEW_DIVISIONWISE', 'EMPLOYEE:VIEW_DEPARTMENTWISE') and @employeeScopeResolver.canView(#empNo)) or (hasAnyAuthority('EMPLOYEE:VIEW_OWN', 'EXIT_PROCESS:VIEW_OWN') and @ownershipGuard.isSelf(authentication, #empNo))")
     @Operation(summary = "Get resignation history", description = "Get all resignations for an employee")
     public ResponseEntity<ApiResponse<List<ResignationResponse>>> getResignationHistory(
             @Parameter(description = "Employee Number") @PathVariable String empNo) {
@@ -105,7 +109,7 @@ public class EmployeeExitController {
     }
 
     @GetMapping("/resignations/{exitId}")
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_OWN')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EXIT_PROCESS:VIEW_ALL') or (hasAnyAuthority('EMPLOYEE:VIEW_BRANCHWISE', 'EMPLOYEE:VIEW_DIVISIONWISE', 'EMPLOYEE:VIEW_DEPARTMENTWISE') and @employeeScopeResolver.canView(@employeeExitService.empNoOfExit(#exitId))) or (hasAnyAuthority('EMPLOYEE:VIEW_OWN', 'EXIT_PROCESS:VIEW_OWN') and @ownershipGuard.isSelf(authentication, @employeeExitService.empNoOfExit(#exitId))) or hasAnyAuthority('EXIT_PROCESS:APPROVE', 'EMPLOYEE:APPROVE')")
     @Operation(summary = "Get resignation details", description = "Get details of a specific resignation")
     public ResponseEntity<ApiResponse<ResignationResponse>> getResignationDetails(
             @Parameter(description = "Exit Detail ID") @PathVariable Integer exitId) {
@@ -115,7 +119,7 @@ public class EmployeeExitController {
     }
 
     @GetMapping("/{empNo}/relieving-order/download")
-    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EMPLOYEE:VIEW_OWN')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EXIT_PROCESS:VIEW_ALL') or (hasAnyAuthority('EMPLOYEE:VIEW_BRANCHWISE', 'EMPLOYEE:VIEW_DIVISIONWISE', 'EMPLOYEE:VIEW_DEPARTMENTWISE') and @employeeScopeResolver.canView(#empNo)) or (hasAnyAuthority('EMPLOYEE:VIEW_OWN', 'EXIT_PROCESS:VIEW_OWN') and @ownershipGuard.isSelf(authentication, #empNo))")
     @Operation(summary = "Download Relieving Order", description = "Download Relieving Order PDF for a resigned/inactive employee")
     public ResponseEntity<Resource> downloadRelievingOrder(
             @Parameter(description = "Employee Number") @PathVariable String empNo,
@@ -136,12 +140,20 @@ public class EmployeeExitController {
     }
 
     @GetMapping("/resignations/status/{status}")
-    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL')")
-    @Operation(summary = "Get resignations by status", description = "Get all resignations with a specific status")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:VIEW_ALL', 'EXIT_PROCESS:VIEW_ALL') or (hasAnyAuthority('EMPLOYEE:VIEW_BRANCHWISE', 'EMPLOYEE:VIEW_DIVISIONWISE', 'EMPLOYEE:VIEW_DEPARTMENTWISE') and hasAnyAuthority('EXIT_PROCESS:APPROVE', 'EMPLOYEE:APPROVE'))")
+    @Operation(summary = "Get resignations by status", description = "Get all resignations with a specific status. Scoped viewers only receive employees inside their scope.")
     public ResponseEntity<ApiResponse<List<ResignationResponse>>> getResignationsByStatus(
-            @Parameter(description = "Status (PENDING_APPROVAL, APPROVED, REJECTED)") @PathVariable String status) {
-        
+            @Parameter(description = "Status (PENDING_APPROVAL, APPROVED, REJECTED)") @PathVariable String status,
+            Authentication authentication) {
+
         List<ResignationResponse> resignations = employeeExitService.getAllResignationsByStatus(status);
+        boolean seesAll = authentication.getAuthorities().stream()
+                .anyMatch(a -> "EMPLOYEE:VIEW_ALL".equals(a.getAuthority()) || "EXIT_PROCESS:VIEW_ALL".equals(a.getAuthority()));
+        if (!seesAll) {
+            resignations = resignations.stream()
+                    .filter(r -> employeeScopeResolver.canView(r.getEmpNo()))
+                    .collect(Collectors.toList());
+        }
         return ResponseEntity.ok(ApiResponse.success(resignations));
     }
 }

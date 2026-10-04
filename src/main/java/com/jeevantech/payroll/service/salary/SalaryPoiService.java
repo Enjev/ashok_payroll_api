@@ -128,6 +128,8 @@ public class SalaryPoiService {
         m.put("amountClaimed", p.getAmountClaimed());
         m.put("fileUrl", fileStorageService.toPresignedUrl(p.getFileUrl()));
         m.put("status", p.getStatus());
+        m.put("remarks", p.getRemarks());
+        m.put("rejectionRemarks", p.getRejectionRemarks());
         return m;
     }
 }

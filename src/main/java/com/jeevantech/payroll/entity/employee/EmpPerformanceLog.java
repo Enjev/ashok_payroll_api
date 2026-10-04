@@ -33,10 +33,10 @@ public class EmpPerformanceLog extends BaseAuditEntity {
     @Column(name = "log_type", length = 50)
     private String logType; // "MERIT" or "DEMERIT"
 
-    @Column(name = "title", length = 255)
+    @Column(name = "title", columnDefinition = "TEXT")
     private String title;
 
-    @Column(name = "description", length = 1000)
+    @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 
     @Column(name = "log_date")

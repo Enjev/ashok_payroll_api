@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.service.auth;
 
+import com.jeevantech.payroll.security.CachedUserPrincipalLoader;
 import com.jeevantech.payroll.dto.request.auth.AccessRoleRequest;
 import com.jeevantech.payroll.dto.response.auth.AccessRoleResponse;
 import com.jeevantech.payroll.entity.auth.AuthAccessRole;
@@ -24,6 +25,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AccessRoleService {
 
+    private final CachedUserPrincipalLoader principalLoader;
     private final AuthAccessRoleRepository accessRoleRepository;
     private final AuthRoleRepository roleRepository;
 
@@ -51,6 +53,7 @@ public class AccessRoleService {
         accessRole.setIsActive(request.getIsActive() != null ? request.getIsActive() : true);
 
         accessRole = accessRoleRepository.save(accessRole);
+        principalLoader.evictAll();
         return mapToAccessRoleResponse(accessRole);
     }
 
@@ -88,6 +91,7 @@ public class AccessRoleService {
             throw new ResourceNotFoundException("AccessRole", "id", accessId);
         }
         accessRoleRepository.deleteById(accessId);
+        principalLoader.evictAll();
         log.info("Access role deleted: {}", accessId);
     }
 

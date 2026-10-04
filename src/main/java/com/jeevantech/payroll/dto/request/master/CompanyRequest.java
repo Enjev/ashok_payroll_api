@@ -22,6 +22,7 @@ public class CompanyRequest {
 
     @NotBlank(message = "Company code is required")
     @Size(max = 20, message = "Company code must not exceed 20 characters")
+    @Pattern(regexp = "^[a-zA-Z0-9]+$", message = "Company code must be alphanumeric")
     @Schema(description = "Unique company code", example = "JTECH001", requiredMode = Schema.RequiredMode.REQUIRED)
     private String companyCode;
 
@@ -73,8 +74,8 @@ public class CompanyRequest {
     @Schema(description = "Contact email", example = "info@jeevantech.com")
     private String email;
 
-    @Size(max = 20, message = "Phone number must not exceed 20 characters")
-    @Schema(description = "Contact phone", example = "+91-44-12345678")
+    @Pattern(regexp = "^$|^[0-9]{10}$", message = "Phone number must be exactly 10 digits")
+    @Schema(description = "Contact phone (10 digits, optional)", example = "4412345678")
     private String phone;
 
     @Schema(description = "Active status", example = "true")

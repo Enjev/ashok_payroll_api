@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.service.auth;
 
+import com.jeevantech.payroll.security.CachedUserPrincipalLoader;
 import com.jeevantech.payroll.dto.request.auth.PermissionRequest;
 import com.jeevantech.payroll.dto.response.auth.PermissionResponse;
 import com.jeevantech.payroll.entity.auth.AuthPermission;
@@ -19,6 +20,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AuthPermissionService {
 
+    private final CachedUserPrincipalLoader principalLoader;
     private final AuthPermissionRepository permissionRepository;
 
     @Transactional
@@ -42,6 +44,7 @@ public class AuthPermissionService {
         permission.setDescription(request.getDescription());
 
         permission = permissionRepository.save(permission);
+        principalLoader.evictAll();
         return mapToPermissionResponse(permission);
     }
 
@@ -71,6 +74,7 @@ public class AuthPermissionService {
             throw new ResourceNotFoundException("Permission", "id", permId);
         }
         permissionRepository.deleteById(permId);
+        principalLoader.evictAll();
         log.info("Permission deleted: {}", permId);
     }
 

@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.master;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.master.*;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.PagedResponse;
@@ -60,7 +61,7 @@ public class MasterDataController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         Page<CommonLookupResponse> lookups = masterDataService.searchLookupsByCategory(categoryCode, searchTerm,
                 pageable);
@@ -89,7 +90,7 @@ public class MasterDataController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         Page<CommonLookupResponse> divisions = masterDataService.searchLookupsByCategory("DIV", searchTerm,
                 pageable);
@@ -118,7 +119,7 @@ public class MasterDataController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         Page<CommonLookupResponse> departments = masterDataService.searchLookupsByCategory("DEPT", searchTerm,
                 pageable);
@@ -147,7 +148,7 @@ public class MasterDataController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         Page<CommonLookupResponse> bloodGroups = masterDataService.searchLookupsByCategory("BLOOD", searchTerm,
                 pageable);
@@ -176,7 +177,7 @@ public class MasterDataController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         Page<CommonLookupResponse> categories = masterDataService.searchLookupsByCategory("CAT", searchTerm, pageable);
 
@@ -204,7 +205,7 @@ public class MasterDataController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         Page<CommonLookupResponse> kycCategories = masterDataService.searchLookupsByCategory("KYC_TYPE", searchTerm,
                 pageable);
@@ -339,7 +340,7 @@ public class MasterDataController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         Page<EduTreeResponse> universities = masterDataService.searchUniversities(searchTerm, pageable);
 
@@ -416,7 +417,7 @@ public class MasterDataController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         Page<BankResponse> banks = bankService.searchBanks(searchTerm, pageable);
 
@@ -476,7 +477,7 @@ public class MasterDataController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         Page<BankBranchResponse> branches = masterDataService.getBranchesByBankId(bankId, searchTerm, pageable);
 
@@ -506,7 +507,7 @@ public class MasterDataController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         Page<BankBranchResponse> branches = masterDataService.searchBranches(searchTerm, pageable);
 

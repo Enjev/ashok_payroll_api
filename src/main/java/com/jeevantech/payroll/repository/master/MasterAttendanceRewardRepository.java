@@ -35,4 +35,8 @@ public interface MasterAttendanceRewardRepository extends JpaRepository<MasterAt
      */
     @Query("SELECT r FROM MasterAttendanceReward r LEFT JOIN FETCH r.salaryCategory WHERE r.status = :status")
     List<MasterAttendanceReward> findByStatus(@Param("status") Integer status);
+
+    /** Active bands of one category, for overlap validation (reads that category only, not the table). */
+    @Query("SELECT r FROM MasterAttendanceReward r WHERE r.salaryCategory.id = :categoryId AND r.status = 1")
+    List<MasterAttendanceReward> findActiveByCategoryId(@Param("categoryId") Integer categoryId);
 }
