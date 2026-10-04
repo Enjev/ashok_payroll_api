@@ -853,7 +853,7 @@ public class SalaryCalculationService {
                 .calculationType(r.getCalculationType() != null ? r.getCalculationType().name() : null)
                 .pfNormsEffectiveFrom(ctx.pfNorms != null ? ctx.pfNorms.effectiveFrom() : null)
                 .esiNormsEffectiveFrom(ctx.esiNorms != null ? ctx.esiNorms.effectiveFrom() : null)
-                .computationNotes(r.getNotes().isEmpty() ? null : String.join("", r.getNotes()))
+                .computationNotes(r.getNotes().isEmpty() ? null : String.join("\n", r.getNotes()))
                 .status("COMPUTED")
                 .build();
 

@@ -106,7 +106,6 @@ public class SecurityConfig {
             "/api/v1/mobile/jobs/{id}",
             // Candidate self-service — apply, upload, check status
             "/api/v1/mobile/applications/upload",
-            "/api/v1/mobile/applications/my-status",
             // Actuator health probes (admin actuator is protected below)
             "/actuator/health",
             "/actuator/health/**",

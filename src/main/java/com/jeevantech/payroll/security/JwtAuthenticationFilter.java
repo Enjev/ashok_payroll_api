@@ -38,7 +38,7 @@ import java.util.Objects;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider          tokenProvider;
-    private final CustomUserDetailsService  userDetailsService;
+    private final CachedUserPrincipalLoader principalLoader;
     private final SessionVersionCacheService sessionVersionCache;
     private final com.jeevantech.payroll.service.auth.UserActivityService userActivityService;
 
@@ -87,7 +87,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                 // ── Step 3: Load user and set SecurityContext ───────────────
                 String      username    = tokenProvider.getUsernameFromToken(jwt);
-                UserDetails userDetails = userDetailsService.loadUserByUsername(username);
+                UserDetails userDetails = principalLoader.load(username);
 
                 UsernamePasswordAuthenticationToken authentication =
                         new UsernamePasswordAuthenticationToken(

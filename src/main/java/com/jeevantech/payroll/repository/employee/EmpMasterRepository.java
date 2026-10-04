@@ -154,6 +154,10 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "jobDetail.division",
                         "jobDetail.salaryCategory",
                         "jobDetail.accommodation",
+                        // Inverse-side @OneToOne ignores FetchType.LAZY (no bytecode enhancement), so
+                        // Hibernate ran one SELECT per employee for each of these two.
+                        "fitnessDetail",
+                        "benefitDetail",
                         "nationality",
                         "motherTongue"
         })

@@ -21,6 +21,7 @@ public class MasterSalaryCategoryRequest {
     private Integer status;
     /** Whether the category earns overtime on working days. Null on update keeps the current setting. */
     private Boolean otEligible;
+    @jakarta.validation.Valid
     private List<SalaryStructureRequest> salaryStructures;
 
     @Data
@@ -31,5 +32,10 @@ public class MasterSalaryCategoryRequest {
         @jakarta.validation.constraints.NotNull(message = "Variable ID is required")
         private Integer variableId;
         private BigDecimal value;
+        /** PERCENTAGE (of basic) or FIXED (rupees). */
+        @jakarta.validation.constraints.NotBlank(message = "Value type is required (PERCENTAGE or FIXED)")
+        @jakarta.validation.constraints.Pattern(regexp = "(?i)PERCENTAGE|FIXED",
+                message = "Value type must be PERCENTAGE or FIXED")
+        private String valueType;
     }
 }

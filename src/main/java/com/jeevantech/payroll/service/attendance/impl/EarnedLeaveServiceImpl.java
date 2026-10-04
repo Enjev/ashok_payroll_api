@@ -653,8 +653,15 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
             year = java.time.LocalDate.now().getYear();
         }
 
+        boolean selectAll = Boolean.TRUE.equals(request.getSelectAll());
+        if (!selectAll && (request.getEmpNos() == null || request.getEmpNos().isEmpty())) {
+            throw new com.jeevantech.payroll.exception.ValidationException(
+                    "Select at least one employee, or send selectAll=true to calculate for everyone.");
+        }
+
         List<EmpEarnedLeaveCalculation> records;
-        if (Boolean.TRUE.equals(request.getSelectAll()) || request.getEmpNos() == null || request.getEmpNos().isEmpty()) {
+        if (selectAll) {
+            log.warn("Earned leave payout requested for ALL employees, year {}", year);
             records = calculationRepository.findByCalculationYear(year);
         } else {
             records = calculationRepository.findByCalculationYearAndEmployee_EmpNoIn(year, request.getEmpNos());

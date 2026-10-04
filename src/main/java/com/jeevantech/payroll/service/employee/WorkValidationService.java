@@ -42,6 +42,9 @@ public class WorkValidationService {
     private final EmpAttendDailySummaryRepository attendSummaryRepository;
     private final EmpMachineAssignmentRepository assignmentRepository;
     private final MasterMachineRepository machineRepository;
+    // Task teams count as work too, so their members are not reported as "Present - No Assignment".
+    private final com.jeevantech.payroll.repository.employee.EmpTaskAssignmentRepository taskAssignmentRepository;
+    private final com.jeevantech.payroll.repository.master.MasterTaskRepository taskRepository;
     private final com.jeevantech.payroll.repository.master.MasterWorkGradeRepository masterWorkGradeRepository;
     private final com.jeevantech.payroll.repository.employee.EmpWorkGradeAssignmentRepository gradeAssignmentRepository;
     private final com.jeevantech.payroll.repository.employee.EmpJobDetailRepository jobDetailRepository;
@@ -117,6 +120,22 @@ public class WorkValidationService {
                         (existing, replacement) -> existing // Keep first on duplicate key
                 ));
 
+        // ── 4b. Task teams, keyed the same way: empNo_date -> "task names|worked hours" ──
+        Map<String, String[]> taskTeamByKey = new HashMap<>();
+        var taskTeams = taskAssignmentRepository.findByAssignmentDateBetween(startDate, endDate);
+        if (!taskTeams.isEmpty()) {
+            Map<Integer, String> taskNames = new HashMap<>();
+            taskRepository.findAllById(taskTeams.stream().flatMap(t -> t.getTaskIds().stream()).collect(Collectors.toSet()))
+                    .forEach(t -> taskNames.put(t.getTaskId(), t.getTaskName()));
+            for (var team : taskTeams) {
+                String names = team.getTaskIds().stream().map(taskNames::get).filter(Objects::nonNull)
+                        .collect(Collectors.joining(", "));
+                String[] info = {names, team.getWorkedHours() == null ? "-" : team.getWorkedHours().stripTrailingZeros().toPlainString()};
+                team.getMembers().forEach(m ->
+                        taskTeamByKey.putIfAbsent(m.getEmpNo() + "_" + team.getAssignmentDate(), info));
+            }
+        }
+
         // ── 5. Index attendance by empNo_date key ────────────────────────────
         Map<String, EmpAttendDailySummary> attendanceMap = attendanceRecords.stream()
                 .collect(Collectors.toMap(
@@ -173,6 +192,12 @@ public class WorkValidationService {
             }
 
             WorkValidationResponse row = buildRow(key, attend, assignment, machineNameMap, workGradeMap, empProfileGradeMap);
+            String[] taskTeam = taskTeamByKey.get(key);
+            if (assignment == null && taskTeam != null && "Present - No Assignment".equals(row.getAssignmentStatus())) {
+                row.setAssignmentStatus("Worked");
+                row.setAllocatedMachines("Task: " + taskTeam[0]);
+                row.setLoggedHours(taskTeam[1]);
+            }
 
             // ── 8. Apply optional filters ──────────────────────────────────────
             if (branchId != null && !branchId.equals(row.getBranchId())) continue;

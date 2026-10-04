@@ -69,14 +69,12 @@ public class MobileApplicationController {
         return ResponseEntity.ok(ApiResponse.success("Uploaded successfully", Map.of("key", objectKey)));
     }
 
-    // Public/Candidate view - Check status
+    // Candidate status lookup is switched off until the hiring module ships a real one-time-link
+    // (or OTP) check. It used to accept ANY non-blank token and list applications for any email.
+    // Staff can still look applications up through the authenticated endpoints below.
     @GetMapping("/my-status")
-    public ResponseEntity<List<JobApplicationResponseDTO>> getMyStatus(@RequestParam String email, @RequestParam(required = false) String token) {
-        if (token == null || token.isBlank()) {
-            return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED).build();
-        }
-        // TODO: Implement actual one-time link token validation here.
-        // For now, any token provided will allow access, but it stops casual scraping without a token.
+    @PreAuthorize("hasAnyAuthority('RECRUITMENT:VIEW', 'APPLICATION:VIEW_ALL')")
+    public ResponseEntity<List<JobApplicationResponseDTO>> getMyStatus(@RequestParam String email) {
         return ResponseEntity.ok(applicationService.getMyApplications(email));
     }
 

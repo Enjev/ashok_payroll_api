@@ -93,7 +93,10 @@ public class AttendanceRewardServiceImpl implements AttendanceRewardService {
     }
 
     private void validateReward(AttendanceRewardDTO dto, Integer excludeId) {
-        if (dto.getMinLeaves() != null && dto.getMaxLeaves() != null && dto.getMinLeaves().compareTo(dto.getMaxLeaves()) > 0) {
+        if (dto.getMinLeaves() == null || dto.getMaxLeaves() == null) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Minimum and maximum leaves are required");
+        }
+        if (dto.getMinLeaves().compareTo(dto.getMaxLeaves()) > 0) {
             throw new com.jeevantech.payroll.exception.ValidationException("Minimum leaves cannot be greater than maximum leaves");
         }
         
