@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.employee;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.employee.HelperCertificateRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.PagedResponse;
@@ -74,7 +75,7 @@ public class HelperController {
 
         if (page != null || size != null) {
             int pageNum = page != null ? Math.max(0, page) : 0;
-            int pageSize = size != null ? Math.max(1, size) : 10;
+            int pageSize = size != null ? PaginationConfig.capSize(Math.max(1, size)) : 10;
             Page<HelperSummaryResponse> pagedHelpers = helperService.getUnder18HelpersPaged(
                     searchTerm, departmentId, branchId, divisionId, designationId, salaryCategoryId, certificateStatus, gender, accommodationId, PageRequest.of(pageNum, pageSize));
             return ResponseEntity.ok(ApiResponse.success("Helpers retrieved successfully", PagedResponse.from(pagedHelpers)));

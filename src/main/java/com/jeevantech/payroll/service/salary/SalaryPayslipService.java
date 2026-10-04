@@ -30,7 +30,8 @@ public class SalaryPayslipService {
     private final MasterVariableRepository variableRepository;
 
     @Transactional(readOnly = true)
-    public Page<Map<String, Object>> list(String empNo, String month, Integer branchId, Integer divisionId, Integer departmentId, Integer designationId, Integer salaryCategoryId, Pageable pageable) {
+    public Page<Map<String, Object>> list(String empNo, String month, Integer branchId, Integer divisionId, Integer departmentId, Integer designationId, Integer salaryCategoryId,
+                                          String gender, Integer accommodationId, Pageable pageable) {
         return payslipRepository.findFiltered(
                 empNo != null && !empNo.isBlank() ? empNo.trim() : null,
                 month != null && !month.isBlank() ? month.trim() : null,
@@ -39,6 +40,8 @@ public class SalaryPayslipService {
                 departmentId,
                 designationId,
                 salaryCategoryId,
+                gender != null && !gender.isBlank() ? gender.trim() : null,
+                accommodationId,
                 pageable
         ).map(this::toHeaderMap);
     }

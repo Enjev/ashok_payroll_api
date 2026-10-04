@@ -323,4 +323,38 @@ public interface EmpLeaveRequestRepository extends JpaRepository<EmpLeaveRequest
             @Param("leaveTypeId") Integer leaveTypeId,
             @Param("leaveTypeName") String leaveTypeName,
             Pageable pageable);
+
+    /**
+     * Same filters as {@link #findByFilters}, but the date range selects every request that
+     * OVERLAPS it (a leave from 30 Dec to 2 Jan belongs to both months), not only requests that lie
+     * wholly inside it. Used by the leave report.
+     */
+    @Query("SELECT lr FROM EmpLeaveRequest lr " +
+           "JOIN FETCH lr.employee e " +
+           "JOIN FETCH lr.leaveType lt " +
+           "LEFT JOIN FETCH e.jobDetail jd " +
+           "LEFT JOIN FETCH jd.department dept " +
+           "LEFT JOIN FETCH jd.branch br " +
+           "LEFT JOIN FETCH lr.approver " +
+           "WHERE (CAST(:empNo AS text) IS NULL OR e.empNo = :empNo) " +
+           "AND (CAST(:search AS text) IS NULL OR LOWER(e.empName) LIKE LOWER(CONCAT('%', CAST(:search AS text), '%')) OR e.empNo LIKE CONCAT('%', CAST(:search AS text), '%')) " +
+           "AND (CAST(:status AS text) IS NULL OR lr.status = :status) " +
+           "AND (CAST(:departmentId AS integer) IS NULL OR dept.lookupId = :departmentId) " +
+           "AND (CAST(:branchId AS integer) IS NULL OR br.branchId = :branchId) " +
+           "AND (CAST(:startDate AS date) IS NULL OR lr.toDate >= :startDate) " +
+           "AND (CAST(:endDate AS date) IS NULL OR lr.fromDate <= :endDate) " +
+           "AND (CAST(:leaveTypeId AS integer) IS NULL OR lt.leaveTypeId = :leaveTypeId) " +
+           "AND (CAST(:leaveTypeName AS text) IS NULL OR lt.leaveName = :leaveTypeName) " +
+           "ORDER BY lr.fromDate DESC")
+    Page<EmpLeaveRequest> findReportByFilters(
+            @Param("empNo") String empNo,
+            @Param("search") String search, 
+            @Param("status") String status, 
+            @Param("departmentId") Integer departmentId,
+            @Param("branchId") Integer branchId,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            @Param("leaveTypeId") Integer leaveTypeId,
+            @Param("leaveTypeName") String leaveTypeName,
+            Pageable pageable);
 }

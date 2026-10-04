@@ -31,4 +31,17 @@ public class PerformanceDashboardController {
         return ResponseEntity.ok(dashboardService.getDashboardDataByRange(
                 startDate, endDate, branchId, departmentId, designationId, shiftId));
     }
+
+    @GetMapping("/task-data")
+    @PreAuthorize("hasAuthority('PERFORMANCE_DASHBOARD:VIEW_ALL')")
+    public ResponseEntity<List<com.jeevantech.payroll.dto.response.employee.TaskPerformanceRow>> getTaskData(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer designationId) {
+
+        return ResponseEntity.ok(dashboardService.getTaskDataByRange(
+                startDate, endDate, branchId, departmentId, designationId));
+    }
 }

@@ -167,7 +167,7 @@ Suggested fix order:
 **A53.** Routing/naming inconsistencies: RPC-style routes beside REST (`getAllAccessRoles`, `insertAccessRole`, `updateAccessRole`, `deleteAccessRole`, `getAllRolesPermissions`, `/uploadFile`); singular/plural (`/employee` vs `/employees`, `/permission` vs `/permissions`); PATCH vs PUT vs POST for status and approve; `helpers/{}/certificate` accepts POST and PUT; finalize exists as PUT and POST.
 **A54.** Job Detail `description` is accepted/returned but never used by the UI. Work Grade/Machine/Job Detail DELETE are hard deletes; Travel delete is soft. None has a UI button.
 **A55.** Docs drift: `ashok-payroll-api/README.md:780-782` says 1h access tokens (actual 24h/7d); `:689` shows `/uploads/kyc/…` paths (actual object-store keys); `V2_114` refers to a non-existent `permissions.ts`.
-**A56.** Config drift: `deployment/staging.env` uses `stagingpayroll.techverseindia.com` vs `stagingaskpr.enjev.com` / `stagingaskprapi.enjev.com` elsewhere; `Dockerfile` `SERVER_PORT=80` vs `APP_PORT=8080`; image name mismatch (`payroll-react` vs `ashok_payroll_react`); pre-Coolify docker-compose/nginx files still present.
+**A56.** Config drift: `deployment/staging.env` used a legacy staging host instead of `stagingaskpr.enjev.com` / `stagingaskprapi.enjev.com` (resolved: now canonical); `Dockerfile` `SERVER_PORT=80` vs `APP_PORT=8080`; image name mismatch (`payroll-react` vs `ashok_payroll_react`); pre-Coolify docker-compose/nginx files still present.
 **A57.** JVM timezone comes only from `/etc/localtime` and a `TZ` env var (no `-Duser.timezone`) *(unv.)*.
 
 ---

@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.master;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.master.TravelDeductionDTO;
 import com.jeevantech.payroll.dto.request.employee.TravelDeductionAssignmentRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
@@ -75,7 +76,7 @@ public class TravelDeductionController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        int cappedSize = Math.min(size, 200);
+        int cappedSize = PaginationConfig.capSize(size);
         Pageable pageable = PageRequest.of(page, cappedSize, sort);
         Page<TravelDeductionDTO> deductions = service.searchTravelDeductions(searchTerm, categoryId, pageable);
 
@@ -117,7 +118,7 @@ public class TravelDeductionController {
             @RequestParam(name = "sortDir", defaultValue = "desc") String sortDir) {
 
         Sort sort = sortDir.equalsIgnoreCase("desc") ? Sort.by(sortBy).descending() : Sort.by(sortBy).ascending();
-        Pageable pageable = PageRequest.of(page, Math.min(size, 200), sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
         Page<TravelDeductionAssignmentResponse> assignments = assignmentService.getAssignments(
                 id, searchTerm, departmentId, branchId, status, pageable);
 

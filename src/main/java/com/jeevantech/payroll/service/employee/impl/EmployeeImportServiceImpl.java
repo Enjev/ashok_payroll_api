@@ -2,8 +2,35 @@ package com.jeevantech.payroll.service.employee.impl;
 
 import com.jeevantech.payroll.dto.request.employee.EmployeeImportResultDTO;
 import com.jeevantech.payroll.dto.request.employee.EmployeeImportRowDTO;
+import com.jeevantech.payroll.dto.request.employee.BankDetailDTO;
+import com.jeevantech.payroll.dto.request.employee.BenefitDetailDTO;
+import com.jeevantech.payroll.dto.request.employee.ContactDetailDTO;
+import com.jeevantech.payroll.dto.request.employee.CreateEmployeeRequest;
+import com.jeevantech.payroll.dto.request.employee.JobDetailDTO;
+import com.jeevantech.payroll.dto.request.employee.KycDetailDTO;
+import com.jeevantech.payroll.entity.master.MasterBank;
+import com.jeevantech.payroll.entity.master.MasterBankBranch;
+import com.jeevantech.payroll.entity.master.MasterBranch;
+import com.jeevantech.payroll.entity.master.MasterCommonLookup;
+import com.jeevantech.payroll.entity.master.MasterSalaryCategory;
+import com.jeevantech.payroll.exception.DuplicateResourceException;
+import com.jeevantech.payroll.exception.EmployeeNotFoundException;
+import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
+import com.jeevantech.payroll.repository.master.MasterBankBranchRepository;
+import com.jeevantech.payroll.repository.master.MasterBankRepository;
+import com.jeevantech.payroll.repository.master.MasterBranchRepository;
+import com.jeevantech.payroll.repository.master.MasterCommonLookupRepository;
+import com.jeevantech.payroll.repository.master.MasterSalaryCategoryRepository;
 import com.jeevantech.payroll.service.employee.EmployeeImportService;
+import com.jeevantech.payroll.service.employee.EmployeeService;
+import com.jeevantech.payroll.validation.ValidationGroups;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validator;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.ss.util.CellRangeAddressList;
 import org.apache.poi.xssf.usermodel.*;
@@ -12,20 +39,52 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.format.ResolverStyle;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
+@Slf4j
 @Service
 public class EmployeeImportServiceImpl implements EmployeeImportService {
 
-    // In-memory store for validated rows awaiting confirmation (keyed by token)
-    private final Map<String, List<EmployeeImportRowDTO>> pendingImports = new ConcurrentHashMap<>();
+    private static final String EXPIRED_MESSAGE = "Import session expired, please re-upload the file.";
+
+    // Validated rows awaiting confirmation (keyed by token). Bounded and expiring so abandoned
+    // uploads cannot pile up in memory; a confirm after expiry asks the user to re-upload.
+    private final Cache<String, List<EmployeeImportRowDTO>> pendingImports = Caffeine.newBuilder()
+            .expireAfterWrite(Duration.ofMinutes(30))
+            .maximumSize(200)
+            .build();
 
     private final EmpMasterRepository empMasterRepository;
+    private final EmployeeService employeeService;
+    private final MasterCommonLookupRepository lookupRepository;
+    private final MasterBranchRepository branchRepository;
+    private final MasterSalaryCategoryRepository salaryCategoryRepository;
+    private final MasterBankBranchRepository bankBranchRepository;
+    private final MasterBankRepository bankRepository;
+    private final Validator validator;
 
-    public EmployeeImportServiceImpl(EmpMasterRepository empMasterRepository) {
+    public EmployeeImportServiceImpl(EmpMasterRepository empMasterRepository,
+                                     EmployeeService employeeService,
+                                     MasterCommonLookupRepository lookupRepository,
+                                     MasterBranchRepository branchRepository,
+                                     MasterSalaryCategoryRepository salaryCategoryRepository,
+                                     MasterBankBranchRepository bankBranchRepository,
+                                     MasterBankRepository bankRepository,
+                                     Validator validator) {
         this.empMasterRepository = empMasterRepository;
+        this.employeeService = employeeService;
+        this.lookupRepository = lookupRepository;
+        this.branchRepository = branchRepository;
+        this.salaryCategoryRepository = salaryCategoryRepository;
+        this.bankBranchRepository = bankBranchRepository;
+        this.bankRepository = bankRepository;
+        this.validator = validator;
     }
 
     // ─── Column Definitions ───────────────────────────────────────────────────
@@ -83,6 +142,10 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
     private static final Pattern IFSC_PATTERN    = Pattern.compile("^[A-Z]{4}0[A-Z0-9]{6}$");
     private static final Pattern ACCOUNT_PATTERN = Pattern.compile("^[0-9]{9,18}$");
     private static final Pattern DATE_PATTERN    = Pattern.compile("^\\d{2}-\\d{2}-\\d{4}$");
+    private static final Pattern EMP_NO_PATTERN  = Pattern.compile("^[0-9]{4,10}$");
+    // STRICT so 31-02-2024 and 99-99-9999 are rejected rather than rolled over
+    private static final DateTimeFormatter DATE_FORMAT =
+            DateTimeFormatter.ofPattern("dd-MM-uuuu").withResolverStyle(ResolverStyle.STRICT);
 
     // ─── Template Generation ─────────────────────────────────────────────────
     @Override
@@ -234,6 +297,17 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
     // ─── Validate Import ──────────────────────────────────────────────────────
     @Override
     public EmployeeImportResultDTO validateImport(MultipartFile file) throws IOException {
+        String fileName = file.getOriginalFilename();
+        String lowerName = fileName == null ? "" : fileName.trim().toLowerCase(Locale.ROOT);
+        if (lowerName.endsWith(".xls")) {
+            throw new ValidationException("Old Excel (.xls) files are not supported. Please save the file as .xlsx and upload it again.");
+        }
+        if (!lowerName.endsWith(".xlsx")) {
+            throw new ValidationException("Please upload an Excel (.xlsx) file.");
+        }
+
+        MasterIndex masters = loadMasters();
+        LocalDate today = LocalDate.now();
         List<EmployeeImportRowDTO> rows = new ArrayList<>();
         Set<String> seenEmpNos   = new HashSet<>();
         Set<String> seenEmails   = new HashSet<>();
@@ -247,7 +321,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 if (workbook.getNumberOfSheets() > 0) {
                     sheet = workbook.getSheetAt(0); // Fallback to the first sheet
                 } else {
-                    throw new IllegalArgumentException("Invalid template: No sheets found in the Excel file.");
+                    throw new ValidationException("Invalid template: No sheets found in the Excel file.");
                 }
             }
 
@@ -276,16 +350,17 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 List<String> errors = new ArrayList<>();
 
                 // ── Section 0: Employee ID (EmpNo) ────────────
+                boolean existsInDb = false;
                 if (isBlank(dto.getEmpNo())) {
                     errors.add("Employee ID is required");
+                } else if (!EMP_NO_PATTERN.matcher(dto.getEmpNo()).matches()) {
+                    errors.add("Employee ID must be 4 to 10 digits");
+                } else if (seenEmpNos.contains(dto.getEmpNo())) {
+                    errors.add("Employee ID is duplicated within this sheet");
+                } else if (dbExistingEmpNos.contains(dto.getEmpNo())) {
+                    existsInDb = true;
                 } else {
-                    if (seenEmpNos.contains(dto.getEmpNo())) {
-                        errors.add("Employee ID is duplicated within this sheet");
-                    } else if (dbExistingEmpNos.contains(dto.getEmpNo())) {
-                        errors.add("Employee ID already exists in the database");
-                    } else {
-                        seenEmpNos.add(dto.getEmpNo());
-                    }
+                    seenEmpNos.add(dto.getEmpNo());
                 }
 
                 // ── Section 1: Bio-Data ───────────────────────
@@ -293,7 +368,11 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 if (isBlank(dto.getGender()))            errors.add("Gender is required");
                 else if (!isOneOf(dto.getGender(), GENDER_OPTIONS)) errors.add("Gender must be Male, Female, or Other");
                 if (isBlank(dto.getDateOfBirth()))       errors.add("Date of Birth is required");
-                else if (!DATE_PATTERN.matcher(dto.getDateOfBirth()).matches()) errors.add("Date of Birth must be in DD-MM-YYYY format");
+                else {
+                    LocalDate dob = parseDate(dto.getDateOfBirth());
+                    if (dob == null) errors.add("Date of Birth must be a real date in DD-MM-YYYY format");
+                    else if (!dob.isBefore(today)) errors.add("Date of Birth must be in the past");
+                }
                 if (!isBlank(dto.getMaritalStatus()) && !isOneOf(dto.getMaritalStatus(), MARITAL_OPTIONS))
                     errors.add("Marital Status must be: Single, Married, Divorced, or Widowed");
 
@@ -318,7 +397,25 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
 
                 // ── Section 3: Job Detail ─────────────────────
                 if (isBlank(dto.getDateOfJoining()))     errors.add("Date of Joining is required");
-                else if (!DATE_PATTERN.matcher(dto.getDateOfJoining()).matches()) errors.add("Date of Joining must be in DD-MM-YYYY format");
+                else {
+                    LocalDate doj = parseDate(dto.getDateOfJoining());
+                    if (doj == null) errors.add("Date of Joining must be a real date in DD-MM-YYYY format");
+                    else if (doj.isAfter(today)) errors.add("Date of Joining cannot be a future date");
+                }
+
+                // Master names must exist (resolved to ids when the employee is created)
+                if (!isBlank(dto.getDepartment()) && masters.lookup("DEPT", dto.getDepartment()) == null)
+                    errors.add("Department '" + dto.getDepartment() + "' was not found in the department master");
+                if (!isBlank(dto.getDesignation()) && masters.lookup("DESG", dto.getDesignation()) == null)
+                    errors.add("Designation '" + dto.getDesignation() + "' was not found in the designation master");
+                if (!isBlank(dto.getBranch()) && masters.branch(dto.getBranch()) == null)
+                    errors.add("Branch '" + dto.getBranch() + "' was not found in the branch master");
+                if (!isBlank(dto.getDivision()) && masters.lookup("DIV", dto.getDivision()) == null)
+                    errors.add("Division '" + dto.getDivision() + "' was not found in the division master");
+                if (!isBlank(dto.getCategory()) && masters.salaryCategory(dto.getCategory()) == null)
+                    errors.add("Salary Category '" + dto.getCategory() + "' was not found in the salary category master");
+                if (!isBlank(dto.getAccommodation()) && masters.lookup("ACCOMMODATION", dto.getAccommodation()) == null)
+                    errors.add("Accommodation '" + dto.getAccommodation() + "' was not found in the accommodation master");
 
                 if (!isBlank(dto.getWeekOffDay())) {
                     String[] days = dto.getWeekOffDay().split(",");
@@ -370,14 +467,23 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                     errors.add("ESI Number is required when ESI is enabled (Yes)");
                 }
 
+                // An existing employee number is not an error: the row is skipped and reported,
+                // while the rest of the file still imports.
+                if (existsInDb && errors.isEmpty()) {
+                    errors.add("Employee ID already exists — this row will be skipped");
+                    dto.setStatus("SKIPPED_EXISTING");
+                } else {
+                    if (existsInDb) errors.add("Employee ID already exists");
+                    dto.setStatus(errors.isEmpty() ? "VALID" : "FAILED");
+                }
                 dto.setErrors(errors);
-                dto.setStatus(errors.isEmpty() ? "VALID" : "FAILED");
                 rows.add(dto);
             }
         }
 
-        long valid  = rows.stream().filter(r -> "VALID".equals(r.getStatus())).count();
-        long failed = rows.stream().filter(r -> "FAILED".equals(r.getStatus())).count();
+        long valid   = rows.stream().filter(r -> "VALID".equals(r.getStatus())).count();
+        long failed  = rows.stream().filter(r -> "FAILED".equals(r.getStatus())).count();
+        long skipped = rows.stream().filter(r -> "SKIPPED_EXISTING".equals(r.getStatus())).count();
 
         String token = null;
         if (valid > 0) {
@@ -391,28 +497,221 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 .totalRows(rows.size())
                 .validRows((int) valid)
                 .failedRows((int) failed)
+                .skippedRows((int) skipped)
                 .confirmationToken(token)
                 .rows(rows)
-                .message(String.format("Validation complete: %d valid, %d failed out of %d total rows.", valid, failed, rows.size()))
+                .message(String.format("Validation complete: %d valid, %d failed, %d already exist (will be skipped) out of %d total rows.",
+                        valid, failed, skipped, rows.size()))
                 .build();
     }
 
     // ─── Confirm Import ───────────────────────────────────────────────────────
+    // Deliberately NOT @Transactional: EmployeeService.createOrUpdateEmployee opens its own
+    // transaction per call, so each row commits (or rolls back) on its own and one bad row
+    // cannot undo the others.
     @Override
     public EmployeeImportResultDTO confirmImport(String token) throws IOException {
-        List<EmployeeImportRowDTO> validRows = pendingImports.remove(token);
-        if (validRows == null) {
-            throw new IllegalArgumentException("Invalid or expired confirmation token. Please re-upload the file to validate again.");
+        // asMap().remove is atomic, so a double-click cannot import the same file twice
+        List<EmployeeImportRowDTO> pending = token == null ? null : pendingImports.asMap().remove(token);
+        if (pending == null) {
+            throw new ValidationException(EXPIRED_MESSAGE);
         }
-        // Delegate to the existing employee creation service (simplified here)
-        // In a full implementation, loop through validRows and call EmployeeService.createEmployee()
+
+        MasterIndex masters = loadMasters();
+        int created = 0, skipped = 0, failed = 0;
+
+        for (EmployeeImportRowDTO row : pending) {
+            List<String> errors = new ArrayList<>();
+            try {
+                // Re-check at save time: someone may have added this number since validation.
+                if (empMasterRepository.existsByEmpNo(row.getEmpNo())) {
+                    row.setStatus("SKIPPED_EXISTING");
+                    errors.add("Employee ID already exists — row skipped");
+                    skipped++;
+                } else {
+                    CreateEmployeeRequest request = toCreateRequest(row, masters);
+                    Set<ConstraintViolation<CreateEmployeeRequest>> violations =
+                            validator.validate(request, ValidationGroups.DraftSave.class);
+                    if (!violations.isEmpty()) {
+                        violations.stream().map(ConstraintViolation::getMessage).sorted().forEach(errors::add);
+                        row.setStatus("FAILED");
+                        failed++;
+                    } else {
+                        employeeService.createOrUpdateEmployee(request, false);
+                        row.setStatus("CREATED");
+                        created++;
+                    }
+                }
+            } catch (DuplicateResourceException | ValidationException | IllegalArgumentException
+                     | ResourceNotFoundException | EmployeeNotFoundException e) {
+                errors.add(e.getMessage());
+                row.setStatus("FAILED");
+                failed++;
+            } catch (Exception e) {
+                String ref = UUID.randomUUID().toString().substring(0, 8);
+                log.error("Employee import row {} (emp {}) failed [ref {}]", row.getRowNumber(), row.getEmpNo(), ref, e);
+                errors.add("Could not be saved due to a system error. Reference: " + ref);
+                row.setStatus("FAILED");
+                failed++;
+            }
+            row.setErrors(errors);
+        }
+
         return EmployeeImportResultDTO.builder()
-                .totalRows(validRows.size())
-                .validRows(validRows.size())
-                .failedRows(0)
-                .rows(validRows)
-                .message(validRows.size() + " employees imported successfully!")
+                .totalRows(pending.size())
+                .validRows(created)
+                .createdRows(created)
+                .skippedRows(skipped)
+                .failedRows(failed)
+                .rows(pending)
+                .message(String.format("Import finished: %d created (as Draft), %d skipped (already exist), %d failed.",
+                        created, skipped, failed))
                 .build();
+    }
+
+    /** Maps a validated sheet row to the same request the Add Employee draft save uses. */
+    private CreateEmployeeRequest toCreateRequest(EmployeeImportRowDTO r, MasterIndex masters) {
+        CreateEmployeeRequest.CreateEmployeeRequestBuilder b = CreateEmployeeRequest.builder()
+                .empNo(r.getEmpNo())
+                .firstName(r.getFirstName())
+                .middleName(blankToNull(r.getMiddleName()))
+                .lastName(blankToNull(r.getLastName()))
+                .dob(parseDate(r.getDateOfBirth()))
+                .nationality(blankToNull(r.getNationality()))
+                .motherTongue(blankToNull(r.getMotherTongue()))
+                .bloodGroup(blankToNull(r.getBloodGroup()))
+                .isUser(false)
+                .isDraft(true)
+                .status("DRAFT");
+
+        // Gender / marital status: use the master's own spelling when it matches
+        MasterCommonLookup gender = masters.lookup("GENDER", "Other".equalsIgnoreCase(r.getGender()) ? "Prefer not to say" : r.getGender());
+        if (gender != null) b.genderId(gender.getLookupId()); else b.gender(r.getGender());
+        if (!isBlank(r.getMaritalStatus())) {
+            MasterCommonLookup marital = masters.lookup("MARITAL_STATUS", r.getMaritalStatus());
+            if (marital != null) b.maritalStatusId(marital.getLookupId()); else b.maritalStatus(r.getMaritalStatus());
+        }
+
+        b.contactDetails(List.of(ContactDetailDTO.builder()
+                .addressType("CURRENT")
+                .isPrimary(true)
+                .mobileNo(r.getMobileNo())
+                .emailId(blankToNull(r.getEmailId()))
+                .addressText(blankToNull(r.getAddressText()))
+                .pincode(isBlank(r.getPincode()) ? null : Integer.valueOf(r.getPincode().trim()))
+                .build()));
+
+        JobDetailDTO.JobDetailDTOBuilder job = JobDetailDTO.builder().dateOfJoining(parseDate(r.getDateOfJoining()));
+        MasterCommonLookup l;
+        if ((l = masters.lookup("DEPT", r.getDepartment())) != null) job.departmentId(l.getLookupId());
+        if ((l = masters.lookup("DESG", r.getDesignation())) != null) job.designationId(l.getLookupId());
+        if ((l = masters.lookup("DIV", r.getDivision())) != null) job.divisionId(l.getLookupId());
+        if ((l = masters.lookup("ACCOMMODATION", r.getAccommodation())) != null) job.accommodationId(l.getLookupId());
+        MasterBranch branch = masters.branch(r.getBranch());
+        if (branch != null) job.branchId(branch.getBranchId());
+        MasterSalaryCategory category = masters.salaryCategory(r.getCategory());
+        if (category != null) job.salaryCategoryId(category.getId());
+        if (!isBlank(r.getWeekOffDay())) {
+            // The employee record holds one week-off day; the first one listed is used
+            l = masters.lookup("WEEK_OFF", r.getWeekOffDay().split(",")[0].trim());
+            if (l != null) job.weekOffDayId(l.getLookupId());
+        }
+        b.jobDetail(job.build());
+
+        BankDetailDTO.BankDetailDTOBuilder bank = BankDetailDTO.builder()
+                .nameInBank(r.getNameInBank())
+                .acNo(r.getAccountNumber().replaceAll("\\s+", ""))
+                .ifscCode(r.getIfscCode().trim().toUpperCase())
+                .branchName(blankToNull(r.getBranchName()))
+                .accountType(blankToNull(r.getAccountType()))
+                .status("Operative")
+                .isPrimary(true);
+        Optional<MasterBankBranch> registry = bankBranchRepository.findByIfscCode(r.getIfscCode().trim().toUpperCase());
+        if (registry.isPresent()) {
+            bank.branchId(registry.get().getBranchId());
+        } else if (!isBlank(r.getBankName())) {
+            bankRepository.findByBankNameIgnoreCase(r.getBankName().trim()).map(MasterBank::getBankId).ifPresent(bank::bankId);
+        }
+        b.bankDetails(List.of(bank.build()));
+
+        if (!isBlank(r.getKycNumber())) {
+            KycDetailDTO.KycDetailDTOBuilder kyc = KycDetailDTO.builder()
+                    .kycNo(r.getKycNumber())
+                    .nameInKyc(blankToNull(r.getNameInKyc()));
+            l = masters.lookup("KYC_TYPE", kycMasterName(r.getKycType()));
+            if (l != null) kyc.kycTypeId(l.getLookupId());
+            b.kycDetails(List.of(kyc.build()));
+        }
+
+        b.benefitDetail(BenefitDetailDTO.builder()
+                .isPf("Yes".equalsIgnoreCase(r.getIsPf()))
+                .isEsi("Yes".equalsIgnoreCase(r.getIsEsi()))
+                .pfNo(blankToNull(r.getPfNo()))
+                .esiNo(blankToNull(r.getEsiNo()))
+                .uanNo(blankToNull(r.getUanNo()))
+                .uhIdNo(blankToNull(r.getUhIdNo()))
+                .build());
+
+        return b.build();
+    }
+
+    /** The template's KYC dropdown spells a few types differently from the master. */
+    private String kycMasterName(String templateName) {
+        if (templateName == null) return null;
+        return switch (templateName.trim().toLowerCase(Locale.ROOT)) {
+            case "pan" -> "PAN Card";
+            case "voter id" -> "Voter Id";
+            case "driving licence" -> "Driving License";
+            default -> templateName.trim();
+        };
+    }
+
+    private String blankToNull(String s) { return isBlank(s) ? null : s.trim(); }
+
+    /** Strict DD-MM-YYYY parse; null when it is not a real calendar date (e.g. 99-99-9999, 31-02-2024). */
+    private LocalDate parseDate(String value) {
+        if (value == null || !DATE_PATTERN.matcher(value.trim()).matches()) return null;
+        try {
+            return LocalDate.parse(value.trim(), DATE_FORMAT);
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    // ─── Master lookups (case-insensitive by name) ────────────────────────────
+    private MasterIndex loadMasters() {
+        MasterIndex idx = new MasterIndex();
+        for (String category : List.of("DEPT", "DESG", "DIV", "ACCOMMODATION", "WEEK_OFF", "KYC_TYPE", "GENDER", "MARITAL_STATUS")) {
+            Map<String, MasterCommonLookup> byName = new HashMap<>();
+            for (MasterCommonLookup m : lookupRepository.findByCategoryCodeAndIsActive(category, true)) {
+                if (m.getLookupValue() != null) byName.putIfAbsent(m.getLookupValue().trim().toLowerCase(Locale.ROOT), m);
+            }
+            idx.lookups.put(category, byName);
+        }
+        for (MasterBranch br : branchRepository.findByIsActiveTrue()) {
+            if (br.getBranchName() != null) idx.branches.putIfAbsent(br.getBranchName().trim().toLowerCase(Locale.ROOT), br);
+        }
+        for (MasterSalaryCategory c : salaryCategoryRepository.findAll()) {
+            if (c.getCategoryName() != null) idx.categories.putIfAbsent(c.getCategoryName().trim().toLowerCase(Locale.ROOT), c);
+        }
+        return idx;
+    }
+
+    private static final class MasterIndex {
+        final Map<String, Map<String, MasterCommonLookup>> lookups = new HashMap<>();
+        final Map<String, MasterBranch> branches = new HashMap<>();
+        final Map<String, MasterSalaryCategory> categories = new HashMap<>();
+
+        MasterCommonLookup lookup(String category, String name) {
+            if (name == null || name.isBlank()) return null;
+            return lookups.getOrDefault(category, Map.of()).get(name.trim().toLowerCase(Locale.ROOT));
+        }
+        MasterBranch branch(String name) {
+            return name == null || name.isBlank() ? null : branches.get(name.trim().toLowerCase(Locale.ROOT));
+        }
+        MasterSalaryCategory salaryCategory(String name) {
+            return name == null || name.isBlank() ? null : categories.get(name.trim().toLowerCase(Locale.ROOT));
+        }
     }
 
     // ─── Generate Result Excel ────────────────────────────────────────────────
@@ -479,7 +778,8 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 }
 
                 Cell errCell = dataRow.createCell(COLUMNS.length + 1);
-                errCell.setCellValue(valid ? "✅ OK" : "❌ " + String.join("; ", row.getErrors()));
+                boolean skippedRow = "SKIPPED_EXISTING".equals(row.getStatus());
+                errCell.setCellValue(valid ? "✅ OK" : (skippedRow ? "⚠ " : "❌ ") + String.join("; ", row.getErrors()));
                 errCell.setCellStyle(rowStyle);
             }
 

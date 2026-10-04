@@ -5,8 +5,10 @@ server:
 spring:
   servlet:
     multipart:
-      max-file-size: 5MB
-      max-request-size: 10MB
+      # Largest allowed upload (Excel imports, 10 MB). Documents and images are held to
+      # 5 MB by FileValidationService (app.upload.max-file-size-mb).
+      max-file-size: 10MB
+      max-request-size: 12MB
 
   datasource:
     url: ${SPRING_DATASOURCE_URL}
@@ -84,6 +86,7 @@ spring:
     cache-names:
       - session-versions
     caffeine:
+      # NOTE: not applied - CacheConfig defines the CacheManager (30 minute TTL, max 1000 per cache).
       spec: maximumSize=5000,expireAfterWrite=30s
   # ──────────────────────────────────────────────────────────────────────────
 
@@ -101,6 +104,8 @@ payroll:
 
 # JWT Secret and Storage
 app:
+  upload:
+    max-file-size-mb: 5
   attendance:
     # ── Which shift measures a day ────────────────────────────────────────────────────────
     # The mill moves workers between shifts to hold a minimum crew, and the shift roster does

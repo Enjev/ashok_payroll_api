@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.report;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.report.AbsenteeismReportResponse;
 import com.jeevantech.payroll.service.report.AbsenteeismReportService;
@@ -46,16 +47,17 @@ public class AbsenteeismReportController {
             @RequestParam(required = false) Integer designationId,
             @RequestParam(required = false) Integer categoryId,
             @RequestParam(required = false) Integer shiftId,
+            @RequestParam(required = false) String searchTerm,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size
     ) {
         Pageable pageable = (page != null && size != null)
-                ? PageRequest.of(page, size)
+                ? PageRequest.of(page, PaginationConfig.capSize(size))
                 : PageRequest.of(0, Integer.MAX_VALUE);
 
         Page<AbsenteeismReportResponse> result = absenteeismReportService.getReport(
                 queryType, startDate, endDate, threshold,
-                branchId, divisionId, departmentId, designationId, categoryId, shiftId,
+                branchId, divisionId, departmentId, designationId, categoryId, shiftId, searchTerm,
                 pageable);
 
         return ResponseEntity.ok(
@@ -76,11 +78,12 @@ public class AbsenteeismReportController {
             @RequestParam(required = false) Integer designationId,
             @RequestParam(required = false) Integer categoryId,
             @RequestParam(required = false) Integer shiftId,
+            @RequestParam(required = false) String searchTerm,
             @RequestParam(required = false, defaultValue = "overall") String groupType
     ) {
         byte[] pdfBytes = absenteeismReportService.exportToPdf(
                 queryType, startDate, endDate, threshold,
-                branchId, divisionId, departmentId, designationId, categoryId, shiftId, groupType);
+                branchId, divisionId, departmentId, designationId, categoryId, shiftId, searchTerm, groupType);
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_PDF);

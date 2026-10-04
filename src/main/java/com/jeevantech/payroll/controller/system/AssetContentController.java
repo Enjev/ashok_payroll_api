@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.system;
 
+import com.jeevantech.payroll.security.DocumentAccessGuard;
 import com.jeevantech.payroll.service.storage.FileStorageService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -12,6 +13,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -47,6 +49,7 @@ public class AssetContentController {
     private static final long MAX_ASSET_BYTES = 25L * 1024 * 1024;
 
     private final FileStorageService fileStorageService;
+    private final DocumentAccessGuard documentAccessGuard;
 
     /**
      * Returns the bytes of one stored object.
@@ -61,7 +64,10 @@ public class AssetContentController {
     @Operation(summary = "Stream a stored asset",
             description = "Serves the object's bytes from the API origin, so the browser never "
                     + "has to reach the storage host directly.")
-    public ResponseEntity<Resource> content(@RequestParam("key") String key) {
+    public ResponseEntity<Resource> content(@RequestParam("key") String key, Authentication authentication) {
+        // 403 unless the caller owns the file, holds an employee view permission covering its owner,
+        // or the file is a shared asset (profile photo, company logo).
+        documentAccessGuard.assertCanRead(authentication, key);
         byte[] bytes = fileStorageService.downloadBytes(key, MAX_ASSET_BYTES);
         if (bytes == null || bytes.length == 0) {
             return ResponseEntity.notFound().build();

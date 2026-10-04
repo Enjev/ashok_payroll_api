@@ -6,6 +6,7 @@ import com.jeevantech.payroll.entity.master.MasterSalaryCategory;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.repository.master.MasterRateMultiplierRepository;
 import com.jeevantech.payroll.repository.master.MasterSalaryCategoryRepository;
+import com.jeevantech.payroll.service.master.RateMultiplierParser;
 import com.jeevantech.payroll.service.master.RateMultiplierService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -22,9 +23,11 @@ public class RateMultiplierServiceImpl implements RateMultiplierService {
 
     private void checkForDuplicates(RateMultiplierDTO dto, Integer excludeId) {
         if (dto.getStatus() != null && dto.getStatus() == 1) {
+            // A global rule (no category) only collides with another global rule; a category rule
+            // only collides with a rule for the same category.
             java.util.List<MasterRateMultiplier> existing = dto.getSalaryCategoryId() != null
                 ? repository.findBySalaryCategoryAndMasterSalaryCategory_IdAndStatus(dto.getSalaryCategory(), dto.getSalaryCategoryId(), 1)
-                : repository.findBySalaryCategoryAndStatus(dto.getSalaryCategory(), 1);
+                : repository.findBySalaryCategoryAndStatusAndMasterSalaryCategoryIsNull(dto.getSalaryCategory(), 1);
             if (existing.stream().anyMatch(e -> !e.getId().equals(excludeId))) {
                 throw new com.jeevantech.payroll.exception.ValidationException("An active rate multiplier already exists for this type/category.");
             }
@@ -119,13 +122,8 @@ public class RateMultiplierServiceImpl implements RateMultiplierService {
         }
         dto.setSalaryCategory(cat);
 
-        if (dto.getMultiplier() == null || dto.getMultiplier().isBlank()) {
-            throw new com.jeevantech.payroll.exception.ValidationException("Multiplier value is required");
-        }
-        String mult = dto.getMultiplier().trim();
-        if (!mult.matches("^\\d+(\\.\\d+)?x?$")) {
-            throw new com.jeevantech.payroll.exception.ValidationException("Multiplier must be a positive number, e.g. 1.5 or 1.5x");
-        }
+        String mult = dto.getMultiplier() == null ? null : dto.getMultiplier().trim();
+        RateMultiplierParser.parseStrict(mult);
         dto.setMultiplier(mult);
     }
 }

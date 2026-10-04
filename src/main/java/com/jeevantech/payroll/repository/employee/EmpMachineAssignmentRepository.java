@@ -13,6 +13,12 @@ import java.util.List;
 @Repository
 public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachineAssignment, Long> {
 
+    /** Duplicate check for one employee/date/shift (a null shift matches a null shift). */
+    @Query("SELECT COUNT(ema) > 0 FROM EmpMachineAssignment ema WHERE ema.empNo = :empNo AND ema.effectiveFrom = :date "
+         + "AND ema.status = :status AND ((:shiftId IS NULL AND ema.shiftId IS NULL) OR ema.shiftId = :shiftId)")
+    boolean existsByEmpNoAndEffectiveFromAndShiftIdAndStatus(@Param("empNo") String empNo, @Param("date") LocalDate date,
+            @Param("shiftId") Integer shiftId, @Param("status") String status);
+
     /**
      * Active assignments for a date (any shift).
      * Includes BOTH pending-performance and completed, so that assigned employees

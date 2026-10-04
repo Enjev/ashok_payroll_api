@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.salary;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.PagedResponse;
 import com.jeevantech.payroll.dto.salary.overtime.*;
@@ -40,6 +41,8 @@ public class OvertimeCalculationController {
             @RequestParam(required = false) Integer departmentId,
             @RequestParam(required = false) Integer designationId,
             @RequestParam(required = false) Integer salaryCategoryId,
+            @RequestParam(required = false) String gender,
+            @RequestParam(required = false) Integer accommodationId,
             @RequestParam(required = false) String searchTerm,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) BigDecimal minOvertimeHours,
@@ -49,11 +52,11 @@ public class OvertimeCalculationController {
             @RequestParam(defaultValue = "asc") String sortDir) {
 
         Sort sort = sortDir.equalsIgnoreCase("asc") ? Sort.by(sortBy).ascending() : Sort.by(sortBy).descending();
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         PagedResponse<OvertimeCalculationResponse> result = overtimeCalculationService.getOvertimeList(
                 companyId, year, month, branchId, divisionId, departmentId, designationId,
-                salaryCategoryId, searchTerm, status, minOvertimeHours, pageable);
+                salaryCategoryId, gender, accommodationId, searchTerm, status, minOvertimeHours, pageable);
 
         return ResponseEntity.ok(ApiResponse.success("Overtime calculation list retrieved successfully", result));
     }

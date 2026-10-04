@@ -14,6 +14,7 @@ import com.jeevantech.payroll.repository.master.MasterBranchRepository;
 import com.jeevantech.payroll.repository.tams.AttendanceDeviceLogRepository;
 import com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository;
 import com.jeevantech.payroll.security.JwtTokenProvider;
+import com.jeevantech.payroll.service.system.DeviceAuthThrottle;
 import com.jeevantech.payroll.service.system.RateLimitService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -38,6 +39,7 @@ public class AttendanceDeviceService {
     private final JwtTokenProvider jwtTokenProvider;
     private final AttendanceService attendanceService;
     private final RateLimitService rateLimitService;
+    private final DeviceAuthThrottle deviceAuthThrottle;
 
     // ==================== Device CRUD ====================
 
@@ -97,7 +99,20 @@ public class AttendanceDeviceService {
     }
 
     public Page<DeviceResponse> listDevices(Pageable pageable) {
-        return deviceRepository.findAll(pageable).map(this::mapToResponse);
+        return listDevices(null, pageable);
+    }
+
+    /** @param search optional text matched against name / machine no / serial / username / location / branch */
+    public Page<DeviceResponse> listDevices(String search, Pageable pageable) {
+        return deviceRepository.search(toSearchPattern(search), pageable).map(this::mapToResponse);
+    }
+
+    /** Lower-cased {@code %term%} LIKE pattern, or "" when there is nothing to search for. */
+    static String toSearchPattern(String search) {
+        if (search == null || search.isBlank()) {
+            return "";
+        }
+        return "%" + search.trim().toLowerCase(java.util.Locale.ROOT) + "%";
     }
 
     @Transactional
@@ -151,10 +166,16 @@ public class AttendanceDeviceService {
     // ==================== Device Authentication ====================
 
     @Transactional
-    public DeviceLoginResponse deviceLogin(DeviceLoginRequest request) {
-        rateLimitService.checkDeviceAuthRateLimit(request.getUsername());
-        AttendanceDevice device = deviceRepository.findByDeviceUsername(request.getUsername())
-                .orElseThrow(() -> new InvalidCredentialsException("Invalid device credentials"));
+    public DeviceLoginResponse deviceLogin(DeviceLoginRequest request, String clientIp) {
+        // Keyed by (device, IP) only when the device exists; unknown usernames share one per-IP key,
+        // so an attacker cannot mint unlimited keys by inventing names.
+        AttendanceDevice device = deviceRepository.findByDeviceUsername(request.getUsername()).orElse(null);
+        String throttleKey = DeviceAuthThrottle.key(device != null ? device.getDeviceId() : null, clientIp);
+        deviceAuthThrottle.checkNotLocked(throttleKey);
+        if (device == null) {
+            deviceAuthThrottle.recordFailure(throttleKey);
+            throw new InvalidCredentialsException("Invalid device credentials");
+        }
 
         if (!device.getIsActive()) {
             throw new InvalidCredentialsException("Device is deactivated. Contact administrator.");
@@ -162,6 +183,7 @@ public class AttendanceDeviceService {
 
         if (!passwordEncoder.matches(request.getPassword(), device.getPasswordHash())) {
             logDeviceEvent(device, "LOGIN_FAILED", "{\"reason\": \"invalid_password\"}");
+            deviceAuthThrottle.recordFailure(throttleKey);
             throw new InvalidCredentialsException("Invalid device credentials");
         }
 
@@ -177,10 +199,13 @@ public class AttendanceDeviceService {
             } else if (!device.getAndroidDeviceId().equals(request.getAndroidDeviceId())) {
                 logDeviceEvent(device, "LOGIN_FAILED",
                         "{\"reason\": \"device_id_mismatch\", \"expected\": \"" + device.getAndroidDeviceId() + "\"}");
+                deviceAuthThrottle.recordFailure(throttleKey);
                 throw new InvalidCredentialsException(
                         "This account is bound to a different device. Contact administrator.");
             }
         }
+
+        deviceAuthThrottle.recordSuccess(throttleKey);
 
         // Update last login
         device.setLastLoginAt(ZonedDateTime.now());
@@ -213,9 +238,14 @@ public class AttendanceDeviceService {
         log.info("Reset password for device ID: {}", deviceId);
     }
 
-    public void validatePin(PinValidationRequest request) {
-        rateLimitService.checkDeviceAuthRateLimit(String.valueOf(request.getDeviceId()));
-        AttendanceDevice device = findDeviceById(request.getDeviceId());
+    public void validatePin(PinValidationRequest request, String clientIp) {
+        AttendanceDevice device = deviceRepository.findById(request.getDeviceId()).orElse(null);
+        String throttleKey = DeviceAuthThrottle.key(device != null ? device.getDeviceId() : null, clientIp);
+        deviceAuthThrottle.checkNotLocked(throttleKey);
+        if (device == null) {
+            deviceAuthThrottle.recordFailure(throttleKey);
+            throw new ResourceNotFoundException("Device not found");
+        }
 
         boolean valid = passwordEncoder.matches(request.getPin(), device.getPinHash());
 
@@ -224,8 +254,10 @@ public class AttendanceDeviceService {
 
         if (!valid) {
             log.warn("Invalid PIN attempt for device: id={}", device.getDeviceId());
-            throw new InvalidCredentialsException("Invalid PIN");
+            deviceAuthThrottle.recordFailure(throttleKey);
+            throw new InvalidCredentialsException("Incorrect PIN. Please try again.");
         }
+        deviceAuthThrottle.recordSuccess(throttleKey);
     }
 
     // ==================== Face Punch (Server-to-Server) ====================

@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.salary;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.service.salary.PayslipReportService;
 import com.jeevantech.payroll.service.salary.SalaryPayslipService;
@@ -90,6 +91,9 @@ public class SalaryPayslipController {
             @RequestParam(required = false) Integer departmentId,
             @RequestParam(required = false) Integer designationId,
             @RequestParam(required = false) Integer salaryCategoryId,
+            @RequestParam(required = false) String gender,
+            @RequestParam(required = false) Integer accommodationId,
+            @RequestParam(required = false) Integer accommodation,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
@@ -101,7 +105,8 @@ public class SalaryPayslipController {
                 throw new org.springframework.security.access.AccessDeniedException("Missing principal");
             }
         }
-        var p = payslipService.list(empNo, month, branchId, divisionId, departmentId, designationId, salaryCategoryId, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "payMonth")));
+        var p = payslipService.list(empNo, month, branchId, divisionId, departmentId, designationId, salaryCategoryId,
+                gender, accommodationId != null ? accommodationId : accommodation, PageRequest.of(page, PaginationConfig.capSize(size), Sort.by(Sort.Direction.DESC, "payMonth")));
         Map<String, Object> body = new HashMap<>();
         body.put("content", p.getContent());
         body.put("totalElements", p.getTotalElements());

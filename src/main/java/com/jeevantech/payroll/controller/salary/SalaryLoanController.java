@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.salary;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.service.salary.SalaryLoanService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -46,7 +47,7 @@ public class SalaryLoanController {
             }
         }
         
-        var p = loanService.list(empNo, status, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id")));
+        var p = loanService.list(empNo, status, PageRequest.of(page, PaginationConfig.capSize(size), Sort.by(Sort.Direction.DESC, "id")));
         Map<String, Object> body = new HashMap<>();
         body.put("content", p.getContent());
         body.put("totalElements", p.getTotalElements());

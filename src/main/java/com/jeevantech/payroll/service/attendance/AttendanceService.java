@@ -13,6 +13,8 @@ import com.jeevantech.payroll.entity.master.MasterBranch;
 import com.jeevantech.payroll.entity.master.MasterShift;
 import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import com.jeevantech.payroll.entity.tams.EmpAttendRawPunch;
+import com.jeevantech.payroll.entity.tams.PunchOverwriteAudit;
+import com.jeevantech.payroll.repository.tams.PunchOverwriteAuditRepository;
 import com.jeevantech.payroll.entity.tams.EmpLeaveRequest;
 import com.jeevantech.payroll.entity.tams.EmpShiftRoster;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
@@ -65,6 +67,7 @@ public class AttendanceService {
     private final EmpShiftRosterRepository shiftRosterRepository;
     private final EmpAttendDailySummaryRepository dailySummaryRepository;
     private final EmpAttendRawPunchRepository punchRepository;
+    private final PunchOverwriteAuditRepository punchOverwriteAuditRepository;
     private final EmpPermissionRepository permissionRepository;
     private final EmpLeaveRequestRepository leaveRequestRepository;
     private final com.jeevantech.payroll.repository.employee.EmpJobDetailRepository jobDetailRepository;
@@ -199,6 +202,16 @@ public class AttendanceService {
     // commits/rolls back on its own instead of marking a caller's shared transaction rollback-only.
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public AttendanceSummaryResponse recordPunch(PunchRequest request) {
+        return doRecordPunch(request);
+    }
+
+    /**
+     * The punch-recording body, callable from inside an existing transaction. Calling the public
+     * {@link #recordPunch} from within this class would NOT start a new transaction (a self-call
+     * bypasses the Spring proxy), so callers that must stay atomic with other work - the punch
+     * overwrite - call this method explicitly and the intent is visible in the code.
+     */
+    private AttendanceSummaryResponse doRecordPunch(PunchRequest request) {
         log.info("Recording punch for employee: {} - {}", request.getEmpNo(), request.getPunchDirection());
 
         EmpMaster employee = empMasterRepository.findById(request.getEmpNo())
@@ -300,6 +313,12 @@ public class AttendanceService {
     @Transactional
     public AttendanceSummaryResponse overwritePunches(com.jeevantech.payroll.dto.request.tams.OverwritePunchRequest request) {
         log.info("Overwriting punches for emp={} on date={}", request.getEmpNo(), request.getAttendDate());
+        if (request.getReason() == null || request.getReason().isBlank()) {
+            throw new ValidationException("A reason is required to overwrite punches");
+        }
+        if (request.getReason().length() > 500) {
+            throw new ValidationException("Reason must be at most 500 characters");
+        }
 
         EmpMaster employee = empMasterRepository.findByEmpNoWithJobDetail(request.getEmpNo())
                 .filter(e -> "ACTIVE".equals(e.getStatus()))
@@ -316,8 +335,12 @@ public class AttendanceService {
                 .orElseGet(() -> dailySummaryRepository.save(
                         createDailySummary(employee, branch, request.getAttendDate(), null, null)));
 
-        // Remove existing punches
+        // Remember what is being replaced before it is deleted; it goes into the audit row.
         List<EmpAttendRawPunch> existingPunches = new java.util.ArrayList<>(summary.getPunches());
+        String removedPunchesJson = describePunches(existingPunches);
+        int removedPunchCount = existingPunches.size();
+
+        // Remove existing punches
         for (EmpAttendRawPunch p : existingPunches) {
             summary.getPunches().remove(p);
             punchRepository.delete(p);
@@ -329,7 +352,7 @@ public class AttendanceService {
 
         // Add IN punch
         if (request.getInTime() != null) {
-            recordPunch(PunchRequest.builder()
+            doRecordPunch(PunchRequest.builder()
                     .empNo(request.getEmpNo())
                     .branchId(branch.getBranchId())
                     .punchDirection("IN")
@@ -345,7 +368,7 @@ public class AttendanceService {
             if (request.getInTime() != null && !request.getOutTime().isAfter(request.getInTime())) {
                 out = out.plusDays(1);
             }
-            recordPunch(PunchRequest.builder()
+            doRecordPunch(PunchRequest.builder()
                     .empNo(request.getEmpNo())
                     .branchId(branch.getBranchId())
                     .punchDirection("OUT")
@@ -358,6 +381,10 @@ public class AttendanceService {
         summary = dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), request.getAttendDate())
                 .orElseThrow(() -> new IllegalStateException("Summary not found after overwriting punches"));
 
+        // Written in the same transaction as the delete/insert above: either the whole overwrite
+        // and its audit row commit, or none of it does.
+        writeOverwriteAudit(request, removedPunchesJson, removedPunchCount);
+
         if (request.getInTime() == null && request.getOutTime() == null) {
             syncCorrectionsAfterCommit(summary);
         }
@@ -365,6 +392,53 @@ public class AttendanceService {
         scheduleMonthlyReconsolidation(request.getEmpNo(), request.getAttendDate());
 
         return mapToAttendanceSummaryResponse(summary);
+    }
+
+    private String describePunches(List<EmpAttendRawPunch> punches) {
+        List<java.util.Map<String, Object>> rows = new java.util.ArrayList<>();
+        for (EmpAttendRawPunch p : punches) {
+            java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("punchId", p.getPunchId());
+            row.put("punchTime", p.getPunchTime() != null ? p.getPunchTime().toString() : null);
+            row.put("direction", p.getPunchDirection());
+            row.put("source", p.getPunchSource());
+            row.put("deviceId", p.getDeviceId());
+            rows.add(row);
+        }
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(rows);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            // Never lose the audit row over formatting: fall back to a plain rendering.
+            return rows.toString();
+        }
+    }
+
+    private void writeOverwriteAudit(com.jeevantech.payroll.dto.request.tams.OverwritePunchRequest request,
+                                     String removedPunchesJson, int removedPunchCount) {
+        String username = null;
+        String actorEmpNo = null;
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null) {
+            username = auth.getName();
+            if (auth.getPrincipal() instanceof com.jeevantech.payroll.security.UserPrincipal up) {
+                actorEmpNo = up.getEmpNo();
+            }
+        }
+        punchOverwriteAuditRepository.save(PunchOverwriteAudit.builder()
+                .empNo(request.getEmpNo())
+                .attendDate(request.getAttendDate())
+                .actorUsername(username)
+                .actorEmpNo(actorEmpNo)
+                .actionAt(LocalDateTime.now())
+                .reason(request.getReason().trim())
+                .oldPunches(removedPunchesJson)
+                .oldPunchCount(removedPunchCount)
+                .newInTime(request.getInTime())
+                .newOutTime(request.getOutTime())
+                .build());
+        log.info("Punch overwrite audited: emp={} date={} by={} removed={} reason={}",
+                request.getEmpNo(), request.getAttendDate(), username, removedPunchCount, request.getReason().trim());
     }
 
     @Transactional

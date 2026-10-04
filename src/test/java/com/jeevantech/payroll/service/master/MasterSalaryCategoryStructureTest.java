@@ -33,7 +33,8 @@ class MasterSalaryCategoryStructureTest {
     void setUp() {
         MasterSalaryCategoryRepository repository = mock(MasterSalaryCategoryRepository.class);
         MasterVariableRepository variables = mock(MasterVariableRepository.class);
-        service = new MasterSalaryCategoryService(repository, mock(MasterCommonLookupRepository.class), variables);
+        service = new MasterSalaryCategoryService(repository, mock(MasterCommonLookupRepository.class), variables,
+                mock(com.jeevantech.payroll.repository.master.MasterSalaryCalculationSettingRepository.class));
         when(repository.findByCategoryName(any())).thenReturn(Optional.empty());
         when(repository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(variables.findById(anyInt())).thenAnswer(i -> {
@@ -103,7 +104,8 @@ class MasterSalaryCategoryStructureTest {
         MasterSalaryCategoryRepository repository = mock(MasterSalaryCategoryRepository.class);
         MasterVariableRepository variables = mock(MasterVariableRepository.class);
         MasterSalaryCategoryService svc = new MasterSalaryCategoryService(repository,
-                mock(MasterCommonLookupRepository.class), variables);
+                mock(MasterCommonLookupRepository.class), variables,
+                mock(com.jeevantech.payroll.repository.master.MasterSalaryCalculationSettingRepository.class));
         MasterSalaryCategory existing = MasterSalaryCategory.builder().id(1).categoryName("Staff").build();
         MasterVariable v = new MasterVariable();
         v.setId(1);
@@ -116,5 +118,71 @@ class MasterSalaryCategoryStructureTest {
         svc.updateCategory(1, request(row(1, "50", "PERCENTAGE")));
         assertThat(existing.getSalaryStructures()).hasSize(1);
         assertThat(existing.getSalaryStructures().get(0).getValueType()).isEqualTo("PERCENTAGE");
+    }
+
+    @Test
+    @DisplayName("an empty structure list is rejected on create")
+    void emptyStructuresRejected() {
+        assertThatThrownBy(() -> service.createCategory(request()))
+                .isInstanceOf(ValidationException.class).hasMessageContaining("at least one");
+    }
+
+    @Test
+    @DisplayName("an empty structure list cannot wipe an existing category on update")
+    void emptyStructuresRejectedOnUpdate() {
+        MasterSalaryCategoryRepository repository = mock(MasterSalaryCategoryRepository.class);
+        MasterSalaryCategory existing = new MasterSalaryCategory();
+        existing.setId(7);
+        existing.setCategoryName("Staff");
+        existing.setSalaryStructures(new java.util.ArrayList<>());
+        when(repository.findById(7)).thenReturn(Optional.of(existing));
+        when(repository.findByCategoryName(any())).thenReturn(Optional.empty());
+        MasterSalaryCategoryService svc = new MasterSalaryCategoryService(repository,
+                mock(MasterCommonLookupRepository.class), mock(MasterVariableRepository.class),
+                mock(com.jeevantech.payroll.repository.master.MasterSalaryCalculationSettingRepository.class));
+        assertThatThrownBy(() -> svc.updateCategory(7, request()))
+                .isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    @DisplayName("percentages over 100 in total are rejected, fixed amounts do not count")
+    void percentageCap() {
+        assertThatThrownBy(() -> service.createCategory(request(row(1, "60", "PERCENTAGE"), row(2, "50", "PERCENTAGE"))))
+                .isInstanceOf(ValidationException.class).hasMessageContaining("exceeds 100");
+        assertThat(service.createCategory(request(row(1, "60", "PERCENTAGE"), row(2, "5000", "FIXED")))).isNotNull();
+    }
+
+    @Test
+    @DisplayName("the same variable twice is rejected")
+    void duplicateVariable() {
+        assertThatThrownBy(() -> service.createCategory(request(row(1, "10", "PERCENTAGE"), row(1, "20", "PERCENTAGE"))))
+                .isInstanceOf(ValidationException.class).hasMessageContaining("twice");
+    }
+
+    @Test
+    @DisplayName("changing the salary type is refused while a calculation setting uses a different type")
+    void salaryTypeChangeBlockedBySetting() {
+        MasterSalaryCategoryRepository repository = mock(MasterSalaryCategoryRepository.class);
+        MasterCommonLookupRepository lookups = mock(MasterCommonLookupRepository.class);
+        var settings = mock(com.jeevantech.payroll.repository.master.MasterSalaryCalculationSettingRepository.class);
+        MasterSalaryCategory existing = new MasterSalaryCategory();
+        existing.setId(7);
+        existing.setCategoryName("Staff");
+        existing.setSalaryType(1);
+        existing.setSalaryStructures(new java.util.ArrayList<>());
+        var lookup = new com.jeevantech.payroll.entity.master.MasterCommonLookup();
+        lookup.setLookupValue("Daily");
+        var setting = new com.jeevantech.payroll.entity.master.MasterSalaryCalculationSetting();
+        setting.setSalaryType("MONTHLY");
+        when(repository.findById(7)).thenReturn(Optional.of(existing));
+        when(repository.findByCategoryName(any())).thenReturn(Optional.empty());
+        when(lookups.findById(2)).thenReturn(Optional.of(lookup));
+        when(settings.findBySalaryCategoryId(7)).thenReturn(Optional.of(setting));
+        MasterSalaryCategoryService svc = new MasterSalaryCategoryService(repository, lookups,
+                mock(MasterVariableRepository.class), settings);
+        MasterSalaryCategoryRequest req = request(row(1, "10", "PERCENTAGE"));
+        req.setSalaryTypeId(2);
+        assertThatThrownBy(() -> svc.updateCategory(7, req))
+                .isInstanceOf(ValidationException.class).hasMessageContaining("Salary Calculation Setting");
     }
 }

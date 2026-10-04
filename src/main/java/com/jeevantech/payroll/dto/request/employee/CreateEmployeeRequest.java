@@ -34,7 +34,8 @@ import java.util.List;
 @AllArgsConstructor
 public class CreateEmployeeRequest {
 
-    // Employee number — injected by controller on PUT; auto-assigned on POST
+    // Employee number — injected by controller on PUT; auto-assigned on POST.
+    // Format check has no group (Default), so it applies to draft and full saves; absent value is allowed.
     @Pattern(regexp = "^[0-9]{4,10}$", message = "Employee number must be 4 to 10 digits")
     private String empNo;
     
@@ -70,6 +71,7 @@ public class CreateEmployeeRequest {
 
     // -- Date of birth --
     @NotNull(groups = ValidationGroups.FullSave.class, message = "Date of birth is required")
+    // @Past has no group (Default): checked on draft and full saves when a dob is given.
     @Past(message = "Date of birth must be in the past")
     private LocalDate dob;
     

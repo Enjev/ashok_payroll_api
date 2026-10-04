@@ -34,6 +34,10 @@ public enum CalculationType {
     /** D = 5 — 5-day week (2 rest days unpaid). */
     DAYS_5;
 
+    /**
+     * Lenient parse used only when READING stored rows or settings: unknown or blank text falls back to
+     * {@link #ACTUAL_MONTH_DAYS}. Never use it to validate input — use {@link #parseStrict(String)}.
+     */
     public static CalculationType fromLabel(String label) {
         if (label == null) return ACTUAL_MONTH_DAYS;
         return switch (label.trim().toUpperCase()) {
@@ -55,6 +59,43 @@ public enum CalculationType {
             case DAYS_7            -> 7;
             case DAYS_6            -> 6;
             case DAYS_5            -> 5;
+        };
+    }
+
+    /** Strict parse for the save path. Accepts the screen labels ("7_DAYS") and enum names ("DAYS_7"). */
+    public static CalculationType parseStrict(String label) {
+        if (label == null || label.isBlank()) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Calculation type is required");
+        }
+        return switch (label.trim().toUpperCase()) {
+            case "ACTUAL_MONTH_DAYS" -> ACTUAL_MONTH_DAYS;
+            case "FIXED_30_DAYS" -> FIXED_30_DAYS;
+            case "FIXED_26_DAYS" -> FIXED_26_DAYS;
+            case "7_DAYS", "DAYS_7" -> DAYS_7;
+            case "6_DAYS", "DAYS_6" -> DAYS_6;
+            case "5_DAYS", "DAYS_5" -> DAYS_5;
+            default -> throw new com.jeevantech.payroll.exception.ValidationException(
+                    "Unknown calculation type '" + label.trim() + "'. Allowed: ACTUAL_MONTH_DAYS, FIXED_30_DAYS, "
+                    + "FIXED_26_DAYS, 7_DAYS, 6_DAYS, 5_DAYS");
+        };
+    }
+
+    /** The text stored in master_salary_calculation_settings (same values the screen dropdown uses). */
+    public String storedLabel() {
+        return switch (this) {
+            case DAYS_7 -> "7_DAYS";
+            case DAYS_6 -> "6_DAYS";
+            case DAYS_5 -> "5_DAYS";
+            default -> name();
+        };
+    }
+
+    /** MONTHLY: month-based denominators. WEEKLY: 7/6/5 day weeks. DAILY: no denominator. */
+    public boolean isAllowedFor(SalaryType salaryType) {
+        return switch (salaryType) {
+            case MONTHLY -> this == ACTUAL_MONTH_DAYS || this == FIXED_30_DAYS || this == FIXED_26_DAYS;
+            case WEEKLY -> this == DAYS_7 || this == DAYS_6 || this == DAYS_5;
+            case DAILY -> false;
         };
     }
 }

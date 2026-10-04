@@ -43,4 +43,8 @@ public class EmpLoanRepayment extends BaseAuditEntity {
 
     @Column(name = "payment_date")
     private java.time.LocalDate paymentDate;
+
+    /** The payroll run that deducted this instalment, set when the run is published. */
+    @Column(name = "payroll_run_id")
+    private Long payrollRunId;
 }

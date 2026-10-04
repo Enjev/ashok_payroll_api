@@ -85,26 +85,58 @@ public final class SalaryFormula {
 
         // ── STEP 6 — statutory bases from FLAGGED components, then flat caps ──
         final BigDecimal pfBaseUncapped  = StatutoryCalculator.pfBaseUncapped(earned);
-        final BigDecimal pfBase          = StatutoryCalculator.applyCeiling(pfBaseUncapped, in.getPfNorms());
-        final boolean    pfCapApplied    = pfBase.compareTo(pfBaseUncapped) < 0;
+        // PF as a single outcome: a norms change effective mid-month is split by calendar days.
+        // Only the days the employee is covered by PF count: base x eligibleDays / periodDays, then the ceiling.
+        final BigDecimal pfContributory = EligibilityWindow.scale(
+                pfBaseUncapped, in.getPfEligibleDays(), in.getPfPeriodDays());
+        final boolean pfCovered = in.isPfEligible() && (in.getPfEligibleDays() == null || in.getPfEligibleDays() > 0);
+        final StatutoryCalculator.PfOutcome pfOutcome = StatutoryCalculator.pf(
+                pfContributory, in.getPfNorms(), in.getPfNormsNext(), in.getPfNextWeight(), pfCovered);
+        final BigDecimal pfBase          = pfOutcome.getBase();
+        final boolean    pfCapApplied    = pfOutcome.isCapApplied();
 
         final BigDecimal esiBaseUncapped = StatutoryCalculator.esiBaseUncapped(
                 earned, in.getIncentiveTotal(), in.isIncentiveEsiApplicable());
-        final BigDecimal esiBase         = StatutoryCalculator.applyCeiling(esiBaseUncapped, in.getEsiNorms());
-        final boolean    esiCapApplied   = esiBase.compareTo(esiBaseUncapped) < 0;
+        // ESI as a single outcome: a norms change effective mid-month is split by calendar days.
+        final BigDecimal esiContributory = EligibilityWindow.scale(
+                esiBaseUncapped, in.getEsiEligibleDays(), in.getEsiPeriodDays());
+        final boolean esiCovered = in.isEsiEligible() && (in.getEsiEligibleDays() == null || in.getEsiEligibleDays() > 0);
+        final StatutoryCalculator.EsiOutcome esiOutcome = StatutoryCalculator.esi(
+                esiContributory, in.getEsiNorms(), in.getEsiNormsNext(), in.getEsiNextWeight(), esiCovered);
+        final BigDecimal esiBase         = esiOutcome.getBase();
+        final boolean    esiCapApplied   = esiOutcome.isCapApplied();
 
-        if (pfCapApplied) {
+        if (pfOutcome.isSplit()) {
+            notes.add("PF norms changed on " + in.getPfNormsNext().effectiveFrom() + ": the days before it use "
+                    + "ceiling " + in.getPfNorms().ceilingLimit() + " at " + in.getPfNorms().employeeContribution()
+                    + "%, the days from it use ceiling " + in.getPfNormsNext().ceilingLimit() + " at "
+                    + in.getPfNormsNext().employeeContribution() + "% (" + RoundingPolicy.money(
+                    BigDecimal.ONE.subtract(in.getPfNextWeight()).multiply(new BigDecimal("100"))).stripTrailingZeros().toPlainString()
+                    + "% / " + RoundingPolicy.money(in.getPfNextWeight().multiply(new BigDecimal("100")))
+                    .stripTrailingZeros().toPlainString() + "% of the month). Earned PF base was "
+                    + RoundingPolicy.money(pfBaseUncapped) + ".");
+        } else if (pfCapApplied) {
             notes.add("PF base capped at the ceiling " + in.getPfNorms().ceilingLimit()
                     + " (earned base was " + RoundingPolicy.money(pfBaseUncapped) + ").");
         }
-        if (esiCapApplied) {
+        if (esiOutcome.isSplit()) {
+            notes.add("ESI norms changed on " + in.getEsiNormsNext().effectiveFrom() + ": the days before it use "
+                    + "ceiling " + in.getEsiNorms().ceilingLimit() + " at " + in.getEsiNorms().employeeContribution()
+                    + "%, the days from it use ceiling " + in.getEsiNormsNext().ceilingLimit() + " at "
+                    + in.getEsiNormsNext().employeeContribution() + "% ("
+                    + RoundingPolicy.money(BigDecimal.ONE.subtract(in.getEsiNextWeight()).multiply(new BigDecimal("100")))
+                        .stripTrailingZeros().toPlainString() + "% / "
+                    + RoundingPolicy.money(in.getEsiNextWeight().multiply(new BigDecimal("100")))
+                        .stripTrailingZeros().toPlainString() + "% of the month). Earned ESI base was "
+                    + RoundingPolicy.money(esiBaseUncapped) + ".");
+        } else if (esiCapApplied) {
             notes.add("ESI base capped at the ceiling " + in.getEsiNorms().ceilingLimit()
                     + " (earned base was " + RoundingPolicy.money(esiBaseUncapped) + ").");
         }
         if (!in.isPfEligible())  notes.add("No PF deducted — employee is not PF-eligible (emp_benefit_detail.is_pf = false).");
         if (!in.isEsiEligible()) {
             notes.add("No ESI deducted — employee is not ESI-eligible (emp_benefit_detail.is_esi = false).");
-        } else if (in.getEsiNorms() != null && in.getEsiNorms().minimumLimit() != null
+        } else if (!esiOutcome.isSplit() && in.getEsiNorms() != null && in.getEsiNorms().minimumLimit() != null
                 && in.getEsiNorms().minimumLimit().signum() > 0
                 && esiBase.compareTo(in.getEsiNorms().minimumLimit()) < 0) {
             notes.add("No ESI deducted — earned base " + RoundingPolicy.money(esiBase)
@@ -112,14 +144,12 @@ public final class SalaryFormula {
         }
 
         // ── STEP 7 — employee deductions (whole rupees, two rounding modes) ──
-        final BigDecimal pfEmployee  = StatutoryCalculator.employeePf(pfBase,  in.getPfNorms(),  in.isPfEligible());
-        final BigDecimal esiEmployee = StatutoryCalculator.employeeEsi(esiBase, in.getEsiNorms(), in.isEsiEligible());
+        final BigDecimal pfEmployee  = pfOutcome.getEmployeePf();
+        final BigDecimal esiEmployee = esiOutcome.getEmployeeEsi();
 
         // ── STEP 8 — employer contributions (never deducted from the employee) ──
-        final StatutoryCalculator.EmployerPf employerPf =
-                StatutoryCalculator.employerPf(pfBase, in.getPfNorms(), in.isPfEligible());
-        final BigDecimal esiEmployer =
-                StatutoryCalculator.employerEsi(esiBase, in.getEsiNorms(), in.isEsiEligible());
+        final StatutoryCalculator.EmployerPf employerPf = pfOutcome.getEmployerPf();
+        final BigDecimal esiEmployer = esiOutcome.getEmployerEsi();
 
         // ── STEPS 9–11 — other lines, net (rounded ONCE), reporting figures ──
         final BigDecimal incentiveTotal      = nz(in.getIncentiveTotal());

@@ -24,10 +24,23 @@ import java.util.Optional;
 public interface BenefitsNormsRepository extends JpaRepository<BenefitsNorms, Long> {
 
     /**
-     * Find benefits norms by benefit name (case-insensitive)
+     * All dated versions of a benefit (case-insensitive), newest first.
+     * A benefit can have several rows, so this returns a list, never a single row.
      */
-    @Query("SELECT bn FROM BenefitsNorms bn WHERE LOWER(bn.benefitName) = LOWER(:benefitName)")
-    Optional<BenefitsNorms> findByBenefitNameIgnoreCase(@Param("benefitName") String benefitName);
+    @Query("SELECT bn FROM BenefitsNorms bn WHERE LOWER(bn.benefitName) = LOWER(:benefitName) "
+         + "ORDER BY bn.effectiveFrom DESC")
+    List<BenefitsNorms> findAllByBenefitNameIgnoreCase(@Param("benefitName") String benefitName);
+
+    /**
+     * Another version of the same benefit starting on the same date (excluding {@code excludeId},
+     * which may be null for a create). Used to refuse a duplicate (name, effective_from).
+     */
+    @Query("SELECT CASE WHEN COUNT(bn) > 0 THEN true ELSE false END FROM BenefitsNorms bn "
+         + "WHERE LOWER(bn.benefitName) = LOWER(:benefitName) AND bn.effectiveFrom = :effectiveFrom "
+         + "AND (:excludeId IS NULL OR bn.id <> :excludeId)")
+    boolean existsVersion(@Param("benefitName") String benefitName,
+                          @Param("effectiveFrom") LocalDate effectiveFrom,
+                          @Param("excludeId") Long excludeId);
 
     /**
      * Check if benefits norms with same name exists (case-insensitive)

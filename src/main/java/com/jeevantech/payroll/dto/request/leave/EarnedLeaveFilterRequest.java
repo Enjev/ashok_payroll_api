@@ -18,6 +18,8 @@ public class EarnedLeaveFilterRequest {
     private Integer designationId;
     private Integer categoryId;
     private Integer salaryCategoryId;
+    private String gender;
+    private Integer accommodationId;
     private String eligibilityStatus; // ALL, ELIGIBLE (>=240), INELIGIBLE (<240)
     
     @Builder.Default

@@ -17,12 +17,24 @@ public class BenefitDetailDTO {
     private Boolean isPf;
     private Boolean isEsi;
 
+    /** Optional: PF covers only the days from this date (inclusive). Empty = from the start. */
+    private java.time.LocalDate pfEffectiveFrom;
+    /** Optional: PF covers only the days up to this date (inclusive). Empty = no end. */
+    private java.time.LocalDate pfEffectiveTo;
+    /** Optional: ESI covers only the days from this date (inclusive). Empty = from the start. */
+    private java.time.LocalDate esiEffectiveFrom;
+    /** Optional: ESI covers only the days up to this date (inclusive). Empty = no end. */
+    private java.time.LocalDate esiEffectiveTo;
+
     @DecimalMin(value = "0.0", message = "Voluntary PF percentage must be between 0 and 12")
     @DecimalMax(value = "12.0", message = "Voluntary PF percentage must be between 0 and 12")
     private BigDecimal volPfPct;
 
+    /** Ignored: derived from assignments now. Kept so older clients that still send it do not fail. */
     private Boolean isTravel;
+    /** Ignored: derived from assignments now. Kept so older clients that still send it do not fail. */
     private Boolean isFood;
+    /** Ignored: derived from assignments now. Kept so older clients that still send it do not fail. */
     private Boolean isResidence;
     private String pfNo;
     private String uanNo;

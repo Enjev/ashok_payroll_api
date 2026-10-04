@@ -74,8 +74,8 @@ public class CompanyRequest {
     @Schema(description = "Contact email", example = "info@jeevantech.com")
     private String email;
 
-    @Size(max = 20, message = "Phone number must not exceed 20 characters")
-    @Schema(description = "Contact phone", example = "+91-44-12345678")
+    @Pattern(regexp = "^$|^[0-9]{10}$", message = "Phone number must be exactly 10 digits")
+    @Schema(description = "Contact phone (10 digits, optional)", example = "4412345678")
     private String phone;
 
     @Schema(description = "Active status", example = "true")

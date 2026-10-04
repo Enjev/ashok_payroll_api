@@ -30,4 +30,8 @@ public interface EmpTaskAssignmentRepository extends JpaRepository<EmpTaskAssign
     /** Every employee number in a task team on the date (used to keep them off the machine list). */
     @Query("SELECT m.empNo FROM EmpTaskAssignment a JOIN a.members m WHERE a.assignmentDate = :date")
     List<String> findAllAssignedEmpNos(@Param("date") LocalDate date);
+
+    /** Completed teams in a date window — the ones that have ratings and worked hours. */
+    @Query("SELECT a FROM EmpTaskAssignment a WHERE a.assignmentDate BETWEEN :from AND :to AND a.status = 'COMPLETED'")
+    List<EmpTaskAssignment> findCompletedBetween(@Param("from") LocalDate from, @Param("to") LocalDate to);
 }

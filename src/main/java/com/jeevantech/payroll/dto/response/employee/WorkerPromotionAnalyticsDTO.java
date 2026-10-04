@@ -51,6 +51,11 @@ public class WorkerPromotionAnalyticsDTO {
 
     // Historical Details
     private List<DailyMachineWorkDTO> machineWorkHistory;
+    /** Completed task-team days in the same window, with the person's own rating. */
+    private List<DailyTaskWorkDTO> taskWorkHistory;
+    /** Average of the person's task efficiency (rating x 10) over those days; null when none. */
+    private BigDecimal avgTaskEfficiencyPercentage;
+    private Integer taskDays;
     private List<PerformanceLogDTO> merits;
     private List<PerformanceLogDTO> demerits;
 
@@ -74,6 +79,24 @@ public class WorkerPromotionAnalyticsDTO {
         private String efficiencyText;
         private String performance;
         private String attendanceStatus;
+    }
+
+    @Data
+    @Builder
+    public static class DailyTaskWorkDTO {
+        private String date;
+        private String taskNames;
+        private BigDecimal estimatedHours;
+        private BigDecimal workedHours;
+        private BigDecimal overrunHours;
+        private BigDecimal teamRating;
+        private BigDecimal rating;
+        private BigDecimal efficiencyPercent;
+        /** Bad, Good or Better. */
+        private String performance;
+        private Integer teamSize;
+        /** Low, Equal or High: team size against the persons the tasks need. */
+        private String headcountStatus;
     }
 
     @Data

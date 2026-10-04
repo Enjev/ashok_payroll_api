@@ -129,6 +129,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private String getJwtFromRequest(HttpServletRequest request) {
+        // NOTE: the JWT is read from the Authorization header because the clients currently keep it in
+        // localStorage, which is readable by any script on the page (XSS risk).
+        // Planned fix: issue the token as an httpOnly + Secure + SameSite cookie from the API, read that
+        // cookie here instead, and require a CSRF token on state-changing calls. Tracked as a follow-up.
         String bearerToken = request.getHeader("Authorization");
         if (StringUtils.hasText(bearerToken) && bearerToken.startsWith("Bearer ")) {
             return bearerToken.substring(7);

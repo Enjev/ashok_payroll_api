@@ -16,6 +16,7 @@ import com.jeevantech.payroll.repository.master.MasterCompanyRepository;
 import com.jeevantech.payroll.repository.salary.EmpBonusCalculationRepository;
 import com.jeevantech.payroll.repository.salary.PayrollRunEntryRepository;
 import com.jeevantech.payroll.service.salary.BonusCalculationService;
+import com.jeevantech.payroll.util.EmployeeFilterPredicates;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
@@ -56,6 +57,8 @@ Integer divisionId,
 Integer departmentId,
 Integer designationId,
             Integer salaryCategoryId,
+            String gender,
+            Integer accommodationId,
             String searchTerm,
             String status,
             Pageable pageable) {
@@ -118,6 +121,9 @@ Integer designationId,
             if (salaryCategoryId != null) {
                 predicates.add(cb.equal(jobDetailJoin.join("salaryCategory", JoinType.LEFT).get("id"), salaryCategoryId));
             }
+
+            EmployeeFilterPredicates.addGender(predicates, cb, empJoin, gender);
+            EmployeeFilterPredicates.addAccommodation(predicates, cb, jobDetailJoin, accommodationId);
 
             if (status != null && !status.trim().isEmpty()) {
                 predicates.add(cb.equal(cb.upper(root.get("status")), status.trim().toUpperCase()));

@@ -3,6 +3,7 @@ package com.jeevantech.payroll.service.master;
 import com.jeevantech.payroll.dto.request.master.MasterSalaryCategoryRequest;
 import com.jeevantech.payroll.dto.response.master.MasterSalaryCategoryResponse;
 import com.jeevantech.payroll.entity.master.MasterSalaryCategory;
+import com.jeevantech.payroll.service.salary.engine.SalaryType;
 import com.jeevantech.payroll.entity.master.MasterSalaryStructure;
 import com.jeevantech.payroll.entity.master.MasterVariable;
 import com.jeevantech.payroll.exception.DuplicateResourceException;
@@ -27,6 +28,7 @@ public class MasterSalaryCategoryService {
     private final MasterSalaryCategoryRepository categoryRepository;
     private final MasterCommonLookupRepository lookupRepository;
     private final com.jeevantech.payroll.repository.master.MasterVariableRepository variableRepository;
+    private final com.jeevantech.payroll.repository.master.MasterSalaryCalculationSettingRepository calculationSettingRepository;
 
     @Transactional
     public MasterSalaryCategoryResponse createCategory(MasterSalaryCategoryRequest request) {
@@ -86,6 +88,9 @@ public class MasterSalaryCategoryService {
 
         // Handle Salary Type (store as Integer lookup ID)
         if (request.getSalaryTypeId() != null) {
+            if (!request.getSalaryTypeId().equals(category.getSalaryType())) {
+                ensureSalaryTypeChangeAllowed(category, request.getSalaryTypeId());
+            }
             category.setSalaryType(request.getSalaryTypeId());
         }
 
@@ -122,8 +127,34 @@ public class MasterSalaryCategoryService {
                 .collect(Collectors.toList()));
     }
 
+    /**
+     * A category's salary type cannot be changed while a Salary Calculation Setting for it holds a different
+     * type: the setting overrides the category in payroll, so the change would silently not apply (or would
+     * leave a denominator that does not fit). The user must change or remove the setting first.
+     */
+    private void ensureSalaryTypeChangeAllowed(MasterSalaryCategory category, Integer newSalaryTypeId) {
+        var setting = calculationSettingRepository.findBySalaryCategoryId(category.getId());
+        if (setting.isEmpty() || setting.get().getSalaryType() == null) {
+            return;
+        }
+        SalaryType settingType = SalaryType.fromLabel(setting.get().getSalaryType());
+        SalaryType newType = lookupRepository.findById(newSalaryTypeId)
+                .map(l -> SalaryType.fromLabel(l.getLookupValue()))
+                .orElseThrow(() -> new ResourceNotFoundException("Salary type", "id", newSalaryTypeId));
+        if (newType != settingType) {
+            throw new com.jeevantech.payroll.exception.ValidationException(
+                    "Cannot change the salary type of '" + category.getCategoryName() + "' to " + newType
+                    + ": its Salary Calculation Setting uses " + settingType
+                    + ". Update or delete that setting first.");
+        }
+    }
+
     /** A percentage must be in (0, 100] and all percentages together at most 100; a fixed amount must be positive. */
     private void validateStructures(List<MasterSalaryCategoryRequest.SalaryStructureRequest> structures) {
+        if (structures == null || structures.isEmpty()) {
+            throw new com.jeevantech.payroll.exception.ValidationException(
+                    "A salary category needs at least one salary structure component. To keep the existing structure, leave it unchanged.");
+        }
         java.math.BigDecimal hundred = new java.math.BigDecimal("100");
         java.math.BigDecimal percentTotal = java.math.BigDecimal.ZERO;
         java.util.Set<Integer> seen = new java.util.HashSet<>();

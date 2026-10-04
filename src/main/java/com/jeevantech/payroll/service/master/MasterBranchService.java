@@ -238,7 +238,7 @@ public class MasterBranchService {
     private void validateDeactivation(Integer branchId, String branchName) {
         long employeeCount = branchRepository.countEmployeesByBranch(branchId);
         if (employeeCount > 0) {
-            throw new IllegalStateException(
+            throw new com.jeevantech.payroll.exception.ValidationException(
                 String.format("Cannot deactivate branch '%s'. %d employee%s currently assigned to this branch. Please reassign or remove employee%s before deactivating.",
                     branchName, employeeCount, employeeCount == 1 ? " is" : "s are", employeeCount == 1 ? "" : "s"));
         }

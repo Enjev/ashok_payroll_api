@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.salary;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.salary.SalaryAssignmentCreateRequest;
 import com.jeevantech.payroll.dto.request.salary.SalaryAssignmentUpdateRequest;
 import com.jeevantech.payroll.dto.request.salary.SalaryAssignmentRejectRequest;
@@ -47,7 +48,7 @@ public class SalaryAssignmentController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Page<SalaryAssignmentResponse> p = assignmentService.list(empNo, status, branchId,
-                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "effectiveDate")));
+                PageRequest.of(page, PaginationConfig.capSize(size), Sort.by(Sort.Direction.DESC, "effectiveDate")));
         Map<String, Object> body = new HashMap<>();
         body.put("content", p.getContent());
         body.put("totalElements", p.getTotalElements());
@@ -72,7 +73,7 @@ public class SalaryAssignmentController {
     }
 
     @GetMapping("/{empNo}/audit")
-    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:VIEW_ALL') or (hasAuthority('SALARY_ASSIGNMENT:VIEW_OWN') and @ownershipGuard.isSelf(authentication, #empNo))")
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_AUDIT:VIEW_ALL') or (hasAuthority('SALARY_ASSIGNMENT:VIEW_OWN') and @ownershipGuard.isSelf(authentication, #empNo))")
     @Operation(summary = "Audit logs for assignment")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getAuditHistory(@PathVariable String empNo) {
         return ResponseEntity.ok(ApiResponse.success(assignmentService.getAuditHistory(empNo)));
@@ -91,7 +92,7 @@ public class SalaryAssignmentController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:CREATE')")
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:CREATE', 'SALARY_INCREMENT:CREATE')")
     @Operation(summary = "Create assignment")
     public ResponseEntity<ApiResponse<SalaryAssignmentResponse>> create(
             @Valid @RequestBody SalaryAssignmentCreateRequest request) {
@@ -99,7 +100,7 @@ public class SalaryAssignmentController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT')")
+    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:UPDATE')")
     @Operation(summary = "Update open assignment")
     public ResponseEntity<ApiResponse<SalaryAssignmentResponse>> update(
             @PathVariable Long id,

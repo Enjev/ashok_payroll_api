@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.master;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.master.MasterPermissionSettingRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.master.MasterPermissionSettingResponse;
@@ -31,7 +32,7 @@ public class MasterPermissionSettingController {
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(defaultValue = "id") String sortBy,
             @RequestParam(defaultValue = "desc") String sortDir) {
-        int cappedSize = Math.min(size, 200);
+        int cappedSize = PaginationConfig.capSize(size);
         Pageable pageable = PageRequest.of(page, cappedSize);
         Page<MasterPermissionSettingResponse> result = permissionSettingService.searchPermissionSettings(search, pageable);
         

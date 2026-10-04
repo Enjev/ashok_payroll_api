@@ -6,6 +6,8 @@ import com.jeevantech.payroll.util.LoggingUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
+import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -106,6 +108,22 @@ public class GlobalExceptionHandler {
                         DuplicateResourceException ex,
                         HttpServletRequest request) {
                 log.error("Duplicate resource: {}", ex.getMessage());
+
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(ex.getMessage())
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+
+                return jsonError(HttpStatus.CONFLICT, error);
+        }
+
+        @ExceptionHandler(JobAlreadyRunningException.class)
+        public ResponseEntity<ErrorResponse> handleJobAlreadyRunning(
+                        JobAlreadyRunningException ex,
+                        HttpServletRequest request) {
+                log.warn("Job already running at {}: {}", request.getRequestURI(), ex.getMessage());
 
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
@@ -387,6 +405,38 @@ public class GlobalExceptionHandler {
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
                                 .message(message)
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+                return jsonError(HttpStatus.BAD_REQUEST, error);
+        }
+
+        /**
+         * An unknown {@code sortBy}/{@code sort} property reached Spring Data (for example
+         * {@code ?sortBy=nonsense}). It is a client error, not a server failure. Depending on the
+         * query style Spring surfaces it either directly or wrapped in
+         * {@link InvalidDataAccessApiUsageException}; any other data-access usage error still goes
+         * to the generic handler.
+         */
+        @ExceptionHandler({ PropertyReferenceException.class, InvalidDataAccessApiUsageException.class })
+        public ResponseEntity<ErrorResponse> handleInvalidSortProperty(Exception ex, HttpServletRequest request) {
+                boolean sortProblem = false;
+                for (Throwable t = ex; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+                        String name = t.getClass().getSimpleName();
+                        String msg = t.getMessage() == null ? "" : t.getMessage();
+                        if (t instanceof PropertyReferenceException || "UnknownPathException".equals(name)
+                                        || msg.contains("No property '") || msg.contains("Could not resolve attribute")) {
+                                sortProblem = true;
+                                break;
+                        }
+                }
+                if (!sortProblem) {
+                        return handleGenericException(ex, request);
+                }
+                log.warn("Invalid sort/property reference at {}: {}", request.getRequestURI(), ex.getMessage());
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message("Invalid sort field. Please choose a supported column to sort by.")
                                 .timestamp(LocalDateTime.now())
                                 .path(request.getRequestURI())
                                 .build();

@@ -34,45 +34,51 @@ public class BenefitsNormsService {
     private final BenefitsNormsRepository benefitsNormsRepository;
 
     /**
-     * Create or Update benefits norms
-     * 
-     * - New record (no ID): Creates new entry
-     * - Existing record (with ID): Updates existing entry
-     * - Validates: No duplicate benefit names
+     * Create or update one dated version of a benefit's norms.
+     *
+     * <p>A benefit (PF, ESI) can have several versions, each starting on its own
+     * {@code effectiveFrom}. Payroll applies the version in force on each day, so adding a new
+     * version with a mid-month date makes that month use the previous norms up to the day before
+     * and the new norms from that day (see the PF split in the salary engine).</p>
+     *
+     * <ul>
+     *   <li>No id: creates a new version. If the benefit already has versions, the new row takes the
+     *       name as it is already spelled so "PF" and "Pf" never become two benefits.</li>
+     *   <li>With id: edits that version in place.</li>
+     *   <li>Refuses only an exact duplicate of (name, effective-from).</li>
+     *   <li>After saving, every version's {@code effectiveTo} is recomputed as the day before the
+     *       next version starts, so the history reads correctly on screen.</li>
+     * </ul>
      */
     @Transactional
     public BenefitsNormsResponse createOrUpdateBenefitsNorms(BenefitsNormsRequest request) {
         BenefitsNorms benefitsNorms;
+        String requestedName = request.getBenefitName() == null ? null : request.getBenefitName().trim();
 
         if (request.getId() != null && request.getId() > 0) {
-            // UPDATE Mode
             benefitsNorms = benefitsNormsRepository.findById(request.getId())
                     .orElseThrow(() -> new ResourceNotFoundException(
                             "BenefitsNorms", "id", request.getId()));
-
             log.info("Updating BenefitsNorms with ID: {}", request.getId());
-
-            // Check for duplicate benefit name (excluding current record)
-            if (!benefitsNorms.getBenefitName().equalsIgnoreCase(request.getBenefitName()) &&
-                    benefitsNormsRepository.existsByBenefitNameIgnoreCase(request.getBenefitName())) {
-                throw new DuplicateResourceException(
-                        String.format("Benefit norms with name '%s' already exists", request.getBenefitName()));
-            }
         } else {
-            // CREATE Mode
             benefitsNorms = new BenefitsNorms();
-
-            log.info("Creating new BenefitsNorms with name: {}", request.getBenefitName());
-
-            // Check for duplicate benefit name
-            if (benefitsNormsRepository.existsByBenefitNameIgnoreCase(request.getBenefitName())) {
-                throw new DuplicateResourceException(
-                        String.format("Benefit norms with name '%s' already exists", request.getBenefitName()));
-            }
+            log.info("Creating new BenefitsNorms version for: {}", requestedName);
         }
 
-        // Map request fields to entity
-        benefitsNorms.setBenefitName(request.getBenefitName());
+        if (benefitsNormsRepository.existsVersion(requestedName, request.getEffectiveFrom(), benefitsNorms.getId())) {
+            throw new DuplicateResourceException(String.format(
+                    "A '%s' version effective from %s already exists. Edit that version, or choose a different date.",
+                    requestedName, request.getEffectiveFrom()));
+        }
+
+        // Keep one spelling per benefit: reuse the name already stored for it, if any.
+        String storedName = benefitsNormsRepository.findAllByBenefitNameIgnoreCase(requestedName).stream()
+                .map(BenefitsNorms::getBenefitName)
+                .findFirst()
+                .orElse(requestedName);
+        String previousName = benefitsNorms.getBenefitName();
+
+        benefitsNorms.setBenefitName(benefitsNorms.getId() == null ? storedName : requestedName);
         benefitsNorms.setMinimumLimit(request.getMinimumLimit());
         benefitsNorms.setCeilingLimit(request.getCeilingLimit());
         benefitsNorms.setEmployeeContribution(request.getEmployeeContribution());
@@ -84,12 +90,33 @@ public class BenefitsNormsService {
         benefitsNorms.setEffectiveFrom(request.getEffectiveFrom());
         benefitsNorms.setStatus(1); // Always set as active
 
-        // Save to database
-        BenefitsNorms saved = benefitsNormsRepository.save(benefitsNorms);
+        BenefitsNorms saved = benefitsNormsRepository.saveAndFlush(benefitsNorms);
+        rebuildEffectiveTo(saved.getBenefitName());
+        if (previousName != null && !previousName.equalsIgnoreCase(saved.getBenefitName())) {
+            rebuildEffectiveTo(previousName); // a row was renamed away from its old benefit
+        }
 
         log.info("BenefitsNorms saved successfully with ID: {}", saved.getId());
+        return mapToResponse(benefitsNormsRepository.findById(saved.getId()).orElse(saved));
+    }
 
-        return mapToResponse(saved);
+    /**
+     * Recompute {@code effectiveTo} for every active version of a benefit: each version ends the day
+     * before the next one starts, and the latest version stays open (null).
+     */
+    private void rebuildEffectiveTo(String benefitName) {
+        List<BenefitsNorms> versions = benefitsNormsRepository.findAllByBenefitNameIgnoreCase(benefitName).stream()
+                .filter(v -> Integer.valueOf(1).equals(v.getStatus()))
+                .sorted(java.util.Comparator.comparing(BenefitsNorms::getEffectiveFrom))
+                .collect(Collectors.toList());
+        for (int i = 0; i < versions.size(); i++) {
+            LocalDate end = (i + 1 < versions.size()) ? versions.get(i + 1).getEffectiveFrom().minusDays(1) : null;
+            BenefitsNorms v = versions.get(i);
+            if (!java.util.Objects.equals(v.getEffectiveTo(), end)) {
+                v.setEffectiveTo(end);
+                benefitsNormsRepository.save(v);
+            }
+        }
     }
 
     /**
@@ -161,13 +188,18 @@ public class BenefitsNormsService {
     }
 
     /**
-     * Get benefits norms by benefit name
+     * The version of a benefit in force today (latest version starting on or before today);
+     * falls back to the earliest version when all of them start in the future.
      */
     @Transactional(readOnly = true)
     public BenefitsNormsResponse getBenefitsNormsByName(String benefitName) {
-        BenefitsNorms benefitsNorms = benefitsNormsRepository.findByBenefitNameIgnoreCase(benefitName)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "BenefitsNorms", "benefitName", benefitName));
+        List<BenefitsNorms> inForce = benefitsNormsRepository.findEffectiveFor(benefitName, LocalDate.now());
+        BenefitsNorms benefitsNorms = !inForce.isEmpty()
+                ? inForce.get(0)
+                : benefitsNormsRepository.findAllByBenefitNameIgnoreCase(benefitName).stream()
+                        .reduce((first, second) -> second) // list is newest-first, so the last one is the earliest
+                        .orElseThrow(() -> new ResourceNotFoundException(
+                                "BenefitsNorms", "benefitName", benefitName));
         return mapToResponse(benefitsNorms);
     }
 
@@ -180,7 +212,8 @@ public class BenefitsNormsService {
                 .orElseThrow(() -> new ResourceNotFoundException("BenefitsNorms", "id", id));
 
         benefitsNorms.setStatus(0); // Mark as inactive
-        benefitsNormsRepository.save(benefitsNorms);
+        benefitsNormsRepository.saveAndFlush(benefitsNorms);
+        rebuildEffectiveTo(benefitsNorms.getBenefitName());
 
         log.info("BenefitsNorms with ID {} deactivated", id);
     }
@@ -201,6 +234,7 @@ public class BenefitsNormsService {
                 .edli(entity.getEdli())
                 .edliAdmin(entity.getEdliAdmin())
                 .effectiveFrom(entity.getEffectiveFrom())
+                .effectiveTo(entity.getEffectiveTo())
                 .status(entity.getStatus())
                 .createdBy(entity.getCreatedBy())
                 .createdDateTime(entity.getCreatedDateTime())

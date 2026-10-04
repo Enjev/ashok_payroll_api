@@ -97,10 +97,13 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
 
             // Join jobDetail for branch, division, department, designation, category filters
             Integer catFilterId = request.getEffectiveCategoryId();
+            com.jeevantech.payroll.util.EmployeeFilterPredicates.addGender(predicates, cb, empJoin, request.getGender());
             if (request.getBranchId() != null || request.getDivisionId() != null
                     || request.getDepartmentId() != null || request.getDesignationId() != null
+                    || request.getAccommodationId() != null
                     || catFilterId != null) {
                 Join<EmpMaster, EmpJobDetail> jobJoin = empJoin.join("jobDetail", JoinType.LEFT);
+                com.jeevantech.payroll.util.EmployeeFilterPredicates.addAccommodation(predicates, cb, jobJoin, request.getAccommodationId());
                 if (request.getBranchId() != null) {
                     predicates.add(cb.equal(jobJoin.get("branch").get("branchId"), request.getBranchId()));
                 }

@@ -48,6 +48,7 @@ public class WorkValidationService {
     private final com.jeevantech.payroll.repository.master.MasterWorkGradeRepository masterWorkGradeRepository;
     private final com.jeevantech.payroll.repository.employee.EmpWorkGradeAssignmentRepository gradeAssignmentRepository;
     private final com.jeevantech.payroll.repository.employee.EmpJobDetailRepository jobDetailRepository;
+    private final com.jeevantech.payroll.repository.employee.EmpMasterRepository empMasterRepository;
 
     // Attendance statuses considered "present" (showed up)
     private static final List<String> PRESENT_STATUSES = List.of("PRESENT", "HALF_DAY");
@@ -120,8 +121,8 @@ public class WorkValidationService {
                         (existing, replacement) -> existing // Keep first on duplicate key
                 ));
 
-        // ── 4b. Task teams, keyed the same way: empNo_date -> "task names|worked hours" ──
-        Map<String, String[]> taskTeamByKey = new HashMap<>();
+        // ── 4b. Task teams, keyed the same way: empNo_date -> that person's task result ──
+        Map<String, TaskInfo> taskTeamByKey = new HashMap<>();
         var taskTeams = taskAssignmentRepository.findByAssignmentDateBetween(startDate, endDate);
         if (!taskTeams.isEmpty()) {
             Map<Integer, String> taskNames = new HashMap<>();
@@ -130,9 +131,17 @@ public class WorkValidationService {
             for (var team : taskTeams) {
                 String names = team.getTaskIds().stream().map(taskNames::get).filter(Objects::nonNull)
                         .collect(Collectors.joining(", "));
-                String[] info = {names, team.getWorkedHours() == null ? "-" : team.getWorkedHours().stripTrailingZeros().toPlainString()};
-                team.getMembers().forEach(m ->
-                        taskTeamByKey.putIfAbsent(m.getEmpNo() + "_" + team.getAssignmentDate(), info));
+                String hours = team.getWorkedHours() == null ? "-" : team.getWorkedHours().stripTrailingZeros().toPlainString();
+                boolean done = "COMPLETED".equals(team.getStatus());
+                for (var m : team.getMembers()) {
+                    java.math.BigDecimal own = m.getRating() != null ? m.getRating() : team.getTeamRating();
+                    taskTeamByKey.putIfAbsent(m.getEmpNo() + "_" + team.getAssignmentDate(), new TaskInfo(
+                            names, hours,
+                            done && team.getTeamRating() != null ? team.getTeamRating().toPlainString() : "-",
+                            done && own != null ? own.toPlainString() : "-",
+                            done ? TaskRatings.efficiencyPercent(own, team.getEstimatedHours(), team.getWorkedHours()) : null,
+                            done ? TaskRatings.band(TaskRatings.efficiencyPercent(own, team.getEstimatedHours(), team.getWorkedHours())) : null));
+                }
             }
         }
 
@@ -150,6 +159,8 @@ public class WorkValidationService {
         // Only add assignment keys that correspond to a present employee OR
         // that have no attendance record (ASSIGNED_ABSENT scenario)
         allKeys.addAll(assignmentMap.keySet());
+        // A task member who never punched in is an "Assigned - Absent" row, like a machine one.
+        if (includeAbsent) allKeys.addAll(taskTeamByKey.keySet());
 
         // ── 6b. Bulk load Working Grades and Profile Grades for report ────────
         List<Integer> workGradeIds = allAssignments.stream()
@@ -177,6 +188,18 @@ public class WorkValidationService {
                     });
         }
 
+        // Names and org details for task members who have no attendance row to read them from.
+        Map<String, com.jeevantech.payroll.entity.employee.EmpMaster> taskEmployees = new HashMap<>();
+        if (includeAbsent && !taskTeamByKey.isEmpty()) {
+            Set<String> needed = taskTeamByKey.keySet().stream()
+                    .filter(k -> !attendanceMap.containsKey(k))
+                    .map(k -> k.substring(0, k.indexOf("_")))
+                    .collect(Collectors.toSet());
+            if (!needed.isEmpty()) {
+                empMasterRepository.findAllByEmpNoInWithJobDetail(needed).forEach(e -> taskEmployees.put(e.getEmpNo(), e));
+            }
+        }
+
         // ── 7. Build response rows ─────────────────────────────────────────────
         List<WorkValidationResponse> responses = new ArrayList<>();
 
@@ -191,12 +214,28 @@ public class WorkValidationService {
                 continue;
             }
 
-            WorkValidationResponse row = buildRow(key, attend, assignment, machineNameMap, workGradeMap, empProfileGradeMap);
-            String[] taskTeam = taskTeamByKey.get(key);
-            if (assignment == null && taskTeam != null && "Present - No Assignment".equals(row.getAssignmentStatus())) {
-                row.setAssignmentStatus("Worked");
-                row.setAllocatedMachines("Task: " + taskTeam[0]);
-                row.setLoggedHours(taskTeam[1]);
+            TaskInfo taskTeam = assignment == null ? taskTeamByKey.get(key) : null;
+            WorkValidationResponse row = buildRow(key, attend, assignment, machineNameMap, workGradeMap, empProfileGradeMap,
+                    taskTeam != null && attend == null ? taskEmployees.get(key.substring(0, key.indexOf("_"))) : null);
+            if (assignment != null) {
+                row.setWorkType("MACHINE");
+            } else if (taskTeam != null) {
+                row.setWorkType("TASK");
+                row.setAllocatedMachines("Task: " + taskTeam.names());
+                row.setLoggedHours(taskTeam.hours());
+                row.setTaskNames(taskTeam.names());
+                row.setTaskTeamRating(taskTeam.teamRating());
+                row.setTaskRating(taskTeam.rating());
+                if (taskTeam.efficiency() != null) {
+                    row.setTaskEfficiency(taskTeam.efficiency().toPlainString() + "%");
+                    row.setEfficiencyText(taskTeam.efficiency().toPlainString() + "%");
+                    row.setPerformance(taskTeam.band());
+                }
+                if ("Present - No Assignment".equals(row.getAssignmentStatus())) {
+                    row.setAssignmentStatus("Worked");
+                } else if ("Absent".equals(row.getAssignmentStatus())) {
+                    row.setAssignmentStatus("Assigned - Absent");
+                }
             }
 
             // ── 8. Apply optional filters ──────────────────────────────────────
@@ -275,7 +314,8 @@ public class WorkValidationService {
             EmpMachineAssignment assignment,
             Map<Integer, String> machineNameMap,
             Map<Integer, com.jeevantech.payroll.entity.master.MasterWorkGrade> workGradeMap,
-            Map<String, com.jeevantech.payroll.entity.master.MasterWorkGrade> empProfileGradeMap) {
+            Map<String, com.jeevantech.payroll.entity.master.MasterWorkGrade> empProfileGradeMap,
+            com.jeevantech.payroll.entity.employee.EmpMaster taskMember) {
 
         WorkValidationResponse.WorkValidationResponseBuilder builder = WorkValidationResponse.builder();
 
@@ -308,6 +348,17 @@ public class WorkValidationService {
             builder.shiftId(assignment.getShiftId());
 
             extractJobDetails(builder, emp.getJobDetail());
+        } else if (taskMember != null) {
+            // ASSIGNED_ABSENT for a task team: identity and org details come from the employee record
+            builder.empNo(taskMember.getEmpNo());
+            builder.empName(nullSafeFullName(taskMember.getFirstName(), taskMember.getLastName()));
+            builder.attendDate(key.substring(key.indexOf("_") + 1));
+            builder.attendanceStatus("ABSENT");
+            builder.firstInTime("-");
+            builder.lastOutTime("-");
+            builder.workHours("-");
+            builder.shiftName("-");
+            extractJobDetails(builder, taskMember.getJobDetail());
         } else {
             // Fallback: parse empNo from key
             String empNo = key.contains("_") ? key.substring(0, key.lastIndexOf("_")) : key;
@@ -396,6 +447,10 @@ public class WorkValidationService {
         String name = (f + " " + l).trim();
         return name.isEmpty() ? "-" : name;
     }
+
+    /** One person's result on a task team that day. */
+    private record TaskInfo(String names, String hours, String teamRating, String rating,
+                            java.math.BigDecimal efficiency, String band) {}
 
     private String nonEmpty(String val) {
         return (val == null || val.isBlank()) ? "-" : val;

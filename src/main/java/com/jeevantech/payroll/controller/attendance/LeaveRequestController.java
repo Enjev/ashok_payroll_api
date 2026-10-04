@@ -54,6 +54,19 @@ public class LeaveRequestController {
                 .body(ApiResponse.success("Leave application submitted successfully", leaveRequest));
     }
 
+    @GetMapping("/calculate-days")
+    @PreAuthorize("hasAuthority('LEAVE:APPLY')")
+    @Operation(summary = "Calculate leave days", description = "Working days charged for a range (week-offs and public holidays excluded); the same method apply uses")
+    public ResponseEntity<ApiResponse<LeaveRequestService.LeaveDaysResponse>> calculateDays(
+            @RequestParam String empNo,
+            @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
+            @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate to,
+            @RequestParam(defaultValue = "FULL") String fromPortion,
+            @RequestParam(defaultValue = "FULL") String toPortion) {
+        return ResponseEntity.ok(ApiResponse.success("Leave days calculated",
+                leaveRequestService.previewLeaveDays(empNo, from, to, fromPortion, toPortion)));
+    }
+
     // ==================== Get Leave Reports (Organization-wide) ====================
 
     @GetMapping
@@ -64,8 +77,10 @@ public class LeaveRequestController {
             @Parameter(description = "Filter by status") @RequestParam(value = "status", required = false) String status,
             @Parameter(description = "Filter by department ID") @RequestParam(value = "departmentId", required = false) Integer departmentId,
             @Parameter(description = "Filter by branch ID") @RequestParam(value = "branchId", required = false) Integer branchId,
+            @RequestParam(value = "fromDate", required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate toDate,
             @PageableDefault(size = 20, sort = "fromDate") Pageable pageable) {
-        Page<LeaveRequestResponseDTO> report = leaveRequestService.getAllLeaves(search, status, departmentId, branchId, pageable);
+        Page<LeaveRequestResponseDTO> report = leaveRequestService.getAllLeaves(search, status, departmentId, branchId, fromDate, toDate, pageable);
         return ResponseEntity.ok(ApiResponse.success(report));
     }
 
@@ -77,6 +92,34 @@ public class LeaveRequestController {
             @PageableDefault(size = 20, sort = "fromDate") Pageable pageable) {
         Page<LeaveRequestResponseDTO> report = leaveRequestService.getLeaveReport(filter, pageable);
         return ResponseEntity.ok(ApiResponse.success(report));
+    }
+
+    @GetMapping("/report/summary")
+    @PreAuthorize("hasAnyAuthority('LEAVE_REPORT:VIEW_ALL', 'LEAVE:VIEW_ALL', 'LEAVE:APPROVE')")
+    @Operation(summary = "Leave report totals", description = "Counts over ALL rows matching the report filters (same filters as GET /leave-requests)")
+    public ResponseEntity<ApiResponse<com.jeevantech.payroll.dto.response.tams.LeaveReportSummaryResponse>> getLeaveReportSummary(
+            @RequestParam(value = "search", required = false) String search,
+            @RequestParam(value = "status", required = false) String status,
+            @RequestParam(value = "departmentId", required = false) Integer departmentId,
+            @RequestParam(value = "branchId", required = false) Integer branchId,
+            @RequestParam(value = "fromDate", required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate toDate) {
+        return ResponseEntity.ok(ApiResponse.success(
+                leaveRequestService.getLeaveReportSummary(search, status, departmentId, branchId, fromDate, toDate)));
+    }
+
+    @GetMapping("/report/export")
+    @PreAuthorize("hasAnyAuthority('LEAVE_REPORT:EXPORT', 'LEAVE_REPORT:VIEW_ALL', 'LEAVE:VIEW_ALL', 'LEAVE:APPROVE')")
+    @Operation(summary = "Leave report export data", description = "Every row matching the report filters (read in chunks on the server, bounded by a safety limit reported in the response)")
+    public ResponseEntity<ApiResponse<com.jeevantech.payroll.dto.response.tams.LeaveReportExportResponse>> exportLeaveReport(
+            @RequestParam(value = "search", required = false) String search,
+            @RequestParam(value = "status", required = false) String status,
+            @RequestParam(value = "departmentId", required = false) Integer departmentId,
+            @RequestParam(value = "branchId", required = false) Integer branchId,
+            @RequestParam(value = "fromDate", required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate toDate) {
+        return ResponseEntity.ok(ApiResponse.success(
+                leaveRequestService.exportLeaveReport(search, status, departmentId, branchId, fromDate, toDate)));
     }
 
     // ==================== Get Leave Request ====================

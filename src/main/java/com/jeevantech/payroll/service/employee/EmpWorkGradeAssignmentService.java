@@ -17,10 +17,13 @@ public interface EmpWorkGradeAssignmentService {
             Integer branchId,
             Integer departmentId,
             Integer divisionId,
+            Integer salaryCategoryId,
+            String gender,
+            Integer accommodationId,
             Pageable pageable);
 
     default Page<EmpWorkGradeAssignmentResponse> searchAssignments(String searchTerm, String status, Pageable pageable) {
-        return searchAssignments(searchTerm, status, null, null, null, null, pageable);
+        return searchAssignments(searchTerm, status, null, null, null, null, null, null, null, pageable);
     }
 
     void bulkUpdateStatus(java.util.List<Long> ids, String status);

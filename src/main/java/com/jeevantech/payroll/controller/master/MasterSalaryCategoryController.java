@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.master;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.master.MasterSalaryCategoryRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.master.MasterSalaryCategoryResponse;
@@ -71,7 +72,7 @@ public class MasterSalaryCategoryController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
         
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
         
         Page<MasterSalaryCategoryResponse> categories = categoryService.searchCategories(searchTerm, pageable);
         

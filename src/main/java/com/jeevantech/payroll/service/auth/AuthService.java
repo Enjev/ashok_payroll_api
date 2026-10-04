@@ -416,7 +416,7 @@ public class AuthService {
                                                 "Contact details not found for employee: " + request.getEmpNo()));
 
                 if (!contact.getEmailId().equalsIgnoreCase(request.getEmail())) {
-                        throw new IllegalArgumentException("Email does not match employee records");
+                        throw new com.jeevantech.payroll.exception.ValidationException("Email does not match employee records");
                 }
 
                 // Validate password

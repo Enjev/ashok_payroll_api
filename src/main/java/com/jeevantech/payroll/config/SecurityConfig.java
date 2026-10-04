@@ -139,8 +139,10 @@ public class SecurityConfig {
                         .requestMatchers(publicPathArray).permitAll()
                         // POST to /api/v1/mobile/applications is public (candidate submit)
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/mobile/applications").permitAll()
-                        // Admin actuator requires ADMIN authority
-                        .requestMatchers("/actuator/**").hasAuthority("ADMIN")
+                        // /actuator/health and /actuator/info are public (above); every other
+                        // actuator endpoint (metrics, prometheus, ...) needs the SUPER_ADMIN role
+                        // (granted as the ROLE_SUPER_ADMIN authority, see UserPrincipal).
+                        .requestMatchers("/actuator/**").hasAuthority("ROLE_SUPER_ADMIN")
                         // Everything else requires a valid JWT
                         .anyRequest().authenticated());
 

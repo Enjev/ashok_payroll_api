@@ -73,21 +73,21 @@ public class MobileApplicationController {
     // (or OTP) check. It used to accept ANY non-blank token and list applications for any email.
     // Staff can still look applications up through the authenticated endpoints below.
     @GetMapping("/my-status")
-    @PreAuthorize("hasAnyAuthority('RECRUITMENT:VIEW', 'APPLICATION:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('APPLICATION:VIEW_ALL')")
     public ResponseEntity<List<JobApplicationResponseDTO>> getMyStatus(@RequestParam String email) {
         return ResponseEntity.ok(applicationService.getMyApplications(email));
     }
 
     // Admin/Manager view - List applications for a specific job
     @GetMapping("/job/{jobPostingId}")
-    @PreAuthorize("hasAnyAuthority('RECRUITMENT:VIEW', 'JOB_POSTING:VIEW_ALL', 'JOB_POSTING:VIEW_OWN', 'APPLICATION:VIEW_ALL', 'APPLICATION:VIEW_OWN', 'INTERVIEW:VIEW_ALL', 'INTERVIEW:VIEW_OWN')")
+    @PreAuthorize("hasAnyAuthority('JOB_POSTING:VIEW_ALL', 'JOB_POSTING:VIEW_OWN', 'APPLICATION:VIEW_ALL', 'APPLICATION:VIEW_OWN', 'INTERVIEW:VIEW_ALL', 'INTERVIEW:VIEW_OWN')")
     public ResponseEntity<List<JobApplicationResponseDTO>> getApplicationsForJob(@PathVariable Long jobPostingId) {
         return ResponseEntity.ok(applicationService.getApplicationsByJob(jobPostingId));
     }
 
     // Admin/Manager view - List all applications (Forced DevTools reload)
     @GetMapping("/all")
-    @PreAuthorize("hasAnyAuthority('RECRUITMENT:VIEW', 'JOB_POSTING:VIEW_ALL', 'JOB_POSTING:VIEW_OWN', 'APPLICATION:VIEW_ALL', 'APPLICATION:VIEW_OWN', 'INTERVIEW:VIEW_ALL', 'INTERVIEW:VIEW_OWN')")
+    @PreAuthorize("hasAnyAuthority('JOB_POSTING:VIEW_ALL', 'JOB_POSTING:VIEW_OWN', 'APPLICATION:VIEW_ALL', 'APPLICATION:VIEW_OWN', 'INTERVIEW:VIEW_ALL', 'INTERVIEW:VIEW_OWN')")
     public ResponseEntity<?> getAllApplications() {
         try {
             return ResponseEntity.ok(applicationService.getAllApplications());
@@ -99,14 +99,14 @@ public class MobileApplicationController {
 
     // Admin/Manager view - Get specific application details
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('RECRUITMENT:VIEW', 'JOB_POSTING:VIEW_ALL', 'JOB_POSTING:VIEW_OWN', 'APPLICATION:VIEW_ALL', 'APPLICATION:VIEW_OWN', 'INTERVIEW:VIEW_ALL', 'INTERVIEW:VIEW_OWN')")
+    @PreAuthorize("hasAnyAuthority('JOB_POSTING:VIEW_ALL', 'JOB_POSTING:VIEW_OWN', 'APPLICATION:VIEW_ALL', 'APPLICATION:VIEW_OWN', 'INTERVIEW:VIEW_ALL', 'INTERVIEW:VIEW_OWN')")
     public ResponseEntity<JobApplicationResponseDTO> getApplicationById(@PathVariable Long id) {
         return ResponseEntity.ok(applicationService.getApplicationById(id));
     }
 
     // Admin/Manager view - Delete an application
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('RECRUITMENT:DELETE', 'JOB_POSTING:DELETE', 'APPLICATION:DELETE', 'INTERVIEW:DELETE')")
+    @PreAuthorize("hasAnyAuthority('JOB_POSTING:DELETE', 'APPLICATION:DELETE', 'INTERVIEW:DELETE')")
     public ResponseEntity<Void> deleteApplication(@PathVariable Long id) {
         applicationService.deleteApplication(id);
         return ResponseEntity.noContent().build();
@@ -114,7 +114,7 @@ public class MobileApplicationController {
 
     // Admin/Manager view - Add a remark
     @PostMapping("/{id}/remarks")
-    @PreAuthorize("hasAnyAuthority('RECRUITMENT:EDIT', 'JOB_POSTING:CREATE', 'JOB_POSTING:UPDATE', 'APPLICATION:CREATE', 'APPLICATION:UPDATE', 'INTERVIEW:CREATE', 'INTERVIEW:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('JOB_POSTING:CREATE', 'JOB_POSTING:UPDATE', 'APPLICATION:CREATE', 'APPLICATION:UPDATE', 'INTERVIEW:CREATE', 'INTERVIEW:UPDATE')")
     public ResponseEntity<ApplicationRemarkResponseDTO> addRemark(
             @PathVariable Long id, 
             @Valid @RequestBody ApplicationRemarkRequestDTO request) {
@@ -123,7 +123,7 @@ public class MobileApplicationController {
 
     // Admin/Manager view - Update application status directly
     @PutMapping("/{id}/status")
-    @PreAuthorize("hasAnyAuthority('RECRUITMENT:EDIT', 'JOB_POSTING:CREATE', 'JOB_POSTING:UPDATE', 'APPLICATION:CREATE', 'APPLICATION:UPDATE', 'INTERVIEW:CREATE', 'INTERVIEW:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('JOB_POSTING:CREATE', 'JOB_POSTING:UPDATE', 'APPLICATION:CREATE', 'APPLICATION:UPDATE', 'INTERVIEW:CREATE', 'INTERVIEW:UPDATE')")
     public ResponseEntity<JobApplicationResponseDTO> updateStatus(
             @PathVariable Long id, 
             @RequestParam String status) {
@@ -132,7 +132,7 @@ public class MobileApplicationController {
 
     // Admin/Manager view - Assign candidate to an interview setup
     @PostMapping("/{id}/assign-interview")
-    @PreAuthorize("hasAnyAuthority('RECRUITMENT:EDIT', 'JOB_POSTING:CREATE', 'JOB_POSTING:UPDATE', 'APPLICATION:CREATE', 'APPLICATION:UPDATE', 'INTERVIEW:CREATE', 'INTERVIEW:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('JOB_POSTING:CREATE', 'JOB_POSTING:UPDATE', 'APPLICATION:CREATE', 'APPLICATION:UPDATE', 'INTERVIEW:CREATE', 'INTERVIEW:UPDATE')")
     public ResponseEntity<JobApplicationResponseDTO> assignInterview(
             @PathVariable Long id, 
             @RequestParam Long interviewConfigId) {
@@ -141,7 +141,7 @@ public class MobileApplicationController {
 
     // Admin/Manager view - Process a candidate's interview round (add remarks, proceed, reject, offer, hire)
     @PostMapping("/{id}/process-round")
-    @PreAuthorize("hasAnyAuthority('RECRUITMENT:EDIT', 'JOB_POSTING:CREATE', 'JOB_POSTING:UPDATE', 'APPLICATION:CREATE', 'APPLICATION:UPDATE', 'INTERVIEW:CREATE', 'INTERVIEW:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('JOB_POSTING:CREATE', 'JOB_POSTING:UPDATE', 'APPLICATION:CREATE', 'APPLICATION:UPDATE', 'INTERVIEW:CREATE', 'INTERVIEW:UPDATE')")
     public ResponseEntity<JobApplicationResponseDTO> processInterviewRound(
             @PathVariable Long id, 
             @Valid @RequestBody InterviewActionRequestDTO request) {
@@ -150,7 +150,7 @@ public class MobileApplicationController {
 
     // Admin/Manager view - Get offer details for an application
     @GetMapping("/{id}/offer")
-    @PreAuthorize("hasAnyAuthority('RECRUITMENT:VIEW', 'JOB_POSTING:VIEW_ALL', 'JOB_POSTING:VIEW_OWN', 'APPLICATION:VIEW_ALL', 'APPLICATION:VIEW_OWN', 'INTERVIEW:VIEW_ALL', 'INTERVIEW:VIEW_OWN')")
+    @PreAuthorize("hasAnyAuthority('JOB_POSTING:VIEW_ALL', 'JOB_POSTING:VIEW_OWN', 'APPLICATION:VIEW_ALL', 'APPLICATION:VIEW_OWN', 'INTERVIEW:VIEW_ALL', 'INTERVIEW:VIEW_OWN')")
     public ResponseEntity<JobOfferResponseDTO> getOffer(@PathVariable Long id) {
         try {
             return ResponseEntity.ok(jobOfferService.getOfferByApplicationId(id));
@@ -161,7 +161,7 @@ public class MobileApplicationController {
 
     // Admin/Manager view - Save or update offer details for an application
     @PostMapping("/{id}/offer")
-    @PreAuthorize("hasAnyAuthority('RECRUITMENT:EDIT', 'JOB_POSTING:CREATE', 'JOB_POSTING:UPDATE', 'APPLICATION:CREATE', 'APPLICATION:UPDATE', 'INTERVIEW:CREATE', 'INTERVIEW:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('JOB_POSTING:CREATE', 'JOB_POSTING:UPDATE', 'APPLICATION:CREATE', 'APPLICATION:UPDATE', 'INTERVIEW:CREATE', 'INTERVIEW:UPDATE')")
     public ResponseEntity<JobOfferResponseDTO> saveOffer(
             @PathVariable Long id,
             @RequestBody JobOfferRequestDTO request) {

@@ -30,5 +30,12 @@ public interface MasterRateMultiplierRepository extends JpaRepository<MasterRate
     List<MasterRateMultiplier> findBySalaryCategoryAndStatus(String salaryCategory, Integer status);
 
     List<MasterRateMultiplier> findBySalaryCategoryAndMasterSalaryCategory_IdAndStatus(String salaryCategory, Integer categoryId, Integer status);
-}
 
+    List<MasterRateMultiplier> findBySalaryCategoryAndStatusAndMasterSalaryCategoryIsNull(String salaryCategory, Integer status);
+
+    /** Global (no category) rules, latest updated first, so the fallback is deterministic. */
+    List<MasterRateMultiplier> findBySalaryCategoryAndStatusAndMasterSalaryCategoryIsNullOrderByUpdatedDateTimeDescIdDesc(String salaryCategory, Integer status);
+
+    /** Category rules for one category, latest updated first. */
+    List<MasterRateMultiplier> findBySalaryCategoryAndMasterSalaryCategory_IdAndStatusOrderByUpdatedDateTimeDescIdDesc(String salaryCategory, Integer categoryId, Integer status);
+}

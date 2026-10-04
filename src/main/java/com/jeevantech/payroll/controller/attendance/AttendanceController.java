@@ -94,8 +94,8 @@ public class AttendanceController {
     }
 
     @PostMapping("/punch/overwrite")
-    @PreAuthorize("hasAuthority('ATTENDANCE:APPLY')")
-    @Operation(summary = "Overwrite punches", description = "Atomically replace all punches on a given date with a new IN and OUT punch")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:UPDATE', 'ATTENDANCE:APPLY')")
+    @Operation(summary = "Overwrite punches", description = "Atomically replace all punches on a given date with a new IN and OUT punch. A reason is mandatory and the overwrite (who, when, old punches, new IN/OUT, reason) is audited.")
     public ResponseEntity<ApiResponse<AttendanceSummaryResponse>> overwritePunches(
             @Valid @RequestBody OverwritePunchRequest request) {
         AttendanceSummaryResponse summary = attendanceService.overwritePunches(request);

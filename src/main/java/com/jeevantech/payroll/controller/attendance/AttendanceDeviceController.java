@@ -39,8 +39,9 @@ public class AttendanceDeviceController {
     @GetMapping
     @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:VIEW')")
     @Operation(summary = "List devices", description = "List all registered attendance devices")
-    public ResponseEntity<ApiResponse<Page<DeviceResponse>>> listDevices(Pageable pageable) {
-        Page<DeviceResponse> devices = deviceService.listDevices(pageable);
+    public ResponseEntity<ApiResponse<Page<DeviceResponse>>> listDevices(
+            @RequestParam(required = false) String search, Pageable pageable) {
+        Page<DeviceResponse> devices = deviceService.listDevices(search, pageable);
         return ResponseEntity.ok(ApiResponse.success("Devices retrieved successfully", devices));
     }
 

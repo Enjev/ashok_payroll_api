@@ -1,4 +1,5 @@
 package com.jeevantech.payroll.service.employee;
+import com.jeevantech.payroll.security.CachedUserPrincipalLoader;
 import com.jeevantech.payroll.service.auth.UserManagementService;
 
 import com.jeevantech.payroll.dto.request.employee.*;
@@ -54,6 +55,7 @@ import java.util.stream.Collectors;
 public class EmployeeService {
 
     // Repositories
+    private final CachedUserPrincipalLoader principalLoader;
     private final EmpMasterRepository empMasterRepository;
     private final EmpContactDetailRepository contactDetailRepository;
     private final EmpJobDetailRepository empJobDetailRepository;
@@ -120,11 +122,13 @@ public class EmployeeService {
                     sessionVersionCacheService.evictForUser(user.getUserId());
                 }
                 authUserRepository.save(user);
+                principalLoader.evict(user.getUsername());
             }
         } else {
             // Remove user
             authUserRepository.findByEmployee_EmpNo(empNo).ifPresent(user -> {
                 authUserRepository.delete(user);
+                principalLoader.evict(user.getUsername());
 
                 // Clear userId in EmpMaster
                 empMasterRepository.findById(empNo).ifPresent(emp -> {
@@ -168,7 +172,7 @@ public class EmployeeService {
         // NEW REQUIREMENT: familyPhoto requires at least one family member
         if (request.getFamilyPhoto() != null && !request.getFamilyPhoto().isEmpty()) {
             if (request.getFamilyDetails() == null || request.getFamilyDetails().isEmpty()) {
-                throw new IllegalArgumentException("Cannot upload family photo without any family members.");
+                throw new com.jeevantech.payroll.exception.ValidationException("Cannot upload family photo without any family members.");
             }
         }
 
@@ -625,12 +629,25 @@ public class EmployeeService {
         if (familyPhotoUrl != null && !familyPhotoUrl.isEmpty()) {
             List<EmpFamilyDetail> familyDetails = empFamilyDetailRepository.findByEmployee_EmpNo(empNo);
             if (familyDetails == null || familyDetails.isEmpty()) {
-                throw new IllegalArgumentException("Cannot upload family photo without any family members.");
+                throw new com.jeevantech.payroll.exception.ValidationException("Cannot upload family photo without any family members.");
             }
         }
         
         emp.setFamilyPhoto(familyPhotoUrl);
         empMasterRepository.save(emp);
+    }
+
+    /** Employee statuses accepted by {@link #updateStatus}; legacy aliases are mapped in {@link #normaliseStatus}. */
+    private static final List<String> ALLOWED_EMPLOYEE_STATUSES =
+            List.of("DRAFT", "PENDING", "APPROVED", "ACTIVE", "INACTIVE", "RESIGNED", "EXITED");
+
+    private static String normaliseStatus(String status) {
+        String s = status.trim().toUpperCase().replaceAll("[\\s_]+", " ");
+        return switch (s) {
+            case "APPROVAL PENDING" -> "PENDING";
+            case "LEFT" -> "EXITED";
+            default -> s;
+        };
     }
 
     @Transactional
@@ -643,7 +660,11 @@ public class EmployeeService {
                 .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
 
         String currentStatus = emp.getStatus() != null ? emp.getStatus().trim().toUpperCase() : "DRAFT";
-        String newStatus = status.trim().toUpperCase();
+        String newStatus = normaliseStatus(status);
+        if (!ALLOWED_EMPLOYEE_STATUSES.contains(newStatus)) {
+            throw new com.jeevantech.payroll.exception.ValidationException(
+                    "Invalid status '" + status.trim() + "'. Allowed values: " + String.join(", ", ALLOWED_EMPLOYEE_STATUSES) + ".");
+        }
 
         if (currentStatus.equals(newStatus)) {
             return;
@@ -794,6 +815,7 @@ public class EmployeeService {
                         : new HashSet<>(roleRepository.findAllById(basicInfo.getRoleIds()));
                 user.setRoles(roles);
                 authUserRepository.save(user);
+                principalLoader.evict(user.getUsername());
             });
         }
 
@@ -1247,6 +1269,7 @@ public class EmployeeService {
             Set<AuthRole> roles = new HashSet<>(roleRepository.findAllById(resolvedRoleIds));
             user.setRoles(roles);
             authUserRepository.save(user);
+            principalLoader.evict(user.getUsername());
 
             // Sync user_id back to Employee Master if not already set
             if (employee.getUserId() == null) {
@@ -1262,7 +1285,7 @@ public class EmployeeService {
                 || primaryContact.getEmailId().trim().isEmpty()) {
             log.error("Cannot create user account for employee {}: Email ID not found in contact details",
                     employee.getEmpNo());
-            throw new IllegalStateException(
+            throw new com.jeevantech.payroll.exception.ValidationException(
                     "Email ID is required to create user account for employee " + employee.getEmpNo());
         }
 
@@ -1271,7 +1294,7 @@ public class EmployeeService {
         // Validate email format
         if (!emailId.matches("^[A-Za-z0-9+_.-]+@(.+)$")) {
             log.error("Invalid email format for employee {}: {}", employee.getEmpNo(), emailId);
-            throw new IllegalArgumentException("Invalid email format: " + emailId);
+            throw new com.jeevantech.payroll.exception.ValidationException("Invalid email format: " + emailId);
         }
 
         // STRICT VALIDATION: Check if username already exists
@@ -1341,7 +1364,7 @@ public class EmployeeService {
         if (!newEmail.matches("^[A-Za-z0-9+_.-]+@(.+)$")) {
             log.error("Cannot sync email for employee {}: Invalid email format: {}", 
                     employee.getEmpNo(), newEmail);
-            throw new IllegalArgumentException("Invalid email format: " + newEmail);
+            throw new com.jeevantech.payroll.exception.ValidationException("Invalid email format: " + newEmail);
         }
 
         AuthUser authUser = authUserOpt.get();
@@ -1796,17 +1819,23 @@ public class EmployeeService {
         ViewEmployeeResponse.BenefitsView benefits = null;
         if (employee.getBenefitDetail() != null) {
             EmpBenefitDetail bd = employee.getBenefitDetail();
+            EmployeeBenefitService.DerivedFlags derived = benefitService.deriveFlags(employee, java.time.LocalDate.now());
             benefits = ViewEmployeeResponse.BenefitsView.builder()
                     .pf(Boolean.TRUE.equals(bd.getIsPf()) ? "Yes" : "No")
                     .pfNo(bd.getPfNo())
                     .uanNo(bd.getUanNo())
                     .esi(Boolean.TRUE.equals(bd.getIsEsi()) ? "Yes" : "No")
+                    .pfEffectiveFrom(bd.getPfEffectiveFrom() != null ? bd.getPfEffectiveFrom().toString() : null)
+                    .pfEffectiveTo(bd.getPfEffectiveTo() != null ? bd.getPfEffectiveTo().toString() : null)
+                    .esiEffectiveFrom(bd.getEsiEffectiveFrom() != null ? bd.getEsiEffectiveFrom().toString() : null)
+                    .esiEffectiveTo(bd.getEsiEffectiveTo() != null ? bd.getEsiEffectiveTo().toString() : null)
                     .esiNo(bd.getEsiNo())
                     .uhIdNo(bd.getUhIdNo())
                     .voluntaryPfPercent(bd.getVolPfPct() != null ? bd.getVolPfPct().doubleValue() : null)
-                    .travel(Boolean.TRUE.equals(bd.getIsTravel()) ? "Yes" : "No")
-                    .food(Boolean.TRUE.equals(bd.getIsFood()) ? "Yes" : "No")
-                    .residence(Boolean.TRUE.equals(bd.getIsResidence()) ? "Yes" : "No")
+                    // Read only, derived from the real assignments (not the old stored columns)
+                    .travel(derived.travel() ? "Yes" : "No")
+                    .food(derived.food() ? "Yes" : "No")
+                    .residence(derived.residence() ? "Yes" : "No")
                     .epfForm2Doc(fileStorageService.toPresignedUrl(bd.getEpfForm2Doc()))
                     .esicPehchanDoc(fileStorageService.toPresignedUrl(bd.getEsicPehchanDoc()))
                     .build();

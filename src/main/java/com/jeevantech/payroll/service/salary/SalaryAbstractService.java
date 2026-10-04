@@ -77,20 +77,31 @@ public class SalaryAbstractService {
 
     @Transactional(readOnly = true)
     public SalaryAbstractResponse build(String payMonth, GroupBy groupBy) {
+        return build(payMonth, groupBy, null, null, null, null);
+    }
+
+    /**
+     * Same report restricted to one branch / division / designation / salary category. Every
+     * filter is optional (null = no restriction) and is applied inside the aggregate queries.
+     */
+    @Transactional(readOnly = true)
+    public SalaryAbstractResponse build(String payMonth, GroupBy groupBy, Integer branchId,
+                                        Integer divisionId, Integer designationId,
+                                        Integer salaryCategoryId) {
         YearMonth ym = parseMonth(payMonth);
         GroupBy dim = groupBy == null ? GroupBy.DEPARTMENT : groupBy;
 
         List<Object[]> headers = switch (dim) {
-            case DEPARTMENT -> payslipRepository.abstractHeaderByDepartment(payMonth);
-            case DIVISION   -> payslipRepository.abstractHeaderByDivision(payMonth);
-            case BRANCH     -> payslipRepository.abstractHeaderByBranch(payMonth);
-            case CATEGORY   -> payslipRepository.abstractHeaderByCategory(payMonth);
+            case DEPARTMENT -> payslipRepository.abstractHeaderByDepartment(payMonth, branchId, divisionId, designationId, salaryCategoryId);
+            case DIVISION   -> payslipRepository.abstractHeaderByDivision(payMonth, branchId, divisionId, designationId, salaryCategoryId);
+            case BRANCH     -> payslipRepository.abstractHeaderByBranch(payMonth, branchId, divisionId, designationId, salaryCategoryId);
+            case CATEGORY   -> payslipRepository.abstractHeaderByCategory(payMonth, branchId, divisionId, designationId, salaryCategoryId);
         };
         List<Object[]> lines = switch (dim) {
-            case DEPARTMENT -> payslipRepository.abstractLinesByDepartment(payMonth);
-            case DIVISION   -> payslipRepository.abstractLinesByDivision(payMonth);
-            case BRANCH     -> payslipRepository.abstractLinesByBranch(payMonth);
-            case CATEGORY   -> payslipRepository.abstractLinesByCategory(payMonth);
+            case DEPARTMENT -> payslipRepository.abstractLinesByDepartment(payMonth, branchId, divisionId, designationId, salaryCategoryId);
+            case DIVISION   -> payslipRepository.abstractLinesByDivision(payMonth, branchId, divisionId, designationId, salaryCategoryId);
+            case BRANCH     -> payslipRepository.abstractLinesByBranch(payMonth, branchId, divisionId, designationId, salaryCategoryId);
+            case CATEGORY   -> payslipRepository.abstractLinesByCategory(payMonth, branchId, divisionId, designationId, salaryCategoryId);
         };
 
         // group -> component -> amount, split by line type.

@@ -21,6 +21,9 @@ import org.springframework.web.multipart.MultipartFile;
 @Tag(name = "Attendance Import", description = "Bulk import attendance punch records from TXT/CSV/Excel files")
 public class AttendanceImportController {
 
+    /** Spreadsheet / text imports: 10 MB (documents and images are limited to 5 MB elsewhere). */
+    private static final long MAX_IMPORT_BYTES = 10L * 1024 * 1024;
+
     private final AttendanceImportService attendanceImportService;
 
     @PostMapping(consumes = "multipart/form-data")
@@ -38,10 +41,18 @@ public class AttendanceImportController {
         }
 
         String filename = file.getOriginalFilename();
-        if (filename == null || (!filename.endsWith(".txt") && !filename.endsWith(".csv")
-                && !filename.endsWith(".xlsx") && !filename.endsWith(".xls"))) {
-            return ResponseEntity.badRequest()
-                    .body(ApiResponse.error("Unsupported file format. Please upload a .txt, .csv, .xlsx, or .xls file."));
+        String lowerName = filename == null ? "" : filename.toLowerCase(java.util.Locale.ROOT);
+        if (lowerName.endsWith(".xls")) {
+            throw new com.jeevantech.payroll.exception.ValidationException(
+                    "The old Excel format (.xls) is not supported. Please save the file as .xlsx, or use .csv or .txt.");
+        }
+        if (!lowerName.endsWith(".txt") && !lowerName.endsWith(".csv") && !lowerName.endsWith(".xlsx")) {
+            throw new com.jeevantech.payroll.exception.ValidationException(
+                    "Unsupported file format. Please upload a .txt, .csv or .xlsx file.");
+        }
+        if (file.getSize() > MAX_IMPORT_BYTES) {
+            throw new com.jeevantech.payroll.exception.ValidationException(
+                    "File exceeds the maximum allowed size of 10 MB.");
         }
 
         BulkImportResult result = attendanceImportService.importAttendance(file);

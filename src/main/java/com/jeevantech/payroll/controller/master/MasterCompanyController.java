@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.master;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.master.CompanyRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.master.CompanyResponse;
@@ -101,7 +102,7 @@ public class MasterCompanyController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
         
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
         
         Page<CompanyResponse> companies = companyService.searchCompanies(searchTerm, isActive, pageable);
         

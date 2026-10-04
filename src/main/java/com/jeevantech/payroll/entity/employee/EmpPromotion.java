@@ -9,6 +9,7 @@ import org.hibernate.envers.Audited;
 import org.hibernate.envers.RelationTargetAuditMode;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "emp_promotion")
@@ -77,4 +78,33 @@ public class EmpPromotion extends BaseAuditEntity {
     @JoinColumn(name = "new_salary_category_fk", referencedColumnName = "id")
     @Audited(targetAuditMode = RelationTargetAuditMode.NOT_AUDITED)
     private MasterSalaryCategory newSalaryCategory;
+
+    /** Comma-separated emp_no of the requested reporting managers, in priority order. */
+    @Column(name = "new_reporting_managers", length = 500)
+    private String newReportingManagers;
+
+    /** Next approval stage while PENDING: HOD, GM or MD (null once approved, rejected or applied). */
+    @Column(name = "current_stage", length = 10)
+    private String currentStage;
+
+    /** emp_no of the Supervisor who created the promotion (Level 1); that person can never approve it. */
+    @Column(name = "submitted_by", length = 100)
+    private String submittedBy;
+
+    /** Who made the final decision (MD approval, or the rejecting stage), and when. */
+    @Column(name = "decided_by", length = 100)
+    private String decidedBy;
+
+    @Column(name = "decided_at")
+    private LocalDateTime decidedAt;
+
+    @Column(name = "decision_remarks", length = 500)
+    private String decisionRemarks;
+
+    /** Who applied the promotion to the job detail (user for immediate, SYSTEM for the daily job), and when. */
+    @Column(name = "applied_by", length = 100)
+    private String appliedBy;
+
+    @Column(name = "applied_at")
+    private LocalDateTime appliedAt;
 }

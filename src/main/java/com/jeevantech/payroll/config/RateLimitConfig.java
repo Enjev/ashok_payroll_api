@@ -41,18 +41,17 @@ public class RateLimitConfig {
     public static final int BATCH_TRIGGER_LIMIT = 1;
     public static final Duration BATCH_TRIGGER_REFILL_DURATION = Duration.ofMinutes(1);
 
-    // Rate limit: 10 device auth / PIN attempts per 15 minutes per deviceId.
-    // Prevents brute-forcing a 6-digit PIN (~1M combinations) — at this rate an
-    // attacker can try at most ~960 guesses/day before being locked out each window.
-    public static final int DEVICE_AUTH_LIMIT = 10;
-    public static final Duration DEVICE_AUTH_REFILL_DURATION = Duration.ofMinutes(15);
+    // Kiosk device auth / PIN: 5 FAILED attempts per (device + client IP) lock that key for 15 minutes.
+    // Enforced by DeviceAuthThrottle (bounded expiring cache), not by token buckets, because only
+    // failures may count.
+    public static final int DEVICE_AUTH_MAX_FAILURES = 5;
+    public static final Duration DEVICE_AUTH_LOCKOUT = Duration.ofMinutes(15);
 
     // Store buckets per IP address
     private final Map<String, Bucket> loginBuckets = new ConcurrentHashMap<>();
     private final Map<String, Bucket> registerBuckets = new ConcurrentHashMap<>();
     private final Map<String, Bucket> passwordResetBuckets = new ConcurrentHashMap<>();
     private final Map<String, Bucket> batchTriggerBuckets = new ConcurrentHashMap<>();
-    private final Map<String, Bucket> deviceAuthBuckets = new ConcurrentHashMap<>();
 
     /**
      * Get or create a bucket for login rate limiting.
@@ -118,19 +117,6 @@ public class RateLimitConfig {
                 .build();
     }
 
-    public Bucket getDeviceAuthBucket(String deviceId) {
-        return deviceAuthBuckets.computeIfAbsent(deviceId, this::createDeviceAuthBucket);
-    }
-
-    private Bucket createDeviceAuthBucket(String key) {
-        return Bucket.builder()
-                .addLimit(Bandwidth.builder()
-                        .capacity(DEVICE_AUTH_LIMIT)
-                        .refillIntervally(DEVICE_AUTH_LIMIT, DEVICE_AUTH_REFILL_DURATION)
-                        .build())
-                .build();
-    }
-
     /**
      * Clear all rate limit buckets (for testing or admin reset).
      */
@@ -139,7 +125,6 @@ public class RateLimitConfig {
         registerBuckets.clear();
         passwordResetBuckets.clear();
         batchTriggerBuckets.clear();
-        deviceAuthBuckets.clear();
     }
 }
 

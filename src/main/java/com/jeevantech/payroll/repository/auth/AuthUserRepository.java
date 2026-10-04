@@ -120,7 +120,7 @@ public interface AuthUserRepository extends JpaRepository<AuthUser, Integer> {
      * Returns only the session_version for a given user.
      * Lightweight projection — avoids full entity hydration.
      * Used by JwtAuthenticationFilter on every authenticated request.
-     * Result is cached by SessionVersionCacheService (30s TTL).
+     * Result is cached by SessionVersionCacheService (30 minute TTL, see CacheConfig).
      *
      * @param userId the user to look up
      * @return the current session version

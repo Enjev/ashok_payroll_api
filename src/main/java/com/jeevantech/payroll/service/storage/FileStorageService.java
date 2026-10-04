@@ -217,6 +217,10 @@ public class FileStorageService {
      * refreshed. Returns null if the value doesn't match any of those shapes
      * (e.g. a URL from a different/unknown host).
      */
+    public String toObjectKey(String storedValue) {
+        return resolveObjectKey(storedValue);
+    }
+
     private String resolveObjectKey(String storedValue) {
         if (!StringUtils.hasText(storedValue)) {
             return null;

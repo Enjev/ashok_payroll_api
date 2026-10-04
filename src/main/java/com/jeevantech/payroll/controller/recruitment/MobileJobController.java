@@ -32,20 +32,20 @@ public class MobileJobController {
 
     // Admin view
     @GetMapping("/all")
-    @PreAuthorize("hasAnyAuthority('RECRUITMENT:VIEW', 'JOB_POSTING:VIEW_ALL', 'JOB_POSTING:VIEW_OWN', 'APPLICATION:VIEW_ALL', 'APPLICATION:VIEW_OWN', 'INTERVIEW:VIEW_ALL', 'INTERVIEW:VIEW_OWN')")
+    @PreAuthorize("hasAnyAuthority('JOB_POSTING:VIEW_ALL', 'JOB_POSTING:VIEW_OWN', 'APPLICATION:VIEW_ALL', 'APPLICATION:VIEW_OWN', 'INTERVIEW:VIEW_ALL', 'INTERVIEW:VIEW_OWN')")
     public ResponseEntity<List<JobPostingResponseDTO>> getAllJobs() {
         return ResponseEntity.ok(jobPostingService.getAllJobPostings());
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('RECRUITMENT:EDIT', 'JOB_POSTING:CREATE', 'JOB_POSTING:UPDATE', 'APPLICATION:CREATE', 'APPLICATION:UPDATE', 'INTERVIEW:CREATE', 'INTERVIEW:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('JOB_POSTING:CREATE', 'JOB_POSTING:UPDATE', 'APPLICATION:CREATE', 'APPLICATION:UPDATE', 'INTERVIEW:CREATE', 'INTERVIEW:UPDATE')")
     public ResponseEntity<JobPostingResponseDTO> createJob(@Valid @RequestBody JobPostingRequestDTO request) {
         JobPostingResponseDTO created = jobPostingService.createJobPosting(request);
         return new ResponseEntity<>(created, HttpStatus.CREATED);
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('RECRUITMENT:EDIT', 'JOB_POSTING:CREATE', 'JOB_POSTING:UPDATE', 'APPLICATION:CREATE', 'APPLICATION:UPDATE', 'INTERVIEW:CREATE', 'INTERVIEW:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('JOB_POSTING:CREATE', 'JOB_POSTING:UPDATE', 'APPLICATION:CREATE', 'APPLICATION:UPDATE', 'INTERVIEW:CREATE', 'INTERVIEW:UPDATE')")
     public ResponseEntity<JobPostingResponseDTO> updateJob(
             @PathVariable Long id, 
             @Valid @RequestBody JobPostingRequestDTO request) {
@@ -53,7 +53,7 @@ public class MobileJobController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('RECRUITMENT:DELETE', 'JOB_POSTING:DELETE', 'APPLICATION:DELETE', 'INTERVIEW:DELETE')")
+    @PreAuthorize("hasAnyAuthority('JOB_POSTING:DELETE', 'APPLICATION:DELETE', 'INTERVIEW:DELETE')")
     public ResponseEntity<Void> deleteJob(@PathVariable Long id) {
         jobPostingService.deleteJobPosting(id);
         return ResponseEntity.noContent().build();

@@ -195,8 +195,11 @@ export DATABASE_PASSWORD=your_password
 # JWT Configuration (Required)
 export JWT_SECRET_KEY=your-secret-key-minimum-32-characters-long
 
-# Optional: File Upload Configuration
-export FILE_UPLOAD_DIR=/path/to/uploads
+# File storage (S3-compatible object store; values stored in the database are object keys, not file paths)
+export APP_STORAGE_ENDPOINT=https://storage.example.com
+export APP_STORAGE_BUCKET=payroll
+export APP_STORAGE_ACCESS_KEY=your-access-key
+export APP_STORAGE_SECRET_KEY=your-secret-key
 ```
 
 ### Application Profiles
@@ -686,7 +689,7 @@ WHERE u.username = 'admin' AND r.role_code = 'SUPER_ADMIN';
       "issuingAuthority": "UIDAI",
       "issueDate": "2015-01-01",
       "expiryDate": null,
-      "documentPath": "/uploads/kyc/aadhaar_jane.pdf"
+      "documentPath": "kyc/aadhaar_jane.pdf"
     },
     {
       "documentType": "PAN",
@@ -694,7 +697,7 @@ WHERE u.username = 'admin' AND r.role_code = 'SUPER_ADMIN';
       "issuingAuthority": "Income Tax Department",
       "issueDate": "2014-06-01",
       "expiryDate": null,
-      "documentPath": "/uploads/kyc/pan_jane.pdf"
+      "documentPath": "kyc/pan_jane.pdf"
     }
   ]
 }
@@ -777,8 +780,8 @@ For complete schema details, see `HR_DB.mermaid`
 ### Authentication
 
 - JWT-based authentication
-- Access tokens (1 hour expiry)
-- Refresh tokens (24 hours expiry)
+- Access tokens (24 hours expiry, app.jwt.expiration-ms)
+- Refresh tokens (7 days expiry, app.jwt.refresh-expiration-ms)
 - Token rotation on refresh
 
 ### Password Policy

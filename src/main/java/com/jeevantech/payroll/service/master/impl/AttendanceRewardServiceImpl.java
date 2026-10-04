@@ -100,15 +100,22 @@ public class AttendanceRewardServiceImpl implements AttendanceRewardService {
             throw new com.jeevantech.payroll.exception.ValidationException("Minimum leaves cannot be greater than maximum leaves");
         }
         
-        java.util.List<MasterAttendanceReward> existing = repository.findAll().stream()
-            .filter(r -> r.getSalaryCategory() != null && r.getSalaryCategory().getId().equals(dto.getSalaryCategoryId()))
+        // Only an active band can clash with an active band. One reward is paid per employee, so
+        // bands must be separate (a touching pair such as 0-1 and 1.01-2 is fine).
+        if (dto.getStatus() != null && dto.getStatus() != 1) {
+            return;
+        }
+        java.util.List<MasterAttendanceReward> existing = repository.findActiveByCategoryId(dto.getSalaryCategoryId()).stream()
             .filter(r -> excludeId == null || !r.getId().equals(excludeId))
-            .filter(r -> r.getStatus() != null && r.getStatus() == 1)
             .toList();
-            
+
         for (MasterAttendanceReward r : existing) {
             if (dto.getMinLeaves().compareTo(r.getMaxLeaves()) <= 0 && dto.getMaxLeaves().compareTo(r.getMinLeaves()) >= 0) {
-                throw new com.jeevantech.payroll.exception.ValidationException("Leave range overlaps with an existing active rule in this category");
+                throw new com.jeevantech.payroll.exception.ValidationException(
+                        "Leave range overlaps with an existing active band in this category ("
+                        + r.getMinLeaves().stripTrailingZeros().toPlainString() + " to "
+                        + r.getMaxLeaves().stripTrailingZeros().toPlainString()
+                        + "). Only one reward is paid per employee, so bands must not overlap.");
             }
         }
     }

@@ -34,6 +34,22 @@ public class EmpBenefitDetail extends BaseAuditEntity {
     @Builder.Default
     private Boolean isEsi = false;
 
+    /** First day PF applies. Empty = no start limit. Only meaningful while {@link #isPf} is true. */
+    @Column(name = "pf_effective_from")
+    private java.time.LocalDate pfEffectiveFrom;
+
+    /** Last day PF applies. Empty = no end limit. */
+    @Column(name = "pf_effective_to")
+    private java.time.LocalDate pfEffectiveTo;
+
+    /** First day ESI applies. Empty = no start limit. Only meaningful while {@link #isEsi} is true. */
+    @Column(name = "esi_effective_from")
+    private java.time.LocalDate esiEffectiveFrom;
+
+    /** Last day ESI applies. Empty = no end limit. */
+    @Column(name = "esi_effective_to")
+    private java.time.LocalDate esiEffectiveTo;
+
     @Column(name = "vol_pf_pct", precision = 5, scale = 2)
     @Builder.Default
     private BigDecimal volPfPct = BigDecimal.ZERO;

@@ -54,6 +54,8 @@ RUN echo "${APP_VERSION}" > /app/version.txt
 EXPOSE 80
 
 # Runtime port configuration
+# The deployment workflow (deploy.yml) sets SERVER_PORT=80 for the container, and
+# deployment/staging.env uses APP_PORT=80; application.yml defaults to 8080 only for local runs.
 ENV SERVER_PORT=80
 ENV APP_PORT=80
 
@@ -68,7 +70,8 @@ ENV JAVA_OPTS="-XX:+UseContainerSupport \
   -XX:+HeapDumpOnOutOfMemoryError \
   -XX:HeapDumpPath=/app/logs/heapdump.hprof \
   -Djava.security.egd=file:/dev/./urandom \
-  -Dfile.encoding=UTF-8"
+  -Dfile.encoding=UTF-8 \
+  -Duser.timezone=Asia/Kolkata"
 
 # Container starts as root so setpriv can drop to appuser while keeping
 # the ambient CAP_NET_BIND_SERVICE capability needed for port 80.
