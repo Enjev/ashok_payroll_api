@@ -1,9 +1,15 @@
 name: Build & Deploy Ashok Payroll API to Coolify
 
+# DEPLOYMENT FLOW
+#   deploy/staging  -> staging     (test here first)
+#   main            -> production  (merge by pull request only; the "production"
+#                                   GitHub Environment holds the manual approval)
+# The old deploy/production branch is no longer used.
+
 on:
   push:
     branches:
-      - deploy/production
+      - main
       - deploy/staging
     paths:
       - 'src/**'
@@ -42,16 +48,27 @@ jobs:
       environment: ${{ steps.resolve.outputs.environment }}
       env_tag: ${{ steps.resolve.outputs.env_tag }}
     steps:
+      # main is production; deploy/staging is staging. Any other ref (a manual run from a
+      # feature branch, for instance) is refused rather than quietly treated as staging.
       - name: Resolve target environment
         id: resolve
+        env:
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          if [[ "${{ github.ref_name }}" == "deploy/production" ]]; then
-            echo "environment=production" >> "$GITHUB_OUTPUT"
-            echo "env_tag=production" >> "$GITHUB_OUTPUT"
-          else
-            echo "environment=staging" >> "$GITHUB_OUTPUT"
-            echo "env_tag=staging" >> "$GITHUB_OUTPUT"
-          fi
+          case "$REF_NAME" in
+            main)
+              echo "environment=production" >> "$GITHUB_OUTPUT"
+              echo "env_tag=production" >> "$GITHUB_OUTPUT"
+              ;;
+            deploy/staging)
+              echo "environment=staging" >> "$GITHUB_OUTPUT"
+              echo "env_tag=staging" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::Refusing to deploy from '$REF_NAME'. Production deploys from main, staging from deploy/staging."
+              exit 1
+              ;;
+          esac
 
   # ---------------------------------------------------------------
   # Tests + migration safety. Nothing ships unless this passes.
@@ -104,9 +121,10 @@ jobs:
       # no-op against every existing database — Flyway will not re-run it — and the schema
       # then drifts from the entities until Hibernate refuses to boot.
       #
-      # The baseline is the commit this branch last deployed, NOT deploy/production: a
-      # migration can be live on staging for days before it reaches production, and
-      # comparing against production would classify it as "new" and wave an edit through.
+      # The baseline is the commit this branch last deployed, NOT another environment's branch:
+      # a migration can be live on staging for days before it reaches main, and comparing
+      # against main would classify it as "new" and wave an edit through. On main the previous
+      # head is exactly what production last ran.
       - name: Reject edits to already-deployed migrations
         if: github.event_name == 'push'
         run: |
