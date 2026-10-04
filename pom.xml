@@ -150,7 +150,16 @@
         <dependency>
             <groupId>io.minio</groupId>
             <artifactId>minio</artifactId>
-            <version>8.5.17</version>
+            <!-- 8.6.0 fixes CVE-2025-59952 (XML values were expanded from system properties / environment) -->
+            <version>8.6.0</version>
+        </dependency>
+        <!-- minio 8.6.0 depends on OkHttp 5, whose "okhttp" artifact is an empty stub under Maven;
+             the classes (okhttp3.OkHttpClient, used by StorageConfig) are in okhttp-jvm.
+             Keep this version equal to the one minio brings in. -->
+        <dependency>
+            <groupId>com.squareup.okhttp3</groupId>
+            <artifactId>okhttp-jvm</artifactId>
+            <version>5.1.0</version>
         </dependency>
 
         <!-- PDF Generation -->
@@ -210,7 +219,8 @@
         <dependency>
             <groupId>org.apache.poi</groupId>
             <artifactId>poi-ooxml</artifactId>
-            <version>5.3.0</version>
+            <!-- 5.4.0+ rejects zip files with duplicate entry names (CVE-2025-31672) -->
+            <version>5.4.1</version>
         </dependency>
 
         <!-- Apache Commons CSV for TXT/CSV parsing -->
