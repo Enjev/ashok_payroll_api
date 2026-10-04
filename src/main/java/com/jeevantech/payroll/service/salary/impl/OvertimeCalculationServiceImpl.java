@@ -64,6 +64,8 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
             Integer departmentId,
             Integer designationId,
             Integer salaryCategoryId,
+            String gender,
+            Integer accommodationId,
             String searchTerm,
             String status,
             BigDecimal minOvertimeHours,
@@ -127,6 +129,8 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
             if (salaryCategoryId != null) {
                 predicates.add(cb.equal(root.get("salaryCategory").get("id"), salaryCategoryId));
             }
+            com.jeevantech.payroll.util.EmployeeFilterPredicates.addGender(predicates, cb, empJoin, gender);
+            com.jeevantech.payroll.util.EmployeeFilterPredicates.addAccommodation(predicates, cb, jobJoin, accommodationId);
             if (status != null && !status.isBlank()) {
                 predicates.add(cb.equal(cb.upper(root.get("status")), status.trim().toUpperCase()));
             }

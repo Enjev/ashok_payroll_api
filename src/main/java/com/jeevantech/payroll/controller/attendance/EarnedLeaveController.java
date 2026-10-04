@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.attendance;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.leave.EarnedLeaveFilterRequest;
 import com.jeevantech.payroll.dto.request.leave.EarnedLeavePayoutRequest;
 import java.util.List;
@@ -40,6 +41,8 @@ public class EarnedLeaveController {
             @RequestParam(required = false) Integer designationId,
             @RequestParam(required = false) Integer categoryId,
             @RequestParam(required = false) Integer salaryCategoryId,
+            @RequestParam(required = false) String gender,
+            @RequestParam(required = false) Integer accommodationId,
             @RequestParam(required = false) String eligibilityStatus,
             @RequestParam(defaultValue = "0") Integer page,
             @RequestParam(defaultValue = "10") Integer size) {
@@ -55,9 +58,11 @@ public class EarnedLeaveController {
                 .designationId(designationId)
                 .categoryId(effectiveCatId)
                 .salaryCategoryId(effectiveCatId)
+                .gender(gender)
+                .accommodationId(accommodationId)
                 .eligibilityStatus(eligibilityStatus)
                 .page(page)
-                .size(size)
+                .size(PaginationConfig.capSize(size))
                 .build();
 
         PagedResponse<EarnedLeaveSummaryResponse> response = earnedLeaveService.getPagedEarnedLeaves(request);

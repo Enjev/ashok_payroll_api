@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.service.auth;
 
+import com.jeevantech.payroll.security.CachedUserPrincipalLoader;
 import com.jeevantech.payroll.dto.request.auth.AssignPermissionRequest;
 import com.jeevantech.payroll.dto.request.auth.RoleRequest;
 import com.jeevantech.payroll.dto.request.auth.UpdateRolePermissionRequest;
@@ -32,6 +33,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class RoleService {
 
+    private final CachedUserPrincipalLoader principalLoader;
     private final AuthRoleRepository roleRepository;
     private final AuthPermissionRepository permissionRepository;
     private final EntityOperationRepository entityOperationRepository;
@@ -69,6 +71,7 @@ public class RoleService {
         }
 
         role = roleRepository.save(role);
+        principalLoader.evictAll(); // role active flag / permission set changed
         return mapToRoleResponse(role);
     }
 
@@ -104,6 +107,7 @@ public class RoleService {
             throw new ResourceNotFoundException("Role", "id", roleId);
         }
         roleRepository.deleteById(roleId);
+        principalLoader.evictAll();
         log.info("Role deleted: {}", roleId);
     }
 
@@ -121,6 +125,7 @@ public class RoleService {
         role.setPermissions(permissions);
 
         roleRepository.save(role);
+        principalLoader.evictAll();
         log.info("Permissions assigned successfully to role: {}", roleId);
     }
 
@@ -148,6 +153,7 @@ public class RoleService {
         }
 
         roleRepository.save(role);
+        principalLoader.evictAll();
         log.info("Updated permission {} for role {} with grant={}", permId, roleId, grant);
     }
 
@@ -216,6 +222,7 @@ public class RoleService {
             revoke(role, entityOperation);
             dropActionsWhenViewGone(role, entityCode, operation);
         }
+        principalLoader.evictAll(); // matrix edit: every holder of this role changes
     }
 
     private void grant(AuthRole role, AuthEntityOperation entityOperation) {

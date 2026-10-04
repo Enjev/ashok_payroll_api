@@ -204,11 +204,27 @@ public class SalaryAssignmentService {
         // Step 7: Attach variables
         for (SalaryAssignmentVariableRequest line : req.getVariableAssignments()) {
             MasterVariable v = variableRepository.getReferenceById(line.getVariableId());
+            
+            java.math.BigDecimal calcAmount = line.getCalculatedAmount();
+            com.jeevantech.payroll.entity.master.MasterSalaryStructure struct = cat.getSalaryStructures().stream()
+                    .filter(s -> s.getVariable().getId().equals(v.getId()))
+                    .findFirst().orElse(null);
+            // Recompute from the category only when the value type is known; an empty type
+            // (legacy rows) keeps the client amount instead of overwriting it as a flat rupee value.
+            if (struct != null && struct.getValue() != null
+                    && struct.getValueType() != null && !struct.getValueType().isBlank()) {
+                if ("PERCENTAGE".equalsIgnoreCase(struct.getValueType())) {
+                    calcAmount = req.getBasicSalary().multiply(struct.getValue()).divide(new java.math.BigDecimal("100"), java.math.RoundingMode.HALF_UP);
+                } else {
+                    calcAmount = struct.getValue();
+                }
+            }
+            
             SalaryAssignmentVariable var = SalaryAssignmentVariable.builder()
                     .assignment(saved)
                     .variable(v)
                     .variableName(line.getVariableName())
-                    .calculatedAmount(line.getCalculatedAmount())
+                    .calculatedAmount(calcAmount)
                     .build();
             saved.getVariables().add(var);
         }

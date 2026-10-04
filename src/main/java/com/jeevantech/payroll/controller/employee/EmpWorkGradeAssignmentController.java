@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.employee;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.employee.EmpWorkGradeAssignmentRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.PagedResponse;
@@ -73,15 +74,19 @@ public class EmpWorkGradeAssignmentController {
             @RequestParam(required = false) Integer branchId,
             @RequestParam(required = false) Integer departmentId,
             @RequestParam(required = false) Integer divisionId,
+            @RequestParam(required = false) Integer salaryCategoryId,
+            @RequestParam(required = false) String gender,
+            @RequestParam(required = false) Integer accommodationId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(defaultValue = "updatedDateTime") String sortBy,
             @RequestParam(defaultValue = "desc") String sortDir) {
         
         Sort sort = sortDir.equalsIgnoreCase("desc") ? Sort.by(sortBy).descending() : Sort.by(sortBy).ascending();
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
         Page<EmpWorkGradeAssignmentResponse> results = service.searchAssignments(
-                search, status, workGradeId, branchId, departmentId, divisionId, pageable);
+                search, status, workGradeId, branchId, departmentId, divisionId,
+                salaryCategoryId, gender, accommodationId, pageable);
         
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(results)));
     }

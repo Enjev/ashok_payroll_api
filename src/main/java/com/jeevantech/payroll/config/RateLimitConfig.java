@@ -41,6 +41,12 @@ public class RateLimitConfig {
     public static final int BATCH_TRIGGER_LIMIT = 1;
     public static final Duration BATCH_TRIGGER_REFILL_DURATION = Duration.ofMinutes(1);
 
+    // Kiosk device auth / PIN: 5 FAILED attempts per (device + client IP) lock that key for 15 minutes.
+    // Enforced by DeviceAuthThrottle (bounded expiring cache), not by token buckets, because only
+    // failures may count.
+    public static final int DEVICE_AUTH_MAX_FAILURES = 5;
+    public static final Duration DEVICE_AUTH_LOCKOUT = Duration.ofMinutes(15);
+
     // Store buckets per IP address
     private final Map<String, Bucket> loginBuckets = new ConcurrentHashMap<>();
     private final Map<String, Bucket> registerBuckets = new ConcurrentHashMap<>();

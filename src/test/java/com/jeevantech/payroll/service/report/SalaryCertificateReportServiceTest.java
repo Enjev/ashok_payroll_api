@@ -144,10 +144,10 @@ class SalaryCertificateReportServiceTest {
         when(masterCompanyRepository.findByIsActiveTrue()).thenReturn(List.of(
                 MasterCompany.builder().companyName("Ashok Textile Mills (P) Ltd").build()
         ));
-        when(benefitsNormsRepository.findByBenefitNameIgnoreCase("ESI")).thenReturn(Optional.of(
+        when(benefitsNormsRepository.findEffectiveFor(org.mockito.ArgumentMatchers.eq("ESI"), org.mockito.ArgumentMatchers.any(java.time.LocalDate.class))).thenReturn(java.util.List.of(
                 BenefitsNorms.builder().employeeContribution(new BigDecimal("0.75")).build()
         ));
-        when(benefitsNormsRepository.findByBenefitNameIgnoreCase("PF")).thenReturn(Optional.of(
+        when(benefitsNormsRepository.findEffectiveFor(org.mockito.ArgumentMatchers.eq("PF"), org.mockito.ArgumentMatchers.any(java.time.LocalDate.class))).thenReturn(java.util.List.of(
                 BenefitsNorms.builder().employeeContribution(new BigDecimal("12.00")).build()
         ));
         when(empContactDetailRepository.findFirstByEmployee_EmpNoOrderByIsPrimaryDesc("10063"))
@@ -284,10 +284,10 @@ class SalaryCertificateReportServiceTest {
         when(masterCompanyRepository.findByIsActiveTrue()).thenReturn(List.of(
                 MasterCompany.builder().companyName("Ashok Textile Mills (P) Ltd").build()
         ));
-        when(benefitsNormsRepository.findByBenefitNameIgnoreCase("ESI")).thenReturn(Optional.of(
+        when(benefitsNormsRepository.findEffectiveFor(org.mockito.ArgumentMatchers.eq("ESI"), org.mockito.ArgumentMatchers.any(java.time.LocalDate.class))).thenReturn(java.util.List.of(
                 BenefitsNorms.builder().employeeContribution(new BigDecimal("0.75")).build()
         ));
-        when(benefitsNormsRepository.findByBenefitNameIgnoreCase("PF")).thenReturn(Optional.of(
+        when(benefitsNormsRepository.findEffectiveFor(org.mockito.ArgumentMatchers.eq("PF"), org.mockito.ArgumentMatchers.any(java.time.LocalDate.class))).thenReturn(java.util.List.of(
                 BenefitsNorms.builder().employeeContribution(new BigDecimal("12.00")).build()
         ));
         when(empContactDetailRepository.findFirstByEmployee_EmpNoOrderByIsPrimaryDesc("10187"))
@@ -383,8 +383,8 @@ class SalaryCertificateReportServiceTest {
         when(masterCompanyRepository.findByIsActiveTrue()).thenReturn(List.of(
                 MasterCompany.builder().companyName("Ashok Textile Mills (P) Ltd").build()
         ));
-        when(benefitsNormsRepository.findByBenefitNameIgnoreCase("ESI")).thenReturn(Optional.empty());
-        when(benefitsNormsRepository.findByBenefitNameIgnoreCase("PF")).thenReturn(Optional.empty());
+        when(benefitsNormsRepository.findEffectiveFor(org.mockito.ArgumentMatchers.eq("ESI"), org.mockito.ArgumentMatchers.any(java.time.LocalDate.class))).thenReturn(java.util.List.of());
+        when(benefitsNormsRepository.findEffectiveFor(org.mockito.ArgumentMatchers.eq("PF"), org.mockito.ArgumentMatchers.any(java.time.LocalDate.class))).thenReturn(java.util.List.of());
         when(empContactDetailRepository.findFirstByEmployee_EmpNoOrderByIsPrimaryDesc("10064"))
                 .thenReturn(Optional.empty());
 
@@ -409,10 +409,10 @@ class SalaryCertificateReportServiceTest {
         when(masterCompanyRepository.findByIsActiveTrue()).thenReturn(List.of(
                 MasterCompany.builder().companyName("Ashok Textile Mills (P) Ltd").build()
         ));
-        when(benefitsNormsRepository.findByBenefitNameIgnoreCase("ESI")).thenReturn(Optional.of(
+        when(benefitsNormsRepository.findEffectiveFor(org.mockito.ArgumentMatchers.eq("ESI"), org.mockito.ArgumentMatchers.any(java.time.LocalDate.class))).thenReturn(java.util.List.of(
                 BenefitsNorms.builder().employeeContribution(new BigDecimal("0.75")).build()
         ));
-        when(benefitsNormsRepository.findByBenefitNameIgnoreCase("PF")).thenReturn(Optional.of(
+        when(benefitsNormsRepository.findEffectiveFor(org.mockito.ArgumentMatchers.eq("PF"), org.mockito.ArgumentMatchers.any(java.time.LocalDate.class))).thenReturn(java.util.List.of(
                 BenefitsNorms.builder().employeeContribution(new BigDecimal("12.00")).build()
         ));
         when(empContactDetailRepository.findFirstByEmployee_EmpNoOrderByIsPrimaryDesc("10063"))
@@ -576,10 +576,10 @@ class SalaryCertificateReportServiceTest {
         when(masterCompanyRepository.findByIsActiveTrue()).thenReturn(List.of(
                 MasterCompany.builder().companyName("Ashok Textile Mills (P) Ltd").build()
         ));
-        when(benefitsNormsRepository.findByBenefitNameIgnoreCase("ESI")).thenReturn(Optional.of(
+        when(benefitsNormsRepository.findEffectiveFor(org.mockito.ArgumentMatchers.eq("ESI"), org.mockito.ArgumentMatchers.any(java.time.LocalDate.class))).thenReturn(java.util.List.of(
                 BenefitsNorms.builder().employeeContribution(new BigDecimal("0.75")).build()
         ));
-        when(benefitsNormsRepository.findByBenefitNameIgnoreCase("PF")).thenReturn(Optional.of(
+        when(benefitsNormsRepository.findEffectiveFor(org.mockito.ArgumentMatchers.eq("PF"), org.mockito.ArgumentMatchers.any(java.time.LocalDate.class))).thenReturn(java.util.List.of(
                 BenefitsNorms.builder().employeeContribution(new BigDecimal("12.00")).build()
         ));
         when(empContactDetailRepository.findFirstByEmployee_EmpNoOrderByIsPrimaryDesc("10063"))

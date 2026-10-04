@@ -177,6 +177,15 @@ public class EmployeeJobService {
     }
 
     private void updateReportingManagers(EmpJobDetail job, JobDetailDTO dto) {
+        // No manager fields in the request means "leave managers as they are". Only an explicit
+        // (possibly empty) list or reportsNo values may change them - otherwise saving an unrelated
+        // job field wipes every reporting manager.
+        boolean managersSupplied = dto.getReportsNos() != null
+                || dto.getReportsNo() != null || dto.getReportsNo2() != null || dto.getReportsNo3() != null
+                || dto.getReportsNo4() != null || dto.getReportsNo5() != null;
+        if (!managersSupplied) {
+            return;
+        }
         if (job.getReportingManagers() == null) {
             job.setReportingManagers(new java.util.ArrayList<>());
         }

@@ -28,6 +28,7 @@ public class BasicInfoDTO {
     private String gender;
 
     @NotNull(groups = ValidationGroups.FullSave.class, message = "Date of birth is required")
+    // @Past has no group (Default): checked on draft and full saves when a dob is given.
     @Past(message = "Date of birth must be in the past")
     private LocalDate dob;
 

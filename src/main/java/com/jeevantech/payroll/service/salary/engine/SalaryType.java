@@ -33,6 +33,21 @@ public enum SalaryType {
      */
     WEEKLY;
 
+    /** Strict parse for the save path: only MONTHLY, DAILY or WEEKLY (any case) are accepted. */
+    public static SalaryType parseStrict(String label) {
+        if (label == null || label.isBlank()) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Salary type is required");
+        }
+        return switch (label.trim().toUpperCase()) {
+            case "MONTHLY" -> MONTHLY;
+            case "DAILY" -> DAILY;
+            case "WEEKLY" -> WEEKLY;
+            default -> throw new com.jeevantech.payroll.exception.ValidationException(
+                    "Unknown salary type '" + label.trim() + "'. Allowed: MONTHLY, DAILY, WEEKLY");
+        };
+    }
+
+    /** Lenient parse used when READING stored rows: unknown or blank text means MONTHLY. */
     public static SalaryType fromLabel(String label) {
         if (label == null) return MONTHLY;
         return switch (label.trim().toUpperCase()) {

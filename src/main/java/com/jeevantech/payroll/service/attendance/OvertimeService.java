@@ -4,6 +4,8 @@ import com.jeevantech.payroll.dto.request.tams.OvertimeApprovalRequest;
 import com.jeevantech.payroll.dto.request.tams.OvertimeReportFilterRequest;
 import com.jeevantech.payroll.dto.request.tams.OvertimeRequest;
 import com.jeevantech.payroll.dto.response.tams.ApproverInfoResponse;
+import com.jeevantech.payroll.dto.response.tams.OvertimeReportExportResponse;
+import com.jeevantech.payroll.dto.response.tams.OvertimeReportSummaryResponse;
 import com.jeevantech.payroll.dto.response.tams.OvertimeResponse;
 import com.jeevantech.payroll.entity.auth.AuthUser;
 import com.jeevantech.payroll.entity.employee.EmpJobDetail;
@@ -113,15 +115,16 @@ public class OvertimeService {
                 // Calculate OT minutes
                 Duration duration = Duration.between(request.getOtStartTime(), request.getOtEndTime());
                 int otMinutes = (int) duration.toMinutes();
-                if (otMinutes <= 0) {
-                        throw new ValidationException("OT end time must be after OT start time");
+                if (otMinutes < 0) otMinutes += 24 * 60;
+                if (otMinutes <= 0 || otMinutes >= 24 * 60) {
+                        throw new ValidationException("OT duration must be between 1 minute and 24 hours");
                 }
 
 
                 // Resolve OT Rate Multiplier
                 BigDecimal otRateMultiplier = request.getOtRateMultiplier();
                 if (otRateMultiplier == null || otRateMultiplier.compareTo(BigDecimal.ONE) == 0) {
-                        otRateMultiplier = resolveDefaultOtMultiplier(request.getEmpNo());
+                        otRateMultiplier = resolveDefaultOtMultiplier(employee);
                 }
 
                 EmpOvertime overtime = EmpOvertime.builder()
@@ -351,7 +354,7 @@ public class OvertimeService {
                         if (!minutesChanged) {
                                 existing.setDecideId(decide.getDecideId());
                                 // Update rate multiplier in case it changed since the request was raised
-                                existing.setOtRateMultiplier(resolveDefaultOtMultiplier(empNo));
+                                existing.setOtRateMultiplier(resolveDefaultOtMultiplier(existing.getEmployee()));
                                 return overtimeRepository.save(existing);
                         }
 
@@ -380,7 +383,7 @@ public class OvertimeService {
                                 .otStartTime(otStart)
                                 .otEndTime(otEnd)
                                 .otMinutes(otMinutes)
-                                .otRateMultiplier(resolveDefaultOtMultiplier(empNo))
+                                .otRateMultiplier(resolveDefaultOtMultiplier(decide.getEmployee()))
                                 .approver(resolveApprover(null, empNo))
                                 .status("PENDING")
                                 .reason(reason)
@@ -489,30 +492,24 @@ public class OvertimeService {
                 }
         }
 
-        /** Globally configured Overtime multiplier, falling back to 1x. */
-        private BigDecimal resolveDefaultOtMultiplier(String empNo) {
-                if (empNo != null) {
-                        EmpJobDetail job = jobDetailRepository.findByEmployee_EmpNo(empNo).orElse(null);
-                        if (job != null && job.getSalaryCategory() != null) {
-                                String categoryName = job.getSalaryCategory().getCategoryName();
-                                List<MasterRateMultiplier> otRates = rateMultiplierRepository.findBySalaryCategoryAndStatus(categoryName, 1);
-                                if (!otRates.isEmpty() && otRates.get(0).getMultiplier() != null) {
-                                        try {
-                                                return new BigDecimal(otRates.get(0).getMultiplier().replaceAll("[^0-9.]", ""));
-                                        } catch (NumberFormatException e) {
-                                                log.warn("Invalid Overtime multiplier configured for {}: {}", categoryName, otRates.get(0).getMultiplier());
-                                        }
-                                }
-                        }
+        /**
+         * Overtime multiplier for an employee: the employee's salary category rule if there is one,
+         * otherwise the latest-updated active global rule (no category), otherwise 1x. Invalid stored
+         * values are skipped.
+         */
+        private BigDecimal resolveDefaultOtMultiplier(EmpMaster employee) {
+                List<MasterRateMultiplier> candidates = new java.util.ArrayList<>();
+                if (employee != null && employee.getJobDetail() != null && employee.getJobDetail().getSalaryCategory() != null) {
+                        candidates.addAll(rateMultiplierRepository.findBySalaryCategoryAndMasterSalaryCategory_IdAndStatusOrderByUpdatedDateTimeDescIdDesc(
+                                        "Overtime", employee.getJobDetail().getSalaryCategory().getId(), 1));
                 }
-
-                List<MasterRateMultiplier> otRates = rateMultiplierRepository.findBySalaryCategoryAndStatus("Overtime", 1);
-                if (!otRates.isEmpty() && otRates.get(0).getMultiplier() != null) {
-                        try {
-                                return new BigDecimal(otRates.get(0).getMultiplier().replaceAll("[^0-9.]", ""));
-                        } catch (NumberFormatException e) {
-                                log.warn("Invalid Overtime multiplier configured globally: {}", otRates.get(0).getMultiplier());
+                candidates.addAll(rateMultiplierRepository.findBySalaryCategoryAndStatusAndMasterSalaryCategoryIsNullOrderByUpdatedDateTimeDescIdDesc("Overtime", 1));
+                for (MasterRateMultiplier r : candidates) {
+                        BigDecimal v = com.jeevantech.payroll.service.master.RateMultiplierParser.parseOrNull(r.getMultiplier());
+                        if (v != null) {
+                                return v;
                         }
+                        log.warn("Ignoring invalid Overtime multiplier id={} value={}", r.getId(), r.getMultiplier());
                 }
                 return BigDecimal.ONE;
         }
@@ -602,6 +599,81 @@ public class OvertimeService {
                                 .map(this::mapToOvertimeResponse);
         }
 
+        /** Safety limit for a single export; the response says when it was hit. */
+        public static final int REPORT_EXPORT_LIMIT = 20000;
+        private static final int REPORT_EXPORT_CHUNK = 500;
+
+        /** Totals over ALL rows matching the filters, so the tiles never depend on the loaded page. */
+        @Transactional(readOnly = true)
+        public OvertimeReportSummaryResponse getOvertimeReportSummary(OvertimeReportFilterRequest filter) {
+                List<Object[]> rows = overtimeRepository.summarizeByFilters(
+                                filter.getSearch(), filter.getStatus(), filter.getDivisionId(),
+                                filter.getDepartmentId(), filter.getDesignationId(), filter.getBranchId(),
+                                filter.getStartDate(), filter.getEndDate());
+                long total = 0, pending = 0, approved = 0, rejected = 0;
+                long pendingMin = 0, approvedMin = 0, totalMin = 0;
+                for (Object[] r : rows) {
+                        String st = r[0] == null ? "" : r[0].toString().toUpperCase();
+                        long count = ((Number) r[1]).longValue();
+                        long mins = ((Number) r[2]).longValue();
+                        total += count;
+                        totalMin += mins;
+                        switch (st) {
+                                case "PENDING" -> { pending += count; pendingMin += mins; }
+                                case "APPROVED" -> { approved += count; approvedMin += mins; }
+                                case "REJECTED" -> rejected += count;
+                                default -> { }
+                        }
+                }
+                return OvertimeReportSummaryResponse.builder()
+                                .total(total).pending(pending).approved(approved).rejected(rejected)
+                                .pendingHours(minutesToHours(pendingMin))
+                                .approvedHours(minutesToHours(approvedMin))
+                                .totalHours(minutesToHours(totalMin))
+                                .build();
+        }
+
+        private static java.math.BigDecimal minutesToHours(long minutes) {
+                return java.math.BigDecimal.valueOf(minutes).divide(java.math.BigDecimal.valueOf(60), 2,
+                                java.math.RoundingMode.HALF_UP);
+        }
+
+        /**
+         * Every row matching the filters, read in chunks on the server so the browser never has to
+         * ask for a huge page. Bounded by {@link #REPORT_EXPORT_LIMIT}; {@code truncated} tells the
+         * caller when more rows exist than were returned.
+         */
+        @Transactional(readOnly = true)
+        public OvertimeReportExportResponse exportOvertimeReport(OvertimeReportFilterRequest filter) {
+                List<OvertimeResponse> all = new java.util.ArrayList<>();
+                long totalElements = 0;
+                int pageNo = 0;
+                while (all.size() < REPORT_EXPORT_LIMIT) {
+                        Page<EmpOvertime> chunk = overtimeRepository.findByFilters(
+                                        filter.getSearch(), filter.getStatus(), filter.getDivisionId(),
+                                        filter.getDepartmentId(), filter.getDesignationId(), filter.getBranchId(),
+                                        filter.getStartDate(), filter.getEndDate(),
+                                        PageRequest.of(pageNo, REPORT_EXPORT_CHUNK));
+                        totalElements = chunk.getTotalElements();
+                        for (EmpOvertime o : chunk.getContent()) {
+                                if (all.size() >= REPORT_EXPORT_LIMIT) {
+                                        break;
+                                }
+                                all.add(mapToOvertimeResponse(o));
+                        }
+                        if (!chunk.hasNext()) {
+                                break;
+                        }
+                        pageNo++;
+                }
+                return OvertimeReportExportResponse.builder()
+                                .rows(all)
+                                .totalElements(totalElements)
+                                .truncated(totalElements > all.size())
+                                .limit(REPORT_EXPORT_LIMIT)
+                                .build();
+        }
+
         private OvertimeResponse mapToOvertimeResponse(EmpOvertime overtime) {
                 int otMins = overtime.getOtMinutes() != null ? overtime.getOtMinutes() : 0;
                 String otHoursFormatted = String.format("%d:%02d", otMins / 60, otMins % 60);
@@ -613,6 +685,11 @@ public class OvertimeService {
                 String divisionName = null;
                 Integer designationId = null;
                 String designationName = null;
+                Integer salaryCategoryId = null;
+                String salaryCategoryName = null;
+                Integer accommodationId = null;
+                String accommodationName = null;
+                String genderValue = overtime.getEmployee() != null ? overtime.getEmployee().getGender() : null;
                 if (overtime.getEmployee() != null && overtime.getEmployee().getJobDetail() != null) {
                         EmpJobDetail jd = overtime.getEmployee().getJobDetail();
                         if (jd.getDepartment() != null) {
@@ -626,6 +703,14 @@ public class OvertimeService {
                         if (jd.getDesignation() != null) {
                                 designationId = jd.getDesignation().getLookupId();
                                 designationName = jd.getDesignation().getLookupValue();
+                        }
+                        if (jd.getSalaryCategory() != null) {
+                                salaryCategoryId = jd.getSalaryCategory().getId();
+                                salaryCategoryName = jd.getSalaryCategory().getCategoryName();
+                        }
+                        if (jd.getAccommodation() != null) {
+                                accommodationId = jd.getAccommodation().getLookupId();
+                                accommodationName = jd.getAccommodation().getLookupValue();
                         }
                 }
 
@@ -664,6 +749,11 @@ public class OvertimeService {
                                 .division(divisionName)
                                 .designationId(designationId)
                                 .designation(designationName)
+                                .salaryCategoryId(salaryCategoryId)
+                                .salaryCategory(salaryCategoryName)
+                                .gender(genderValue)
+                                .accommodationId(accommodationId)
+                                .accommodation(accommodationName)
                                 .shift(shiftName)
                                 .shiftCode(shiftCode)
                                 .overtimeDate(overtime.getOvertimeDate())

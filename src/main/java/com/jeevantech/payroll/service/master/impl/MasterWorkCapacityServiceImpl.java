@@ -26,7 +26,7 @@ public class MasterWorkCapacityServiceImpl implements MasterWorkCapacityService 
     @Transactional
     public MasterWorkCapacityDto createWorkCapacity(MasterWorkCapacityDto dto) {
         if (repository.findByCapacityNameIgnoreCase(dto.getCapacityName()).isPresent()) {
-            throw new IllegalArgumentException("Work Capacity name already exists");
+            throw new com.jeevantech.payroll.exception.DuplicateResourceException("Work Capacity name already exists");
         }
 
         MasterWorkCapacity entity = new MasterWorkCapacity();
@@ -48,7 +48,7 @@ public class MasterWorkCapacityServiceImpl implements MasterWorkCapacityService 
         repository.findByCapacityNameIgnoreCase(dto.getCapacityName())
                 .filter(existing -> !existing.getCapacityId().equals(capacityId))
                 .ifPresent(existing -> {
-                    throw new IllegalArgumentException("Work Capacity name already exists");
+                    throw new com.jeevantech.payroll.exception.DuplicateResourceException("Work Capacity name already exists");
                 });
 
         entity.setCapacityName(dto.getCapacityName());

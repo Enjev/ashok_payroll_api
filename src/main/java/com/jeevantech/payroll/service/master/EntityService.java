@@ -29,6 +29,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class EntityService {
 
+    private final com.jeevantech.payroll.security.CachedUserPrincipalLoader principalLoader;
     private final EntityRepository entityRepository;
     private final EntityOperationRepository entityOperationRepository;
     private final OperationRepository operationRepository;
@@ -56,6 +57,7 @@ public class EntityService {
         entity.setIsActive(request.getIsActive() != null ? request.getIsActive() : true);
 
         entity = entityRepository.save(entity);
+        principalLoader.evictAll(); // changes the authority strings of role holders
         return mapToEntityResponse(entity);
     }
 
@@ -91,6 +93,7 @@ public class EntityService {
             throw new ResourceNotFoundException("Entity", "id", entityId);
         }
         entityRepository.deleteById(entityId);
+        principalLoader.evictAll(); // changes the authority strings of role holders
         log.info("Entity deleted: {}", entityId);
     }
 
@@ -116,6 +119,7 @@ public class EntityService {
         operation.setIsActive(request.getIsActive() != null ? request.getIsActive() : true);
 
         operation = operationRepository.save(operation);
+        principalLoader.evictAll();
         return mapToOperationResponse(operation);
     }
 
@@ -151,6 +155,7 @@ public class EntityService {
             throw new ResourceNotFoundException("Operation", "id", operationId);
         }
         operationRepository.deleteById(operationId);
+        principalLoader.evictAll(); // changes the authority strings of role holders
         log.info("Operation deleted: {}", operationId);
     }
 
@@ -181,6 +186,7 @@ public class EntityService {
         entityOperation.setIsActive(request.getIsActive() != null ? request.getIsActive() : true);
 
         entityOperation = entityOperationRepository.save(entityOperation);
+        principalLoader.evictAll(); // changes the authority strings of role holders
         return mapToEntityOperationResponse(entityOperation);
     }
 
@@ -217,6 +223,7 @@ public class EntityService {
             throw new ResourceNotFoundException("EntityOperation", "id", id);
         }
         entityOperationRepository.deleteById(id);
+        principalLoader.evictAll(); // changes the authority strings of role holders
         log.info("Entity-Operation deleted: {}", id);
     }
 

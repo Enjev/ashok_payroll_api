@@ -32,14 +32,17 @@ public class AttendanceRewardDTO {
 
     @NotNull(message = "Minimum leaves is required")
     @DecimalMin(value = "0", message = "Minimum leaves cannot be negative")
+    @jakarta.validation.constraints.DecimalMax(value = "365", message = "Leaves cannot exceed 365")
     private BigDecimal minLeaves;
 
     @NotNull(message = "Maximum leaves is required")
     @DecimalMin(value = "0", message = "Maximum leaves cannot be negative")
+    @jakarta.validation.constraints.DecimalMax(value = "365", message = "Leaves cannot exceed 365")
     private BigDecimal maxLeaves;
 
     @NotNull(message = "Reward amount is required")
     @DecimalMin(value = "0", message = "Reward amount cannot be negative")
+    @jakarta.validation.constraints.DecimalMax(value = "99999999.99", message = "Reward amount too large")
     private BigDecimal rewardAmount;
 
     private Integer status;

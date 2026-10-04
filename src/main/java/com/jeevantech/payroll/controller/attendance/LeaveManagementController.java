@@ -168,7 +168,7 @@ public class LeaveManagementController {
     // ==================== Leave Balance APIs ====================
 
     @GetMapping("/balance/{empNo}")
-    @PreAuthorize("hasAnyAuthority('LEAVE:VIEW_ALL', 'LEAVE:ADMIN')")
+    @PreAuthorize("hasAnyAuthority('LEAVE_BALANCE:VIEW_ALL', 'LEAVE:VIEW_ALL', 'LEAVE:ADMIN') or (hasAnyAuthority('LEAVE_BALANCE:VIEW_OWN', 'LEAVE:VIEW_OWN') and @ownershipGuard.isSelf(authentication, #empNo))")
     @Operation(summary = "Get leave balance (batch)", description = "Retrieve leave balance for all leave types for an employee, including pending and remaining counts.")
     public ResponseEntity<ApiResponse<List<LeaveBalanceResponse>>> getLeaveBalance(
             @Parameter(description = "Employee Number") @PathVariable("empNo") String empNo,

@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.master;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.master.MasterVariableRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.master.MasterVariableResponse;
@@ -32,9 +33,10 @@ public class MasterVariableController {
 
     private final MasterVariableService masterVariableService;
 
-    // Dropdown/reference source: any authenticated user (the variable control
-    // page uses /search + byId below, which stay gated by PAYROLL_SETTINGS).
+    // Variables expose the pay structure: only used by payroll-settings screens
+    // (salary category, deductions, rewards) and salary assignment.
     @GetMapping
+    @PreAuthorize("hasAnyAuthority('PAYROLL_SETTINGS:VIEW_ALL','SALARY_ASSIGNMENT:VIEW_ALL')")
     @Operation(summary = "Get all variables", description = "Retrieve all variable master entries")
     public ResponseEntity<ApiResponse<List<MasterVariableResponse>>> getAllVariables() {
         List<MasterVariableResponse> variables = masterVariableService.getAllVariables();
@@ -42,7 +44,7 @@ public class MasterVariableController {
     }
     
     @GetMapping("/search")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_SETTINGS:VIEW_ALL','SALARY_ASSIGNMENT:VIEW_ALL')")
     @Operation(summary = "Search Variables", description = "Search variables with pagination")
     public ResponseEntity<ApiResponse<Map<String, Object>>> searchVariables(
             @Parameter(description = "Search term for variable name") @RequestParam(required = false) String searchTerm,
@@ -55,7 +57,7 @@ public class MasterVariableController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
         
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
         
         Page<MasterVariableResponse> variables = masterVariableService.searchVariables(searchTerm, pageable);
         

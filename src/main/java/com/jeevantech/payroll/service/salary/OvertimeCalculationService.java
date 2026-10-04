@@ -18,6 +18,8 @@ public interface OvertimeCalculationService {
             Integer departmentId,
             Integer designationId,
             Integer salaryCategoryId,
+            String gender,
+            Integer accommodationId,
             String searchTerm,
             String status,
             BigDecimal minOvertimeHours,

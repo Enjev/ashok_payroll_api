@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.master;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.entity.master.MasterSalaryCalculationSetting;
 import com.jeevantech.payroll.service.master.MasterSalaryCalculationSettingService;
@@ -35,7 +36,7 @@ public class MasterSalaryCalculationSettingController {
                 ? Sort.by(sortBy).ascending()
                 : Sort.by(sortBy).descending();
         // Cap page size to prevent unbounded queries (M6)
-        int cappedSize = Math.min(size, 200);
+        int cappedSize = PaginationConfig.capSize(size);
         Pageable pageable = PageRequest.of(page, cappedSize, sort);
 
         Page<MasterSalaryCalculationSetting> result = service.searchSettings(search, pageable);
@@ -59,7 +60,7 @@ public class MasterSalaryCalculationSettingController {
     @PostMapping
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
     public ResponseEntity<ApiResponse<MasterSalaryCalculationSetting>> createSetting(
-            @RequestBody MasterSalaryCalculationSetting setting) {
+            @jakarta.validation.Valid @RequestBody com.jeevantech.payroll.dto.request.master.MasterSalaryCalculationSettingRequest setting) {
         MasterSalaryCalculationSetting created = service.createSetting(setting);
         return ResponseEntity.ok(ApiResponse.success("Salary calculation setting created successfully", created));
     }
@@ -68,7 +69,7 @@ public class MasterSalaryCalculationSettingController {
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
     public ResponseEntity<ApiResponse<MasterSalaryCalculationSetting>> updateSetting(
             @PathVariable Integer id,
-            @RequestBody MasterSalaryCalculationSetting setting) {
+            @jakarta.validation.Valid @RequestBody com.jeevantech.payroll.dto.request.master.MasterSalaryCalculationSettingRequest setting) {
         MasterSalaryCalculationSetting updated = service.updateSetting(id, setting);
         return ResponseEntity.ok(ApiResponse.success("Salary calculation setting updated successfully", updated));
     }

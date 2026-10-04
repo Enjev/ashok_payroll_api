@@ -199,15 +199,15 @@ public class MasterBranchService {
     }
     
     @Transactional(readOnly = true)
-    public Page<BranchResponse> searchBranches(String searchTerm, Pageable pageable) {
+    public Page<BranchResponse> searchBranches(String searchTerm, Boolean isActive, Pageable pageable) {
         // Trim and normalize search term
         String normalizedSearchTerm = (searchTerm != null && !searchTerm.trim().isEmpty()) 
                 ? searchTerm.trim() 
                 : null;
         
-        log.info("Searching branches with term: {}", normalizedSearchTerm);
+        log.info("Searching branches with term: {}, isActive: {}", normalizedSearchTerm, isActive);
         
-        Page<MasterBranch> branches = branchRepository.searchBranches(normalizedSearchTerm, pageable);
+        Page<MasterBranch> branches = branchRepository.searchBranches(normalizedSearchTerm, isActive, pageable);
         return branches.map(this::mapToResponse);
     }
 
@@ -238,7 +238,7 @@ public class MasterBranchService {
     private void validateDeactivation(Integer branchId, String branchName) {
         long employeeCount = branchRepository.countEmployeesByBranch(branchId);
         if (employeeCount > 0) {
-            throw new IllegalStateException(
+            throw new com.jeevantech.payroll.exception.ValidationException(
                 String.format("Cannot deactivate branch '%s'. %d employee%s currently assigned to this branch. Please reassign or remove employee%s before deactivating.",
                     branchName, employeeCount, employeeCount == 1 ? " is" : "s are", employeeCount == 1 ? "" : "s"));
         }

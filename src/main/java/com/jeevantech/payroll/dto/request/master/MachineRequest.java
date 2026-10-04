@@ -7,6 +7,7 @@ import lombok.Data;
 @Data
 public class MachineRequest {
     @NotBlank(message = "Machine name is required")
+    @jakarta.validation.constraints.Size(max = 100, message = "Machine name cannot exceed 100 characters")
     private String machineName;
     
     @NotNull(message = "Division ID is required")

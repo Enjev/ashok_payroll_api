@@ -120,7 +120,7 @@ class LightweightAuthTest {
         when(repo.findCataloguePermissionRows(1)).thenReturn(catalogue);
         when(repo.findLegacyPermissionRows(1)).thenReturn(legacy);
 
-        UserManagementService service = new UserManagementService(repo, null, null, null, null, null, null);
+        UserManagementService service = new UserManagementService(null, repo, null, null, null, null, null, null);
         List<PermissionResponse> perms = service.getUserPermissions(1);
 
         assertThat(perms).extracting(PermissionResponse::getPermCode)
@@ -140,7 +140,7 @@ class LightweightAuthTest {
     void anUnknownUserIsNotFound() {
         AuthUserRepository repo = mock(AuthUserRepository.class);
         when(repo.existsById(99)).thenReturn(false);
-        UserManagementService service = new UserManagementService(repo, null, null, null, null, null, null);
+        UserManagementService service = new UserManagementService(null, repo, null, null, null, null, null, null);
 
         assertThatThrownBy(() -> service.getUserPermissions(99))
                 .hasMessageContaining("User");

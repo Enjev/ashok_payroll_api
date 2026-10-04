@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.service.auth;
 
+import com.jeevantech.payroll.security.CachedUserPrincipalLoader;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -72,6 +73,7 @@ public class RolePermissionSyncService {
     private static final String MANAGE_VIEW = "WEBSITE_SETTINGS:VIEW_ALL";
     private static final String MANAGE_WRITE = "WEBSITE_SETTINGS:CREATE";
 
+    private final CachedUserPrincipalLoader principalLoader;
     private final AuthRoleRepository roleRepository;
     private final EntityOperationRepository entityOperationRepository;
     private final AuthRoleEntityOperationRepository roleEntityOperationRepository;
@@ -274,6 +276,7 @@ public class RolePermissionSyncService {
                 }
             }
         }
+        principalLoader.evictAll();
         log.info("Role sync applied by {} ({}): {} role(s) created, {} updated, {} grant(s) added, {} removed, "
                 + "{} skipped", username, stored.mode(), created, updated, added, removed, skipped.size());
         return new RoleSyncApplyResponse(created, updated, added, removed, skipped);

@@ -207,6 +207,17 @@ public class EmployeeExitService {
         return convertToResponse(exitDetail);
     }
 
+    /** Owner empNo of an exit record (null when it does not exist); used by @PreAuthorize ownership checks. */
+    @Transactional(readOnly = true)
+    public String empNoOfExit(Integer exitId) {
+        if (exitId == null) {
+            return null;
+        }
+        return empExitDetailRepository.findById(exitId)
+                .map(e -> e.getEmployee() != null ? e.getEmployee().getEmpNo() : null)
+                .orElse(null);
+    }
+
     @Transactional(readOnly = true)
     public List<ResignationResponse> getAllResignationsByStatus(String status) {
         log.info("Fetching all resignations with status: {}", status);

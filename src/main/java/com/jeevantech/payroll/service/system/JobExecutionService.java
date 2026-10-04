@@ -70,7 +70,7 @@ public class JobExecutionService {
                 return triggerResignationInactivation(username);
 
             default:
-                throw new IllegalArgumentException("Unsupported job type: " + request.getJobType());
+                throw new com.jeevantech.payroll.exception.ValidationException("Unsupported job type: " + request.getJobType());
         }
     }
 
@@ -110,10 +110,10 @@ public class JobExecutionService {
 
     private JobRunResponseDTO triggerRangeAttendance(LocalDate startDate, LocalDate endDate, String username) {
         if (startDate == null || endDate == null) {
-            throw new IllegalArgumentException("Both start date and end date are required for range processing");
+            throw new com.jeevantech.payroll.exception.ValidationException("Both start date and end date are required for range processing");
         }
         if (startDate.isAfter(endDate)) {
-            throw new IllegalArgumentException("Start date cannot be after end date");
+            throw new com.jeevantech.payroll.exception.ValidationException("Start date cannot be after end date");
         }
 
         // Not truncated: cutting the label to 20 characters made different ranges starting on the
@@ -128,10 +128,10 @@ public class JobExecutionService {
 
     private JobRunResponseDTO triggerRangeAttendanceForEmployee(LocalDate startDate, LocalDate endDate, String empNo, String username) {
         if (startDate == null || endDate == null) {
-            throw new IllegalArgumentException("Both start date and end date are required for range processing");
+            throw new com.jeevantech.payroll.exception.ValidationException("Both start date and end date are required for range processing");
         }
         if (startDate.isAfter(endDate)) {
-            throw new IllegalArgumentException("Start date cannot be after end date");
+            throw new com.jeevantech.payroll.exception.ValidationException("Start date cannot be after end date");
         }
 
         // The employee is part of the label: the lock is on (job_type, period), and without it two

@@ -5,6 +5,7 @@ import com.jeevantech.payroll.dto.response.master.MasterVariableResponse;
 import com.jeevantech.payroll.entity.master.MasterVariable;
 import com.jeevantech.payroll.exception.DuplicateResourceException;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.master.MasterVariableRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,6 +38,7 @@ public class MasterVariableService {
             variable = masterVariableRepository.findById(request.getId())
                     .orElseThrow(() -> new ResourceNotFoundException("MasterVariable", "id", request.getId()));
             log.info("Updating variable: {}", request.getId());
+            enforceNameAndTypeAreNotChangedWhileInUse(variable, request);
             
             // Duplicate check for UPDATE
             if (request.getVariableName() != null && 
@@ -82,17 +84,67 @@ public class MasterVariableService {
         return mapToResponse(variable);
     }
     
+    /** Where a variable is used, as counts per kind. */
+    record Usage(long salaryStructures, long salaryAssignments, long foodRules, long travelRules,
+                 long attendanceRewards, long allowanceDeductionAssignments) {
+        boolean inUse() {
+            return total() > 0;
+        }
+
+        long total() {
+            return salaryStructures + salaryAssignments + foodRules + travelRules + attendanceRewards
+                    + allowanceDeductionAssignments;
+        }
+
+        String describe() {
+            java.util.List<String> parts = new java.util.ArrayList<>();
+            if (salaryStructures > 0) parts.add(salaryStructures + " salary category structure(s)");
+            if (salaryAssignments > 0) parts.add(salaryAssignments + " employee salary assignment(s)");
+            if (foodRules > 0) parts.add(foodRules + " food deduction rule(s)");
+            if (travelRules > 0) parts.add(travelRules + " travel deduction rule(s)");
+            if (attendanceRewards > 0) parts.add(attendanceRewards + " attendance reward rule(s)");
+            if (allowanceDeductionAssignments > 0) parts.add(allowanceDeductionAssignments + " allowance/deduction assignment(s)");
+            return String.join(", ", parts);
+        }
+    }
+
+    Usage usageOf(Integer variableId) {
+        return new Usage(
+                masterVariableRepository.countSalaryStructuresByVariable(variableId),
+                masterVariableRepository.countSalaryAssignmentsByVariable(variableId),
+                masterVariableRepository.countActiveFoodRulesByVariable(variableId),
+                masterVariableRepository.countActiveTravelRulesByVariable(variableId),
+                masterVariableRepository.countActiveAttendanceRewardsByVariable(variableId),
+                masterVariableRepository.countActiveAllowanceDeductionAssignmentsByVariable(variableId));
+    }
+
     /**
-     * Validate if variable can be deactivated.
-     * Checks if there are salary structures using this variable.
+     * Validate if variable can be deactivated: refused while any salary category, salary assignment,
+     * food/travel/attendance-reward rule or allowance/deduction assignment uses it.
      */
     private void validateVariableDeactivation(Integer variableId, String variableName) {
-        long salaryStructureCount = masterVariableRepository.countSalaryStructuresByVariable(variableId);
-        
-        if (salaryStructureCount > 0) {
-            throw new IllegalStateException(
-                String.format("Cannot deactivate variable '%s'. %d salary structure%s currently using this variable. Please update salary structures before deactivating.",
-                    variableName, salaryStructureCount, salaryStructureCount == 1 ? " is" : "s are"));
+        Usage usage = usageOf(variableId);
+        if (usage.inUse()) {
+            throw new ValidationException(String.format(
+                    "Cannot deactivate variable '%s' because it is in use: %s. Remove it from these first.",
+                    variableName, usage.describe()));
+        }
+    }
+
+    /** The name and type of a variable in use cannot change (payroll rules and past assignments depend on them). */
+    private void enforceNameAndTypeAreNotChangedWhileInUse(MasterVariable existing, MasterVariableRequest request) {
+        boolean nameChanged = request.getVariableName() != null
+                && !request.getVariableName().trim().equals(existing.getVariableName() == null ? "" : existing.getVariableName().trim());
+        boolean typeChanged = request.getType() != null && !request.getType().equals(existing.getType());
+        if (!nameChanged && !typeChanged) {
+            return;
+        }
+        Usage usage = usageOf(existing.getId());
+        if (usage.inUse()) {
+            throw new ValidationException(String.format(
+                    "Cannot change the %s of variable '%s' because it is in use: %s. Create a new variable instead.",
+                    nameChanged && typeChanged ? "name and type" : nameChanged ? "name" : "type",
+                    existing.getVariableName(), usage.describe()));
         }
     }
 
@@ -151,6 +203,9 @@ public class MasterVariableService {
     public MasterVariableResponse updateStatus(Integer id, Integer status) {
         MasterVariable variable = masterVariableRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("MasterVariable", "id", id));
+        if (status != null && status == 0 && variable.getStatus() != null && variable.getStatus() == 1) {
+            validateVariableDeactivation(id, variable.getVariableName());
+        }
         variable.setStatus(status);
         variable = masterVariableRepository.save(variable);
         return mapToResponse(variable);

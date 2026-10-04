@@ -57,6 +57,27 @@ public interface EmpSalaryAssignmentRepository
     List<EmpSalaryAssignment> findActiveForPayroll(@Param("empNos") List<String> empNos,
                                                    @Param("status") String status);
 
+    /**
+     * Every ACTIVE assignment that applies on at least one day of the pay month, oldest first.
+     *
+     * <p>When an increment or promotion takes effect mid-month there are two such rows: the old one,
+     * closed on the day before, and the new one. Payroll blends them by days. An assignment that only
+     * starts after the month ends is excluded (it must not be paid early), and one that ended before
+     * the month began is excluded too.</p>
+     */
+    @Query("SELECT DISTINCT a FROM EmpSalaryAssignment a "
+         + "JOIN FETCH a.employee e "
+         + "LEFT JOIN FETCH a.salaryCategory c "
+         + "LEFT JOIN FETCH a.variables v "
+         + "LEFT JOIN FETCH v.variable mv "
+         + "WHERE e.empNo IN :empNos AND a.status = :status "
+         + "AND a.effectiveDate <= :monthEnd AND (a.effectiveTo IS NULL OR a.effectiveTo >= :monthStart) "
+         + "ORDER BY a.effectiveDate")
+    List<EmpSalaryAssignment> findActiveOverlappingPeriod(@Param("empNos") List<String> empNos,
+                                                          @Param("status") String status,
+                                                          @Param("monthStart") java.time.LocalDate monthStart,
+                                                          @Param("monthEnd") java.time.LocalDate monthEnd);
+
     List<EmpSalaryAssignment> findByEmployee_EmpNoOrderByEffectiveDateDesc(String empNo);
 
     /**

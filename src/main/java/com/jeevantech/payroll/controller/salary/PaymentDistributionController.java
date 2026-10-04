@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.salary;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.PagedResponse;
 import com.jeevantech.payroll.dto.salary.distribution.PaymentDistributionFilterRequest;
@@ -52,6 +53,8 @@ public class PaymentDistributionController {
             @RequestParam(required = false) Integer departmentId,
             @RequestParam(required = false) Integer designationId,
             @RequestParam(required = false) Integer salaryCategoryId,
+            @RequestParam(required = false) String gender,
+            @RequestParam(required = false) Integer accommodationId,
             @RequestParam(required = false) String searchTerm,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate paidDate,
             @RequestParam(defaultValue = "0") int page,
@@ -65,10 +68,12 @@ public class PaymentDistributionController {
                 .departmentId(departmentId)
                 .designationId(designationId)
                 .salaryCategoryId(salaryCategoryId)
+                .gender(gender)
+                .accommodationId(accommodationId)
                 .searchTerm(searchTerm)
                 .paidDate(paidDate)
                 .page(page)
-                .size(size)
+                .size(PaginationConfig.capSize(size))
                 .build();
 
         PagedResponse<PaymentDistributionItemDTO> pagedResponse = paymentDistributionService.getPendingCandidates(filter);
@@ -93,6 +98,7 @@ public class PaymentDistributionController {
     public ResponseEntity<ApiResponse<PagedResponse<PaymentDistributionItemDTO>>> getHistory(
             @RequestParam(required = false) String earningsType,
             @RequestParam(required = false) String earningPeriod,
+            @RequestParam(required = false) Long companyId,
             @RequestParam(required = false) String searchTerm,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate paidDate,
             @RequestParam(defaultValue = "0") int page,
@@ -101,11 +107,12 @@ public class PaymentDistributionController {
             @RequestParam(defaultValue = "desc") String sortDir) {
 
         Sort sort = sortDir.equalsIgnoreCase("asc") ? Sort.by(sortBy).ascending() : Sort.by(sortBy).descending();
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         PaymentDistributionFilterRequest filter = PaymentDistributionFilterRequest.builder()
                 .earningsType(earningsType)
                 .earningPeriod(earningPeriod)
+                .companyId(companyId)
                 .searchTerm(searchTerm)
                 .paidDate(paidDate)
                 .build();

@@ -20,7 +20,10 @@ public interface EmpWorkGradeAssignmentRepository extends JpaRepository<EmpWorkG
            "(:workGradeId IS NULL OR e.workGrade.workGradeId = :workGradeId OR EXISTS (SELECT 1 FROM e.additionalWorkGrades awg WHERE awg.workGradeId = :workGradeId)) AND " +
            "(:branchId IS NULL OR jd.branch.branchId = :branchId) AND " +
            "(:departmentId IS NULL OR jd.department.lookupId = :departmentId) AND " +
-           "(:divisionId IS NULL OR jd.division.lookupId = :divisionId) AND (" +
+           "(:divisionId IS NULL OR jd.division.lookupId = :divisionId) AND " +
+           "(:salaryCategoryId IS NULL OR jd.salaryCategory.id = :salaryCategoryId) AND " +
+           "(:gender IS NULL OR :gender = '' OR LOWER(emp.gender) = LOWER(:gender)) AND " +
+           "(:accommodationId IS NULL OR jd.accommodation.lookupId = :accommodationId) AND (" +
            ":searchTerm IS NULL OR :searchTerm = '' OR " +
            "LOWER(emp.empName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
            "LOWER(emp.firstName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
@@ -33,6 +36,9 @@ public interface EmpWorkGradeAssignmentRepository extends JpaRepository<EmpWorkG
             @Param("branchId") Integer branchId,
             @Param("departmentId") Integer departmentId,
             @Param("divisionId") Integer divisionId,
+            @Param("salaryCategoryId") Integer salaryCategoryId,
+            @Param("gender") String gender,
+            @Param("accommodationId") Integer accommodationId,
             Pageable pageable);
 
     @Query("SELECT e.id FROM EmpWorkGradeAssignment e WHERE (:status IS NULL OR e.status = :status)")

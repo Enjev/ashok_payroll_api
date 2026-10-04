@@ -31,6 +31,7 @@ import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 import com.jeevantech.payroll.service.attendance.MonthlyAttendanceConsolidationService;
 import com.jeevantech.payroll.service.salary.engine.AttendanceDays;
 import com.jeevantech.payroll.service.salary.engine.BenefitNormsResolver;
+import com.jeevantech.payroll.service.salary.engine.EligibilityWindow;
 import com.jeevantech.payroll.service.salary.engine.BenefitNormsSnapshot;
 import com.jeevantech.payroll.service.salary.engine.CalculationType;
 import com.jeevantech.payroll.service.salary.engine.EarnedComponent;
@@ -129,6 +130,7 @@ public class SalaryCalculationService {
     private final com.jeevantech.payroll.repository.master.MasterAttendanceRewardRepository attendanceRewardRepository;
     private final com.jeevantech.payroll.repository.master.MasterCommonLookupRepository lookupRepository;
     private final BenefitNormsResolver benefitNormsResolver;
+    private final com.jeevantech.payroll.repository.salary.EmpLoanRepaymentRepository loanRepaymentRepository;
     private final com.jeevantech.payroll.repository.tams.EmpAttendMonthlySummaryRepository monthlySummaryRepository;
 
     // Lazy to avoid a potential circular dependency via the ApplicationContext chain.
@@ -175,6 +177,19 @@ public class SalaryCalculationService {
 
         /** PF norms in force for the pay month, by effective date. */
         public BenefitNormsSnapshot pfNorms;
+        /** Every ACTIVE assignment applying in the pay month, oldest first, by employee. A mid-month
+         *  increment or promotion gives two; payroll blends them by days. */
+        public Map<String, List<EmpSalaryAssignment>> assignmentsByEmp = new HashMap<>();
+        /** Loan instalments due this pay month (pending, active loans), by employee. */
+        public Map<String, List<com.jeevantech.payroll.entity.salary.EmpLoanRepayment>> loanDueByEmp = new HashMap<>();
+        /** ESI norms that start part-way through the pay month, or null when none do. */
+        public BenefitNormsSnapshot esiNormsNext;
+        /** Share of the month (0..1) on or after {@link #esiNormsNext}'s effective date. */
+        public BigDecimal esiNextWeight = BigDecimal.ZERO;
+        /** PF norms that start part-way through the pay month, or null when none do. */
+        public BenefitNormsSnapshot pfNormsNext;
+        /** Share of the month (0..1) on or after {@link #pfNormsNext}'s effective date. */
+        public BigDecimal pfNextWeight = BigDecimal.ZERO;
         /** ESI norms in force for the pay month. */
         public BenefitNormsSnapshot esiNorms;
 
@@ -222,8 +237,19 @@ public class SalaryCalculationService {
         // 1. Effective-dated statutory norms. Selected by pay month, NOT "latest active" —
         //    otherwise a retro run silently applies today's rates to an earlier period.
         LocalDate payMonthEnd = yearMonth.atEndOfMonth();
-        ctx.pfNorms  = benefitNormsResolver.pf(payMonthEnd).orElse(null);
-        ctx.esiNorms = benefitNormsResolver.esi(payMonthEnd).orElse(null);
+
+        // PF and ESI: the norms in force on the 1st of the month, plus any later version that takes
+        // effect inside the month. The days before the effective date are worked out on the earlier
+        // norms and the days from it on the newer ones (blended by calendar days in the formula), so
+        // a mid-month ceiling or rate change is no longer applied to the whole month.
+        NormsSplit pfSplit  = resolveNormsSplit("PF",  benefitNormsResolver::pf,  yearMonth);
+        ctx.pfNorms = pfSplit.norms();
+        ctx.pfNormsNext = pfSplit.next();
+        ctx.pfNextWeight = pfSplit.nextWeight();
+        NormsSplit esiSplit = resolveNormsSplit("ESI", benefitNormsResolver::esi, yearMonth);
+        ctx.esiNorms = esiSplit.norms();
+        ctx.esiNormsNext = esiSplit.next();
+        ctx.esiNextWeight = esiSplit.nextWeight();
 
         // 2. Employees, in bulk. Removes an N+1 that fired once per employee in the run loop.
         List<EmpMaster> employees = empMasterRepository.findAllById(empNos);
@@ -288,11 +314,20 @@ public class SalaryCalculationService {
         //    variable, so the pf/esi flags and the salary-type lookup are all in memory. Without
         //    that the "pre-fetched" context would still issue a query per employee for the category
         //    and per variable for the flags, and would break entirely outside a transaction.
+        //    All assignments that apply on any day of the month, oldest first: a mid-month
+        //    increment or promotion has two, and an assignment starting after the month is excluded.
+        //    The last one per employee is the one in force at the end of the period.
         List<EmpSalaryAssignment> assignments = salaryAssignmentRepository
-                .findActiveForPayroll(empNos, "ACTIVE");
+                .findActiveOverlappingPeriod(empNos, "ACTIVE", yearMonth.atDay(1), yearMonth.atEndOfMonth());
         for (EmpSalaryAssignment a : assignments) {
-            ctx.activeAssignmentByEmp.put(a.getEmployee().getEmpNo(), a);
+            String assignedEmpNo = a.getEmployee().getEmpNo();
+            ctx.assignmentsByEmp.computeIfAbsent(assignedEmpNo, k -> new ArrayList<>()).add(a);
+            ctx.activeAssignmentByEmp.put(assignedEmpNo, a);   // later rows overwrite: latest wins
         }
+
+        // 5b. Loan instalments due this pay month (pending, on active loans).
+        ctx.loanDueByEmp = loanRepaymentRepository.findDueForPayroll(empNos, payMonth).stream()
+                .collect(Collectors.groupingBy(r -> r.getLoan().getEmployee().getEmpNo()));
 
         // 6. Ad-hoc incentives and deductions for the month.
         List<EmpAllowanceDeduction> deductions =
@@ -336,14 +371,19 @@ public class SalaryCalculationService {
             }
         }
         
-        for (MasterRateMultiplier m : rateMultiplierRepository.findBySalaryCategoryAndStatus("Holiday", 1)) {
+        java.util.List<MasterRateMultiplier> holidayRates = new java.util.ArrayList<>(rateMultiplierRepository.findBySalaryCategoryAndStatus("Holiday", 1));
+        holidayRates.sort(java.util.Comparator
+                .comparing((MasterRateMultiplier r) -> r.getUpdatedDateTime(), java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))
+                .thenComparing(MasterRateMultiplier::getId));
+        for (MasterRateMultiplier m : holidayRates) {
             if (m.getMasterSalaryCategory() != null && m.getMultiplier() != null) {
-                try {
-                    String clean = m.getMultiplier().replaceAll("[^0-9.]", "");
-                    ctx.holidayMultiplierByCategoryId.put(m.getMasterSalaryCategory().getId(), new BigDecimal(clean));
-                } catch (NumberFormatException e) {
-                    log.warn("Invalid Holiday multiplier: {}", m.getMultiplier());
+                BigDecimal v = com.jeevantech.payroll.service.master.RateMultiplierParser.parseOrNull(m.getMultiplier());
+                if (v == null) {
+                    log.warn("Ignoring invalid Holiday multiplier id={} value={}", m.getId(), m.getMultiplier());
+                    continue;
                 }
+                // If two active rows exist for one category (old data), the later-updated one wins deterministically.
+                ctx.holidayMultiplierByCategoryId.merge(m.getMasterSalaryCategory().getId(), v, (oldV, newV) -> newV);
             }
         }
 
@@ -392,7 +432,8 @@ public class SalaryCalculationService {
             try {
                 PayrollRunEntry entry = computeForEmployee(emp, request.getPayMonth(), yearMonth, null, ctx);
                 if (entry != null) {
-                    responses.add(mapToPreviewResponse(entry, ctx.draftAttendanceEmpNos.contains(empNo)));
+                    responses.add(mapToPreviewResponse(entry, ctx.draftAttendanceEmpNos.contains(empNo),
+                        adHocAllowanceTotal(ctx, empNo, request.getPayMonth())));
                 }
                 // A null return already recorded its reason in ctx.skippedWithReason.
             } catch (Exception ex) {
@@ -468,6 +509,14 @@ public class SalaryCalculationService {
             ctx.skippedWithReason.put(empNo, "No ACTIVE salary assignment");
             return null;
         }
+        // A mid-month increment or promotion leaves two assignments in force during the month. Work
+        // out how many of this employee's active days each one covers; `assignment` becomes the one
+        // in force last (its category drives category-level rules such as food and attendance reward).
+        List<SalaryAssignmentSplit.Segment> salarySegments = SalaryAssignmentSplit.segments(
+                ctx.assignmentsByEmp.getOrDefault(empNo, List.of()), periodStart, periodEnd);
+        if (!salarySegments.isEmpty()) {
+            assignment = salarySegments.get(salarySegments.size() - 1).assignment();
+        }
 
         // ── STEP 1: day buckets, with absence derived as the residual ────────
         AttendanceDays days;
@@ -493,15 +542,7 @@ public class SalaryCalculationService {
         Integer categoryId = assignment.getSalaryCategory() != null ? assignment.getSalaryCategory().getId() : null;
         MasterSalaryCalculationSetting setting = categoryId != null ? ctx.calcSettingByCategory.get(categoryId) : null;
 
-        String salaryTypeLabel = null;
-        if (setting != null && setting.getSalaryType() != null && !setting.getSalaryType().isBlank()) {
-            salaryTypeLabel = setting.getSalaryType();
-        } else if (assignment.getSalaryCategory() != null
-                && assignment.getSalaryCategory().getSalaryType() != null) {
-            // Fall back to the category's lookup — populated in practice even when the
-            // calculation-settings table is empty.
-            salaryTypeLabel = ctx.salaryTypeLookup.get(assignment.getSalaryCategory().getSalaryType());
-        }
+        String salaryTypeLabel = salaryTypeLabelFor(assignment, ctx);
         if (salaryTypeLabel == null || salaryTypeLabel.isBlank()) {
             ctx.skippedWithReason.put(empNo,
                     "Salary type is not configured for salary category '"
@@ -517,7 +558,27 @@ public class SalaryCalculationService {
                 : (salaryType == SalaryType.WEEKLY ? CalculationType.DAYS_7 : CalculationType.ACTUAL_MONTH_DAYS);
 
         // ── Contracted components, with their PF/ESI flags ───────────────────
-        List<PayComponent> components = resolveComponents(assignment);
+        List<PayComponent> components;
+        String salarySplitNote = null;
+        if (salarySegments.size() > 1) {
+            final EmpSalaryAssignment lastAssignment = assignment;
+            boolean sameType = salarySegments.stream()
+                    .map(sg -> salaryTypeLabelFor(sg.assignment(), ctx))
+                    .distinct().count() == 1;
+            if (sameType) {
+                components = SalaryAssignmentSplit.blend(salarySegments, this::resolveComponents);
+                salarySplitNote = SalaryAssignmentSplit.note(salarySegments);
+            } else {
+                // MONTHLY and DAILY are different formulas; a day-weighted blend of the two has no
+                // meaning. Pay on the assignment in force last and say so, for a human to review.
+                components = resolveComponents(lastAssignment);
+                salarySplitNote = "Salary type changed during the month (revision effective "
+                        + lastAssignment.getEffectiveDate() + "): the month is computed on the new assignment only. "
+                        + "Review this employee before disbursement.";
+            }
+        } else {
+            components = resolveComponents(assignment);
+        }
         if (components.isEmpty()) {
             ctx.skippedWithReason.put(empNo, "Salary assignment has no earning components");
             return null;
@@ -539,6 +600,13 @@ public class SalaryCalculationService {
             }
         }
 
+        // ── Loan instalments due this month come out of salary ───────────────
+        //    They join the uncapped deduction bucket (SalaryFormula): an instalment is a fixed
+        //    obligation tracked in its own ledger, so it is never silently trimmed to fit net pay.
+        for (com.jeevantech.payroll.entity.salary.EmpLoanRepayment due : ctx.loanDueByEmp.getOrDefault(empNo, List.of())) {
+            otherDeductionTotal = otherDeductionTotal.add(nz(due.getEmiAmount()));
+        }
+
         // ── PF/ESI eligibility: the ONLY statutory gate ──────────────────────
         // A MISSING benefit-detail row is a configuration error, not "not eligible" — both flags
         // default to false, so treating absence as ineligibility would quietly stop PF for people
@@ -551,6 +619,15 @@ public class SalaryCalculationService {
                     + "would silently stop statutory deductions).");
             return null;
         }
+
+        // ── Which days of this employee's period PF and ESI actually cover ───
+        //    An employee who becomes eligible on the 18th pays PF only on the earned base of the days
+        //    from the 18th, not on the whole month (and not nothing). Empty dates mean "no limit", so
+        //    every employee without dates keeps the old whole-period behaviour.
+        EligibilityWindow.Share pfShare = EligibilityWindow.share(
+                periodStart, periodEnd, benefit.getPfEffectiveFrom(), benefit.getPfEffectiveTo());
+        EligibilityWindow.Share esiShare = EligibilityWindow.share(
+                periodStart, periodEnd, benefit.getEsiEffectiveFrom(), benefit.getEsiEffectiveTo());
 
         // ── STEP 9a: Food Deduction & Attendance Reward ──────────────────────
         BigDecimal foodDeduction = BigDecimal.ZERO;
@@ -579,16 +656,21 @@ public class SalaryCalculationService {
         if (assignment.getSalaryCategory() != null) {
             Integer catId = assignment.getSalaryCategory().getId();
             if (!hasAdHocFood) {
-                for (com.jeevantech.payroll.entity.master.MasterFoodDeduction fd : ctx.foodDeductionsByCategoryId.getOrDefault(catId, List.of())) {
-                    BigDecimal rate = fd.getDeductionAmountPerDay();
+                Integer empAccomLookupId = null;
+                EmpMaster empObj = ctx.employeeByEmpNo.get(empNo);
+                if (empObj != null && empObj.getJobDetail() != null && empObj.getJobDetail().getAccommodation() != null) {
+                    empAccomLookupId = empObj.getJobDetail().getAccommodation().getLookupId();
+                }
+
+                // One rule only, chosen by the shared selector (the preview uses the same one).
+                com.jeevantech.payroll.entity.master.MasterFoodDeduction matchedRule = FoodDeductionRules.select(
+                        ctx.foodDeductionsByCategoryId.getOrDefault(catId, List.of()), empAccomLookupId);
+
+                if (matchedRule != null) {
+                    BigDecimal rate = matchedRule.getDeductionAmountPerDay();
                     if (rate != null && rate.signum() > 0) {
-                        // Formula: Mess Fee = (Present + On Duty + Holiday Worked) * Food Deduction Master Amount per Day
-                        // Note: days.worked() = Present + On Duty, days.holidayWorked() = Holiday Worked
-                        BigDecimal deductDays = days.worked().add(days.holidayWorked());
-                        if (fd.getDeductOnAbsent() != null && fd.getDeductOnAbsent() == 1) {
-                            deductDays = deductDays.add(days.absent());
-                        }
-                        deductDays = deductDays.min(BigDecimal.valueOf(calendarDaysInPeriod));
+                        BigDecimal deductDays = FoodDeductionRules.chargeableDays(
+                                matchedRule, days.worked().add(days.holidayWorked()), days.absent(), calendarDaysInPeriod);
                         foodDeduction = foodDeduction.add(rate.multiply(deductDays));
                     }
                 }
@@ -600,10 +682,10 @@ public class SalaryCalculationService {
             // would inflate the gross by the same amount a second time.
             if (!hasAdHocAttendanceReward) {
                 BigDecimal totalLeaves = days.paidLeave().add(days.absent());
-                for (com.jeevantech.payroll.entity.master.MasterAttendanceReward r : ctx.attendanceRewardsByCategoryId.getOrDefault(catId, List.of())) {
-                    if (totalLeaves.compareTo(r.getMinLeaves()) >= 0 && totalLeaves.compareTo(r.getMaxLeaves()) <= 0) {
-                        attendanceReward = attendanceReward.add(r.getRewardAmount());
-                    }
+                com.jeevantech.payroll.entity.master.MasterAttendanceReward band = AttendanceRewardRules.select(
+                        ctx.attendanceRewardsByCategoryId.getOrDefault(catId, List.of()), totalLeaves);
+                if (band != null && band.getRewardAmount() != null) {
+                    attendanceReward = band.getRewardAmount();   // one band, one reward
                 }
             }
         }
@@ -635,6 +717,10 @@ public class SalaryCalculationService {
                                 : BigDecimal.valueOf(2))
                 .pfEligible(Boolean.TRUE.equals(benefit.getIsPf()))
                 .esiEligible(Boolean.TRUE.equals(benefit.getIsEsi()))
+                .pfEligibleDays(pfShare.eligibleDays())
+                .pfPeriodDays(pfShare.periodDays())
+                .esiEligibleDays(esiShare.eligibleDays())
+                .esiPeriodDays(esiShare.periodDays())
                 .incentiveTotal(incentiveTotal)
                 .foodDeduction(foodDeduction)
                 .travelDeduction(travelDeduction)
@@ -642,8 +728,22 @@ public class SalaryCalculationService {
                 .incentiveEsiApplicable(true)   // confirmed: ESI applies to the monthly incentive
                 .otherDeductionTotal(otherDeductionTotal)
                 .pfNorms(ctx.pfNorms)
+                .pfNormsNext(ctx.pfNormsNext)
+                .pfNextWeight(ctx.pfNextWeight)
                 .esiNorms(ctx.esiNorms)
+                .esiNormsNext(ctx.esiNormsNext)
+                .esiNextWeight(ctx.esiNextWeight)
                 .build());
+
+        if (salarySplitNote != null) {
+            result.getNotes().add(salarySplitNote);
+        }
+        if (Boolean.TRUE.equals(benefit.getIsPf()) && pfShare.partial()) {
+            result.getNotes().add(eligibilityNote("PF", pfShare, benefit.getPfEffectiveFrom(), benefit.getPfEffectiveTo()));
+        }
+        if (Boolean.TRUE.equals(benefit.getIsEsi()) && esiShare.partial()) {
+            result.getNotes().add(eligibilityNote("ESI", esiShare, benefit.getEsiEffectiveFrom(), benefit.getEsiEffectiveTo()));
+        }
 
         return toEntry(result, emp, run, adHoc, ctx);
     }
@@ -819,7 +919,8 @@ public class SalaryCalculationService {
                 .unrecoveredRecovery(RoundingPolicy.money(r.getCarriedForwardRecovery()))
                 .salaryType(r.getSalaryType() != null ? r.getSalaryType().name() : null)
                 .calculationType(r.getCalculationType() != null ? r.getCalculationType().name() : null)
-                .pfNormsEffectiveFrom(ctx.pfNorms != null ? ctx.pfNorms.effectiveFrom() : null)
+                .pfNormsEffectiveFrom(ctx.pfNormsNext != null ? ctx.pfNormsNext.effectiveFrom()
+                        : (ctx.pfNorms != null ? ctx.pfNorms.effectiveFrom() : null))
                 .esiNormsEffectiveFrom(ctx.esiNorms != null ? ctx.esiNorms.effectiveFrom() : null)
                 .computationNotes(r.getNotes().isEmpty() ? null : String.join("\n", r.getNotes()))
                 .status("COMPUTED")
@@ -848,9 +949,13 @@ public class SalaryCalculationService {
         if (r.getTravelDeduction() != null && r.getTravelDeduction().signum() > 0) {
             entry.getLines().add(line(entry, "Travel Deduction", r.getTravelDeduction(), "DEDUCTION"));
         }
+        for (com.jeevantech.payroll.entity.salary.EmpLoanRepayment due : ctx.loanDueByEmp.getOrDefault(emp.getEmpNo(), List.of())) {
+            String loanName = due.getLoan().getLoanType() != null ? due.getLoan().getLoanType().getLookupValue() : "Loan";
+            entry.getLines().add(line(entry, "Loan EMI - " + loanName, nz(due.getEmiAmount()), "DEDUCTION"));
+        }
         for (EmpAllowanceDeduction e : adHoc) {
             String vt = e.getVariableType() != null ? e.getVariableType().toUpperCase().trim() : "DEDUCTION";
-            String lineType = ("ALLOWANCE".equals(vt) || "INCENTIVE".equals(vt) || "EARNING".equals(vt)) ? "ALLOWANCE" : "DEDUCTION";
+            String lineType = ("ALLOWANCE".equals(vt) || "INCENTIVE".equals(vt) || "EARNING".equals(vt)) ? "EARNING" : "DEDUCTION";
             entry.getLines().add(line(entry, e.getVariableName(), nz(e.getAmount()), lineType));
         }
         return entry;
@@ -866,14 +971,18 @@ public class SalaryCalculationService {
     }
 
     /** Map an entry onto the UI preview DTO. Additive — existing fields keep their meaning. */
-    private SalaryPreviewResponse mapToPreviewResponse(PayrollRunEntry e, boolean draftAttendance) {
+    private SalaryPreviewResponse mapToPreviewResponse(PayrollRunEntry e, boolean draftAttendance,
+                                                       BigDecimal adHocAllowances) {
         Map<String, BigDecimal> dynEarnings = new LinkedHashMap<>();
-        BigDecimal customAllowances = BigDecimal.ZERO;
+        // Ad-hoc allowances and incentives are stored as EARNING lines, so they are reported from the
+        // inputs rather than inferred from the lines.
+        BigDecimal customAllowances = adHocAllowances != null ? adHocAllowances : BigDecimal.ZERO;
         BigDecimal customDeductions = BigDecimal.ZERO;
 
         for (PayrollRunEntryLine l : e.getLines()) {
             if ("EARNING".equals(l.getLineType())) {
-                dynEarnings.put(l.getVariableName(), l.getAmount());
+                // Add, never overwrite: two ad-hoc lines with the same name must both count.
+                dynEarnings.merge(l.getVariableName(), nz(l.getAmount()), BigDecimal::add);
             } else if ("ALLOWANCE".equalsIgnoreCase(l.getLineType()) || "INCENTIVE".equalsIgnoreCase(l.getLineType())) {
                 customAllowances = customAllowances.add(nz(l.getAmount()));
             } else if ("DEDUCTION".equals(l.getLineType())
@@ -1062,6 +1171,78 @@ public class SalaryCalculationService {
                 .pfNormsEffectiveFrom(pf.map(n -> String.valueOf(n.effectiveFrom())).orElse(null))
                 .esiNormsEffectiveFrom(esi.map(n -> String.valueOf(n.effectiveFrom())).orElse(null))
                 .build();
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    //  Mid-month changes: norms (PF/ESI) and salary assignments (increment / promotion)
+    // ═════════════════════════════════════════════════════════════════════════
+
+    /**
+     * The norms in force on the 1st of the month, plus a later version that starts inside the month.
+     * {@code nextWeight} is the share of the month (by calendar days) from that later version's
+     * effective date to month end.
+     */
+    private record NormsSplit(BenefitNormsSnapshot norms, BenefitNormsSnapshot next, BigDecimal nextWeight) { }
+
+    private NormsSplit resolveNormsSplit(String label,
+                                         java.util.function.Function<LocalDate, java.util.Optional<BenefitNormsSnapshot>> resolver,
+                                         YearMonth yearMonth) {
+        LocalDate monthStart = yearMonth.atDay(1);
+        LocalDate monthEnd = yearMonth.atEndOfMonth();
+        BenefitNormsSnapshot atStart = resolver.apply(monthStart).orElse(null);
+        BenefitNormsSnapshot atEnd = resolver.apply(monthEnd).orElse(null);
+        if (atStart == null) {
+            // The first norms ever start inside this month: apply them to the whole month, as before.
+            return new NormsSplit(atEnd, null, BigDecimal.ZERO);
+        }
+        if (atEnd != null && atEnd.effectiveFrom() != null
+                && atEnd.effectiveFrom().isAfter(monthStart)
+                && !atEnd.effectiveFrom().equals(atStart.effectiveFrom())) {
+            int daysInMonth = yearMonth.lengthOfMonth();
+            int daysOnNew = daysInMonth - atEnd.effectiveFrom().getDayOfMonth() + 1;
+            log.info("{} norms change on {} inside {}: {} of {} days on the new norms.",
+                    label, atEnd.effectiveFrom(), yearMonth, daysOnNew, daysInMonth);
+            return new NormsSplit(atStart, atEnd,
+                    BigDecimal.valueOf(daysOnNew).divide(BigDecimal.valueOf(daysInMonth), 6, RoundingMode.HALF_UP));
+        }
+        return new NormsSplit(atStart, null, BigDecimal.ZERO);
+    }
+
+    /** One payslip note explaining a part-period PF/ESI cover. */
+    private static String eligibilityNote(String benefit, EligibilityWindow.Share share, LocalDate from, LocalDate to) {
+        String window = (from != null ? "from " + from : "") + (from != null && to != null ? " " : "")
+                + (to != null ? "until " + to : "");
+        if (share.none()) {
+            return benefit + " not deducted: the employee is not covered during this pay period (" + benefit
+                    + " applies " + window.trim() + ").";
+        }
+        return benefit + " applies " + window.trim() + ": " + share.eligibleDays() + " of " + share.periodDays()
+                + " days, so it is worked out on that share of the earned " + benefit + " base.";
+    }
+
+    /** The SALARY_TYPE label for an assignment: its category's type, else its calculation setting's. */
+    private String salaryTypeLabelFor(EmpSalaryAssignment a, SalaryCalculationContext ctx) {
+        Integer categoryId = a.getSalaryCategory() != null ? a.getSalaryCategory().getId() : null;
+        MasterSalaryCalculationSetting setting = categoryId != null ? ctx.calcSettingByCategory.get(categoryId) : null;
+        if (a.getSalaryCategory() != null && a.getSalaryCategory().getSalaryType() != null) {
+            return ctx.salaryTypeLookup.get(a.getSalaryCategory().getSalaryType());
+        }
+        if (setting != null && setting.getSalaryType() != null && !setting.getSalaryType().isBlank()) {
+            return setting.getSalaryType();
+        }
+        return null;
+    }
+
+    /** Sum of the pay month's ad-hoc allowances / incentives for an employee (stored as earnings). */
+    private BigDecimal adHocAllowanceTotal(SalaryCalculationContext ctx, String empNo, String payMonth) {
+        return ctx.customDeductionsByEmp.getOrDefault(empNo, List.of()).stream()
+                .filter(e -> payMonth.equals(e.getPayMonth()))
+                .filter(e -> {
+                    String vt = e.getVariableType() != null ? e.getVariableType().toUpperCase().trim() : "";
+                    return "ALLOWANCE".equals(vt) || "INCENTIVE".equals(vt) || "EARNING".equals(vt);
+                })
+                .map(e -> nz(e.getAmount()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private static BigDecimal nz(BigDecimal v)  { return v == null ? BigDecimal.ZERO : v; }

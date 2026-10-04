@@ -6,6 +6,7 @@ import com.jeevantech.payroll.entity.master.MasterSalaryCategory;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.repository.master.MasterRateMultiplierRepository;
 import com.jeevantech.payroll.repository.master.MasterSalaryCategoryRepository;
+import com.jeevantech.payroll.service.master.RateMultiplierParser;
 import com.jeevantech.payroll.service.master.RateMultiplierService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -20,9 +21,24 @@ public class RateMultiplierServiceImpl implements RateMultiplierService {
     private final MasterRateMultiplierRepository repository;
     private final MasterSalaryCategoryRepository salaryCategoryRepository;
 
+    private void checkForDuplicates(RateMultiplierDTO dto, Integer excludeId) {
+        if (dto.getStatus() != null && dto.getStatus() == 1) {
+            // A global rule (no category) only collides with another global rule; a category rule
+            // only collides with a rule for the same category.
+            java.util.List<MasterRateMultiplier> existing = dto.getSalaryCategoryId() != null
+                ? repository.findBySalaryCategoryAndMasterSalaryCategory_IdAndStatus(dto.getSalaryCategory(), dto.getSalaryCategoryId(), 1)
+                : repository.findBySalaryCategoryAndStatusAndMasterSalaryCategoryIsNull(dto.getSalaryCategory(), 1);
+            if (existing.stream().anyMatch(e -> !e.getId().equals(excludeId))) {
+                throw new com.jeevantech.payroll.exception.ValidationException("An active rate multiplier already exists for this type/category.");
+            }
+        }
+    }
+
     @Override
     @Transactional
     public RateMultiplierDTO createRateMultiplier(RateMultiplierDTO dto) {
+        validateAndClean(dto);
+        checkForDuplicates(dto, null);
         MasterSalaryCategory category = null;
         if (dto.getSalaryCategoryId() != null) {
             category = salaryCategoryRepository.findById(dto.getSalaryCategoryId())
@@ -42,6 +58,8 @@ public class RateMultiplierServiceImpl implements RateMultiplierService {
     @Override
     @Transactional
     public RateMultiplierDTO updateRateMultiplier(Integer id, RateMultiplierDTO dto) {
+        validateAndClean(dto);
+        checkForDuplicates(dto, id);
         MasterRateMultiplier entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Rate multiplier", "id", id));
                 
@@ -91,4 +109,22 @@ public class RateMultiplierServiceImpl implements RateMultiplierService {
                 .status(entity.getStatus())
                 .build();
     }
+
+
+    private void validateAndClean(RateMultiplierDTO dto) {
+        if (dto.getSalaryCategory() == null || dto.getSalaryCategory().isBlank()) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Multiplier type is required");
+        }
+        String cat = dto.getSalaryCategory().trim();
+        cat = cat.substring(0, 1).toUpperCase() + cat.substring(1).toLowerCase();
+        if (!"Holiday".equals(cat) && !"Overtime".equals(cat)) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Multiplier type must be Holiday or Overtime");
+        }
+        dto.setSalaryCategory(cat);
+
+        String mult = dto.getMultiplier() == null ? null : dto.getMultiplier().trim();
+        RateMultiplierParser.parseStrict(mult);
+        dto.setMultiplier(mult);
+    }
 }
+

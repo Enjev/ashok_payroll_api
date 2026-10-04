@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.auth;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.entity.auth.AdminUser;
 import com.jeevantech.payroll.repository.auth.AdminUserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,7 +29,7 @@ public class AdminUserController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
         
-        Pageable pageable = PageRequest.of(page, size, Sort.by("id").descending());
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), Sort.by("id").descending());
         Page<AdminUser> adminUsersPage = adminUserRepository.searchAdminUsers(searchTerm, pageable);
         
         Map<String, Object> response = new HashMap<>();

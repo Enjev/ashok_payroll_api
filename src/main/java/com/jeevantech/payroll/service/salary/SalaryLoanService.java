@@ -30,10 +30,15 @@ import java.util.stream.Collectors;
 /**
  * Service managing Employee Loans and Repayment Schedules.
  *
- * NOTE ON CLIENT REQUIREMENTS:
- * Employee Loan repayments (EMIs) are managed independently and are NOT wired to the
- * monthly salary engine calculation (SalaryCalculationService / PayrollRunService).
- * Deductions are not automatically taken from payroll runs as per client requirements.
+ * <p>Instalments are deducted by payroll: the salary calculation adds the pending instalment for the
+ * pay month to the employee's deductions (SalaryCalculationService), and publishing the run marks
+ * those instalments PAID ({@link #markInstalmentsPaid}). Recalling the run puts them back
+ * ({@link #restoreInstalments}). This replaces the earlier arrangement in which EMIs were tracked
+ * only here and never deducted; the product owner decided they should come out of salary.</p>
+ *
+ * <p>Only the instalment for the month being paid is deducted. Older instalments that are still
+ * PENDING from before this was switched on stay pending for HR to settle with a manual repayment,
+ * so enabling this never produces a surprise multi-month deduction.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -58,6 +63,12 @@ public class SalaryLoanService {
             return p;
         };
         return loanRepository.findAll(spec, pageable).map(this::toLoanMap);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> get(Long id) {
+        return loanRepository.findById(id).map(this::toLoanMap)
+                .orElseThrow(() -> new com.jeevantech.payroll.exception.ResourceNotFoundException("Loan", "id", id));
     }
 
     @Transactional
@@ -137,7 +148,7 @@ public class SalaryLoanService {
     }
 
     @Transactional
-    public Map<String, Object> recordManualRepayment(Long loanId, String type, BigDecimal amount, String strategy, String remarks) {
+    public Map<String, Object> recordManualRepayment(Long loanId, String type, BigDecimal amount, String strategy, String remarks, java.time.LocalDate paymentDate) {
         EmpLoan loan = loanRepository.findById(loanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Loan", "id", loanId));
 
@@ -154,12 +165,32 @@ public class SalaryLoanService {
             if (pendingRepayments.isEmpty()) throw new ValidationException("No pending installments to prepay.");
             EmpLoanRepayment earliest = pendingRepayments.get(0);
             earliest.setStatus("PAID");
-            earliest.setPrincipalPaid(earliest.getEmiAmount().subtract(earliest.getInterestPaid()).max(BigDecimal.ZERO));
+            earliest.setPaymentDate(paymentDate);
+            if (amount != null && amount.compareTo(BigDecimal.ZERO) > 0) {
+                earliest.setEmiAmount(amount);
+                earliest.setPrincipalPaid(amount.subtract(earliest.getInterestPaid()).max(BigDecimal.ZERO));
+            } else {
+                earliest.setPrincipalPaid(earliest.getEmiAmount().subtract(earliest.getInterestPaid()).max(BigDecimal.ZERO));
+            }
             loan.setOutstandingBalance(loan.getOutstandingBalance().subtract(earliest.getPrincipalPaid()).max(BigDecimal.ZERO));
             if (loan.getOutstandingBalance().compareTo(BigDecimal.ZERO) <= 0) {
                 loan.setStatus("CLOSED");
             }
         } else if ("FULL_CLOSURE".equals(type)) {
+            BigDecimal closureAmount = (amount != null && amount.compareTo(BigDecimal.ZERO) > 0) ? amount : loan.getOutstandingBalance();
+            
+            EmpLoanRepayment closureRecord = EmpLoanRepayment.builder()
+                    .loan(loan)
+                    .payMonth(paymentDate != null ? java.time.YearMonth.from(paymentDate).toString() : java.time.YearMonth.now().toString())
+                    .emiAmount(closureAmount)
+                    .principalPaid(closureAmount)
+                    .interestPaid(BigDecimal.ZERO)
+                    .outstandingAfter(BigDecimal.ZERO)
+                    .status("PAID")
+                    .paymentDate(paymentDate)
+                    .build();
+            loan.getRepayments().add(closureRecord);
+            
             loan.setOutstandingBalance(BigDecimal.ZERO);
             loan.setStatus("CLOSED");
             for (EmpLoanRepayment r : pendingRepayments) {
@@ -169,7 +200,22 @@ public class SalaryLoanService {
             if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
                 throw new ValidationException("Invalid part payment amount");
             }
-            loan.setOutstandingBalance(loan.getOutstandingBalance().subtract(amount).max(BigDecimal.ZERO));
+            
+            BigDecimal newOutstanding = loan.getOutstandingBalance().subtract(amount).max(BigDecimal.ZERO);
+            
+            EmpLoanRepayment partPaymentRecord = EmpLoanRepayment.builder()
+                    .loan(loan)
+                    .payMonth(paymentDate != null ? java.time.YearMonth.from(paymentDate).toString() : java.time.YearMonth.now().toString())
+                    .emiAmount(amount)
+                    .principalPaid(amount)
+                    .interestPaid(BigDecimal.ZERO)
+                    .outstandingAfter(newOutstanding)
+                    .status("PAID")
+                    .paymentDate(paymentDate)
+                    .build();
+            loan.getRepayments().add(partPaymentRecord);
+
+            loan.setOutstandingBalance(newOutstanding);
             if (loan.getOutstandingBalance().compareTo(BigDecimal.ZERO) <= 0) {
                 loan.setStatus("CLOSED");
                 for (EmpLoanRepayment r : pendingRepayments) {
@@ -228,6 +274,60 @@ public class SalaryLoanService {
         }
 
         return toLoanMap(loanRepository.save(loan));
+    }
+
+    /**
+     * Mark the pay month's pending instalments of the given employees as paid by a published run.
+     * Reduces the loan balance by the principal part and closes a loan whose last instalment this was.
+     *
+     * @return the number of instalments marked paid
+     */
+    @Transactional
+    public int markInstalmentsPaid(java.util.Collection<String> empNos, String payMonth, Long runId,
+                                   java.time.LocalDate paidOn) {
+        if (empNos == null || empNos.isEmpty()) return 0;
+        List<EmpLoanRepayment> due = repaymentRepository.findDueForPayroll(empNos, payMonth);
+        for (EmpLoanRepayment r : due) {
+            EmpLoan loan = r.getLoan();
+            r.setStatus("PAID");
+            r.setPaymentDate(paidOn);
+            r.setPayrollRunId(runId);
+            BigDecimal principal = r.getPrincipalPaid() != null ? r.getPrincipalPaid() : BigDecimal.ZERO;
+            loan.setOutstandingBalance(nzBal(loan).subtract(principal).max(BigDecimal.ZERO));
+            boolean nothingPending = loan.getRepayments().stream()
+                    .noneMatch(x -> x != r && "PENDING".equals(x.getStatus()));
+            if (nothingPending || loan.getOutstandingBalance().signum() <= 0) {
+                loan.setStatus("CLOSED");
+            }
+            loanRepository.save(loan);
+        }
+        return due.size();
+    }
+
+    /**
+     * Undo {@link #markInstalmentsPaid} for a recalled run: the instalments go back to PENDING, the
+     * principal is added back to the balance and a loan that the run had closed becomes ACTIVE again.
+     */
+    @Transactional
+    public int restoreInstalments(Long runId) {
+        List<EmpLoanRepayment> paid = repaymentRepository.findByPayrollRunId(runId);
+        for (EmpLoanRepayment r : paid) {
+            EmpLoan loan = r.getLoan();
+            r.setStatus("PENDING");
+            r.setPaymentDate(null);
+            r.setPayrollRunId(null);
+            BigDecimal principal = r.getPrincipalPaid() != null ? r.getPrincipalPaid() : BigDecimal.ZERO;
+            loan.setOutstandingBalance(nzBal(loan).add(principal));
+            if ("CLOSED".equals(loan.getStatus())) {
+                loan.setStatus("ACTIVE");
+            }
+            loanRepository.save(loan);
+        }
+        return paid.size();
+    }
+
+    private static BigDecimal nzBal(EmpLoan loan) {
+        return loan.getOutstandingBalance() != null ? loan.getOutstandingBalance() : BigDecimal.ZERO;
     }
 
     private Map<String, Object> toLoanMap(EmpLoan loan) {

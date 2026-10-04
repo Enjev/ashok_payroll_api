@@ -177,6 +177,11 @@ public class ViewEmployeeResponse {
         private String pfNo;
         private String uanNo;
         private String esi;
+        /** ISO dates (yyyy-MM-dd) of the days PF / ESI cover; empty = no limit on that side. */
+        private String pfEffectiveFrom;
+        private String pfEffectiveTo;
+        private String esiEffectiveFrom;
+        private String esiEffectiveTo;
         private String esiNo;
         private String uhIdNo;
         private Double voluntaryPfPercent;

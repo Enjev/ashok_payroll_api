@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.attendance;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.tams.ManualAttendanceRequest;
 import com.jeevantech.payroll.dto.request.tams.ManualPunchActionDTO;
 import com.jeevantech.payroll.dto.response.ApiResponse;
@@ -113,7 +114,7 @@ public class ManualPunchApprovalController {
         Sort sort = "asc".equalsIgnoreCase(sortDir) ? Sort.by(sortField).ascending() : Sort.by(sortField).descending();
         Page<ManualPunchRequestResponse> results = approvalService.search(
                 search, status, empNo, branchId, departmentId, fromDate, toDate,
-                PageRequest.of(page, Math.min(Math.max(size, 1), 100), sort));
+                PageRequest.of(page, Math.min(PaginationConfig.capSize(Math.max(size, 1)), 100), sort));
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(results)));
     }
 

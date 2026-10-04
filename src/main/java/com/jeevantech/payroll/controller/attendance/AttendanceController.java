@@ -3,6 +3,7 @@ package com.jeevantech.payroll.controller.attendance;
 import com.jeevantech.payroll.dto.request.tams.PunchRequest;
 import com.jeevantech.payroll.dto.request.tams.ShiftRosterRequest;
 import com.jeevantech.payroll.dto.request.tams.ConfirmPunchRequest;
+import com.jeevantech.payroll.dto.request.tams.OverwritePunchRequest;
 import com.jeevantech.payroll.dto.request.tams.ManualAttendanceRequest;
 import com.jeevantech.payroll.dto.request.tams.PunchValidationRequest;
 import com.jeevantech.payroll.dto.request.tams.FacePunchRequest;
@@ -90,6 +91,16 @@ public class AttendanceController {
             @Parameter(description = "Punch ID") @PathVariable Long punchId) {
         AttendanceSummaryResponse summary = attendanceService.deletePunch(punchId);
         return ResponseEntity.ok(ApiResponse.success("Punch deleted successfully", summary));
+    }
+
+    @PostMapping("/punch/overwrite")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:UPDATE', 'ATTENDANCE:APPLY')")
+    @Operation(summary = "Overwrite punches", description = "Atomically replace all punches on a given date with a new IN and OUT punch. A reason is mandatory and the overwrite (who, when, old punches, new IN/OUT, reason) is audited.")
+    public ResponseEntity<ApiResponse<AttendanceSummaryResponse>> overwritePunches(
+            @Valid @RequestBody OverwritePunchRequest request) {
+        AttendanceSummaryResponse summary = attendanceService.overwritePunches(request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Punches overwritten successfully", summary));
     }
 
     @PostMapping("/punch/validate")

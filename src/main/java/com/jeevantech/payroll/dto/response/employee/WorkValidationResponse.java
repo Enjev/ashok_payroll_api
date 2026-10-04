@@ -45,6 +45,15 @@ public class WorkValidationResponse {
     private String efficiencyText;
     private String loggedHours;
 
+    // ── Task Work (from emp_task_assignment); empty for machine rows ───────────
+    /** "MACHINE" or "TASK" — which kind of work the row's allocation is. */
+    private String workType;
+    private String taskNames;
+    /** The team's rating, and this person's own (the team's unless the supervisor changed it), out of 10. */
+    private String taskTeamRating;
+    private String taskRating;
+    private String taskEfficiency;
+
     // ── Cross-Check Status ─────────────────────────────────────────────────────
     /**
      * Derived status combining attendance + machine assignment:

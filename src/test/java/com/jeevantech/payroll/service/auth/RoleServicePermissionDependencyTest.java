@@ -70,7 +70,7 @@ class RoleServicePermissionDependencyTest {
             return null;
         }).when(mappings).delete(any(AuthRoleEntityOperation.class));
 
-        service = new RoleService(roles, mock(AuthPermissionRepository.class), entityOperations, mappings);
+        service = new RoleService(mock(com.jeevantech.payroll.security.CachedUserPrincipalLoader.class), roles, mock(AuthPermissionRepository.class), entityOperations, mappings);
 
         for (String op : List.of("VIEW_ALL", "VIEW_OWN", "CREATE", "UPDATE", "APPLY")) {
             add("LOAN", op);

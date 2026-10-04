@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.master;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.master.bonus.BonusMasterRequest;
 import com.jeevantech.payroll.dto.master.bonus.BonusMasterResponse;
 import com.jeevantech.payroll.dto.response.ApiResponse;
@@ -77,7 +78,7 @@ public class BonusMasterController {
                 ? Sort.by(sortBy).ascending()
                 : Sort.by(sortBy).descending();
 
-        Pageable pageable = PageRequest.of(Math.max(0, page), size > 0 ? size : 10, sort);
+        Pageable pageable = PageRequest.of(Math.max(0, page), PaginationConfig.capSize(size > 0 ? size : 10), sort);
 
         PagedResponse<BonusMasterResponse> response = bonusMasterService.getPagedBonusMasters(searchTerm, branchId, salaryCategoryId, pageable);
         return ResponseEntity.ok(ApiResponse.success("Bonus Masters fetched successfully", response));

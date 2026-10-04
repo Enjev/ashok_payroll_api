@@ -133,7 +133,8 @@ public class JobRunService {
             // the real fault. Say "already running" only when a running row actually exists.
             if (jobRunRepository.findByJobTypeAndPeriodAndStatus(jobType, period, "RUNNING").isPresent()) {
                 log.warn("Job already running: type={}, period={}", jobType, period);
-                throw new IllegalStateException("A job of type '" + jobType + "' is already running for period '" + period + "'.");
+                throw new com.jeevantech.payroll.exception.JobAlreadyRunningException(
+                        "A job of type '" + jobType + "' is already running for period '" + period + "'.");
             }
             log.error("Could not record job run type={} period={}: {}", jobType, period,
                     e.getMostSpecificCause().getMessage(), e);

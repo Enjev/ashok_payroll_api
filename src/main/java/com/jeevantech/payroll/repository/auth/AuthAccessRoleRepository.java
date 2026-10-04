@@ -22,8 +22,8 @@ public interface AuthAccessRoleRepository extends JpaRepository<AuthAccessRole, 
     Optional<AuthAccessRole> findByIdWithRole(@Param("accessId") Integer accessId);
 
     @Query("SELECT ar FROM AuthAccessRole ar LEFT JOIN FETCH ar.role " +
-           "WHERE (:searchTerm IS NULL OR LOWER(ar.accessRoleName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) " +
-           "OR LOWER(ar.role.roleCode) LIKE LOWER(CONCAT('%', :searchTerm, '%')))")
+           "WHERE (CAST(:searchTerm AS text) IS NULL OR LOWER(ar.accessRoleName) LIKE LOWER(CONCAT('%', CAST(:searchTerm AS text), '%')) " +
+           "OR LOWER(ar.role.roleCode) LIKE LOWER(CONCAT('%', CAST(:searchTerm AS text), '%')))")
     Page<AuthAccessRole> findAllWithSearch(@Param("searchTerm") String searchTerm, Pageable pageable);
 
     @Query("SELECT ar FROM AuthAccessRole ar LEFT JOIN FETCH ar.role")

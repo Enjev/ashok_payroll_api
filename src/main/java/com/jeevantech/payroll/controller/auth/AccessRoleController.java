@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.auth;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.auth.AccessRoleRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.auth.AccessRoleResponse;
@@ -35,7 +36,7 @@ public class AccessRoleController {
             @Parameter(description = "Search term") @RequestParam(required = false) String searchTerm,
             @Parameter(description = "Page number (0-based)") @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "Page size") @RequestParam(defaultValue = "10") int size) {
-        Page<AccessRoleResponse> accessRoles = accessRoleService.getAllAccessRoles(searchTerm, page, size);
+        Page<AccessRoleResponse> accessRoles = accessRoleService.getAllAccessRoles(searchTerm, page, PaginationConfig.capSize(size));
         return ResponseEntity.ok(ApiResponse.success(accessRoles));
     }
 
@@ -110,7 +111,7 @@ public class AccessRoleController {
             }
         }
 
-        Page<AccessRoleResponse> result = accessRoleService.getAllAccessRoles(searchTerm, page, size);
+        Page<AccessRoleResponse> result = accessRoleService.getAllAccessRoles(searchTerm, page, PaginationConfig.capSize(size));
 
         Map<String, Object> pageData = new HashMap<>();
         pageData.put("pageNumber", result.getNumber() + 1);

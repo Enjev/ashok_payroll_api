@@ -119,9 +119,14 @@ public class EmpWorkGradeAssignmentServiceImpl implements EmpWorkGradeAssignment
             Integer branchId,
             Integer departmentId,
             Integer divisionId,
+            Integer salaryCategoryId,
+            String gender,
+            Integer accommodationId,
             Pageable pageable) {
         Page<Long> idPage;
-        boolean hasFilters = (workGradeId != null) || (branchId != null) || (departmentId != null) || (divisionId != null);
+        String normalizedGender = (gender != null && !gender.isBlank()) ? gender.trim() : null;
+        boolean hasFilters = (workGradeId != null) || (branchId != null) || (departmentId != null) || (divisionId != null)
+                || (salaryCategoryId != null) || (normalizedGender != null) || (accommodationId != null);
         if (hasFilters || (searchTerm != null && !searchTerm.trim().isEmpty())) {
             idPage = repository.findIdsWithFilters(
                     searchTerm != null ? searchTerm.trim() : null,
@@ -130,6 +135,9 @@ public class EmpWorkGradeAssignmentServiceImpl implements EmpWorkGradeAssignment
                     branchId,
                     departmentId,
                     divisionId,
+                    salaryCategoryId,
+                    normalizedGender,
+                    accommodationId,
                     pageable);
         } else {
             idPage = repository.findIdsByStatus(status, pageable);

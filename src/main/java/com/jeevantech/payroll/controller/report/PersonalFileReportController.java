@@ -82,7 +82,7 @@ public class PersonalFileReportController {
      * other employee-record mutations since it isn't a read-only action.
      */
     @PostMapping("/regenerate")
-    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:EXPORT', 'EMPLOYEE:UPDATE')")
     public ApiResponse<PersonalFileReportResponse> regenerate(
             @PathVariable String empNo,
             @RequestParam String lang,
