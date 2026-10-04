@@ -64,6 +64,9 @@ spring:
     properties:
       hibernate:
         format_sql: ${SPRING_JPA_FORMAT_SQL:false}
+        # List screens map many entities and read lazy to-one/collection associations per row
+        # (employee -> job detail -> department/branch/...), i.e. N+1 over the DB link. Batch them.
+        default_batch_fetch_size: 100
         jdbc:
           # Without a batch size, saveAll() issues ONE INSERT per row - and payroll writes one row
           # per entry PLUS one per payslip line, so a 5,000-employee run was ~45,000 individual

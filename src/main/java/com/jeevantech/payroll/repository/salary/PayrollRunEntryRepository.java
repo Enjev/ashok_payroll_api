@@ -16,6 +16,11 @@ public interface PayrollRunEntryRepository extends JpaRepository<PayrollRunEntry
 
     Optional<PayrollRunEntry> findByPayrollRun_IdAndEmployee_EmpNo(Long runId, String empNo);
 
+    /**
+     * Bonus base: only PUBLISHED, active runs. A draft, computed or approved rerun must not be counted
+     * (a month with a published run and a draft rerun would otherwise be double-counted). At most one
+     * active run exists per (pay_month, run_type), so each month contributes once per run type.
+     */
     @Query(value = "SELECT e.emp_no, pr.pay_month, " +
                    "COALESCE(SUM(lines.bonus_earning), 0) AS bonus_earning, " +
                    "COALESCE(SUM(e.gross_earnings), 0) AS gross_earning, " +
@@ -35,6 +40,7 @@ public interface PayrollRunEntryRepository extends JpaRepository<PayrollRunEntry
                    "WHERE e.emp_no IN :empNos " +
                    "AND pr.pay_month IN :payMonths " +
                    "AND pr.is_active = true " +
+                   "AND pr.status = 'PUBLISHED' " +
                    "GROUP BY e.emp_no, pr.pay_month " +
                    "ORDER BY e.emp_no, pr.pay_month", nativeQuery = true)
     List<Object[]> findEarningsByEmpNosAndPayMonths(@Param("empNos") List<String> empNos, @Param("payMonths") List<String> payMonths);

@@ -38,5 +38,6 @@ public class MasterSalaryCategoryResponse {
         private String variableName;
         private Integer variableType; // 0: Salary, 1: Incentive, 2: Deduction
         private BigDecimal value;
+        private String valueType; // PERCENTAGE or FIXED; null on legacy rows
     }
 }

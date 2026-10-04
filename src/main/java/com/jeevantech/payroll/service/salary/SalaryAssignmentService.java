@@ -209,7 +209,10 @@ public class SalaryAssignmentService {
             com.jeevantech.payroll.entity.master.MasterSalaryStructure struct = cat.getSalaryStructures().stream()
                     .filter(s -> s.getVariable().getId().equals(v.getId()))
                     .findFirst().orElse(null);
-            if (struct != null && struct.getValue() != null) {
+            // Recompute from the category only when the value type is known; an empty type
+            // (legacy rows) keeps the client amount instead of overwriting it as a flat rupee value.
+            if (struct != null && struct.getValue() != null
+                    && struct.getValueType() != null && !struct.getValueType().isBlank()) {
                 if ("PERCENTAGE".equalsIgnoreCase(struct.getValueType())) {
                     calcAmount = req.getBasicSalary().multiply(struct.getValue()).divide(new java.math.BigDecimal("100"), java.math.RoundingMode.HALF_UP);
                 } else {

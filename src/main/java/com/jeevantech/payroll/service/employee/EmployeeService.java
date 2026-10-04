@@ -636,11 +636,14 @@ public class EmployeeService {
     @Transactional
     public void updateStatus(String empNo, String status) {
         log.info("Updating status for employee: {} to {}", empNo, status);
+        if (status == null || status.isBlank()) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Status is required.");
+        }
         EmpMaster emp = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
-        
-        String currentStatus = emp.getStatus() != null ? emp.getStatus().toUpperCase() : "DRAFT";
-        String newStatus = status.toUpperCase();
+
+        String currentStatus = emp.getStatus() != null ? emp.getStatus().trim().toUpperCase() : "DRAFT";
+        String newStatus = status.trim().toUpperCase();
 
         if (currentStatus.equals(newStatus)) {
             return;
@@ -671,7 +674,7 @@ public class EmployeeService {
             }
         }
 
-        emp.setStatus(status);
+        emp.setStatus(newStatus);
         empMasterRepository.save(emp);
     }
 
@@ -684,7 +687,7 @@ public class EmployeeService {
         if (basicInfo.getFirstName() != null) employee.setFirstName(basicInfo.getFirstName());
         if (basicInfo.getMiddleName() != null) employee.setMiddleName(basicInfo.getMiddleName());
         if (basicInfo.getLastName() != null) employee.setLastName(basicInfo.getLastName());
-        boolean isDraft = employee.getStatus() == null || employee.getStatus().equals("DRAFT");
+        boolean isDraft = employee.getStatus() == null || employee.getStatus().equalsIgnoreCase("DRAFT");
         if (basicInfo.getDob() != null) {
             if (!isDraft && employee.getDob() != null && !basicInfo.getDob().equals(employee.getDob())) {
                 throw new com.jeevantech.payroll.exception.ValidationException("Cannot update DOB for non-draft employees.");

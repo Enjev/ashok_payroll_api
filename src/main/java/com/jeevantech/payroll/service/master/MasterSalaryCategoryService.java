@@ -104,6 +104,7 @@ public class MasterSalaryCategoryService {
         if (category.getSalaryStructures() == null) {
             category.setSalaryStructures(new java.util.ArrayList<>());
         }
+        validateStructures(structureRequests);
         category.getSalaryStructures().clear();
         final MasterSalaryCategory finalCategory = category;
         category.getSalaryStructures().addAll(structureRequests.stream()
@@ -115,9 +116,40 @@ public class MasterSalaryCategoryService {
                             .salaryCategory(finalCategory)
                             .variable(variable)
                             .value(structReq.getValue())
+                            .valueType(structReq.getValueType().trim().toUpperCase())
                             .build();
                 })
                 .collect(Collectors.toList()));
+    }
+
+    /** A percentage must be in (0, 100] and all percentages together at most 100; a fixed amount must be positive. */
+    private void validateStructures(List<MasterSalaryCategoryRequest.SalaryStructureRequest> structures) {
+        java.math.BigDecimal hundred = new java.math.BigDecimal("100");
+        java.math.BigDecimal percentTotal = java.math.BigDecimal.ZERO;
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        for (MasterSalaryCategoryRequest.SalaryStructureRequest s : structures) {
+            if (!seen.add(s.getVariableId())) {
+                throw new com.jeevantech.payroll.exception.ValidationException(
+                        "The same variable cannot appear twice in a salary structure.");
+            }
+            if (s.getValue() == null || s.getValue().signum() <= 0) {
+                throw new com.jeevantech.payroll.exception.ValidationException("Each component value must be greater than 0.");
+            }
+            if (s.getValueType() == null || s.getValueType().isBlank()) {
+                throw new com.jeevantech.payroll.exception.ValidationException(
+                        "Value type (PERCENTAGE or FIXED) is required for every component.");
+            }
+            if ("PERCENTAGE".equalsIgnoreCase(s.getValueType().trim())) {
+                if (s.getValue().compareTo(hundred) > 0) {
+                    throw new com.jeevantech.payroll.exception.ValidationException("A percentage cannot exceed 100.");
+                }
+                percentTotal = percentTotal.add(s.getValue());
+            }
+        }
+        if (percentTotal.compareTo(hundred) > 0) {
+            throw new com.jeevantech.payroll.exception.ValidationException(
+                    "Total percentage (" + percentTotal.stripTrailingZeros().toPlainString() + "%) exceeds 100%.");
+        }
     }
 
     @Transactional(readOnly = true)
@@ -201,6 +233,7 @@ public class MasterSalaryCategoryService {
                             .variableName(struct.getVariable().getVariableName())
                             .variableType(struct.getVariable().getType())
                             .value(struct.getValue())
+                            .valueType(struct.getValueType())
                             .build())
                     .collect(Collectors.toList());
             response.setSalaryStructures(structures);

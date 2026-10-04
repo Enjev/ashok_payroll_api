@@ -39,6 +39,8 @@ import java.util.Objects;
 public class EmpMachineAssignmentService {
 
     private final EmpMachineAssignmentRepository repository;
+    // Task teams: a person on a task team that day is not available for machine work.
+    private final com.jeevantech.payroll.repository.employee.EmpTaskAssignmentRepository taskAssignmentRepository;
     private final EmpJobDetailRepository empJobDetailRepository;
     private final EmployeeScopeResolver employeeScopeResolver;
     private final MasterWorkCapacityRepository workCapacityRepository;
@@ -228,6 +230,7 @@ public class EmpMachineAssignmentService {
         Set<String> assignedEmpNos = assigned.stream()
                 .map(EmpMachineAssignment::getEmpNo)
                 .collect(Collectors.toSet());
+        taskAssignmentRepository.findAllAssignedEmpNos(date).forEach(e -> assignedEmpNos.add(e.trim()));
 
         Map<String, MachineAssignmentResponse> map = new LinkedHashMap<>();
         
@@ -536,12 +539,17 @@ public class EmpMachineAssignmentService {
     public EmpMachineAssignment assignMachine(MachineAssignmentRequest request) {
         LocalDate assignmentDate = request.getDate() != null ? request.getDate() : LocalDate.now();
 
+        if (request.getEmpNo() != null && !taskAssignmentRepository
+                .findAssignedEmpNos(assignmentDate, -1L, List.of(request.getEmpNo().trim())).isEmpty()) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Employee is already in a task team on this date.");
+        }
+
         if (request.getMachineIds() != null && !request.getMachineIds().isEmpty()) {
             // Check if this employee already has an assignment for this date+shift (A37 fix)
             boolean hasDuplicate = repository.findAll().stream().anyMatch(a ->
                 "ACTIVE".equals(a.getStatus()) &&
-                a.getEmpNo().equals(request.getEmpNo()) &&
-                a.getEffectiveFrom().equals(assignmentDate) &&
+                java.util.Objects.equals(a.getEmpNo(), request.getEmpNo()) &&
+                assignmentDate.equals(a.getEffectiveFrom()) &&
                 java.util.Objects.equals(a.getShiftId(), request.getShiftId()));
             if (hasDuplicate) {
                 throw new com.jeevantech.payroll.exception.ValidationException("Employee already has a machine assignment for this date and shift.");

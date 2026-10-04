@@ -168,4 +168,23 @@ public interface MasterDataMapper {
             entity.setAmtPerDay(null);
         }
     }
+
+    // ==================== Task ====================
+    TaskResponse toTaskResponse(MasterTask entity);
+
+    List<TaskResponse> toTaskResponseList(List<MasterTask> entities);
+
+    @Mapping(target = "taskId", ignore = true)
+    @Mapping(target = "createdDateTime", ignore = true)
+    @Mapping(target = "updatedDateTime", ignore = true)
+    @Mapping(target = "createdBy", ignore = true)
+    @Mapping(target = "updatedBy", ignore = true)
+    MasterTask toTaskEntity(TaskRequest request);
+
+    @Mapping(target = "createdBy", ignore = true)
+    @Mapping(target = "createdDateTime", ignore = true)
+    @Mapping(target = "updatedBy", ignore = true)
+    @Mapping(target = "updatedDateTime", ignore = true)
+    @Mapping(target = "taskId", ignore = true)
+    void updateTaskFromRequest(TaskRequest request, @MappingTarget MasterTask entity);
 }
