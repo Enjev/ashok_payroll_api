@@ -1,0 +1,70 @@
+name: PR Checks
+
+# Runs on every pull request into main (production) or deploy/staging, so a red build never
+# reaches a branch that deploys. Make "Test & Migration Safety" a required status check on
+# main in the branch protection settings.
+on:
+  pull_request:
+    branches:
+      - main
+      - deploy/staging
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Test & Migration Safety
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: maven
+
+      # No SPRING_DATASOURCE_* here: the database-backed harnesses stay skipped, as in deploy.yml.
+      - name: Unit tests
+        run: ./mvnw -B clean verify
+
+      # The base branch is what that environment already runs, so any migration it contains
+      # is applied somewhere and must not change (Flyway never re-runs an applied migration).
+      - name: Reject edits to already-deployed migrations
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          CHANGED=$(git diff --diff-filter=MDR --name-only "origin/${BASE_REF}...HEAD" \
+                    -- src/main/resources/db/migration/)
+          if [ -n "$CHANGED" ]; then
+            echo "::error::Migrations already on ${BASE_REF} were modified, deleted or renamed:"
+            echo "$CHANGED"
+            echo "Add a new versioned migration instead."
+            exit 1
+          fi
+          echo "No already-deployed migration was altered."
+
+      # Keep in step with the "Migration hygiene" step in deploy.yml.
+      - name: Migration hygiene
+        run: |
+          MIG=src/main/resources/db/migration
+          FAIL=0
+          DUPES=$(ls "$MIG"/*.sql | sed -E 's#.*/(V[0-9]+(_[0-9]+)+)__.*#\1#' | sort | uniq -d)
+          if [ -n "$DUPES" ]; then echo "::error::Duplicate migration versions:"; echo "$DUPES"; FAIL=1; fi
+          BAD=$(ls "$MIG" | grep -vE '^V[0-9]+(_[0-9]+)+__[a-z0-9_]+\.sql$' || true)
+          if [ -n "$BAD" ]; then echo "::error::Migration files Flyway will not recognise:"; echo "$BAD"; FAIL=1; fi
+          BOM=$(grep -rlP '\xEF\xBB\xBF' "$MIG" 2>/dev/null || true)
+          if [ -n "$BOM" ]; then echo "::error::Migration files with a UTF-8 BOM:"; echo "$BOM"; FAIL=1; fi
+          [ "$FAIL" -eq 0 ] && echo "Migration hygiene checks passed."
+          exit $FAIL
