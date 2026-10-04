@@ -206,24 +206,98 @@ public class RoleService {
                 .orElseThrow(
                         () -> new ResourceNotFoundException("EntityOperation", "id", request.getEntityOperationId()));
 
+        String entityCode = entityOperation.getEntity().getEntityCode();
+        String operation = entityOperation.getOperation().getOperationName();
+
         if (request.getValue() != null && request.getValue() == 1) {
-            if (!roleEntityOperationRepository.existsByRole_RoleIdAndEntityOperation_EntityOperationId(
-                    request.getRoleId(), request.getEntityOperationId())) {
-                AuthRoleEntityOperation mapping = AuthRoleEntityOperation.builder()
-                        .role(role)
-                        .entityOperation(entityOperation)
-                        .build();
-                roleEntityOperationRepository.save(mapping);
-                log.info("Granted entity-operation {} to role {}", request.getEntityOperationId(), request.getRoleId());
-            }
+            grant(role, entityOperation);
+            ensureViewFor(role, entityCode, operation);
         } else {
-            roleEntityOperationRepository.findByRole_RoleIdAndEntityOperation_EntityOperationId(
-                    request.getRoleId(), request.getEntityOperationId()).ifPresent(mapping -> {
-                        roleEntityOperationRepository.delete(mapping);
-                        log.info("Revoked entity-operation {} from role {}", request.getEntityOperationId(),
-                                request.getRoleId());
-                    });
+            revoke(role, entityOperation);
+            dropActionsWhenViewGone(role, entityCode, operation);
         }
+    }
+
+    private void grant(AuthRole role, AuthEntityOperation entityOperation) {
+        if (!roleEntityOperationRepository.existsByRole_RoleIdAndEntityOperation_EntityOperationId(
+                role.getRoleId(), entityOperation.getEntityOperationId())) {
+            roleEntityOperationRepository.save(AuthRoleEntityOperation.builder()
+                    .role(role)
+                    .entityOperation(entityOperation)
+                    .build());
+            log.info("Granted entity-operation {} to role {}", entityOperation.getEntityOperationId(),
+                    role.getRoleId());
+        }
+    }
+
+    private void revoke(AuthRole role, AuthEntityOperation entityOperation) {
+        roleEntityOperationRepository.findByRole_RoleIdAndEntityOperation_EntityOperationId(
+                role.getRoleId(), entityOperation.getEntityOperationId()).ifPresent(mapping -> {
+                    roleEntityOperationRepository.delete(mapping);
+                    log.info("Revoked entity-operation {} from role {}", entityOperation.getEntityOperationId(),
+                            role.getRoleId());
+                });
+    }
+
+    /**
+     * A page opens only with its view, so granting an action also grants the entity's view (narrow
+     * VIEW_OWN for self-service operations). Approval inboxes are keyed on the employee view.
+     */
+    private void ensureViewFor(AuthRole role, String entityCode, String operation) {
+        if (!PermissionRules.requiresView(operation)) {
+            return;
+        }
+        Set<String> held = roleEntityOperationRepository.findByRole_RoleId(role.getRoleId()).stream()
+                .map(m -> m.getEntityOperation().getEntity().getEntityCode() + ":"
+                        + m.getEntityOperation().getOperation().getOperationName())
+                .collect(Collectors.toSet());
+        List<AuthEntityOperation> catalogue = entityOperationRepository.findAll();
+        Set<String> catalogueCodes = catalogue.stream()
+                .filter(eo -> Boolean.TRUE.equals(eo.getIsActive()))
+                .map(eo -> eo.getEntity().getEntityCode() + ":" + eo.getOperation().getOperationName())
+                .collect(Collectors.toSet());
+
+        PermissionRules.requiredViewFor(entityCode, operation, held, catalogueCodes).ifPresent(view -> {
+            int split = view.indexOf(':');
+            findPair(catalogue, view.substring(0, split), view.substring(split + 1)).ifPresent(eo -> {
+                grant(role, eo);
+                log.info("Granted {} to role {} because {}:{} requires a view", view, role.getRoleId(),
+                        entityCode, operation);
+            });
+        });
+    }
+
+    /** Revoking the last view of an entity also revokes that entity's actions, which could no longer be reached. */
+    private void dropActionsWhenViewGone(AuthRole role, String entityCode, String operation) {
+        if (!PermissionRules.isViewOp(operation)) {
+            return;
+        }
+        List<AuthRoleEntityOperation> held = roleEntityOperationRepository.findByRole_RoleId(role.getRoleId());
+        boolean stillHasView = held.stream().anyMatch(m ->
+                entityCode.equals(m.getEntityOperation().getEntity().getEntityCode())
+                        && PermissionRules.isViewOp(m.getEntityOperation().getOperation().getOperationName()));
+        if (stillHasView) {
+            return;
+        }
+        for (AuthRoleEntityOperation mapping : held) {
+            String heldEntity = mapping.getEntityOperation().getEntity().getEntityCode();
+            String heldOp = mapping.getEntityOperation().getOperation().getOperationName();
+            if (entityCode.equals(heldEntity) && PermissionRules.requiresView(heldOp)
+                    && !PermissionRules.isInboxApproval(heldEntity, heldOp)) {
+                roleEntityOperationRepository.delete(mapping);
+                log.info("Revoked {}:{} from role {} because its last view was removed", heldEntity, heldOp,
+                        role.getRoleId());
+            }
+        }
+    }
+
+    private Optional<AuthEntityOperation> findPair(List<AuthEntityOperation> catalogue, String entityCode,
+            String operation) {
+        return catalogue.stream()
+                .filter(eo -> Boolean.TRUE.equals(eo.getIsActive())
+                        && entityCode.equals(eo.getEntity().getEntityCode())
+                        && operation.equals(eo.getOperation().getOperationName()))
+                .findFirst();
     }
 
     // ===== Mapping Methods =====

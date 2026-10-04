@@ -97,6 +97,36 @@ payroll:
 
 # JWT Secret and Storage
 app:
+  attendance:
+    # ── Which shift measures a day ────────────────────────────────────────────────────────
+    # The mill moves workers between shifts to hold a minimum crew, and the shift roster does
+    # not follow them. When the roster measured the day, a Shift-1 worker who actually worked
+    # nights was recorded as fifteen hours late and pushed into the correction grid, even though
+    # the hours were correct. With this on, the day is measured by the shift its punch times
+    # actually match; the roster stays on the row as a record of the allocation.
+    #
+    # effective-from is what keeps this from rewriting history. A shift decides a day's expected
+    # minutes, which decide the half-day line and the overtime minutes — so changing the shift
+    # changes what the day is worth. Days BEFORE this date keep being measured by the roster, so
+    # re-running a closed month reproduces exactly what it was paid on. Dates on or after it use
+    # the matched shift.
+    #
+    # Set to the first day of the open month at cutover: earlier months stay untouched, and the
+    # current month picks the new behaviour up when its days are next processed.
+    shift-inference:
+      enabled: ${SHIFT_INFERENCE_ENABLED:true}
+      effective-from: ${SHIFT_INFERENCE_EFFECTIVE_FROM:2026-09-01}
+    # A day that holds two stints is measured by the stints (WorkSessions), so the time between
+    # them is neither worked hours nor overtime, and a half day earns no overtime. Dated for the
+    # same reason as shift inference: earlier days keep being measured as they were paid.
+    work-sessions:
+      enabled: ${WORK_SESSIONS_ENABLED:true}
+      effective-from: ${WORK_SESSIONS_EFFECTIVE_FROM:2026-09-01}
+    # Only salary categories marked "Overtime applicable" (master_salary_category.ot_eligible)
+    # earn overtime on a working day; weekly-off and holiday work are unaffected. Dated for the
+    # same reason: earlier days keep the overtime they were paid with. Blank turns the rule off.
+    overtime-by-category:
+      effective-from: ${OT_BY_CATEGORY_EFFECTIVE_FROM:2026-09-01}
   mail:
     # Defaults to the SMTP account itself. The previous default was a gmail.com address
     # while staging authenticates against Zoho, and a provider will not relay mail for a
@@ -120,7 +150,11 @@ app:
   # hood, same rendering pipeline validated locally for Tamil/Devanagari shaping —
   # not a separate engine with its own font behaviour to re-prove.
   gotenberg:
-    url: ${GOTENBERG_URL:http://localhost:3000}
+    # Default deliberately NOT 3000: that is the React dev server's port, so the old default
+    # made every local PDF POST into the frontend and come back as a puzzling 404 from CRA
+    # rather than a plain "nothing is listening". Deployments set GOTENBERG_URL explicitly
+    # (http://gotenberg-ashok-payroll:3000 on the shared Coolify network).
+    url: ${GOTENBERG_URL:http://localhost:3010}
     timeout-seconds: ${GOTENBERG_TIMEOUT_SECONDS:25}
   security:
     two-factor:

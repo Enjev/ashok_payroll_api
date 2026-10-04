@@ -112,4 +112,22 @@ public class EmpJobDetail extends BaseAuditEntity {
     @JoinColumn(name = "accommodation_fk", referencedColumnName = "lookup_id")
     @Audited(targetAuditMode = RelationTargetAuditMode.NOT_AUDITED)
     private MasterCommonLookup accommodation;
+
+    @Column(name = "certificate_number", length = 100)
+    private String certificateNumber;
+
+    @Column(name = "certificate_upload_url", length = 1000)
+    private String certificateUploadUrl;
+
+    @Column(name = "certificate_date")
+    private LocalDate certificateDate;
+
+    @Column(name = "certificate_validity_days")
+    private Integer certificateValidityDays;
+
+    @Column(name = "certificate_expiry_date")
+    private LocalDate certificateExpiryDate;
+
+    @Column(name = "certificate_status", length = 20)
+    private String certificateStatus;
 }

@@ -70,8 +70,9 @@ public class MasterCompanyController {
         return ResponseEntity.ok(ApiResponse.success(company));
     }
 
+    // Dropdown/reference source: any authenticated user (the company control
+    // page uses /search + byId below, which stay gated by PAYROLL_SETTINGS).
     @GetMapping
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all companies", description = "Retrieve all companies")
     public ResponseEntity<ApiResponse<List<CompanyResponse>>> getAllCompanies() {
         List<CompanyResponse> companies = companyService.getAllCompanies();
@@ -79,7 +80,6 @@ public class MasterCompanyController {
     }
 
     @GetMapping({"/active-list", "/active"})
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get active companies", description = "Retrieve all active companies")
     public ResponseEntity<ApiResponse<List<CompanyResponse>>> getActiveCompanies() {
         List<CompanyResponse> companies = companyService.getActiveCompanies();

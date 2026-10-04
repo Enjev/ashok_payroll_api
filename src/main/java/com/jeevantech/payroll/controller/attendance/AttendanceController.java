@@ -8,10 +8,12 @@ import com.jeevantech.payroll.dto.request.tams.PunchValidationRequest;
 import com.jeevantech.payroll.dto.request.tams.FacePunchRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.tams.AttendanceSummaryResponse;
+import com.jeevantech.payroll.dto.response.tams.ManualPunchRequestResponse;
 import com.jeevantech.payroll.dto.response.tams.ShiftRosterResponse;
 import com.jeevantech.payroll.dto.response.tams.PunchValidationResponse;
 import com.jeevantech.payroll.service.attendance.AttendanceService;
 import com.jeevantech.payroll.service.attendance.AttendanceDeviceService;
+import com.jeevantech.payroll.service.attendance.ManualPunchApprovalService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -22,6 +24,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -36,11 +39,12 @@ public class AttendanceController {
 
     private final AttendanceService attendanceService;
     private final AttendanceDeviceService deviceService;
+    private final ManualPunchApprovalService manualPunchApprovalService;
 
     // ==================== Shift Roster APIs ====================
 
     @PostMapping("/roster")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SHIFT:ASSIGN', 'SHIFT:CREATE')")
     @Operation(summary = "Assign shift roster", description = "Assign a shift roster to an employee")
     public ResponseEntity<ApiResponse<ShiftRosterResponse>> assignShiftRoster(
             @Valid @RequestBody ShiftRosterRequest request) {
@@ -50,7 +54,7 @@ public class AttendanceController {
     }
 
     @GetMapping("/roster/{empNo}/current")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_OWN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_OWN', 'ATTENDANCE:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_TEAM')")
     @Operation(summary = "Get current shift roster", description = "Get current shift roster for an employee")
     public ResponseEntity<ApiResponse<ShiftRosterResponse>> getCurrentShiftRoster(
             @Parameter(description = "Employee Number") @PathVariable String empNo) {
@@ -59,7 +63,7 @@ public class AttendanceController {
     }
 
     @GetMapping("/roster/{empNo}/history")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_OWN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_OWN', 'ATTENDANCE:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_TEAM')")
     @Operation(summary = "Get shift roster history", description = "Get shift roster history for an employee")
     public ResponseEntity<ApiResponse<List<ShiftRosterResponse>>> getShiftRosterHistory(
             @Parameter(description = "Employee Number") @PathVariable String empNo) {
@@ -70,7 +74,7 @@ public class AttendanceController {
     // ==================== Punch APIs ====================
 
     @PostMapping("/punch")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:APPLY', 'ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('ATTENDANCE:APPLY')")
     @Operation(summary = "Record punch", description = "Record an attendance punch (IN/OUT)")
     public ResponseEntity<ApiResponse<AttendanceSummaryResponse>> recordPunch(
             @Valid @RequestBody PunchRequest request) {
@@ -80,7 +84,7 @@ public class AttendanceController {
     }
 
     @DeleteMapping("/punch/{punchId}")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:APPLY', 'ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('ATTENDANCE:DELETE')")
     @Operation(summary = "Delete punch", description = "Delete an attendance punch")
     public ResponseEntity<ApiResponse<AttendanceSummaryResponse>> deletePunch(
             @Parameter(description = "Punch ID") @PathVariable Long punchId) {
@@ -89,7 +93,7 @@ public class AttendanceController {
     }
 
     @PostMapping("/punch/validate")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:APPLY', 'ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('ATTENDANCE:APPLY')")
     @Operation(summary = "Validate punch", description = "Validate punch for conflicts (approved leave, holiday, weekoff)")
     public ResponseEntity<ApiResponse<PunchValidationResponse>> validatePunch(
             @RequestBody PunchValidationRequest request) {
@@ -98,7 +102,7 @@ public class AttendanceController {
     }
 
     @PostMapping("/punch/confirm")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:APPLY', 'ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('ATTENDANCE:APPLY')")
     @Operation(summary = "Confirm punch with leave cancellation", description = "Confirm punch after validation and optionally cancel leave")
     public ResponseEntity<ApiResponse<AttendanceSummaryResponse>> confirmPunch(
             @Valid @RequestBody ConfirmPunchRequest request) {
@@ -110,17 +114,22 @@ public class AttendanceController {
     // ==================== Attendance Summary APIs ====================
 
     @PostMapping("/summary/manual-entry")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
-    @Operation(summary = "Manual attendance entry", description = "Override or enter manual attendance record")
-    public ResponseEntity<ApiResponse<AttendanceSummaryResponse>> recordManualAttendance(
-            @Valid @RequestBody ManualAttendanceRequest request) {
-        AttendanceSummaryResponse summary = attendanceService.recordManualAttendance(request);
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success("Manual attendance recorded successfully", summary));
+    @Operation(summary = "Manual attendance entry (submits for approval)",
+            description = "Raises a manual punch request that becomes attendance only once approved. "
+                    + "Kept for older clients; new callers use POST /api/v1/attendance/manual-punch-requests")
+    @PreAuthorize("hasAuthority('ATTENDANCE_REGISTER:UPDATE')")
+    public ResponseEntity<ApiResponse<ManualPunchRequestResponse>> recordManualAttendance(
+            @Valid @RequestBody ManualAttendanceRequest request, Authentication authentication) {
+        // A manual entry no longer applies directly. Routing this path through the request as
+        // well means an older client cannot skip approval by calling the endpoint it always used.
+        ManualPunchRequestResponse pending = manualPunchApprovalService.createRequest(
+                request, ManualPunchApprovalController.currentActor(authentication));
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(ApiResponse.success("Manual punch submitted for approval", pending));
     }
 
     @GetMapping("/summary/{empNo}")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_OWN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_OWN', 'ATTENDANCE:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_TEAM')")
     @Operation(summary = "Get daily summary", description = "Get attendance summary for a specific date")
     public ResponseEntity<ApiResponse<AttendanceSummaryResponse>> getDailySummary(
             @Parameter(description = "Employee Number") @PathVariable String empNo,
@@ -131,7 +140,7 @@ public class AttendanceController {
     }
 
     @GetMapping("/monthly/{empNo}")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_OWN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_OWN', 'ATTENDANCE:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_TEAM')")
     @Operation(summary = "Get monthly attendance", description = "Get monthly attendance for an employee")
     public ResponseEntity<ApiResponse<List<AttendanceSummaryResponse>>> getMonthlyAttendance(
             @Parameter(description = "Employee Number") @PathVariable String empNo,
@@ -142,7 +151,7 @@ public class AttendanceController {
     }
 
     @GetMapping("/range/{empNo}")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_OWN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_OWN', 'ATTENDANCE:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_TEAM')")
     @Operation(summary = "Get attendance by date range", description = "Get attendance for a date range")
     public ResponseEntity<ApiResponse<List<AttendanceSummaryResponse>>> getAttendanceByDateRange(
             @Parameter(description = "Employee Number") @PathVariable String empNo,
@@ -155,7 +164,7 @@ public class AttendanceController {
     }
 
     @GetMapping("/all/range")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('ATTENDANCE_REGISTER:VIEW_ALL')")
     @Operation(summary = "Get all attendance by date range", description = "Get attendance for all employees in a date range")
     public ResponseEntity<ApiResponse<List<AttendanceSummaryResponse>>> getAllAttendanceByDateRange(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
@@ -172,7 +181,7 @@ public class AttendanceController {
     }
 
     @GetMapping("/reporting/range/{empNo}")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_OWN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE:VIEW_OWN', 'ATTENDANCE:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_TEAM', 'ATTENDANCE_REGISTER:VIEW_ALL')")
     @Operation(summary = "Get reporting team attendance by date range", description = "Get attendance for employees reporting to the specific manager in a date range")
     public ResponseEntity<ApiResponse<List<AttendanceSummaryResponse>>> getReportingEmployeeAttendanceByDateRange(
             @Parameter(description = "Manager Employee Number") @PathVariable String empNo,
@@ -190,7 +199,7 @@ public class AttendanceController {
     }
 
     @PostMapping("/summary/{empNo}/process")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('ATTENDANCE_REGISTER:UPDATE')")
     @Operation(summary = "Process daily summary", description = "Reprocess daily attendance summary")
     public ResponseEntity<ApiResponse<AttendanceSummaryResponse>> processDailySummary(
             @Parameter(description = "Employee Number") @PathVariable String empNo,
@@ -204,6 +213,7 @@ public class AttendanceController {
 
     @PostMapping("/punch/face")
     @Operation(summary = "Record face punch", description = "Record a punch from face recognition system (server-to-server call from Face API)")
+    @PreAuthorize("hasAuthority('DEVICE_KIOSK')")
     public ResponseEntity<ApiResponse<AttendanceSummaryResponse>> recordFacePunch(
             @Valid @RequestBody FacePunchRequest request) {
         AttendanceSummaryResponse summary = deviceService.recordFacePunch(request);

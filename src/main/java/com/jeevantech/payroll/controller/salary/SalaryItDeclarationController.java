@@ -24,7 +24,7 @@ public class SalaryItDeclarationController {
     private final SalaryItDeclarationService service;
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN', 'SALARY_ASSIGNMENT:EDIT')")
+    @PreAuthorize("hasAnyAuthority('IT_DECLARATION:VIEW_ALL', 'IT_DECLARATION:VIEW_OWN', 'SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN', 'SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT')")
     @Operation(summary = "Get declaration by employee and FY")
     public ResponseEntity<ApiResponse<Map<String, Object>>> get(
             @RequestParam String empNo,
@@ -34,7 +34,7 @@ public class SalaryItDeclarationController {
     }
 
     @GetMapping("/all")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN', 'SALARY_ASSIGNMENT:EDIT')")
+    @PreAuthorize("hasAnyAuthority('IT_DECLARATION:VIEW_ALL', 'IT_DECLARATION:VIEW_OWN', 'SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:VIEW_OWN', 'SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT')")
     @Operation(summary = "Get all declarations by FY")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getAll(@RequestParam String fy) {
         IndianFinancialYear.validateFormat(fy);
@@ -42,7 +42,7 @@ public class SalaryItDeclarationController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:EDIT')")
+    @PreAuthorize("hasAnyAuthority('IT_DECLARATION:CREATE', 'IT_DECLARATION:VIEW_OWN', 'SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT')")
     @Operation(summary = "Create draft declaration if missing")
     public ResponseEntity<ApiResponse<Map<String, Object>>> create(
             @RequestParam String empNo,
@@ -52,7 +52,7 @@ public class SalaryItDeclarationController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:EDIT')")
+    @PreAuthorize("hasAnyAuthority('IT_DECLARATION:CREATE', 'IT_DECLARATION:VIEW_OWN', 'SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT')")
     @Operation(summary = "Update draft declaration")
     public ResponseEntity<ApiResponse<Map<String, Object>>> update(
             @PathVariable Long id,
@@ -61,14 +61,14 @@ public class SalaryItDeclarationController {
     }
 
     @PutMapping("/{id}/submit")
-    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:EDIT')")
+    @PreAuthorize("hasAnyAuthority('IT_DECLARATION:CREATE', 'IT_DECLARATION:VIEW_OWN', 'SALARY_ASSIGNMENT:UPDATE', 'SALARY_ASSIGNMENT:EDIT')")
     @Operation(summary = "Submit declaration")
     public ResponseEntity<ApiResponse<Map<String, Object>>> submit(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(service.submit(id)));
     }
 
     @PutMapping("/{id}/approve")
-    @PreAuthorize("hasAuthority('SALARY_ASSIGNMENT:APPROVE')")
+    @PreAuthorize("hasAnyAuthority('IT_DECLARATION:APPROVE', 'SALARY_ASSIGNMENT:APPROVE')")
     @Operation(summary = "Approve declaration")
     public ResponseEntity<ApiResponse<Map<String, Object>>> approve(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(service.approve(id)));

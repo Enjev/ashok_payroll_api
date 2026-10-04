@@ -35,8 +35,9 @@ public class MasterDataController {
 
     // ===== Common Lookup Endpoints =====
 
+    // Dropdown/reference source: any authenticated user (control pages use the
+    // /search + byId endpoints below, which stay gated by PAYROLL_SETTINGS).
     @GetMapping("/common-lookup")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all common lookups", description = "Retrieve all common lookup values with optional category filter")
     public ResponseEntity<ApiResponse<List<CommonLookupResponse>>> getAllLookups(
             @Parameter(description = "Filter by category code") @RequestParam(name = "categoryCode", required = false) String categoryCode) {
@@ -68,7 +69,6 @@ public class MasterDataController {
     }
 
     @GetMapping("/common-lookup/divisions")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all divisions", description = "Retrieve all division lookups")
     public ResponseEntity<ApiResponse<List<CommonLookupResponse>>> getAllDivisions() {
         List<CommonLookupResponse> lookups = masterDataService.getAllLookups("DIV");
@@ -98,7 +98,6 @@ public class MasterDataController {
     }
 
     @GetMapping("/common-lookup/departments")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all departments", description = "Retrieve all department lookups")
     public ResponseEntity<ApiResponse<List<CommonLookupResponse>>> getAllDepartments() {
         List<CommonLookupResponse> lookups = masterDataService.getAllLookups("DEPT");
@@ -128,7 +127,6 @@ public class MasterDataController {
     }
 
     @GetMapping("/common-lookup/blood-groups")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all blood groups", description = "Retrieve all blood group lookups")
     public ResponseEntity<ApiResponse<List<CommonLookupResponse>>> getAllBloodGroups() {
         List<CommonLookupResponse> lookups = masterDataService.getAllLookups("BLOOD");
@@ -158,7 +156,6 @@ public class MasterDataController {
     }
 
     @GetMapping("/common-lookup/categories")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all categories", description = "Retrieve all job category lookups")
     public ResponseEntity<ApiResponse<List<CommonLookupResponse>>> getAllCategories() {
         List<CommonLookupResponse> lookups = masterDataService.getAllLookups("CAT");
@@ -187,7 +184,6 @@ public class MasterDataController {
     }
 
     @GetMapping("/common-lookup/kyc-categories")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all KYC categories", description = "Retrieve all KYC category lookups")
     public ResponseEntity<ApiResponse<List<CommonLookupResponse>>> getAllKycCategories() {
         List<CommonLookupResponse> lookups = masterDataService.getAllLookups("KYC_TYPE");
@@ -258,7 +254,6 @@ public class MasterDataController {
     // ===== Geo Tree Endpoints =====
 
     @GetMapping("/geo-tree")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all geo nodes", description = "Retrieve all geographic nodes with optional type and parentId filters")
     public ResponseEntity<ApiResponse<List<GeoTreeResponse>>> getAllGeoNodes(
             @Parameter(description = "Filter by node type (COUNTRY, STATE, DISTRICT)") @RequestParam(required = false) String nodeType,
@@ -309,7 +304,6 @@ public class MasterDataController {
     // ===== Educational Tree Endpoints ======
 
     @GetMapping("/edu-tree")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all edu nodes", description = "Retrieve all education nodes with optional type filter")
     public ResponseEntity<ApiResponse<List<EduTreeResponse>>> getAllEduNodes(
             @Parameter(description = "Filter by node type (UNIVERSITY, INSTITUTION)") @RequestParam(required = false) String nodeType) {
@@ -318,7 +312,6 @@ public class MasterDataController {
     }
 
     @GetMapping("/edu-tree/institutions")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all institutions", description = "Retrieve all educational institutions")
     public ResponseEntity<ApiResponse<List<EduTreeResponse>>> getAllInstitutions() {
         List<EduTreeResponse> nodes = masterDataService.getAllEduNodes("INSTITUTION");
@@ -326,7 +319,6 @@ public class MasterDataController {
     }
 
     @GetMapping("/edu-tree/universities")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all universities", description = "Retrieve all universities")
     public ResponseEntity<ApiResponse<List<EduTreeResponse>>> getAllUniversities() {
         List<EduTreeResponse> nodes = masterDataService.getAllEduNodes("UNIVERSITY");
@@ -364,7 +356,6 @@ public class MasterDataController {
     }
 
     @GetMapping("/universities/{universityId}/institutions")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get institutions by university", description = "Retrieve all institutions belonging to a specific university")
     public ResponseEntity<ApiResponse<List<EduTreeResponse>>> getInstitutionsByUniversity(
             @Parameter(description = "University ID (edu_node_id)") @PathVariable Integer universityId) {
@@ -405,7 +396,6 @@ public class MasterDataController {
     // ===== Bank Endpoints =====
 
     @GetMapping("/bank")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all active banks", description = "Retrieve all active banks")
     public ResponseEntity<ApiResponse<List<BankResponse>>> getAllBanks() {
         List<BankResponse> banks = bankService.getAllActiveBanks();
@@ -496,7 +486,6 @@ public class MasterDataController {
     // ===== Fin Registry Endpoints =====
 
     @GetMapping("/bank-branch")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all bank branches", description = "Retrieve all bank branch details")
     public ResponseEntity<ApiResponse<List<BankBranchResponse>>> getAllBankBranches() {
         List<BankBranchResponse> branches = masterDataService.getAllBankBranches();
@@ -534,7 +523,6 @@ public class MasterDataController {
     }
 
     @GetMapping("/bank-branch/ifsc/{ifscCode}")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get bank branch by IFSC", description = "Retrieve bank branch details by IFSC code")
     public ResponseEntity<ApiResponse<BankBranchResponse>> getBankBranchByIfsc(
             @Parameter(description = "IFSC code") @PathVariable String ifscCode) {
@@ -573,7 +561,6 @@ public class MasterDataController {
     }
 
     @GetMapping("/fin-registry/bank-names")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get distinct bank names", description = "Retrieve all distinct bank names from fin registry")
     public ResponseEntity<ApiResponse<List<String>>> getDistinctBankNames() {
         List<String> bankNames = masterDataService.getDistinctBankNames();

@@ -70,7 +70,7 @@ public class LeaveRequestController {
     }
 
     @PostMapping("/report")
-    @PreAuthorize("hasAnyAuthority('LEAVE:VIEW_ALL', 'LEAVE:APPROVE')")
+    @PreAuthorize("hasAnyAuthority('LEAVE_REPORT:VIEW_ALL', 'LEAVE:VIEW_ALL', 'LEAVE:APPROVE')")
     @Operation(summary = "Get leave requests report (via POST Body)", description = "Retrieve leave requests with complex filters (recommended for reports)")
     public ResponseEntity<ApiResponse<Page<LeaveRequestResponseDTO>>> getLeaveReport(
             @Valid @RequestBody LeaveReportFilterRequest filter,
@@ -162,7 +162,7 @@ public class LeaveRequestController {
     }
 
     @GetMapping("/employee/{empNo}/date-range")
-    @PreAuthorize("hasAnyAuthority('VIEW_LEAVE', 'MANAGE_LEAVE')")
+    @PreAuthorize("hasAnyAuthority('LEAVE:VIEW_ALL', 'LEAVE:ADMIN')")
     @Operation(summary = "Get leaves by date range", description = "Retrieve leave requests for an employee within a date range")
     public ResponseEntity<ApiResponse<List<LeaveRequestResponseDTO>>> getLeavesByDateRange(
             @Parameter(description = "Employee Number") @PathVariable("empNo") String empNo,
@@ -173,7 +173,7 @@ public class LeaveRequestController {
     }
 
     @GetMapping("/employee/{empNo}/upcoming")
-    @PreAuthorize("hasAnyAuthority('VIEW_LEAVE', 'MANAGE_LEAVE')")
+    @PreAuthorize("hasAnyAuthority('LEAVE:VIEW_ALL', 'LEAVE:ADMIN')")
     @Operation(summary = "Get upcoming leaves", description = "Retrieve upcoming approved leaves for an employee")
     public ResponseEntity<ApiResponse<List<LeaveRequestResponseDTO>>> getUpcomingLeaves(
             @Parameter(description = "Employee Number") @PathVariable("empNo") String empNo) {

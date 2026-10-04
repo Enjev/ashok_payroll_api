@@ -30,7 +30,7 @@ public class EmployeeImportController {
      */
     @Operation(summary = "Download Excel import template with instructions, tooltips, and dropdowns")
     @GetMapping("/template")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR')")
+    @PreAuthorize("hasAuthority('EMPLOYEE:IMPORT')")
     public ResponseEntity<byte[]> downloadTemplate() throws IOException {
         byte[] template = importService.generateTemplate();
         return ResponseEntity.ok()
@@ -45,7 +45,7 @@ public class EmployeeImportController {
      */
     @Operation(summary = "Validate uploaded Excel and return row-by-row validation report")
     @PostMapping(value = "/validate", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR')")
+    @PreAuthorize("hasAuthority('EMPLOYEE:IMPORT')")
     public ResponseEntity<EmployeeImportResultDTO> validateImport(
             @RequestParam("file") MultipartFile file) throws IOException {
         return ResponseEntity.ok(importService.validateImport(file));
@@ -57,7 +57,7 @@ public class EmployeeImportController {
      */
     @Operation(summary = "Get color-coded result Excel (GREEN = valid, RED = failed)")
     @PostMapping(value = "/validate/result-excel", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR')")
+    @PreAuthorize("hasAuthority('EMPLOYEE:IMPORT')")
     public ResponseEntity<byte[]> downloadResultExcel(
             @RequestParam("file") MultipartFile file) throws IOException {
         EmployeeImportResultDTO result = importService.validateImport(file);
@@ -74,7 +74,7 @@ public class EmployeeImportController {
      */
     @Operation(summary = "Confirm import — saves all valid rows using the token from validation step")
     @PostMapping("/confirm/{token}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR')")
+    @PreAuthorize("hasAuthority('EMPLOYEE:IMPORT')")
     public ResponseEntity<EmployeeImportResultDTO> confirmImport(
             @PathVariable String token) throws IOException {
         return ResponseEntity.ok(importService.confirmImport(token));

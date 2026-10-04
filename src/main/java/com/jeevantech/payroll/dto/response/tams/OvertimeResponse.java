@@ -39,6 +39,24 @@ public class OvertimeResponse {
     @Schema(description = "Department name", example = "Engineering")
     private String deptName;
 
+    @Schema(description = "Division ID", example = "5")
+    private Integer divisionId;
+
+    @Schema(description = "Division name", example = "Spinning")
+    private String division;
+
+    @Schema(description = "Shift code", example = "FS")
+    private String shiftCode;
+
+    @Schema(description = "Shift name", example = "First Shift")
+    private String shift;
+
+    @Schema(description = "Designation ID", example = "10")
+    private Integer designationId;
+
+    @Schema(description = "Designation name", example = "Operator")
+    private String designation;
+
     @Schema(description = "Overtime date", example = "2024-12-25")
     private LocalDate overtimeDate;
 
@@ -80,4 +98,13 @@ public class OvertimeResponse {
 
     @Schema(description = "Updated timestamp")
     private LocalDateTime updatedDateTime;
+
+    @Schema(description = "Where the request came from: EMPLOYEE_REQUEST or ATTENDANCE_CORRECTION",
+            example = "ATTENDANCE_CORRECTION")
+    private String source;
+
+    @Schema(description = "Staging record that raised this request, when it came from an attendance correction",
+            example = "3485")
+    private Long decideId;
 }
+

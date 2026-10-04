@@ -91,7 +91,7 @@ public class EmpAttendDecideStaging extends BaseAuditEntity {
     /**
      * Why this record is flagged.
      * Values: EARLY_IN, EARLY_OUT, LATE_IN, LATE_OUT,
-     *         MISSED_IN, MISSED_OUT, OT_ABOVE_THRESHOLD,
+     *         MISSED_IN, MISSED_OUT, OT_ABOVE_THRESHOLD, SPLIT_SESSIONS,
      *         HOLIDAY_PUNCH, WEEKOFF_PUNCH, ANOMALY
      */
     @Column(name = "flag_type", nullable = false, length = 50)

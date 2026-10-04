@@ -47,9 +47,10 @@ public class MasterSalaryCategoryController {
         return ResponseEntity.ok(ApiResponse.success("Salary category updated successfully", response));
     }
 
+    // Dropdown/reference source: any authenticated user (the salary-category
+    // control page uses /search + byId below, which stay gated).
     @GetMapping
     @Operation(summary = "Get all Salary Categories")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     public ResponseEntity<ApiResponse<List<MasterSalaryCategoryResponse>>> getAll() {
         List<MasterSalaryCategoryResponse> response = categoryService.getAllCategories();
         return ResponseEntity.ok(ApiResponse.success("Salary categories fetched successfully", response));

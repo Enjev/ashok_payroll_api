@@ -38,11 +38,17 @@ public class JobRunService {
     private final AuthUserRepository authUserRepository;
     private final NotificationService notificationService;
 
-    @Value("${payroll.scheduling.daily-attendance-cron:0 5 7 * * *}")
+    @Value("${payroll.scheduling.daily-attendance-cron:0 30 8 * * *}")
     private String dailyAttendanceCron;
 
-    @Value("${payroll.scheduling.monthly-consolidation-cron:0 0 3 1 * *}")
+    @Value("${payroll.scheduling.monthly-consolidation-cron:0 30 9 1 * *}")
     private String monthlyConsolidationCron;
+
+    @Value("${payroll.scheduling.shift-rotation-cron:0 30 0 * * *}")
+    private String shiftRotationCron;
+
+    @Value("${payroll.scheduling.resignation-inactivation-cron:0 0 1 * * *}")
+    private String resignationInactivationCron;
 
     @Value("${payroll.scheduling.enabled:true}")
     private boolean schedulingEnabled;
@@ -86,6 +92,17 @@ public class JobRunService {
     public JobRun startJobRun(String jobType, String period, String triggerType, String empNo) {
         log.info("Attempting to start job run: type={}, period={}", jobType, period);
 
+        // Auto-recover if an existing run has been stuck in RUNNING for > 15 minutes (e.g., killed server)
+        jobRunRepository.findByJobTypeAndPeriodAndStatus(jobType, period, "RUNNING").ifPresent(existing -> {
+            if (existing.getStartedAt() != null && existing.getStartedAt().isBefore(LocalDateTime.now().minusMinutes(15))) {
+                existing.setStatus("FAILED");
+                existing.setFinishedAt(LocalDateTime.now());
+                existing.setRemarks("Marked FAILED: superseded by re-run after 15+ minutes in RUNNING state.");
+                jobRunRepository.saveAndFlush(existing);
+                log.warn("Auto-reaped stuck RUNNING job #{} for type={}, period={}", existing.getId(), jobType, period);
+            }
+        });
+
         EmpMaster triggeredBy = null;
         if (empNo != null && !"SYSTEM".equals(empNo)) {
             Optional<AuthUser> userOpt = authUserRepository.findByUsername(empNo);
@@ -101,14 +118,42 @@ public class JobRunService {
                 .triggerType(triggerType)
                 .triggeredBy(triggeredBy)
                 .startedAt(LocalDateTime.now())
+                .employeesTotal(0)
+                .employeesOk(0)
+                .employeesFailed(0)
+                .employeesSkipped(0)
                 .build();
 
         try {
             return jobRunRepository.saveAndFlush(run);
         } catch (DataIntegrityViolationException e) {
-            log.warn("Job already running: type={}, period={}", jobType, period);
-            throw new IllegalStateException("A job of type '" + jobType + "' is already running for period '" + period + "'.");
+            // The lock is a unique index on (job_type, period) WHERE status = 'RUNNING', so a
+            // violation USUALLY means a run is in progress — but not always. A label too long for
+            // the column raised the same exception and was reported as "already running", which hid
+            // the real fault. Say "already running" only when a running row actually exists.
+            if (jobRunRepository.findByJobTypeAndPeriodAndStatus(jobType, period, "RUNNING").isPresent()) {
+                log.warn("Job already running: type={}, period={}", jobType, period);
+                throw new IllegalStateException("A job of type '" + jobType + "' is already running for period '" + period + "'.");
+            }
+            log.error("Could not record job run type={} period={}: {}", jobType, period,
+                    e.getMostSpecificCause().getMessage(), e);
+            throw new IllegalStateException("The job could not be started. Please try again, or contact support if it keeps failing.");
         }
+    }
+
+    /**
+     * Updates real-time progress of a running job.
+     * Uses REQUIRES_NEW so the progress is immediately committed to the database and readable by polling clients.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void updateJobProgress(Long runId, int total, int ok, int failed) {
+        if (runId == null) return;
+        jobRunRepository.findById(runId).ifPresent(run -> {
+            run.setEmployeesTotal(total);
+            run.setEmployeesOk(ok);
+            run.setEmployeesFailed(failed);
+            jobRunRepository.saveAndFlush(run);
+        });
     }
 
     /**
@@ -214,7 +259,7 @@ public class JobRunService {
                 .jobType("ATTENDANCE_DAILY")
                 .name("Daily Attendance Engine")
                 .cronExpression(dailyAttendanceCron)
-                .humanSchedule("Daily at 07:05 AM")
+                .humanSchedule("Daily at 08:30 AM")
                 .description("Calculates daily punches, overtime, and flags absences for the previous day")
                 .enabled(schedulingEnabled)
                 .lastRunStatus(lastDaily.map(JobRun::getStatus).orElse("NEVER_RUN"))
@@ -222,13 +267,27 @@ public class JobRunService {
                 .lastPeriod(lastDaily.map(JobRun::getPeriod).orElse(null))
                 .build());
 
-        // 2. Monthly Attendance Consolidation
+        // 2. Shift Rotation Engine
+        Optional<JobRun> lastRotation = jobRunRepository.findFirstByJobTypeOrderByStartedAtDesc("SHIFT_ROTATION");
+        schedulers.add(SchedulerInfoDTO.builder()
+                .jobType("SHIFT_ROTATION")
+                .name("Shift Rotation Engine")
+                .cronExpression(shiftRotationCron)
+                .humanSchedule("Daily at 12:30 AM")
+                .description("Rotates employee shifts based on pattern schedules before morning punches")
+                .enabled(schedulingEnabled)
+                .lastRunStatus(lastRotation.map(JobRun::getStatus).orElse("NEVER_RUN"))
+                .lastRunTime(lastRotation.map(JobRun::getStartedAt).orElse(null))
+                .lastPeriod(lastRotation.map(JobRun::getPeriod).orElse(null))
+                .build());
+
+        // 3. Monthly Attendance Consolidation
         Optional<JobRun> lastMonthly = jobRunRepository.findFirstByJobTypeOrderByStartedAtDesc("ATTENDANCE_MONTHLY_CONSOLIDATION");
         schedulers.add(SchedulerInfoDTO.builder()
                 .jobType("ATTENDANCE_MONTHLY_CONSOLIDATION")
                 .name("Monthly Attendance Consolidation")
                 .cronExpression(monthlyConsolidationCron)
-                .humanSchedule("1st of every month at 03:00 AM")
+                .humanSchedule("1st of every month at 09:30 AM")
                 .description("Aggregates previous month's daily attendance records into draft monthly summaries")
                 .enabled(schedulingEnabled)
                 .lastRunStatus(lastMonthly.map(JobRun::getStatus).orElse("NEVER_RUN"))
@@ -236,7 +295,7 @@ public class JobRunService {
                 .lastPeriod(lastMonthly.map(JobRun::getPeriod).orElse(null))
                 .build());
 
-        // 3. Password Reset Token Purge
+        // 4. Password Reset Token Purge
         schedulers.add(SchedulerInfoDTO.builder()
                 .jobType("TOKEN_CLEANUP")
                 .name("Password Reset Token Cleanup")
@@ -247,6 +306,20 @@ public class JobRunService {
                 .lastRunStatus("SCHEDULED")
                 .lastRunTime(null)
                 .lastPeriod(null)
+                .build());
+
+        // 5. Resignation Inactivation
+        Optional<JobRun> lastResignationInactivation = jobRunRepository.findFirstByJobTypeOrderByStartedAtDesc("RESIGNATION_INACTIVATION");
+        schedulers.add(SchedulerInfoDTO.builder()
+                .jobType("RESIGNATION_INACTIVATION")
+                .name("Resignation Inactivation")
+                .cronExpression(resignationInactivationCron)
+                .humanSchedule("Daily at 01:00 AM")
+                .description("Inactivates employees whose approved resignation has a last working day in the past")
+                .enabled(schedulingEnabled)
+                .lastRunStatus(lastResignationInactivation.map(JobRun::getStatus).orElse("NEVER_RUN"))
+                .lastRunTime(lastResignationInactivation.map(JobRun::getStartedAt).orElse(null))
+                .lastPeriod(lastResignationInactivation.map(JobRun::getPeriod).orElse(null))
                 .build());
 
         return JobHealthResponseDTO.builder()

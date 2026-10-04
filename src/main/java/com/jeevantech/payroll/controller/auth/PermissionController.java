@@ -84,7 +84,7 @@ public class PermissionController {
     }
 
     @GetMapping("/employee/{empNo}/range")
-    @PreAuthorize("hasAnyAuthority('VIEW_ATTENDANCE', 'MANAGE_ATTENDANCE')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE_REGISTER:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_TEAM', 'ON_DUTY:VIEW_ALL')")
     @Operation(summary = "Get permissions by date range", description = "Get permissions for a date range")
     public ResponseEntity<ApiResponse<List<PermissionResponse>>> getPermissionByDateRange(
             @Parameter(description = "Employee Number") @PathVariable("empNo") String empNo,
@@ -136,7 +136,7 @@ public class PermissionController {
     }
 
     @GetMapping("/{permId}")
-    @PreAuthorize("hasAnyAuthority('VIEW_ATTENDANCE', 'MANAGE_ATTENDANCE')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE_REGISTER:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_TEAM', 'ON_DUTY:VIEW_ALL')")
     @Operation(summary = "Get permission by ID", description = "Get permission request by ID")
     public ResponseEntity<ApiResponse<PermissionResponse>> getPermissionById(
             @Parameter(description = "Permission ID") @PathVariable("permId") Long permId) {
@@ -145,7 +145,7 @@ public class PermissionController {
     }
 
     @GetMapping("/employee/{empNo}/monthly-total")
-    @PreAuthorize("hasAnyAuthority('VIEW_ATTENDANCE', 'MANAGE_ATTENDANCE')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE_REGISTER:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_TEAM', 'ON_DUTY:VIEW_ALL')")
     @Operation(summary = "Get monthly permission total", description = "Get total approved permission minutes for a month")
     public ResponseEntity<ApiResponse<Integer>> getTotalApprovedPermissionMinutes(
             @Parameter(description = "Employee Number") @PathVariable("empNo") String empNo,
@@ -156,7 +156,7 @@ public class PermissionController {
     }
 
     @GetMapping("/employee/{empNo}/monthly-count")
-    @PreAuthorize("hasAnyAuthority('VIEW_ATTENDANCE', 'MANAGE_ATTENDANCE')")
+    @PreAuthorize("hasAnyAuthority('ATTENDANCE_REGISTER:VIEW_ALL', 'ATTENDANCE_REGISTER:VIEW_TEAM', 'ON_DUTY:VIEW_ALL')")
     @Operation(summary = "Get monthly permission count", description = "Get count of approved permissions for a month")
     public ResponseEntity<ApiResponse<Long>> countApprovedPermissions(
             @Parameter(description = "Employee Number") @PathVariable("empNo") String empNo,

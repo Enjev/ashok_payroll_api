@@ -45,7 +45,7 @@ public class SalaryPayslipController {
      * unpayable, so it is deliberately refused.</p>
      */
     @GetMapping(value = "/{empNo}/{payMonth}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    @PreAuthorize("hasAnyAuthority('PAYSLIP:VIEW_ALL', 'PAYSLIP:VIEW_OWN')")
+    @PreAuthorize("hasAnyAuthority('PAYSLIP:VIEW_ALL', 'PAYSLIP:VIEW_OWN', 'PAYSLIP:EXPORT')")
     @Operation(summary = "Download the statutory wage slip (PDF)")
     public ResponseEntity<byte[]> downloadPayslipPdf(@PathVariable String empNo,
                                                      @PathVariable String payMonth) {
@@ -68,7 +68,7 @@ public class SalaryPayslipController {
      * specificity, but relying on that is fragile and makes the API confusing to read.</p>
      */
     @GetMapping(value = "/by-id/{payslipId}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    @PreAuthorize("hasAnyAuthority('PAYSLIP:VIEW_ALL', 'PAYSLIP:VIEW_OWN')")
+    @PreAuthorize("hasAnyAuthority('PAYSLIP:VIEW_ALL', 'PAYSLIP:VIEW_OWN', 'PAYSLIP:EXPORT')")
     @Operation(summary = "Download the statutory wage slip by payslip id (PDF)")
     public ResponseEntity<byte[]> downloadPayslipPdfById(@PathVariable Long payslipId) {
         byte[] pdf = payslipReportService.renderPayslipPdfById(payslipId);
@@ -85,9 +85,14 @@ public class SalaryPayslipController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> list(
             @RequestParam(required = false) String empNo,
             @RequestParam(required = false) String month,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer divisionId,
+            @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer salaryCategoryId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        var p = payslipService.list(empNo, month, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "payMonth")));
+        var p = payslipService.list(empNo, month, branchId, divisionId, departmentId, designationId, salaryCategoryId, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "payMonth")));
         Map<String, Object> body = new HashMap<>();
         body.put("content", p.getContent());
         body.put("totalElements", p.getTotalElements());
@@ -104,7 +109,7 @@ public class SalaryPayslipController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('PAYSLIP:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('PAYSLIP:CREATE')")
     @Operation(summary = "Create payslip (manual)")
     public ResponseEntity<ApiResponse<Map<String, Object>>> create(@RequestBody Map<String, Object> body) {
         @SuppressWarnings("unchecked")
@@ -120,7 +125,7 @@ public class SalaryPayslipController {
     }
 
     @PutMapping("/{id}/publish")
-    @PreAuthorize("hasAuthority('PAYSLIP:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('PAYSLIP:CREATE')")
     @Operation(summary = "Publish payslip")
     public ResponseEntity<ApiResponse<Map<String, Object>>> publish(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(payslipService.publish(id)));

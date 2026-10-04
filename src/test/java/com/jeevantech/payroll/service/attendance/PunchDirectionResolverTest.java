@@ -107,8 +107,13 @@ class PunchDirectionResolverTest {
     class DailyPair {
 
         @Test
-        @DisplayName("recorded directions are used when the day already has both")
-        void honoursARealPair() {
+        @DisplayName("a two-way reader's own directions are ignored — position decides")
+        void theRecordedDirectionsAreNotConsulted() {
+            // Four taps on a two-way reader, whose payload claims IN, OUT, IN, OUT. The payload is
+            // not read: the earliest tap is the arrival and the latest is the departure. Here the
+            // two readings agree, so the VALUES are unchanged from the old behaviour -- what
+            // changes is that the answer is now marked as derived, because that is where it came
+            // from. The middle two taps are correctly ignored either way.
             var pair = resolver.resolvePair(List.of(
                     punch("eSSL-CCC333", "IN", 9, 2),
                     punch("eSSL-CCC333", "OUT", 13, 0),
@@ -117,7 +122,64 @@ class PunchDirectionResolverTest {
 
             assertThat(pair.firstIn()).isEqualTo(DAY.atTime(9, 2));
             assertThat(pair.lastOut()).isEqualTo(DAY.atTime(18, 6));
-            assertThat(pair.derived()).isFalse();
+            assertThat(pair.derived())
+                    .as("the pair came from ordering, not from the machine's own labels")
+                    .isTrue();
+        }
+
+        @Test
+        @DisplayName("a payload that disagrees with the order cannot invert the day")
+        void aMisleadingPayloadIsHarmless() {
+            // The payload here is backwards: the morning tap says OUT and the evening tap says IN.
+            // Reading it would produce an inverted pair and negative hours. Position gives the
+            // right answer regardless, which is the whole reason the field is no longer trusted.
+            var pair = resolver.resolvePair(List.of(
+                    punch("eSSL-CCC333", "OUT", 6, 5),
+                    punch("eSSL-CCC333", "IN", 14, 20)));
+
+            assertThat(pair.firstIn()).isEqualTo(DAY.atTime(6, 5));
+            assertThat(pair.lastOut()).isEqualTo(DAY.atTime(14, 20));
+            assertThat(pair.derived()).isTrue();
+        }
+
+        @Test
+        @DisplayName("a single tap on a two-way reader is an arrival, not a zero-hour day")
+        void oneUntaggedTapLeavesTheDepartureMissing() {
+            var pair = resolver.resolvePair(List.of(punch("eSSL-CCC333", "IN", 6, 2)));
+
+            assertThat(pair.firstIn()).isEqualTo(DAY.atTime(6, 2));
+            assertThat(pair.lastOut())
+                    .as("one tap cannot be both halves of a day; the day must stay incomplete so "
+                            + "somebody looks at it")
+                    .isNull();
+        }
+
+        @Test
+        @DisplayName("an untagged tap fills the half a pinned reader left empty")
+        void anUntaggedTapCompletesAPinnedHalf() {
+            // Entrance reader in the morning, then a two-way reader on the way out.
+            var pair = resolver.resolvePair(List.of(
+                    punch("eSSL-AAA111", "IN", 6, 3),      // device tagged IN
+                    punch("eSSL-CCC333", "IN", 14, 25)));  // two-way, payload says IN
+
+            assertThat(pair.firstIn()).isEqualTo(DAY.atTime(6, 3));
+            assertThat(pair.lastOut())
+                    .as("the day had no departure, so the untagged evening tap supplies it even "
+                            + "though its payload claims IN")
+                    .isEqualTo(DAY.atTime(14, 25));
+        }
+
+        @Test
+        @DisplayName("an untagged tap outside the pinned envelope widens it")
+        void anUntaggedTapCanWidenThePinnedEnvelope() {
+            var pair = resolver.resolvePair(List.of(
+                    punch("eSSL-CCC333", "IN", 5, 30),     // two-way, earlier than the entrance tap
+                    punch("eSSL-AAA111", "IN", 6, 10),     // tagged IN
+                    punch("eSSL-BBB222", "OUT", 14, 5),    // tagged OUT
+                    punch("eSSL-CCC333", "IN", 15, 0)));   // two-way, later than the exit tap
+
+            assertThat(pair.firstIn()).isEqualTo(DAY.atTime(5, 30));
+            assertThat(pair.lastOut()).isEqualTo(DAY.atTime(15, 0));
         }
 
         @Test

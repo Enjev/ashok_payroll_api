@@ -76,8 +76,8 @@ public class MasterWorkGradeController {
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(results)));
     }
 
+    // Dropdown/reference source: any authenticated user.
     @GetMapping("/active")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all active Work Grades")
     public ResponseEntity<ApiResponse<List<WorkGradeResponse>>> getActiveWorkGrades() {
         return ResponseEntity.ok(ApiResponse.success(service.getActiveWorkGrades()));

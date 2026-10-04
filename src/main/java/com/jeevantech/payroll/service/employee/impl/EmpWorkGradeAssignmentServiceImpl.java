@@ -19,6 +19,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.HashSet;
+import java.util.stream.Collectors;
+import org.springframework.data.domain.PageImpl;
 
 @Service
 @RequiredArgsConstructor
@@ -106,20 +112,50 @@ public class EmpWorkGradeAssignmentServiceImpl implements EmpWorkGradeAssignment
     }
 
     @Override
-    public Page<EmpWorkGradeAssignmentResponse> searchAssignments(String searchTerm, String status, Pageable pageable) {
-        Page<EmpWorkGradeAssignment> page;
-        if (searchTerm != null && !searchTerm.trim().isEmpty()) {
-            page = repository.search(searchTerm, status, pageable);
+    public Page<EmpWorkGradeAssignmentResponse> searchAssignments(
+            String searchTerm,
+            String status,
+            Integer workGradeId,
+            Integer branchId,
+            Integer departmentId,
+            Integer divisionId,
+            Pageable pageable) {
+        Page<Long> idPage;
+        boolean hasFilters = (workGradeId != null) || (branchId != null) || (departmentId != null) || (divisionId != null);
+        if (hasFilters || (searchTerm != null && !searchTerm.trim().isEmpty())) {
+            idPage = repository.findIdsWithFilters(
+                    searchTerm != null ? searchTerm.trim() : null,
+                    status,
+                    workGradeId,
+                    branchId,
+                    departmentId,
+                    divisionId,
+                    pageable);
         } else {
-            page = repository.findAllByStatus(status, pageable);
+            idPage = repository.findIdsByStatus(status, pageable);
         }
-        return page.map(mapper::toResponse);
+
+        if (idPage.isEmpty()) {
+            return Page.empty(pageable);
+        }
+
+        List<EmpWorkGradeAssignment> entities = repository.findAllByIdsWithCollections(idPage.getContent());
+        Map<Long, EmpWorkGradeAssignment> entityMap = entities.stream()
+                .collect(Collectors.toMap(EmpWorkGradeAssignment::getId, e -> e));
+
+        List<EmpWorkGradeAssignmentResponse> responses = idPage.getContent().stream()
+                .map(entityMap::get)
+                .filter(Objects::nonNull)
+                .map(mapper::toResponse)
+                .collect(Collectors.toList());
+
+        return new PageImpl<>(responses, pageable, idPage.getTotalElements());
     }
 
     @Override
     @Transactional
-    public void bulkUpdateStatus(java.util.List<Long> ids, String status) {
-        java.util.List<EmpWorkGradeAssignment> assignments = repository.findAllById(ids);
+    public void bulkUpdateStatus(List<Long> ids, String status) {
+        List<EmpWorkGradeAssignment> assignments = repository.findAllById(ids);
         for (EmpWorkGradeAssignment assignment : assignments) {
             assignment.setStatus(status);
         }
@@ -127,12 +163,23 @@ public class EmpWorkGradeAssignmentServiceImpl implements EmpWorkGradeAssignment
     }
 
     private void applyAdditionalFields(EmpWorkGradeAssignment entity, EmpWorkGradeAssignmentRequest request, MasterWorkGrade primaryWorkGrade) {
-        if (request.getAdditionalWorkGradeId() != null) {
-            MasterWorkGrade additionalWorkGrade = masterWorkGradeRepository.findById(request.getAdditionalWorkGradeId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Additional Work Grade not found with id: " + request.getAdditionalWorkGradeId()));
-            entity.setAdditionalWorkGrade(additionalWorkGrade);
+        if (request.getAdditionalWorkGradeIds() != null && !request.getAdditionalWorkGradeIds().isEmpty()) {
+            List<MasterWorkGrade> additionalWorkGrades = masterWorkGradeRepository.findAllById(request.getAdditionalWorkGradeIds());
+            if (additionalWorkGrades.size() != request.getAdditionalWorkGradeIds().size()) {
+                throw new ResourceNotFoundException("One or more Additional Work Grades not found");
+            }
+            if (entity.getAdditionalWorkGrades() != null) {
+                entity.getAdditionalWorkGrades().clear();
+                entity.getAdditionalWorkGrades().addAll(additionalWorkGrades);
+            } else {
+                entity.setAdditionalWorkGrades(new HashSet<>(additionalWorkGrades));
+            }
         } else {
-            entity.setAdditionalWorkGrade(null);
+            if (entity.getAdditionalWorkGrades() != null) {
+                entity.getAdditionalWorkGrades().clear();
+            } else {
+                entity.setAdditionalWorkGrades(new HashSet<>());
+            }
         }
 
         BigDecimal increment = request.getIncrementSalary();
@@ -146,12 +193,14 @@ public class EmpWorkGradeAssignmentServiceImpl implements EmpWorkGradeAssignment
 
         BigDecimal baseSalary = primaryWorkGrade.getSalary() != null ? primaryWorkGrade.getSalary() : BigDecimal.ZERO;
 
-        if ("Multiskill".equalsIgnoreCase(entity.getSkill()) && entity.getAdditionalWorkGrade() != null) {
+        if ("Multiskill".equalsIgnoreCase(entity.getSkill()) && entity.getAdditionalWorkGrades() != null && !entity.getAdditionalWorkGrades().isEmpty()) {
             entity.setTotalSalary(baseSalary.add(increment));
         } else {
             entity.setTotalSalary(baseSalary);
             entity.setIncrementSalary(null);
-            entity.setAdditionalWorkGrade(null);
+            if (entity.getAdditionalWorkGrades() != null) {
+                entity.getAdditionalWorkGrades().clear();
+            }
         }
     }
 }

@@ -20,10 +20,12 @@ public class SalaryAssignmentResponse {
     private String empNo;
     private String empName;
     private String departmentName;
+    private Integer departmentId;
     private String designationName;
+    private Integer designationId;
     private Integer salaryCategoryId;
     private String salaryCategoryName;
-    private BigDecimal basicSalary;
+    private BigDecimal totalSalary;
     private BigDecimal incrementAmount;
     private LocalDate effectiveDate;
     private LocalDate effectiveTo;

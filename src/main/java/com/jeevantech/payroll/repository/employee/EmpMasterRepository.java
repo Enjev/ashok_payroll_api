@@ -99,6 +99,37 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
         Optional<EmpMaster> findByEmpNoWithJobDetail(@Param("empNo") String empNo);
 
         /**
+         * Batch-load employees with the job-detail graph the assign-preview calculation needs
+         * (salary category + accommodation, plus the display lookups).
+         *
+         * <p>Only to-one paths are in the graph — no collections — so this stays a single query
+         * with no in-memory pagination (the HHH000104 trap described on
+         * {@link #searchEmployees}).</p>
+         */
+        @EntityGraph(attributePaths = {
+                        "jobDetail",
+                        "jobDetail.salaryCategory",
+                        "jobDetail.accommodation",
+                        "jobDetail.department",
+                        "jobDetail.designation",
+                        "jobDetail.division",
+                        "jobDetail.branch"
+        })
+        @Query("SELECT e FROM EmpMaster e WHERE e.empNo IN :empNos")
+        List<EmpMaster> findAllByEmpNoInWithJobDetail(@Param("empNos") java.util.Collection<String> empNos);
+
+        /**
+         * Employee numbers to names, nothing else.
+         *
+         * Screens that only need to label an approver ("who signed this off") were otherwise
+         * loading whole EmpMaster graphs, or one lookup per row. This keeps such a resolution to a
+         * single projection query — which matters on a paged list where four approvers per row
+         * would otherwise be four round trips per row.
+         */
+        @Query("SELECT e.empNo, e.empName FROM EmpMaster e WHERE e.empNo IN :empNos")
+        List<Object[]> findEmpNamesByEmpNoIn(@Param("empNos") java.util.Collection<String> empNos);
+
+        /**
          * Search employees with job detail for list views.
          * Uses EntityGraph for efficient fetching of summary data.
          * Uses LOWER() for case-insensitive search across name, empNo, department, and
@@ -149,17 +180,19 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "AND (:divisionId IS NULL OR (div IS NOT NULL AND div.lookupId = :divisionId)) " +
                         "AND (:categoryId IS NULL OR (salCat IS NOT NULL AND salCat.id = :categoryId)) " +
                         "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender)) " +
-                        "AND (:status IS NULL OR :status = '' OR e.status = :status) " +
+                        "AND (:status IS NULL OR :status = '' OR (:status = 'ACTIVE' AND (e.status = 'ACTIVE' OR e.status IS NULL)) OR (:status = 'INACTIVE' AND (e.status = 'INACTIVE' OR e.status = 'RESIGNED' OR e.status = 'EXITED')) OR (:status NOT IN ('ACTIVE', 'INACTIVE') AND e.status = :status)) " +
                         "AND (:countryId IS NULL OR (country IS NOT NULL AND country.geoId = :countryId)) " +
                         "AND (:stateId IS NULL OR (state IS NOT NULL AND state.geoId = :stateId)) " +
                         "AND (:districtId IS NULL OR (district IS NOT NULL AND district.geoId = :districtId)) " +
                         "AND (:accommodationId IS NULL OR (accom IS NOT NULL AND accom.lookupId = :accommodationId)) " +
                         "AND (:shiftId IS NULL OR EXISTS (SELECT 1 FROM EmpShiftRoster sr WHERE sr.employee = e AND sr.shift.shiftId = :shiftId)) "
                         +
+                        "AND (:unassignedShiftOnly IS NULL OR :unassignedShiftOnly = false OR NOT EXISTS (SELECT 1 FROM EmpShiftRoster sr WHERE sr.employee = e AND (sr.effectiveTo IS NULL OR sr.effectiveTo >= CURRENT_DATE))) "
+                        +
                         "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) "
                         +
-                        "AND (:assignedSalaryOnly IS NULL OR :assignedSalaryOnly = false OR EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status = 'ACTIVE' AND sa.effectiveTo IS NULL)) " +
-                        "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status IN ('ACTIVE', 'PENDING_APPROVAL'))) ")
+                        "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status IN ('ACTIVE', 'PENDING_APPROVAL'))) " +
+                        "AND ((:unassignedTravelDeductionOnly IS NULL OR :unassignedTravelDeductionOnly = false) AND :unassignedTravelDeductionRuleId IS NULL OR NOT EXISTS (SELECT 1 FROM EmpTravelDeductionAssignment tda WHERE tda.employee = e AND tda.status = 'ACTIVE')) ")
         Page<EmpMaster> searchEmployees(
                         @Param("searchTerm") String searchTerm,
                         @Param("departmentId") Integer departmentId,
@@ -174,20 +207,78 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         @Param("districtId") Integer districtId,
                         @Param("accommodationId") Integer accommodationId,
                         @Param("shiftId") Integer shiftId,
+                        @Param("unassignedShiftOnly") Boolean unassignedShiftOnly,
                         @Param("unassignedSalaryOnly") Boolean unassignedSalaryOnly,
                         @Param("assignedSalaryOnly") Boolean assignedSalaryOnly,
                         @Param("unassignedGradeOnly") Boolean unassignedGradeOnly,
+                        @Param("unassignedTravelDeductionRuleId") Integer unassignedTravelDeductionRuleId,
+                        @Param("unassignedTravelDeductionOnly") Boolean unassignedTravelDeductionOnly,
                         Pageable pageable);
 
+        @Query("SELECT DISTINCT e.empNo FROM EmpMaster e " +
+                        "LEFT JOIN e.jobDetail j " +
+                        "LEFT JOIN j.department dept " +
+                        "LEFT JOIN j.designation desg " +
+                        "LEFT JOIN j.branch br " +
+                        "LEFT JOIN j.division div " +
+                        "LEFT JOIN j.salaryCategory salCat " +
+                        "LEFT JOIN j.accommodation accom " +
+                        "LEFT JOIN e.contactDetails cd " +
+                        "LEFT JOIN cd.countryGeo country " +
+                        "LEFT JOIN cd.currentStateGeo state " +
+                        "LEFT JOIN cd.districtGeo district " +
+                        "WHERE (:searchTerm IS NULL OR :searchTerm = '' OR " +
+                        "       LOWER(e.empName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
+                        "       LOWER(e.empNo) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
+                        "       LOWER(COALESCE(dept.lookupValue, '')) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
+                        "       LOWER(COALESCE(desg.lookupValue, '')) LIKE LOWER(CONCAT('%', :searchTerm, '%'))) " +
+                        "AND (:departmentId IS NULL OR (dept IS NOT NULL AND dept.lookupId = :departmentId)) " +
+                        "AND (:designationId IS NULL OR (desg IS NOT NULL AND desg.lookupId = :designationId)) " +
+                        "AND (:branchId IS NULL OR (br IS NOT NULL AND br.branchId = :branchId)) " +
+                        "AND (:divisionId IS NULL OR (div IS NOT NULL AND div.lookupId = :divisionId)) " +
+                        "AND (:categoryId IS NULL OR (salCat IS NOT NULL AND salCat.id = :categoryId)) " +
+                        "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender)) " +
+                        "AND (:status IS NULL OR :status = '' OR (:status = 'ACTIVE' AND (e.status = 'ACTIVE' OR e.status IS NULL)) OR (:status = 'INACTIVE' AND (e.status = 'INACTIVE' OR e.status = 'RESIGNED' OR e.status = 'EXITED')) OR (:status NOT IN ('ACTIVE', 'INACTIVE') AND e.status = :status)) " +
+                        "AND (:countryId IS NULL OR (country IS NOT NULL AND country.geoId = :countryId)) " +
+                        "AND (:stateId IS NULL OR (state IS NOT NULL AND state.geoId = :stateId)) " +
+                        "AND (:districtId IS NULL OR (district IS NOT NULL AND district.geoId = :districtId)) " +
+                        "AND (:accommodationId IS NULL OR (accom IS NOT NULL AND accom.lookupId = :accommodationId)) " +
+                        "AND (:shiftId IS NULL OR EXISTS (SELECT 1 FROM EmpShiftRoster sr WHERE sr.employee = e AND sr.shift.shiftId = :shiftId)) " +
+                        "AND (:unassignedShiftOnly IS NULL OR :unassignedShiftOnly = false OR NOT EXISTS (SELECT 1 FROM EmpShiftRoster sr WHERE sr.employee = e AND (sr.effectiveTo IS NULL OR sr.effectiveTo >= CURRENT_DATE))) " +
+                        "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) " +
+                        "AND (:assignedSalaryOnly IS NULL OR :assignedSalaryOnly = false OR EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) " +
+                        "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status IN ('ACTIVE', 'PENDING_APPROVAL'))) " +
+                        "AND ((:unassignedTravelDeductionOnly IS NULL OR :unassignedTravelDeductionOnly = false) AND :unassignedTravelDeductionRuleId IS NULL OR NOT EXISTS (SELECT 1 FROM EmpTravelDeductionAssignment tda WHERE tda.employee = e AND tda.status = 'ACTIVE')) ")
+        List<String> searchEmployeeIds(
+                        @Param("searchTerm") String searchTerm,
+                        @Param("departmentId") Integer departmentId,
+                        @Param("designationId") Integer designationId,
+                        @Param("branchId") Integer branchId,
+                        @Param("divisionId") Integer divisionId,
+                        @Param("categoryId") Integer categoryId,
+                        @Param("gender") String gender,
+                        @Param("status") String status,
+                        @Param("countryId") Integer countryId,
+                        @Param("stateId") Integer stateId,
+                        @Param("districtId") Integer districtId,
+                        @Param("accommodationId") Integer accommodationId,
+                        @Param("shiftId") Integer shiftId,
+                        @Param("unassignedShiftOnly") Boolean unassignedShiftOnly,
+                        @Param("unassignedSalaryOnly") Boolean unassignedSalaryOnly,
+                        @Param("assignedSalaryOnly") Boolean assignedSalaryOnly,
+                        @Param("unassignedGradeOnly") Boolean unassignedGradeOnly,
+                        @Param("unassignedTravelDeductionRuleId") Integer unassignedTravelDeductionRuleId,
+                        @Param("unassignedTravelDeductionOnly") Boolean unassignedTravelDeductionOnly);
+
         @Query("SELECT new com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse(" +
-                        "e.empNo, e.empName, dept.lookupValue, desg.lookupValue, br.branchName) " +
+                        "e.empNo, e.empName, dept.lookupValue, desg.lookupValue, br.branchName, salCat.categoryName) " +
                         "FROM EmpMaster e " +
                         "LEFT JOIN e.jobDetail j " +
                         "LEFT JOIN j.department dept " +
                         "LEFT JOIN j.designation desg " +
                         "LEFT JOIN j.branch br " +
                         "LEFT JOIN j.division div " +
-                        "LEFT JOIN j.category cat " +
+                        "LEFT JOIN j.salaryCategory salCat " +
                         "WHERE (:query IS NULL OR :query = '' OR " +
                         "LOWER(e.empName) LIKE LOWER(CONCAT('%', :query, '%')) " +
                         "OR LOWER(e.empNo) LIKE LOWER(CONCAT('%', :query, '%'))) " +
@@ -195,8 +286,9 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "AND (:desigId IS NULL OR desg.lookupId = :desigId) " +
                         "AND (:branchId IS NULL OR br.branchId = :branchId) " +
                         "AND (:divisionId IS NULL OR div.lookupId = :divisionId) " +
-                        "AND (:categoryId IS NULL OR cat.lookupId = :categoryId) " +
-                        "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender))")
+                        "AND (:categoryId IS NULL OR salCat.id = :categoryId) " +
+                        "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender)) " +
+                        "AND (e.status = 'ACTIVE' OR e.status IS NULL)")
         List<com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse> searchQuick(
                         @Param("query") String query,
                         @Param("deptId") Integer deptId,
@@ -206,6 +298,55 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         @Param("categoryId") Integer categoryId,
                         @Param("gender") String gender,
                         Limit limit);
+
+        /**
+         * Lightweight projection for the Bulk Manual Attendance employee picker.
+         *
+         * <p>Returns only empNo, empName, department, designation, branchName, branchId,
+         * and salary-category — exactly what the picker table renders. No entity hydration,
+         * no @EntityGraph, no lazy-collection access, no MinIO presigned-URL calls.
+         *
+         * <p>Supports the same filter dimensions as searchEmployees (branch, division,
+         * department, designation, category, shift, searchTerm, status). Shift filtering
+         * uses EXISTS exactly as the full query does.
+         */
+        @Query("SELECT new com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse(" +
+                        "e.empNo, e.empName, dept.lookupValue, desg.lookupValue, br.branchName, salCat.categoryName, br.branchId) " +
+                        "FROM EmpMaster e " +
+                        "LEFT JOIN e.jobDetail j " +
+                        "LEFT JOIN j.department dept " +
+                        "LEFT JOIN j.designation desg " +
+                        "LEFT JOIN j.branch br " +
+                        "LEFT JOIN j.division div " +
+                        "LEFT JOIN j.salaryCategory salCat " +
+                        "WHERE (:searchTerm IS NULL OR :searchTerm = '' OR " +
+                        "       LOWER(e.empName) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
+                        "       LOWER(e.empNo)   LIKE LOWER(CONCAT('%', :searchTerm, '%'))) " +
+                        "AND (:departmentId IS NULL OR (dept IS NOT NULL AND dept.lookupId = :departmentId)) " +
+                        "AND (:designationId IS NULL OR (desg IS NOT NULL AND desg.lookupId = :designationId)) " +
+                        "AND (:branchId IS NULL OR (br IS NOT NULL AND br.branchId = :branchId)) " +
+                        "AND (:divisionId IS NULL OR (div IS NOT NULL AND div.lookupId = :divisionId)) " +
+                        "AND (:categoryId IS NULL OR (salCat IS NOT NULL AND salCat.id = :categoryId)) " +
+                        "AND (:shiftId IS NULL OR EXISTS (" +
+                        "       SELECT 1 FROM EmpShiftRoster sr " +
+                        "       WHERE sr.employee = e AND sr.shift.shiftId = :shiftId)) " +
+                        "AND (:status IS NULL OR :status = '' OR " +
+                        "     (:status = 'ACTIVE' AND (e.status = 'ACTIVE' OR e.status IS NULL)) OR " +
+                        "     (:status = 'INACTIVE' AND (e.status = 'INACTIVE' OR e.status = 'RESIGNED' OR e.status = 'EXITED')) OR " +
+                        "     (:status NOT IN ('ACTIVE', 'INACTIVE') AND e.status = :status)) " +
+                        "ORDER BY e.empNo ASC")
+        org.springframework.data.domain.Page<com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse>
+        searchForBulkSelect(
+                        @Param("searchTerm") String searchTerm,
+                        @Param("departmentId") Integer departmentId,
+                        @Param("designationId") Integer designationId,
+                        @Param("branchId") Integer branchId,
+                        @Param("divisionId") Integer divisionId,
+                        @Param("categoryId") Integer categoryId,
+                        @Param("shiftId") Integer shiftId,
+                        @Param("status") String status,
+                        org.springframework.data.domain.Pageable pageable);
+
 
         @Query("SELECT COUNT(e) > 0 FROM EmpMaster e WHERE e.empNo = :empNo")
         boolean existsByEmpNo(@Param("empNo") String empNo);
@@ -282,4 +423,61 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                 """)
         List<Object[]> findIdentityRowsByStatus(@Param("status") String status);
 
+
+        @Query("SELECT e FROM EmpMaster e LEFT JOIN FETCH e.jobDetail j " +
+               "LEFT JOIN FETCH j.department " +
+               "LEFT JOIN FETCH j.branch " +
+               "LEFT JOIN FETCH j.division " +
+               "LEFT JOIN FETCH j.designation " +
+               "LEFT JOIN FETCH j.salaryCategory " +
+               "LEFT JOIN FETCH j.accommodation " +
+               "WHERE e.dob IS NOT NULL AND e.dob > :cutoffDob AND e.dob <= :today " +
+               "AND (e.status = 'ACTIVE' OR e.status IS NULL) " +
+               "AND (:searchPattern IS NULL OR LOWER(e.empName) LIKE :searchPattern OR LOWER(e.empNo) LIKE :searchPattern) " +
+               "AND (:departmentId IS NULL OR j.department.lookupId = :departmentId) " +
+               "AND (:branchId IS NULL OR j.branch.branchId = :branchId) " +
+               "AND (:divisionId IS NULL OR j.division.lookupId = :divisionId) " +
+               "AND (:designationId IS NULL OR j.designation.lookupId = :designationId) " +
+               "AND (:salaryCategoryId IS NULL OR j.salaryCategory.id = :salaryCategoryId) " +
+                 "AND (:gender IS NULL OR :gender = '' OR LOWER(e.gender) = LOWER(:gender)) " +
+                 "AND (:accommodationId IS NULL OR j.accommodation.lookupId = :accommodationId)")
+        List<EmpMaster> findMinors(
+                @Param("cutoffDob") java.time.LocalDate cutoffDob,
+                @Param("today") java.time.LocalDate today,
+                @Param("searchPattern") String searchPattern,
+                @Param("departmentId") Integer departmentId,
+                @Param("branchId") Integer branchId,
+                @Param("divisionId") Integer divisionId,
+                  @Param("designationId") Integer designationId,
+                  @Param("salaryCategoryId") Integer salaryCategoryId,
+                  @Param("gender") String gender,
+                  @Param("accommodationId") Integer accommodationId);
+
+        @EntityGraph(attributePaths = {
+                "jobDetail",
+                "jobDetail.category",
+                "jobDetail.salaryCategory"
+        })
+        @Query("SELECT e FROM EmpMaster e WHERE e.status = 'ACTIVE' OR e.status IS NULL")
+        List<EmpMaster> findAllActiveForEarnedLeave();
+
+        @EntityGraph(attributePaths = {
+                "jobDetail",
+                "jobDetail.branch",
+                "jobDetail.branch.company",
+                "jobDetail.salaryCategory",
+                "jobDetail.department",
+                "jobDetail.designation"
+        })
+        @Query("SELECT e FROM EmpMaster e WHERE (e.status = 'ACTIVE' OR e.status IS NULL) AND e.jobDetail.branch.company.companyId = :companyId")
+        List<EmpMaster> findActiveByCompanyIdForBonus(@Param("companyId") Integer companyId);
+
+        @Query("SELECT COUNT(e) FROM EmpMaster e WHERE e.status = 'ACTIVE' OR e.status IS NULL")
+        long countActive();
 }
+
+
+
+
+
+

@@ -22,6 +22,17 @@ public class MachineAssignmentResponse {
     private String displayJobDesc;
     private String displayEfficiency;
     private String categoryName;
+    private Integer workGradeId;
+    private String workGradeName;
+    
+    @Data
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class GradeOption {
+        private Integer id;
+        private String grade;
+    }
+    private List<GradeOption> availableGrades;
     
     // Assigned values
     private String shiftName;

@@ -49,7 +49,8 @@ public class EmployeeExitService {
         exitDetail.setLastWorkingDay(request.getLastWorkingDay());
         exitDetail.setReasonForExit(request.getReasonForExit());
         exitDetail.setOtherReason(request.getOtherReason());
-        exitDetail.setPersonalEmailAddress(request.getPersonalEmailAddress());
+        String email = request.getPersonalEmailAddress();
+        exitDetail.setPersonalEmailAddress(email != null && !email.trim().isEmpty() ? email.trim() : null);
         exitDetail.setNotes(request.getNotes());
         exitDetail.setResignationLetterPath(request.getResignationLetter());
         exitDetail.setStatus("PENDING_APPROVAL");
@@ -77,9 +78,48 @@ public class EmployeeExitService {
         exitDetail.setApprovalDate(LocalDate.now());
 
         EmpExitDetail savedExitDetail = empExitDetailRepository.save(exitDetail);
-        
+
+        // Auto-inactivate employee if last working day is today or in the past
+        if (!exitDetail.getLastWorkingDay().isAfter(LocalDate.now())) {
+            EmpMaster emp = savedExitDetail.getEmployee();
+            emp.setStatus("INACTIVE");
+            empMasterRepository.save(emp);
+            log.info("Employee {} auto-inactivated: last working day {} is today or in the past",
+                    emp.getEmpNo(), exitDetail.getLastWorkingDay());
+        }
+
         log.info("Resignation approved successfully for employee: {}", savedExitDetail.getEmployee().getEmpNo());
         return convertToResponse(savedExitDetail);
+    }
+
+    /**
+     * Cron safety-net: inactivates employees whose approved resignation has a
+     * lastWorkingDay in the past but who are still marked ACTIVE.
+     *
+     * @return count of employees that were inactivated
+     */
+    @Transactional
+    public int inactivateOverdueResignedEmployees() {
+        LocalDate today = LocalDate.now();
+        log.info("Checking for approved resignations with past last working day (before {})", today);
+
+        List<EmpExitDetail> overdueExits = empExitDetailRepository
+                .findApprovedResignationsWithPastLastWorkingDay(today);
+
+        int count = 0;
+        for (EmpExitDetail exitDetail : overdueExits) {
+            EmpMaster emp = exitDetail.getEmployee();
+            if ("ACTIVE".equals(emp.getStatus())) {
+                emp.setStatus("INACTIVE");
+                empMasterRepository.save(emp);
+                count++;
+                log.info("Employee {} auto-inactivated by cron: approved resignation with last working day {}",
+                        emp.getEmpNo(), exitDetail.getLastWorkingDay());
+            }
+        }
+
+        log.info("Resignation inactivation cron finished: {} employees inactivated", count);
+        return count;
     }
 
     @Transactional
@@ -180,27 +220,68 @@ public class EmployeeExitService {
 
     private ResignationResponse convertToResponse(EmpExitDetail exitDetail) {
         EmpMaster employee = exitDetail.getEmployee();
-        EmpJobDetail jobDetail = empJobDetailRepository.findByEmployee_EmpNo(employee.getEmpNo())
-                .orElse(null);
+        EmpJobDetail jobDetail = employee != null && employee.getJobDetail() != null
+                ? employee.getJobDetail()
+                : (employee != null ? empJobDetailRepository.findByEmployee_EmpNo(employee.getEmpNo()).orElse(null) : null);
 
         String designationName = "-";
+        Integer designationId = null;
         String departmentName = "-";
+        Integer departmentId = null;
+        String branchName = "-";
+        Integer branchId = null;
+        String divisionName = "-";
+        Integer divisionId = null;
+        String salaryCategoryName = "-";
+        Integer salaryCategoryId = null;
+        String accommodationName = "-";
+        Integer accommodationId = null;
+        String gender = employee != null ? employee.getGender() : null;
         
         if (jobDetail != null) {
             if (jobDetail.getDesignation() != null) {
                 designationName = jobDetail.getDesignation().getLookupValue();
+                designationId = jobDetail.getDesignation().getLookupId();
             }
             if (jobDetail.getDepartment() != null) {
                 departmentName = jobDetail.getDepartment().getLookupValue();
+                departmentId = jobDetail.getDepartment().getLookupId();
+            }
+            if (jobDetail.getBranch() != null) {
+                branchName = jobDetail.getBranch().getBranchName();
+                branchId = jobDetail.getBranch().getBranchId();
+            }
+            if (jobDetail.getDivision() != null) {
+                divisionName = jobDetail.getDivision().getLookupValue();
+                divisionId = jobDetail.getDivision().getLookupId();
+            }
+            if (jobDetail.getSalaryCategory() != null) {
+                salaryCategoryName = jobDetail.getSalaryCategory().getCategoryName();
+                salaryCategoryId = jobDetail.getSalaryCategory().getId();
+            }
+            if (jobDetail.getAccommodation() != null) {
+                accommodationName = jobDetail.getAccommodation().getLookupValue();
+                accommodationId = jobDetail.getAccommodation().getLookupId();
             }
         }
 
         return ResignationResponse.builder()
                 .id(exitDetail.getId())
-                .empNo(employee.getEmpNo())
-                .employeeName(employee.getFirstName() + " " + (employee.getLastName() != null ? employee.getLastName() : ""))
+                .empNo(employee != null ? employee.getEmpNo() : "")
+                .employeeName(employee != null ? (employee.getFirstName() + " " + (employee.getLastName() != null ? employee.getLastName() : "")).trim() : "")
                 .designation(designationName)
+                .designationId(designationId)
                 .department(departmentName)
+                .departmentId(departmentId)
+                .branch(branchName)
+                .branchId(branchId)
+                .division(divisionName)
+                .divisionId(divisionId)
+                .salaryCategory(salaryCategoryName)
+                .salaryCategoryId(salaryCategoryId)
+                .accommodation(accommodationName)
+                .accommodationId(accommodationId)
+                .gender(gender)
                 .lastWorkingDay(exitDetail.getLastWorkingDay())
                 .reasonForExit(exitDetail.getReasonForExit())
                 .otherReason(exitDetail.getOtherReason())

@@ -28,6 +28,13 @@ public class AttendanceDecideRequest {
     /** Admin-overwritten overtime minutes (0 = remove OT, null = keep original) */
     private Integer decidedOtMins;
 
+    /**
+     * Optional. Worked minutes the reviewer settled from the day's work sessions. When given, it is
+     * the day's work hours instead of first-in to last-out, which would count a gap between two
+     * stints as work.
+     */
+    private Integer decidedWorkMins;
+
     /** Admin-overwritten status (nullable = keep original) */
     private String decidedStatus;
 

@@ -18,7 +18,6 @@ public class ExitProcessRequest {
 
     private String otherReason;
 
-    @NotBlank(message = "Personal email address is required")
     @Email(message = "Please provide a valid email address")
     private String personalEmailAddress;
 

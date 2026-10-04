@@ -323,12 +323,19 @@ class SalaryFormulaEdgeCaseTest {
     }
 
     @Test
-    @DisplayName("WEEKLY is rejected rather than silently falling back to MONTHLY")
-    void weeklyIsRejected() {
-        AttendanceDays days = AttendanceDays.reconcile(bd("25"), bd("4"), bd("0"), bd("0"), bd("0"), 31);
-        UnsupportedOperationException ex = assertThrows(UnsupportedOperationException.class, () ->
-                SalaryFormula.compute(base().empNo("WK").salaryType(SalaryType.WEEKLY).days(days).build()));
-        assertTrue(ex.getMessage().contains("not implemented"));
+    @DisplayName("WEEKLY is computed accurately using weekly divisor, not falling back to MONTHLY")
+    void weeklyIsComputedWithDivisor() {
+        AttendanceDays days = AttendanceDays.reconcile(bd("24"), bd("4"), bd("0"), bd("0"), bd("0"), 31);
+        SalaryComputationResult r = SalaryFormula.compute(base()
+                .empNo("WK")
+                .salaryType(SalaryType.WEEKLY)
+                .calculationType(CalculationType.DAYS_7)
+                .days(days)
+                .build());
+        assertNotNull(r);
+        assertEquals(SalaryType.WEEKLY, r.getSalaryType());
+        assertEquals(7, r.getDenominatorDays());
+        assertTrue(r.getGrossEarned().signum() > 0);
     }
 
     @Test
@@ -338,5 +345,139 @@ class SalaryFormulaEdgeCaseTest {
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
                 SalaryFormula.compute(base().empNo("NOCOMP").components(List.of()).days(days).build()));
         assertTrue(ex.getMessage().contains("No salary components"));
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    //  Food Deduction & Attendance Reward tests
+    // ═════════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("food deduction increases total deductions and reduces net pay without altering statutory bases")
+    void foodDeductionIncreasesDeductionsAndReducesNet() {
+        AttendanceDays days = AttendanceDays.reconcile(bd("25"), bd("4"), bd("0"), bd("0"), bd("0"), 31);
+        
+        // Compute baseline without food deduction
+        SalaryComputationResult baseline = SalaryFormula.compute(base().empNo("BASE").days(days).build());
+
+        // Compute with food deduction of 1000
+        BigDecimal foodAmount = bd("1000.00");
+        SalaryComputationResult withFood = SalaryFormula.compute(base()
+                .empNo("FOOD")
+                .days(days)
+                .foodDeduction(foodAmount)
+                .build());
+
+        // Assertions
+        assertEquals(0, foodAmount.compareTo(withFood.getFoodDeduction()));
+        assertEquals(0, baseline.getTotalDeductions().add(foodAmount).compareTo(withFood.getTotalDeductions()),
+                "total deductions must include food deduction");
+        assertEquals(0, baseline.getNetPay().subtract(foodAmount).compareTo(withFood.getNetPay()),
+                "net pay must decrease by food deduction amount");
+        assertEquals(0, baseline.getPfBase().compareTo(withFood.getPfBase()),
+                "PF base must remain untouched by food deduction");
+        assertEquals(0, baseline.getEsiBase().compareTo(withFood.getEsiBase()),
+                "ESI base must remain untouched by food deduction");
+    }
+
+    @Test
+    @DisplayName("attendance reward increases earnings and net pay without entering ESI or PF bases")
+    void attendanceRewardIncreasesEarningsWithoutAlteringEsiOrPfBase() {
+        AttendanceDays days = AttendanceDays.reconcile(bd("25"), bd("4"), bd("0"), bd("0"), bd("0"), 31);
+        
+        // Compute baseline without reward
+        SalaryComputationResult baseline = SalaryFormula.compute(base().empNo("BASE").days(days).build());
+
+        // Compute with attendance reward of 1500
+        BigDecimal rewardAmount = bd("1500.00");
+        SalaryComputationResult withReward = SalaryFormula.compute(base()
+                .empNo("REWARD")
+                .days(days)
+                .attendanceReward(rewardAmount)
+                .build());
+
+        // Assertions
+        assertEquals(0, rewardAmount.compareTo(withReward.getAttendanceReward()));
+        assertEquals(0, baseline.getTotalEarnings().add(rewardAmount).compareTo(withReward.getTotalEarnings()),
+                "total earnings must include attendance reward");
+        assertEquals(0, baseline.getNetPay().add(rewardAmount).compareTo(withReward.getNetPay()),
+                "net pay must increase by attendance reward amount");
+        assertEquals(0, baseline.getPfBase().compareTo(withReward.getPfBase()),
+                "PF base must NOT include attendance reward");
+        assertEquals(0, baseline.getEsiBase().compareTo(withReward.getEsiBase()),
+                "ESI base must NOT include attendance reward (kept as separate last step)");
+        assertEquals(0, baseline.getPfEmployee().compareTo(withReward.getPfEmployee()),
+                "employee PF must not change");
+        assertEquals(0, baseline.getEsiEmployee().compareTo(withReward.getEsiEmployee()),
+                "employee ESI must not change");
+    }
+
+    @Test
+    @DisplayName("combined food deduction and attendance reward are tracked distinctly in result")
+    void combinedFoodDeductionAndAttendanceReward() {
+        AttendanceDays days = AttendanceDays.reconcile(bd("25"), bd("4"), bd("0"), bd("0"), bd("0"), 31);
+        
+        SalaryComputationResult baseline = SalaryFormula.compute(base().empNo("BASE").days(days).build());
+
+        BigDecimal foodAmount = bd("750.00");
+        BigDecimal rewardAmount = bd("2000.00");
+
+        SalaryComputationResult combined = SalaryFormula.compute(base()
+                .empNo("COMBINED")
+                .days(days)
+                .foodDeduction(foodAmount)
+                .attendanceReward(rewardAmount)
+                .build());
+
+        assertEquals(0, foodAmount.compareTo(combined.getFoodDeduction()));
+        assertEquals(0, rewardAmount.compareTo(combined.getAttendanceReward()));
+        assertEquals(0, baseline.getTotalEarnings().add(rewardAmount).compareTo(combined.getTotalEarnings()));
+        assertEquals(0, baseline.getTotalDeductions().add(foodAmount).compareTo(combined.getTotalDeductions()));
+        assertEquals(0, baseline.getNetPay().add(rewardAmount).subtract(foodAmount).compareTo(combined.getNetPay()));
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    //  Recovery capping — which deductions may be reduced, and which may not
+    // ═════════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("food and travel recoveries are capped so they can never drive net pay negative")
+    void recoveriesAreCappedAtAvailableEarnings() {
+        AttendanceDays days = AttendanceDays.reconcile(bd("5"), bd("1"), bd("0"), bd("0"), bd("0"), 31);
+
+        // Recoveries far larger than anything the employee earned this month.
+        SalaryComputationResult r = SalaryFormula.compute(base()
+                .empNo("CAP")
+                .days(days)
+                .foodDeduction(bd("40000"))
+                .travelDeduction(bd("40000"))
+                .build());
+
+        assertTrue(r.getNetPay().signum() >= 0,
+                "employer-side recoveries must never push net pay below zero");
+        assertTrue(r.getFoodDeduction().compareTo(bd("40000")) < 0,
+                "the applied food deduction must be the capped amount, not the requested one");
+        assertTrue(r.getCarriedForwardRecovery().signum() > 0,
+                "the unrecovered balance must be surfaced, not silently dropped");
+        assertTrue(r.getNotes().stream().anyMatch(n -> n.contains("Carried forward")),
+                "capping must be explained on the payslip notes");
+    }
+
+    @Test
+    @DisplayName("otherDeductionTotal is NOT capped — loan EMIs and attachments must stay visible as negative net")
+    void contractualDeductionsAreNotCapped() {
+        // otherDeductionTotal carries loan EMIs, advances and court attachments. Those ledgers
+        // book a full instalment regardless, so silently under-deducting here would desynchronise
+        // payroll from them. An over-deduction must remain visible for a human to resolve.
+        AttendanceDays days = AttendanceDays.reconcile(bd("5"), bd("1"), bd("0"), bd("0"), bd("0"), 31);
+
+        SalaryComputationResult r = SalaryFormula.compute(base()
+                .empNo("LOAN").days(days).otherDeductionTotal(bd("50000")).build());
+
+        assertTrue(r.getNetPay().signum() < 0, "the real figure must survive, so it can be reviewed");
+        assertTrue(r.getNotes().stream().anyMatch(n -> n.contains("NEGATIVE")));
+        assertEquals(0, bd("50000").compareTo(r.getOtherDeductionTotal()),
+                "the full contractual deduction must be reported, not a capped one");
+        assertEquals(0, BigDecimal.ZERO.compareTo(r.getCarriedForwardRecovery()),
+                "contractual deductions never carry forward — only recoveries do");
     }
 }

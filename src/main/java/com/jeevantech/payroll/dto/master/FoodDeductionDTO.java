@@ -1,7 +1,6 @@
 package com.jeevantech.payroll.dto.master;
 
 import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -32,7 +31,8 @@ public class FoodDeductionDTO {
     @DecimalMin(value = "0", message = "Deduction amount cannot be negative")
     private BigDecimal deductionAmountPerDay;
 
-    private Integer deductOnLeave;
+    @com.fasterxml.jackson.annotation.JsonAlias({"deductOnLeave"})
+    private Integer deductOnPresent;
     private Integer deductOnAbsent;
     private Integer status;
 }

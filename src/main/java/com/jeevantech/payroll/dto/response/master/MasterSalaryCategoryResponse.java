@@ -20,6 +20,7 @@ public class MasterSalaryCategoryResponse {
     private String salaryTypeLabel;
     private BigDecimal workingHours;
     private Integer status;
+    private Boolean otEligible;
     private List<SalaryStructureResponse> salaryStructures;
 
     private String createdBy;

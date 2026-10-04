@@ -38,7 +38,7 @@ public interface ProrationStrategy {
      * correct and intended — clamping it to 1.0 would silently destroy the double-wage
      * entitlement.</p>
      */
-    BigDecimal factor(AttendanceDays days, CalculationType calculationType);
+    BigDecimal factor(AttendanceDays days, CalculationType calculationType, BigDecimal holidayMultiplier);
 
     /**
      * Prorate each component individually at full precision.
@@ -47,13 +47,18 @@ public interface ProrationStrategy {
      * total emerge: the golden STAFF example needs BASIC at 6548.387096… and DA at 5612.903225…
      * summing to exactly 18,709.677419…, and a rounded-then-summed version drifts.</p>
      */
-    default List<EarnedComponent> proratedComponents(List<PayComponent> components,
-                                                     AttendanceDays days,
-                                                     CalculationType calculationType) {
-        BigDecimal f = factor(days, calculationType);
+    default List<EarnedComponent> proratedComponents(List<PayComponent> components, AttendanceDays days, CalculationType calculationType, BigDecimal holidayMultiplier) {
+        BigDecimal f = factor(days, calculationType, holidayMultiplier);
         return components.stream()
                 .map(c -> new EarnedComponent(c, c.contractedAmount().multiply(f)))
                 .toList();
+    }
+
+    /**
+     * The paid-day weight P for this strategy.
+     */
+    default BigDecimal paidWeight(AttendanceDays days, CalculationType calculationType, BigDecimal holidayMultiplier) {
+        return days.paidWeight(salaryType(), calculationType, holidayMultiplier);
     }
 
     /** Pick the strategy for a salary type. */
@@ -61,9 +66,8 @@ public interface ProrationStrategy {
         return switch (salaryType) {
             case MONTHLY -> new MonthlyProration();
             case DAILY   -> new DailyRateProration();
-            case WEEKLY  -> throw new UnsupportedOperationException(
-                    "WEEKLY salary type is not implemented. Refusing to fall back to MONTHLY, "
-                    + "which would silently pay the wrong amount.");
+            case WEEKLY  -> new WeeklyProration();
         };
     }
 }
+

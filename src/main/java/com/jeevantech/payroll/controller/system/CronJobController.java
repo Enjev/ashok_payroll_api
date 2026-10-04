@@ -37,7 +37,7 @@ public class CronJobController {
     private final RateLimitService rateLimitService;
 
     @GetMapping("/health")
-    @PreAuthorize("hasAnyAuthority('WEBSITE_SETTINGS:VIEW_ALL', 'ATTENDANCE:ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get cron jobs health and overview statistics")
     public ResponseEntity<ApiResponse<JobHealthResponseDTO>> getJobHealth() {
         JobHealthResponseDTO health = jobRunService.getSystemJobHealth();
@@ -45,7 +45,7 @@ public class CronJobController {
     }
 
     @GetMapping("/history")
-    @PreAuthorize("hasAnyAuthority('WEBSITE_SETTINGS:VIEW_ALL', 'ATTENDANCE:ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get paginated job runs execution history")
     public ResponseEntity<ApiResponse<Page<JobRunResponseDTO>>> getJobHistory(
             @RequestParam(required = false) String jobType,
@@ -61,7 +61,7 @@ public class CronJobController {
     }
 
     @GetMapping("/summary-by-date")
-    @PreAuthorize("hasAnyAuthority('WEBSITE_SETTINGS:VIEW_ALL', 'ATTENDANCE:ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get the latest job run for a specific date or period")
     public ResponseEntity<ApiResponse<JobRunResponseDTO>> getSummaryByDate(
             @RequestParam String date,
@@ -72,7 +72,7 @@ public class CronJobController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('WEBSITE_SETTINGS:VIEW_ALL', 'ATTENDANCE:ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get job run details by ID")
     public ResponseEntity<ApiResponse<JobRunResponseDTO>> getJobById(@PathVariable Long id) {
         return jobRunService.getJobRunById(id)
@@ -81,7 +81,7 @@ public class CronJobController {
     }
 
     @PostMapping("/run")
-    @PreAuthorize("hasAnyAuthority('WEBSITE_SETTINGS:UPDATE', 'ATTENDANCE:ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:UPDATE')")
     @Operation(summary = "Trigger a cron / batch job execution")
     public ResponseEntity<ApiResponse<JobRunResponseDTO>> runJob(
             @Valid @RequestBody JobRunRequestDTO request,

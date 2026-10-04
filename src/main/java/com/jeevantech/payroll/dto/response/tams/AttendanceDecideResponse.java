@@ -78,7 +78,7 @@ public class AttendanceDecideResponse {
 
     // ── Flag & decision ──
 
-    @Schema(description = "Why flagged: EARLY_IN, EARLY_OUT, LATE_IN, LATE_OUT, MISSED_IN, MISSED_OUT, OT_ABOVE_THRESHOLD, HOLIDAY_PUNCH, WEEKOFF_PUNCH, ANOMALY")
+    @Schema(description = "Why flagged: EARLY_IN, EARLY_OUT, LATE_IN, LATE_OUT, MISSED_IN, MISSED_OUT, OT_ABOVE_THRESHOLD, SPLIT_SESSIONS, HOLIDAY_PUNCH, WEEKOFF_PUNCH, ANOMALY")
     private String flagType;
 
     @Schema(description = "Decision: PENDING, APPROVED, EDITED, REJECTED")
@@ -98,4 +98,60 @@ public class AttendanceDecideResponse {
 
     @Schema(description = "Record last updated timestamp")
     private LocalDateTime updatedDateTime;
+
+    // ── OT approval gate ──
+
+    @Schema(description = "Status of the overtime request this correction raised: PENDING, APPROVED, "
+            + "REJECTED, WITHDRAWN, or null when the day's OT has never been raised for approval",
+            example = "PENDING")
+    private String otApprovalStatus;
+
+    @Schema(description = "emp_overtime.overtime_id of the request raised for this day's OT", example = "12")
+    private Long otRequestId;
+
+    @Schema(description = "OT minutes the overtime approver has signed off, and therefore the only "
+            + "minutes that are payable for this day", example = "0")
+    private Integer otApprovedMins;
+
+    @Schema(description = "The employee's salary category", example = "Staff")
+    private String salaryCategoryName;
+
+    @Schema(description = "False when the salary category earns no overtime on a working day of this "
+            + "date. Weekly-off and holiday work may still carry overtime.", example = "true")
+    private Boolean categoryEarnsOvertime;
+
+    // ── Work sessions: the stints the day's taps show (see WorkSessions) ──
+
+    @Schema(description = "The day's work sessions in time order. More than one means the time between "
+            + "them was not counted as work. A session with no outTime has no punch-out.")
+    private java.util.List<WorkSessionView> sessions;
+
+    @Schema(description = "Minutes inside the day's work sessions, before the shift break", example = "551")
+    private Integer workedMins;
+
+    @Schema(description = "Minutes from the day's first punch-in to its last punch-out", example = "1104")
+    private Integer spanMins;
+
+    @Schema(description = "Minutes of the span outside every work session, not counted as work", example = "294")
+    private Integer unworkedGapMins;
+
+    @Schema(description = "The shift's expected work minutes, for recomputing overtime", example = "480")
+    private Integer expectedWorkMins;
+
+    @Schema(description = "The shift's break minutes, deducted once from the worked minutes", example = "60")
+    private Integer breakMins;
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Schema(description = "One stint at work")
+    public static class WorkSessionView {
+        @Schema(description = "Punch-in of this stint, or null when it has none")
+        private LocalDateTime inTime;
+        @Schema(description = "Punch-out of this stint, or null when it has none")
+        private LocalDateTime outTime;
+        @Schema(description = "Minutes of this stint; 0 when it is not closed", example = "551")
+        private Integer minutes;
+    }
 }

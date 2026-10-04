@@ -35,4 +35,5 @@ public class ManualAttendanceRequest {
     private String remarks;
     
     private Integer branchId;
+    private Integer shiftId;
 }

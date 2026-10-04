@@ -35,6 +35,9 @@ public class PunchRequest {
     @Schema(description = "Punch direction: IN or OUT", example = "IN", requiredMode = Schema.RequiredMode.REQUIRED)
     private String punchDirection;
 
+    @Schema(description = "Optional shift ID for manual or assigned punch")
+    private Integer shiftId;
+
     @Size(max = 50, message = "Device ID must not exceed 50 characters")
     @Schema(description = "Biometric device ID", example = "BIO-001")
     private String deviceId;
@@ -47,4 +50,3 @@ public class PunchRequest {
             allowableValues = {"MANUAL", "FACE", "DEVICE", "ESSL"})
     private String punchSource;
 }
-

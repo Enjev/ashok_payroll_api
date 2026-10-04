@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>Absenteeism Report</title>
+    <style>
+        @page {
+            size: A4 landscape;
+            margin: 15mm;
+        }
+        body {
+            font-family: Arial, sans-serif;
+            font-size: 11px;
+            color: #000;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        .company-name {
+            font-size: 18px;
+            font-weight: bold;
+            text-decoration: underline;
+            margin-bottom: 5px;
+        }
+        .report-title {
+            font-size: 14px;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        .period {
+            font-size: 12px;
+            margin-bottom: 15px;
+        }
+        .content {
+            flex: 1;
+        }
+        .group-header {
+            font-size: 13px;
+            font-weight: bold;
+            background-color: #f0f0f0;
+            padding: 6px;
+            border: 1px solid #000;
+            border-bottom: none;
+            margin-top: 15px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 20px;
+        }
+        th, td {
+            border: 1px solid #000;
+            padding: 3px;
+            text-align: left;
+        }
+        .highlight-abnormal {
+            display: inline-block;
+            background-color: #ffcccc;
+            color: #d90000;
+            font-weight: bold;
+            width: 14px;
+            height: 14px;
+            line-height: 14px;
+            text-align: center;
+            border: 1px solid #d90000;
+        }
+        th {
+            background-color: #e0e0e0;
+            font-weight: bold;
+            text-align: center;
+        }
+        .text-center { text-align: center; }
+        .text-right { text-align: right; }
+        
+        .footer {
+            margin-top: auto;
+            padding-top: 50px; /* Force spacing above signatures */
+        }
+        .signatures {
+            width: 100%;
+            display: table;
+            margin-top: 20px;
+        }
+        .signature-block {
+            display: table-cell;
+            text-align: center;
+            width: 33%;
+        }
+        .signature-line {
+            display: inline-block;
+            width: 150px;
+            border-top: 1px solid #000;
+            margin-bottom: 5px;
+        }
+        .signature-title {
+            font-size: 12px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div class="company-name">ASHOK TEXTILE MILLS (P) LTD.,</div>
+        <div class="report-title" th:text="">Absenteeism Report</div>
+        <div class="period" th:text="'Period : ' + ">Period : Jan 01, 2024 - Jan 31, 2024</div>
+    </div>
+
+    <div class="content">
+        <div th:each="entry : ">
+            <div class="group-header" th:if="" th:text="">Group Name</div>
+            <table>
+                <thead>
+                    <tr>
+                        <th style="width: 10%">Emp ID</th>
+                        <th style="width: 25%">Name</th>
+                        <th th:each="day : ${monthDays}" th:text="${day}" style="width: 2%"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="emp : ">
+                        <td class="text-center" th:text="${emp.empNo}"></td>
+                        <td th:text="${emp.empName}"></td>
+                        <td class="text-center" th:each="day : ${monthDays}">
+                            <span th:if="${exceptionDaysMap.get(emp.empNo) != null and exceptionDaysMap.get(emp.empNo).contains(day)}" class="highlight-abnormal">!</span>
+                            <span th:unless="${exceptionDaysMap.get(emp.empNo) != null and exceptionDaysMap.get(emp.empNo).contains(day)}">x</span>
+                        </td>
+                    </tr>
+                    <tr th:if="${entry.value.isEmpty()}">
+                        <td th:colspan="${2 + monthDays.size()}" class="text-center">No records found.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="footer">
+        <div class="signatures">
+            <div class="signature-block">
+                <div class="signature-line"></div>
+                <div class="signature-title">SUPERVISOR</div>
+            </div>
+            <div class="signature-block">
+                <div class="signature-line"></div>
+                <div class="signature-title">MANAGER</div>
+            </div>
+            <div class="signature-block">
+                <div class="signature-line"></div>
+                <div class="signature-title">GENERAL MANAGER</div>
+            </div>
+        </div>
+    </div>
+
+</body>
+</html>

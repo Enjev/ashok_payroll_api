@@ -1,9 +1,13 @@
 package com.jeevantech.payroll.controller.attendance;
 
 import com.jeevantech.payroll.dto.response.ApiResponse;
+import com.jeevantech.payroll.dto.response.PagedResponse;
 import com.jeevantech.payroll.dto.response.tams.AttendanceMonthlySummaryResponse;
 import com.jeevantech.payroll.entity.tams.EmpAttendMonthlySummary;
 import com.jeevantech.payroll.service.attendance.MonthlyAttendanceConsolidationService;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -31,7 +35,7 @@ import java.util.stream.Collectors;
  *   POST /unfinalize/{id}                   ← revert (FINALIZED → DRAFT)
  * </pre>
  *
- * All endpoints require the {@code ATTENDANCE:ADMIN} authority.
+ * Reads require {@code MONTHLY_SUMMARY:VIEW_ALL}; consolidate needs {@code MONTHLY_SUMMARY:CREATE}; finalize and unfinalize need {@code MONTHLY_SUMMARY:UPDATE}.
  */
 @RestController
 @RequestMapping("/api/v1/attendance/monthly-summary")
@@ -55,10 +59,10 @@ public class AttendanceMonthlySummaryController {
      * @return number of employees successfully consolidated.
      */
     @PostMapping("/consolidate/{year}/{month}")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
     @Operation(summary = "Bulk consolidate monthly attendance",
                description = "Aggregate daily records for all active employees into EmpAttendMonthlySummary rows (DRAFT). "
                            + "Safe to re-run; FINALIZED rows are skipped.")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:CREATE')")
     public ResponseEntity<ApiResponse<Integer>> consolidateAll(
             @Parameter(description = "Year (e.g. 2026)")  @PathVariable int year,
             @Parameter(description = "Month (1–12)")      @PathVariable int month) {
@@ -72,7 +76,7 @@ public class AttendanceMonthlySummaryController {
      * Aggregate daily attendance for a single employee.
      */
     @PostMapping("/consolidate/{empNo}/{year}/{month}")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:CREATE')")
     @Operation(summary = "Consolidate monthly attendance for one employee",
                description = "Re-aggregate daily records for a specific employee. "
                            + "Throws 400 if the record is already FINALIZED.")
@@ -95,18 +99,105 @@ public class AttendanceMonthlySummaryController {
      * Uses a JOIN FETCH query — no N+1 on employee or branch associations.
      */
     @GetMapping("/{year}/{month}")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:VIEW_ALL')")
     @Operation(summary = "Get all monthly summaries for a month",
                description = "Returns every employee's monthly attendance summary (all statuses). "
                            + "Uses JOIN FETCH to prevent N+1 queries.")
-    public ResponseEntity<ApiResponse<List<AttendanceMonthlySummaryResponse>>> getAllForMonth(
-            @Parameter(description = "Year")         @PathVariable int year,
-            @Parameter(description = "Month (1–12)") @PathVariable int month) {
+    public ResponseEntity<ApiResponse<?>> getAllForMonth(
+            @Parameter(description = "Year")                  @PathVariable int year,
+            @Parameter(description = "Month (1–12)")          @PathVariable int month,
+            @Parameter(description = "Page number (0-based)") @RequestParam(required = false) Integer page,
+            @Parameter(description = "Page size")             @RequestParam(required = false) Integer size,
+            @RequestParam(required = false) String branch,
+            @RequestParam(required = false) String division,
+            @RequestParam(required = false) String department,
+            @RequestParam(required = false) String designation,
+            @RequestParam(required = false) String salaryCategory,
+            @RequestParam(required = false) String accommodation,
+            @RequestParam(required = false) String gender,
+            @RequestParam(required = false) String search) {
 
         List<AttendanceMonthlySummaryResponse> responses = consolidationService.getAllForMonth(year, month)
                 .stream()
                 .map(consolidationService::toResponse)
                 .collect(Collectors.toList());
+
+        if (branch != null && !branch.isBlank()) {
+            String b = branch.trim().toLowerCase();
+            responses = responses.stream().filter(r ->
+                    (r.getBranchId() != null && String.valueOf(r.getBranchId()).equals(b)) ||
+                    (r.getBranchName() != null && r.getBranchName().trim().equalsIgnoreCase(b))
+            ).collect(Collectors.toList());
+        }
+        if (division != null && !division.isBlank()) {
+            String d = division.trim().toLowerCase();
+            responses = responses.stream().filter(r ->
+                    (r.getDivisionId() != null && String.valueOf(r.getDivisionId()).equals(d)) ||
+                    (r.getDivisionName() != null && r.getDivisionName().trim().equalsIgnoreCase(d))
+            ).collect(Collectors.toList());
+        }
+        if (department != null && !department.isBlank()) {
+            String dp = department.trim().toLowerCase();
+            responses = responses.stream().filter(r ->
+                    (r.getDepartmentId() != null && String.valueOf(r.getDepartmentId()).equals(dp)) ||
+                    (r.getDepartmentName() != null && r.getDepartmentName().trim().equalsIgnoreCase(dp))
+            ).collect(Collectors.toList());
+        }
+        if (designation != null && !designation.isBlank()) {
+            String ds = designation.trim().toLowerCase();
+            responses = responses.stream().filter(r ->
+                    (r.getDesignationId() != null && String.valueOf(r.getDesignationId()).equals(ds)) ||
+                    (r.getDesignationName() != null && r.getDesignationName().trim().equalsIgnoreCase(ds))
+            ).collect(Collectors.toList());
+        }
+        if (salaryCategory != null && !salaryCategory.isBlank()) {
+            String sc = salaryCategory.trim().toLowerCase();
+            responses = responses.stream().filter(r ->
+                    (r.getSalaryCategoryId() != null && String.valueOf(r.getSalaryCategoryId()).equals(sc)) ||
+                    (r.getSalaryCategoryName() != null && r.getSalaryCategoryName().trim().equalsIgnoreCase(sc))
+            ).collect(Collectors.toList());
+        }
+        if (accommodation != null && !accommodation.isBlank()) {
+            String ac = accommodation.trim().toLowerCase();
+            responses = responses.stream().filter(r ->
+                    (r.getAccommodationId() != null && String.valueOf(r.getAccommodationId()).equals(ac)) ||
+                    (r.getAccommodationName() != null && r.getAccommodationName().trim().equalsIgnoreCase(ac))
+            ).collect(Collectors.toList());
+        }
+        if (gender != null && !gender.isBlank()) {
+            String g = gender.trim().toLowerCase();
+            responses = responses.stream().filter(r ->
+                    r.getGender() != null && r.getGender().trim().equalsIgnoreCase(g)
+            ).collect(Collectors.toList());
+        }
+        if (search != null && !search.isBlank()) {
+            String q = search.trim().toLowerCase();
+            responses = responses.stream().filter(r ->
+                    (r.getEmpNo() != null && r.getEmpNo().toLowerCase().contains(q)) ||
+                    (r.getEmpName() != null && r.getEmpName().toLowerCase().contains(q))
+            ).collect(Collectors.toList());
+        }
+
+        long finalized = responses.stream().filter(r -> "FINALIZED".equalsIgnoreCase(r.getStatus())).count();
+        long draft = responses.size() - finalized;
+
+        if (page != null || size != null) {
+            int pageNum = page != null ? Math.max(0, page) : 0;
+            int pageSize = size != null ? Math.max(1, size) : 10;
+            int total = responses.size();
+            int start = Math.min(pageNum * pageSize, total);
+            int end = Math.min(start + pageSize, total);
+            List<AttendanceMonthlySummaryResponse> pagedContent = (start <= total)
+                    ? responses.subList(start, end)
+                    : List.of();
+            Page<AttendanceMonthlySummaryResponse> paged = new PageImpl<>(pagedContent, PageRequest.of(pageNum, pageSize), total);
+            PagedResponse<AttendanceMonthlySummaryResponse> pagedResp = PagedResponse.from(paged);
+            pagedResp.setFinalizedCount(finalized);
+            pagedResp.setDraftCount(draft);
+            return ResponseEntity.ok(ApiResponse.success(
+                    "Fetched " + total + " monthly summary record(s)", pagedResp));
+        }
+
         return ResponseEntity.ok(ApiResponse.success(
                 "Fetched " + responses.size() + " monthly summary record(s)", responses));
     }
@@ -115,7 +206,7 @@ public class AttendanceMonthlySummaryController {
      * Return the monthly summary for a single employee.
      */
     @GetMapping("/{empNo}/{year}/{month}")
-    @PreAuthorize("hasAnyAuthority('ATTENDANCE:ADMIN', 'ATTENDANCE:VIEW_ALL', 'ATTENDANCE:VIEW_OWN')")
+    @PreAuthorize("hasAnyAuthority('MONTHLY_SUMMARY:VIEW_ALL', 'ATTENDANCE:VIEW_OWN')")
     @Operation(summary = "Get monthly summary for one employee")
     public ResponseEntity<ApiResponse<AttendanceMonthlySummaryResponse>> getOne(
             @Parameter(description = "Employee number") @PathVariable String empNo,
@@ -138,7 +229,7 @@ public class AttendanceMonthlySummaryController {
      * A 200 response with a non-empty {@code data} list means partial success.
      */
     @PostMapping("/finalize/{year}/{month}")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:UPDATE')")
     @Operation(summary = "Bulk finalize monthly attendance",
                description = "Lock all DRAFT monthly summaries for the given month. "
                            + "Employees with unresolved anomalies are skipped and listed in the response. "
@@ -162,7 +253,7 @@ public class AttendanceMonthlySummaryController {
      * Blocks if there are unresolved anomalies.
      */
     @PostMapping("/finalize/{monthlySummaryId}")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:UPDATE')")
     @Operation(summary = "Finalize a single monthly summary",
                description = "Lock one employee's monthly attendance. Throws 400 if there are unresolved anomalies.")
     public ResponseEntity<ApiResponse<AttendanceMonthlySummaryResponse>> finalizeOne(
@@ -186,7 +277,7 @@ public class AttendanceMonthlySummaryController {
      * as long as no payroll run has been committed for that period.
      */
     @PostMapping("/unfinalize/{monthlySummaryId}")
-    @PreAuthorize("hasAuthority('ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:UPDATE')")
     @Operation(summary = "Revert a finalized monthly summary to DRAFT",
                description = "Reverts a FINALIZED monthly summary so it can be re-consolidated. "
                            + "Caller must verify no committed payroll run exists for this period.")

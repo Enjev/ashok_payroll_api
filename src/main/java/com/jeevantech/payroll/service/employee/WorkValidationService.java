@@ -11,6 +11,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -38,6 +42,9 @@ public class WorkValidationService {
     private final EmpAttendDailySummaryRepository attendSummaryRepository;
     private final EmpMachineAssignmentRepository assignmentRepository;
     private final MasterMachineRepository machineRepository;
+    private final com.jeevantech.payroll.repository.master.MasterWorkGradeRepository masterWorkGradeRepository;
+    private final com.jeevantech.payroll.repository.employee.EmpWorkGradeAssignmentRepository gradeAssignmentRepository;
+    private final com.jeevantech.payroll.repository.employee.EmpJobDetailRepository jobDetailRepository;
 
     // Attendance statuses considered "present" (showed up)
     private static final List<String> PRESENT_STATUSES = List.of("PRESENT", "HALF_DAY");
@@ -46,7 +53,7 @@ public class WorkValidationService {
     private static final List<String> ALL_NON_PRESENT_STATUSES = List.of("ABSENT", "WEEK_OFF", "HOLIDAY", "LEAVE", "ANOMALY");
 
     @Transactional(readOnly = true)
-    public List<WorkValidationResponse> getWorkValidationReport(
+    public Page<WorkValidationResponse> getWorkValidationReport(
             LocalDate startDate,
             LocalDate endDate,
             boolean includeAbsent,
@@ -56,9 +63,14 @@ public class WorkValidationService {
             Integer shiftId,
             String categoryName,
             String status,
-            String attendanceStatus) {
+            String attendanceStatus,
+            String searchTerm,
+            Pageable pageable) {
 
-        // ── 1. Fetch attendance records based on what statuses we want ─────────
+        // ── 0. Fetch qualifying employees based on org filters ─────────────────
+        List<EmpAttendDailySummary> attendanceRecords;
+        List<EmpMachineAssignment> allAssignments;
+
         List<String> statusFilter = new ArrayList<>(PRESENT_STATUSES);
         if (includeAbsent) {
             statusFilter.addAll(ALL_NON_PRESENT_STATUSES);
@@ -66,12 +78,23 @@ public class WorkValidationService {
         if (attendanceStatus != null && !attendanceStatus.isEmpty()) {
             statusFilter = List.of(attendanceStatus);
         }
-        List<EmpAttendDailySummary> attendanceRecords =
-                attendSummaryRepository.findByDateRangeAndStatuses(startDate, endDate, statusFilter);
 
-        // ── 2. Fetch ALL machine assignments (pending + completed) in range ────
-        List<EmpMachineAssignment> allAssignments =
-                assignmentRepository.findAllAssignmentsBetween(startDate, endDate);
+        if (branchId == null && (categoryName == null || categoryName.trim().isEmpty()) && divisionId == null && departmentId == null) {
+            // No org filters: fetch all for date range
+            attendanceRecords = attendSummaryRepository.findByDateRangeAndStatuses(startDate, endDate, statusFilter);
+            allAssignments = assignmentRepository.findAllAssignmentsBetween(startDate, endDate);
+        } else {
+            List<String> qualifyingEmpNos = jobDetailRepository.findEmpNosForWorkValidation(
+                    branchId, categoryName, divisionId, departmentId
+            );
+
+            if (qualifyingEmpNos.isEmpty()) {
+                return new PageImpl<>(Collections.emptyList(), pageable, 0);
+            }
+
+            attendanceRecords = attendSummaryRepository.findByEmpNosAndDateRangeAndStatuses(qualifyingEmpNos, startDate, endDate, statusFilter);
+            allAssignments = assignmentRepository.findByEmpNosAndAssignmentsBetween(qualifyingEmpNos, startDate, endDate);
+        }
 
         // ── 3. Build machine name lookup map ──────────────────────────────────
         List<Integer> machineIds = allAssignments.stream()
@@ -109,6 +132,32 @@ public class WorkValidationService {
         // that have no attendance record (ASSIGNED_ABSENT scenario)
         allKeys.addAll(assignmentMap.keySet());
 
+        // ── 6b. Bulk load Working Grades and Profile Grades for report ────────
+        List<Integer> workGradeIds = allAssignments.stream()
+                .map(EmpMachineAssignment::getWorkGradeId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        Map<Integer, com.jeevantech.payroll.entity.master.MasterWorkGrade> workGradeMap = new HashMap<>();
+        if (!workGradeIds.isEmpty()) {
+            masterWorkGradeRepository.findAllById(workGradeIds)
+                    .forEach(wg -> workGradeMap.put(wg.getWorkGradeId(), wg));
+        }
+
+        List<String> allEmpNos = allKeys.stream()
+                .map(k -> k.contains("_") ? k.substring(0, k.indexOf("_")) : k)
+                .distinct()
+                .collect(Collectors.toList());
+        Map<String, com.jeevantech.payroll.entity.master.MasterWorkGrade> empProfileGradeMap = new HashMap<>();
+        if (!allEmpNos.isEmpty()) {
+            gradeAssignmentRepository.findAllByEmployee_EmpNoInAndStatus(allEmpNos, "ACTIVE")
+                    .forEach(ga -> {
+                        if (ga.getWorkGrade() != null && ga.getEmployee() != null) {
+                            empProfileGradeMap.putIfAbsent(ga.getEmployee().getEmpNo(), ga.getWorkGrade());
+                        }
+                    });
+        }
+
         // ── 7. Build response rows ─────────────────────────────────────────────
         List<WorkValidationResponse> responses = new ArrayList<>();
 
@@ -123,7 +172,7 @@ public class WorkValidationService {
                 continue;
             }
 
-            WorkValidationResponse row = buildRow(key, attend, assignment, machineNameMap);
+            WorkValidationResponse row = buildRow(key, attend, assignment, machineNameMap, workGradeMap, empProfileGradeMap);
 
             // ── 8. Apply optional filters ──────────────────────────────────────
             if (branchId != null && !branchId.equals(row.getBranchId())) continue;
@@ -143,7 +192,54 @@ public class WorkValidationService {
                 .comparing(WorkValidationResponse::getAttendDate, Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparing(WorkValidationResponse::getEmpNo, Comparator.nullsLast(Comparator.naturalOrder())));
 
-        return responses;
+        // ── 9. Apply Search Term (In-Memory) ──────────────────────────────────
+        if (searchTerm != null && !searchTerm.trim().isEmpty()) {
+            String q = searchTerm.trim().toLowerCase();
+            responses = responses.stream().filter(item ->
+                    (item.getEmpNo() != null && item.getEmpNo().toLowerCase().contains(q)) ||
+                    (item.getEmpName() != null && item.getEmpName().toLowerCase().contains(q)) ||
+                    (item.getAllocatedMachines() != null && item.getAllocatedMachines().toLowerCase().contains(q)) ||
+                    (item.getDepartment() != null && item.getDepartment().toLowerCase().contains(q)) ||
+                    (item.getShiftName() != null && item.getShiftName().toLowerCase().contains(q)) ||
+                    (item.getCategoryName() != null && item.getCategoryName().toLowerCase().contains(q)) ||
+                    (item.getAttendanceStatus() != null && item.getAttendanceStatus().toLowerCase().contains(q)) ||
+                    (item.getAssignmentStatus() != null && item.getAssignmentStatus().toLowerCase().contains(q))
+            ).collect(Collectors.toList());
+        }
+
+        // ── 10. Paginate (In-Memory) ─────────────────────────────────────────
+        int start = (int) pageable.getOffset();
+        int end = Math.min((start + pageable.getPageSize()), responses.size());
+        
+        List<WorkValidationResponse> pageContent;
+        if (start > responses.size()) {
+            pageContent = new ArrayList<>();
+        } else {
+            pageContent = responses.subList(start, end);
+        }
+
+        return new PageImpl<>(pageContent, pageable, responses.size());
+    }
+
+    @Transactional(readOnly = true)
+    public List<WorkValidationResponse> getWorkValidationReportAll(
+            LocalDate startDate,
+            LocalDate endDate,
+            boolean includeAbsent,
+            Integer branchId,
+            Integer divisionId,
+            Integer departmentId,
+            Integer shiftId,
+            String categoryName,
+            String status,
+            String attendanceStatus,
+            String searchTerm) {
+            
+        // We can just call the paginated version with a huge page size to reuse the logic
+        Page<WorkValidationResponse> page = getWorkValidationReport(
+                startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId,
+                categoryName, status, attendanceStatus, searchTerm, PageRequest.of(0, Integer.MAX_VALUE));
+        return page.getContent();
     }
 
     // ── Private Helpers ────────────────────────────────────────────────────────
@@ -152,7 +248,9 @@ public class WorkValidationService {
             String key,
             EmpAttendDailySummary attend,
             EmpMachineAssignment assignment,
-            Map<Integer, String> machineNameMap) {
+            Map<Integer, String> machineNameMap,
+            Map<Integer, com.jeevantech.payroll.entity.master.MasterWorkGrade> workGradeMap,
+            Map<String, com.jeevantech.payroll.entity.master.MasterWorkGrade> empProfileGradeMap) {
 
         WorkValidationResponse.WorkValidationResponseBuilder builder = WorkValidationResponse.builder();
 
@@ -212,6 +310,26 @@ public class WorkValidationService {
             builder.performance("-");
             builder.efficiencyText("-");
             builder.loggedHours("-");
+        }
+
+        // ── Work Grade (prioritize working-day assignment grade, fallback to profile grade) ──
+        String empNoForGrade = (attend != null && attend.getEmployee() != null)
+                ? attend.getEmployee().getEmpNo()
+                : (assignment != null && assignment.getEmpNo() != null ? assignment.getEmpNo() : (key.contains("_") ? key.substring(0, key.indexOf("_")) : key));
+
+        if (assignment != null && assignment.getWorkGradeId() != null && workGradeMap.containsKey(assignment.getWorkGradeId())) {
+            com.jeevantech.payroll.entity.master.MasterWorkGrade wg = workGradeMap.get(assignment.getWorkGradeId());
+            builder.workGradeId(wg.getWorkGradeId());
+            builder.workGrade(wg.getGrade());
+        } else if (assignment != null && assignment.getWorkGrade() != null) {
+            builder.workGradeId(assignment.getWorkGrade().getWorkGradeId());
+            builder.workGrade(assignment.getWorkGrade().getGrade());
+        } else if (empNoForGrade != null && empProfileGradeMap.containsKey(empNoForGrade)) {
+            com.jeevantech.payroll.entity.master.MasterWorkGrade wg = empProfileGradeMap.get(empNoForGrade);
+            builder.workGradeId(wg.getWorkGradeId());
+            builder.workGrade(wg.getGrade());
+        } else {
+            builder.workGrade("-");
         }
 
         // ── Derived cross-check status ─────────────────────────────────────────

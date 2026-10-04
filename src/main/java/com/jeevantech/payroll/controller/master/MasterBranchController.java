@@ -70,8 +70,9 @@ public class MasterBranchController {
         return ResponseEntity.ok(ApiResponse.success(branch));
     }
 
+    // Dropdown/reference source: any authenticated user (the branch control
+    // page uses /search + byId below, which stay gated by PAYROLL_SETTINGS).
     @GetMapping
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all branches", description = "Retrieve all branches")
     public ResponseEntity<ApiResponse<List<BranchResponse>>> getAllBranches() {
         List<BranchResponse> branches = branchService.getAllBranches();
@@ -79,7 +80,6 @@ public class MasterBranchController {
     }
 
     @GetMapping("/active-list")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get active branches", description = "Retrieve all active branches")
     public ResponseEntity<ApiResponse<List<BranchResponse>>> getActiveBranches() {
         List<BranchResponse> branches = branchService.getActiveBranches();
@@ -87,7 +87,6 @@ public class MasterBranchController {
     }
 
     @GetMapping("/company/{companyId}")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get branches by company", description = "Retrieve all branches for a company")
     public ResponseEntity<ApiResponse<List<BranchResponse>>> getBranchesByCompany(
             @Parameter(description = "Company ID") @PathVariable("companyId") Integer companyId) {
@@ -96,7 +95,6 @@ public class MasterBranchController {
     }
 
     @GetMapping("/company/{companyId}/active-list")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get active branches by company", description = "Retrieve all active branches for a company")
     public ResponseEntity<ApiResponse<List<BranchResponse>>> getActiveBranchesByCompany(
             @Parameter(description = "Company ID") @PathVariable("companyId") Integer companyId) {

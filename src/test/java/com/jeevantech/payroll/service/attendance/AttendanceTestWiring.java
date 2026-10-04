@@ -1,6 +1,7 @@
 package com.jeevantech.payroll.service.attendance;
 
 import com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository;
+import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 import com.jeevantech.payroll.repository.tams.EmpShiftRosterRepository;
 
 import java.util.List;
@@ -25,9 +26,10 @@ final class AttendanceTestWiring {
     static void useRealResolvers(PunchDirectionResolver directionMock,
                                  AttendanceDayResolver dayMock,
                                  AttendanceDeviceRepository deviceRepository,
-                                 EmpShiftRosterRepository rosterRepository) {
+                                 EmpShiftRosterRepository rosterRepository,
+                                 EmpAttendDailySummaryRepository dailySummaryRepository) {
         PunchDirectionResolver realDirection = new PunchDirectionResolver(deviceRepository);
-        AttendanceDayResolver  realDay       = new AttendanceDayResolver(rosterRepository);
+        AttendanceDayResolver  realDay       = new AttendanceDayResolver(rosterRepository, dailySummaryRepository);
 
         lenient().when(deviceRepository.findAll()).thenReturn(List.of());
 
@@ -37,6 +39,8 @@ final class AttendanceTestWiring {
                 .thenAnswer(i -> realDirection.resolvePair(i.getArgument(0)));
         lenient().when(directionMock.deviceTypeFor(any()))
                 .thenAnswer(i -> realDirection.deviceTypeFor(i.getArgument(0)));
+        lenient().when(directionMock.tapsOf(any()))
+                .thenAnswer(i -> realDirection.tapsOf(i.getArgument(0)));
 
         lenient().when(dayMock.resolve(anyString(), any(), any()))
                 .thenAnswer(i -> realDay.resolve(i.getArgument(0), i.getArgument(1), i.getArgument(2)));

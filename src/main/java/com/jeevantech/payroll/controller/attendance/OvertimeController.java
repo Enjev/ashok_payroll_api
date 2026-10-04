@@ -103,20 +103,24 @@ public class OvertimeController {
     }
 
     @GetMapping("/report")
-    @PreAuthorize("hasAuthority('OVERTIME:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('OVERTIME_REPORT:VIEW_ALL', 'OVERTIME:VIEW_ALL')")
     @Operation(summary = "Get overtime report", description = "Get overtime records for reporting/dashboard with optional filters")
     public ResponseEntity<ApiResponse<Page<OvertimeResponse>>> getOvertimeReport(
             @Parameter(description = "Search term for employee name or number") @RequestParam(value = "search", required = false) String search,
             @Parameter(description = "Filter by status") @RequestParam(value = "status", required = false) String status,
+            @Parameter(description = "Filter by division ID") @RequestParam(value = "divisionId", required = false) Integer divisionId,
             @Parameter(description = "Filter by department ID") @RequestParam(value = "departmentId", required = false) Integer departmentId,
+            @Parameter(description = "Filter by designation ID") @RequestParam(value = "designationId", required = false) Integer designationId,
             @Parameter(description = "Filter by branch ID") @RequestParam(value = "branchId", required = false) Integer branchId,
             @Parameter(description = "Start date (yyyy-MM-dd)") @RequestParam(value = "startDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @Parameter(description = "End date (yyyy-MM-dd)") @RequestParam(value = "endDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
-            @PageableDefault(size = 20, sort = "overtimeDate") Pageable pageable) {
+            @PageableDefault(size = 20) Pageable pageable) {
         OvertimeReportFilterRequest filter = OvertimeReportFilterRequest.builder()
                 .search(search)
                 .status(status)
+                .divisionId(divisionId)
                 .departmentId(departmentId)
+                .designationId(designationId)
                 .branchId(branchId)
                 .startDate(startDate)
                 .endDate(endDate)
@@ -162,5 +166,23 @@ public class OvertimeController {
             @Parameter(description = "Employee Number") @PathVariable("empNo") String empNo) {
         ApproverInfoResponse approverInfo = overtimeService.getApproverInfo(empNo);
         return ResponseEntity.ok(ApiResponse.success(approverInfo));
+    }
+
+    @DeleteMapping("/{overtimeId}")
+    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'OVERTIME:DELETE')")
+    @Operation(summary = "Delete OT", description = "Delete an overtime request")
+    public ResponseEntity<ApiResponse<Void>> deleteOvertime(
+            @Parameter(description = "Overtime ID") @PathVariable("overtimeId") Long overtimeId) {
+        overtimeService.deleteOvertime(overtimeId);
+        return ResponseEntity.ok(ApiResponse.success("Overtime request deleted successfully", null));
+    }
+
+    @PostMapping("/delete-batch")
+    @PreAuthorize("hasAnyAuthority('OVERTIME:APPROVE', 'OVERTIME:DELETE')")
+    @Operation(summary = "Delete OT Batch", description = "Delete multiple overtime requests")
+    public ResponseEntity<ApiResponse<Integer>> deleteOvertimeBatch(
+            @RequestBody List<Long> overtimeIds) {
+        int count = overtimeService.deleteOvertimeBatch(overtimeIds);
+        return ResponseEntity.ok(ApiResponse.success("Deleted " + count + " overtime request(s)", count));
     }
 }

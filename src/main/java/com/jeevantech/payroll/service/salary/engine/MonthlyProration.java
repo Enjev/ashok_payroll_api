@@ -52,14 +52,14 @@ public class MonthlyProration implements ProrationStrategy {
      * note there on why multiplying by a pre-rounded ratio loses precision.</p>
      */
     @Override
-    public BigDecimal factor(AttendanceDays days, CalculationType calculationType) {
+    public BigDecimal factor(AttendanceDays days, CalculationType calculationType, BigDecimal holidayMultiplier) {
         int d = denominatorDays(days, calculationType);
         if (d <= 0) {
             // No denominator means no period — an employee whose active window is empty
             // (joined after the month ended, or left before it began) earns nothing.
             return BigDecimal.ZERO;
         }
-        return days.paidWeight(SalaryType.MONTHLY)
+        return days.paidWeight(SalaryType.MONTHLY, holidayMultiplier)
                 .divide(BigDecimal.valueOf(d), RoundingPolicy.INTERMEDIATE_SCALE, RoundingMode.HALF_UP);
     }
 
@@ -86,16 +86,14 @@ public class MonthlyProration implements ProrationStrategy {
      * intermediate rounded factor.</p>
      */
     @Override
-    public java.util.List<EarnedComponent> proratedComponents(java.util.List<PayComponent> components,
-                                                             AttendanceDays days,
-                                                             CalculationType calculationType) {
+    public java.util.List<EarnedComponent> proratedComponents(java.util.List<PayComponent> components, AttendanceDays days, CalculationType calculationType, BigDecimal holidayMultiplier) {
         int d = denominatorDays(days, calculationType);
         if (d <= 0) {
             return components.stream()
                     .map(c -> new EarnedComponent(c, BigDecimal.ZERO))
                     .toList();
         }
-        BigDecimal paidWeight = days.paidWeight(SalaryType.MONTHLY);
+        BigDecimal paidWeight = days.paidWeight(SalaryType.MONTHLY, holidayMultiplier);
         BigDecimal divisor    = BigDecimal.valueOf(d);
         return components.stream()
                 .map(c -> new EarnedComponent(c,
@@ -107,3 +105,4 @@ public class MonthlyProration implements ProrationStrategy {
                 .toList();
     }
 }
+

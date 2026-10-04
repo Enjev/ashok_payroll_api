@@ -63,7 +63,7 @@ public class AuthController {
     }
 
     @PostMapping("/signup")
-    @PreAuthorize("hasAuthority('MANAGE_USERS')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:CREATE')")
     @SecurityRequirement(name = "Bearer Authentication")
     @Operation(summary = "Create new user", description = "Create a new user account (Admin only)")
     public ResponseEntity<ApiResponse<Void>> signup(

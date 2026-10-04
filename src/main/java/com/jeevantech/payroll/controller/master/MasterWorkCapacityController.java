@@ -48,8 +48,8 @@ public class MasterWorkCapacityController {
         return ResponseEntity.ok(service.searchWorkCapacity(search, page, size));
     }
 
+    // Dropdown/reference source: any authenticated user.
     @GetMapping("/active")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     public ResponseEntity<List<MasterWorkCapacityDto>> getAllActiveWorkCapacities() {
         return ResponseEntity.ok(service.getAllActiveWorkCapacities());
     }

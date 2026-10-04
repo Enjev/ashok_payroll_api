@@ -30,11 +30,17 @@ public class SalaryPayslipService {
     private final MasterVariableRepository variableRepository;
 
     @Transactional(readOnly = true)
-    public Page<Map<String, Object>> list(String empNo, String month, Pageable pageable) {
-        if (empNo != null && !empNo.isBlank()) {
-            return payslipRepository.findByEmployee_EmpNo(empNo.trim(), pageable).map(this::toHeaderMap);
-        }
-        return payslipRepository.findAll(pageable).map(this::toHeaderMap);
+    public Page<Map<String, Object>> list(String empNo, String month, Integer branchId, Integer divisionId, Integer departmentId, Integer designationId, Integer salaryCategoryId, Pageable pageable) {
+        return payslipRepository.findFiltered(
+                empNo != null && !empNo.isBlank() ? empNo.trim() : null,
+                month != null && !month.isBlank() ? month.trim() : null,
+                branchId,
+                divisionId,
+                departmentId,
+                designationId,
+                salaryCategoryId,
+                pageable
+        ).map(this::toHeaderMap);
     }
 
     @Transactional(readOnly = true)
@@ -101,11 +107,33 @@ public class SalaryPayslipService {
         m.put("id", p.getId());
 
         Map<String, Object> emp = new HashMap<>();
-        emp.put("empNo", p.getEmployee().getEmpNo());
-        emp.put("firstName", p.getEmployee().getFirstName());
-        emp.put("lastName", p.getEmployee().getLastName());
-        if (p.getEmployee().getJobDetail() != null && p.getEmployee().getJobDetail().getDepartment() != null) {
-            emp.put("department", p.getEmployee().getJobDetail().getDepartment().getLookupValue());
+        if (p.getEmployee() != null) {
+            emp.put("empNo", p.getEmployee().getEmpNo());
+            emp.put("firstName", p.getEmployee().getFirstName());
+            emp.put("lastName", p.getEmployee().getLastName());
+            if (p.getEmployee().getJobDetail() != null) {
+                var jd = p.getEmployee().getJobDetail();
+                if (jd.getDepartment() != null) {
+                    emp.put("department", jd.getDepartment().getLookupValue());
+                    emp.put("departmentId", jd.getDepartment().getLookupId());
+                }
+                if (jd.getDesignation() != null) {
+                    emp.put("designation", jd.getDesignation().getLookupValue());
+                    emp.put("designationId", jd.getDesignation().getLookupId());
+                }
+                if (jd.getDivision() != null) {
+                    emp.put("division", jd.getDivision().getLookupValue());
+                    emp.put("divisionId", jd.getDivision().getLookupId());
+                }
+                if (jd.getBranch() != null) {
+                    emp.put("branch", jd.getBranch().getBranchName());
+                    emp.put("branchId", jd.getBranch().getBranchId());
+                }
+                if (jd.getSalaryCategory() != null) {
+                    emp.put("salaryCategory", jd.getSalaryCategory().getCategoryName());
+                    emp.put("salaryCategoryId", jd.getSalaryCategory().getId());
+                }
+            }
         }
         m.put("employee", emp);
 

@@ -94,12 +94,18 @@ public record AttendanceDays(
      *   DAILY:    P = W +     H + 2*H_dw + L
      * </pre>
      */
-    public BigDecimal paidWeight(SalaryType salaryType) {
+    public BigDecimal paidWeight(SalaryType salaryType, BigDecimal holidayMultiplier) {
+        return paidWeight(salaryType, CalculationType.ACTUAL_MONTH_DAYS, holidayMultiplier);
+    }
+
+    public BigDecimal paidWeight(SalaryType salaryType, CalculationType calculationType, BigDecimal holidayMultiplier) {
         BigDecimal p = worked
                 .add(holiday)
-                .add(holidayWorked.multiply(BigDecimal.valueOf(2)))   // double wages
+                .add(holidayWorked.multiply(holidayMultiplier))   // double wages
                 .add(paidLeave);
         if (salaryType == SalaryType.MONTHLY) {
+            p = p.add(weekOff);
+        } else if (salaryType == SalaryType.WEEKLY && (calculationType == CalculationType.DAYS_7 || calculationType == null)) {
             p = p.add(weekOff);
         }
         return p;
@@ -114,3 +120,4 @@ public record AttendanceDays(
         return v == null ? BigDecimal.ZERO : v;
     }
 }
+

@@ -28,5 +28,37 @@ public interface MasterGeoTreeRepository extends JpaRepository<MasterGeoTree, In
     
     @Query("SELECT g FROM MasterGeoTree g WHERE LOWER(g.nodeName) = LOWER(:nodeName)")
     java.util.Optional<MasterGeoTree> findByNodeName(@Param("nodeName") String nodeName);
+
+    @Query("SELECT CASE WHEN COUNT(g) > 0 THEN true ELSE false END FROM MasterGeoTree g " +
+           "WHERE LOWER(TRIM(g.nodeName)) = LOWER(TRIM(:nodeName)) AND UPPER(g.nodeType) = UPPER(:nodeType) " +
+           "AND g.parentGeoId IS NULL")
+    boolean existsByNodeTypeAndNodeNameIgnoreCaseAndParentGeoIdIsNull(
+            @Param("nodeType") String nodeType,
+            @Param("nodeName") String nodeName);
+
+    @Query("SELECT CASE WHEN COUNT(g) > 0 THEN true ELSE false END FROM MasterGeoTree g " +
+           "WHERE LOWER(TRIM(g.nodeName)) = LOWER(TRIM(:nodeName)) AND UPPER(g.nodeType) = UPPER(:nodeType) " +
+           "AND g.parentGeoId = :parentGeoId")
+    boolean existsByNodeTypeAndNodeNameIgnoreCaseAndParentGeoId(
+            @Param("nodeType") String nodeType,
+            @Param("nodeName") String nodeName,
+            @Param("parentGeoId") Integer parentGeoId);
+
+    @Query("SELECT CASE WHEN COUNT(g) > 0 THEN true ELSE false END FROM MasterGeoTree g " +
+           "WHERE LOWER(TRIM(g.nodeName)) = LOWER(TRIM(:nodeName)) AND UPPER(g.nodeType) = UPPER(:nodeType) " +
+           "AND g.parentGeoId IS NULL AND g.geoId != :geoId")
+    boolean existsByNodeTypeAndNodeNameIgnoreCaseAndParentGeoIdIsNullAndGeoIdNot(
+            @Param("nodeType") String nodeType,
+            @Param("nodeName") String nodeName,
+            @Param("geoId") Integer geoId);
+
+    @Query("SELECT CASE WHEN COUNT(g) > 0 THEN true ELSE false END FROM MasterGeoTree g " +
+           "WHERE LOWER(TRIM(g.nodeName)) = LOWER(TRIM(:nodeName)) AND UPPER(g.nodeType) = UPPER(:nodeType) " +
+           "AND g.parentGeoId = :parentGeoId AND g.geoId != :geoId")
+    boolean existsByNodeTypeAndNodeNameIgnoreCaseAndParentGeoIdAndGeoIdNot(
+            @Param("nodeType") String nodeType,
+            @Param("nodeName") String nodeName,
+            @Param("parentGeoId") Integer parentGeoId,
+            @Param("geoId") Integer geoId);
 }
 

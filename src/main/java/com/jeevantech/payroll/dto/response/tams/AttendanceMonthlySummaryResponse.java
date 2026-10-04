@@ -27,6 +27,18 @@ public class AttendanceMonthlySummaryResponse {
     private Integer branchId;
     private String branchName;
 
+    private Integer divisionId;
+    private String  divisionName;
+    private Integer departmentId;
+    private String  departmentName;
+    private Integer designationId;
+    private String  designationName;
+    private Integer salaryCategoryId;
+    private String  salaryCategoryName;
+    private Integer accommodationId;
+    private String  accommodationName;
+    private String  gender;
+
     private Integer summaryYear;
     private Integer summaryMonth;
 
@@ -36,6 +48,7 @@ public class AttendanceMonthlySummaryResponse {
     private BigDecimal presentDays;
     private BigDecimal absentDays;
     private BigDecimal leaveDays;
+    private BigDecimal elDays;
     private Integer    holidayDays;
 
     /**

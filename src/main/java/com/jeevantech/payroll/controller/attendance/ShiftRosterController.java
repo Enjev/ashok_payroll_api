@@ -29,7 +29,7 @@ public class ShiftRosterController {
     private final ShiftRosterService shiftRosterService;
 
     @GetMapping
-    @PreAuthorize("hasAuthority('SHIFT:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('SHIFT:VIEW_ALL', 'SHIFT_ROSTER:VIEW_ALL')")
     @Operation(summary = "Get all roster entries", description = "Retrieve all shift roster assignments with pagination")
     public ResponseEntity<ApiResponse<Page<ShiftRosterResponse>>> getAllRosters(
             @RequestParam(name = "page", defaultValue = "0") int page,
@@ -44,15 +44,17 @@ public class ShiftRosterController {
     }
 
     @GetMapping("/search")
-    @PreAuthorize("hasAuthority('SHIFT:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('SHIFT:VIEW_ALL', 'SHIFT_ROSTER:VIEW_ALL')")
     @Operation(summary = "Search roster entries", description = "Search and filter shift roster assignments")
     public ResponseEntity<ApiResponse<Page<ShiftRosterResponse>>> searchRosters(
             @RequestParam(name = "searchTerm", required = false) String searchTerm,
             @RequestParam(name = "branchId", required = false) Integer branchId,
+            @RequestParam(name = "divisionId", required = false) Integer divisionId,
             @Parameter(description = "Only rosters on this shift")
             @RequestParam(name = "shiftId", required = false) Integer shiftId,
             @RequestParam(name = "deptId", required = false) Integer deptId,
             @RequestParam(name = "designationId", required = false) Integer designationId,
+            @RequestParam(name = "salaryCategoryId", required = false) Integer salaryCategoryId,
             @RequestParam(name = "page", defaultValue = "0") int page,
             @RequestParam(name = "size", defaultValue = "10") int size,
             @RequestParam(name = "sortBy", defaultValue = "createdDateTime") String sortBy,
@@ -62,23 +64,32 @@ public class ShiftRosterController {
         Pageable pageable = PageRequest.of(page, size, sort);
 
         return ResponseEntity.ok(ApiResponse.success(
-                shiftRosterService.searchRosters(searchTerm, branchId, shiftId, deptId, designationId, pageable)));
+                shiftRosterService.searchRosters(searchTerm, branchId, divisionId, shiftId, deptId, designationId, salaryCategoryId, pageable)));
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('SHIFT:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('SHIFT:VIEW_ALL', 'SHIFT_ROSTER:VIEW_ALL')")
     @Operation(summary = "Get roster by ID", description = "Retrieve a specific shift roster assignment")
     public ResponseEntity<ApiResponse<ShiftRosterResponse>> getRosterById(@PathVariable(name = "id") Integer id) {
         return ResponseEntity.ok(ApiResponse.success(shiftRosterService.getRosterById(id)));
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('SHIFT:CREATE')")
+    @PreAuthorize("hasAnyAuthority('SHIFT:CREATE', 'SHIFT:ASSIGN')")
     @Operation(summary = "Assign shift", description = "Assign a shift to an employee")
     public ResponseEntity<ApiResponse<ShiftRosterResponse>> createRoster(
             @Valid @RequestBody ShiftRosterRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Shift assigned successfully", shiftRosterService.createRoster(request)));
+    }
+
+    @PostMapping("/bulk")
+    @PreAuthorize("hasAnyAuthority('SHIFT:CREATE', 'SHIFT:ASSIGN')")
+    @Operation(summary = "Assign shift in bulk", description = "Assign a shift to multiple employees")
+    public ResponseEntity<ApiResponse<java.util.List<ShiftRosterResponse>>> bulkCreateRoster(
+            @Valid @RequestBody com.jeevantech.payroll.dto.request.tams.ShiftRosterBulkRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Shifts assigned successfully in bulk", shiftRosterService.bulkCreateRoster(request)));
     }
 
     @PutMapping("/{id}")

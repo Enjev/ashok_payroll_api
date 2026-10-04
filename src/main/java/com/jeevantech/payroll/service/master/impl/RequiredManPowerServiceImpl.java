@@ -6,6 +6,7 @@ import com.jeevantech.payroll.dto.master.RequiredManPowerResponse;
 import com.jeevantech.payroll.entity.master.MasterCommonLookup;
 import com.jeevantech.payroll.entity.master.MasterShift;
 import com.jeevantech.payroll.entity.master.RequiredManPower;
+import com.jeevantech.payroll.exception.DuplicateResourceException;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.repository.master.MasterCommonLookupRepository;
 import com.jeevantech.payroll.repository.master.MasterShiftRepository;
@@ -32,6 +33,9 @@ public class RequiredManPowerServiceImpl implements RequiredManPowerService {
     @Override
     @Transactional
     public RequiredManPowerResponse create(RequiredManPowerRequest request) {
+        if (requiredManPowerRepository.existsByCombination(request.getDivisionId(), request.getDepartmentId(), request.getShiftId(), null)) {
+            throw new DuplicateResourceException("A record with the same Division, Department, and Shift already exists.");
+        }
         RequiredManPower entity = new RequiredManPower();
         mapToEntity(request, entity);
         entity = requiredManPowerRepository.save(entity);
@@ -41,6 +45,9 @@ public class RequiredManPowerServiceImpl implements RequiredManPowerService {
     @Override
     @Transactional
     public RequiredManPowerResponse update(Integer id, RequiredManPowerRequest request) {
+        if (requiredManPowerRepository.existsByCombination(request.getDivisionId(), request.getDepartmentId(), request.getShiftId(), id)) {
+            throw new DuplicateResourceException("A record with the same Division, Department, and Shift already exists.");
+        }
         RequiredManPower entity = requiredManPowerRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("RequiredManPower not found for id: " + id));
         mapToEntity(request, entity);

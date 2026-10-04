@@ -27,7 +27,7 @@ public class EmpWorkGradeAssignmentController {
     private final EmpWorkGradeAssignmentService service;
 
     @PostMapping
-    @PreAuthorize("hasAuthority('EMPLOYEE:CREATE')")
+    @PreAuthorize("hasAuthority('GRADE_ASSIGNMENT:CREATE')")
     @Operation(summary = "Assign a grade to an employee")
     public ResponseEntity<ApiResponse<EmpWorkGradeAssignmentResponse>> assignGrade(
             @Valid @RequestBody EmpWorkGradeAssignmentRequest request) {
@@ -38,7 +38,7 @@ public class EmpWorkGradeAssignmentController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @PreAuthorize("hasAuthority('GRADE_ASSIGNMENT:UPDATE')")
     @Operation(summary = "Update an employee's grade assignment")
     public ResponseEntity<ApiResponse<EmpWorkGradeAssignmentResponse>> updateAssignment(
             @PathVariable Long id,
@@ -49,14 +49,14 @@ public class EmpWorkGradeAssignmentController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('GRADE_ASSIGNMENT:VIEW_ALL')")
     @Operation(summary = "Get assignment by ID")
     public ResponseEntity<ApiResponse<EmpWorkGradeAssignmentResponse>> getAssignmentById(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(service.getAssignmentById(id)));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('EMPLOYEE:DELETE')")
+    @PreAuthorize("hasAuthority('GRADE_ASSIGNMENT:DELETE')")
     @Operation(summary = "Delete an assignment")
     public ResponseEntity<ApiResponse<Void>> deleteAssignment(@PathVariable Long id) {
         service.deleteAssignment(id);
@@ -64,11 +64,15 @@ public class EmpWorkGradeAssignmentController {
     }
 
     @GetMapping("/search")
-    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL')")
+    @PreAuthorize("hasAuthority('GRADE_ASSIGNMENT:VIEW_ALL')")
     @Operation(summary = "Search grade assignments")
     public ResponseEntity<ApiResponse<PagedResponse<EmpWorkGradeAssignmentResponse>>> searchAssignments(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) Integer workGradeId,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer divisionId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(defaultValue = "updatedDateTime") String sortBy,
@@ -76,13 +80,14 @@ public class EmpWorkGradeAssignmentController {
         
         Sort sort = sortDir.equalsIgnoreCase("desc") ? Sort.by(sortBy).descending() : Sort.by(sortBy).ascending();
         Pageable pageable = PageRequest.of(page, size, sort);
-        Page<EmpWorkGradeAssignmentResponse> results = service.searchAssignments(search, status, pageable);
+        Page<EmpWorkGradeAssignmentResponse> results = service.searchAssignments(
+                search, status, workGradeId, branchId, departmentId, divisionId, pageable);
         
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(results)));
     }
 
     @PutMapping("/bulk-status")
-    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @PreAuthorize("hasAuthority('GRADE_ASSIGNMENT:UPDATE')")
     @Operation(summary = "Bulk update assignment statuses")
     public ResponseEntity<ApiResponse<Void>> bulkUpdateStatus(
             @RequestParam String status,

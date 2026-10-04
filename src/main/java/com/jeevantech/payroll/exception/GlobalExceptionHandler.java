@@ -1,9 +1,14 @@
 package com.jeevantech.payroll.exception;
 
 import com.jeevantech.payroll.dto.response.ErrorResponse;
+import com.jeevantech.payroll.service.report.GotenbergReportRenderer.ReportRenderException;
+import com.jeevantech.payroll.util.LoggingUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationServiceException;
@@ -36,7 +41,7 @@ public class GlobalExceptionHandler {
                                 .path(request.getRequestURI())
                                 .build();
 
-                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
+                return jsonError(HttpStatus.NOT_FOUND, error);
         }
 
         @ExceptionHandler(ResourceNotFoundException.class)
@@ -52,7 +57,23 @@ public class GlobalExceptionHandler {
                                 .path(request.getRequestURI())
                                 .build();
 
-                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
+                return jsonError(HttpStatus.NOT_FOUND, error);
+        }
+
+        @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+        public ResponseEntity<ErrorResponse> handleNoResourceFoundException(
+                        org.springframework.web.servlet.resource.NoResourceFoundException ex,
+                        HttpServletRequest request) {
+                log.warn("Resource not found at {}: {}", request.getRequestURI(), ex.getMessage());
+
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(ex.getMessage())
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+
+                return jsonError(HttpStatus.NOT_FOUND, error);
         }
 
         @ExceptionHandler(PayrollRunStateException.class)
@@ -68,7 +89,7 @@ public class GlobalExceptionHandler {
                                 .path(request.getRequestURI())
                                 .build();
 
-                return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+                return jsonError(HttpStatus.CONFLICT, error);
         }
 
         @ExceptionHandler(DuplicateResourceException.class)
@@ -84,7 +105,39 @@ public class GlobalExceptionHandler {
                                 .path(request.getRequestURI())
                                 .build();
 
-                return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+                return jsonError(HttpStatus.CONFLICT, error);
+        }
+
+        @ExceptionHandler(DataIntegrityViolationException.class)
+        public ResponseEntity<ErrorResponse> handleDataIntegrityViolationException(
+                        DataIntegrityViolationException ex,
+                        HttpServletRequest request) {
+                log.error("Data integrity violation at {}: {}", request.getRequestURI(), ex.getMessage());
+
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message("Value already exists")
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+
+                return jsonError(HttpStatus.CONFLICT, error);
+        }
+
+        @ExceptionHandler(OptimisticLockingFailureException.class)
+        public ResponseEntity<ErrorResponse> handleOptimisticLockingFailureException(
+                        OptimisticLockingFailureException ex,
+                        HttpServletRequest request) {
+                log.warn("Optimistic locking conflict: {}", ex.getMessage());
+
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message("This record was modified or approved by another user. Please refresh and try again.")
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+
+                return jsonError(HttpStatus.CONFLICT, error);
         }
 
         @ExceptionHandler({ InvalidCredentialsException.class, BadCredentialsException.class })
@@ -105,7 +158,7 @@ public class GlobalExceptionHandler {
                                 .path(request.getRequestURI())
                                 .build();
 
-                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error);
+                return jsonError(HttpStatus.UNAUTHORIZED, error);
         }
 
         @ExceptionHandler({ UsernameNotFoundException.class, AuthenticationServiceException.class })
@@ -121,7 +174,7 @@ public class GlobalExceptionHandler {
                                 .path(request.getRequestURI())
                                 .build();
 
-                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error);
+                return jsonError(HttpStatus.UNAUTHORIZED, error);
         }
 
         @ExceptionHandler(ActiveSessionExistsException.class)
@@ -137,23 +190,28 @@ public class GlobalExceptionHandler {
                                 .path(request.getRequestURI())
                                 .build();
 
-                return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+                return jsonError(HttpStatus.CONFLICT, error);
         }
 
         @ExceptionHandler(AuthenticationException.class)
         public ResponseEntity<ErrorResponse> handleAuthenticationException(
                         AuthenticationException ex,
                         HttpServletRequest request) {
-                log.error("Authentication failed: {}", ex.getMessage());
+                log.error("Authentication failed: {}", ex.getMessage(), ex);
 
+                // The exception's own text is NOT echoed back. Spring Security raises
+                // AuthenticationException for infrastructure failures too — a dead datasource
+                // surfaces here as AuthenticationServiceException wrapping a JDBC message — so
+                // echoing it puts database and configuration detail on the login screen, in front
+                // of an unauthenticated caller. The log above keeps the real cause.
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
-                                .message("Authentication failed: " + ex.getMessage())
+                                .message("Authentication failed. Please check your credentials and try again.")
                                 .timestamp(LocalDateTime.now())
                                 .path(request.getRequestURI())
                                 .build();
 
-                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error);
+                return jsonError(HttpStatus.UNAUTHORIZED, error);
         }
 
         @ExceptionHandler({ InsufficientPermissionsException.class, AccessDeniedException.class })
@@ -169,7 +227,7 @@ public class GlobalExceptionHandler {
                                 .path(request.getRequestURI())
                                 .build();
 
-                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error);
+                return jsonError(HttpStatus.FORBIDDEN, error);
         }
 
         @ExceptionHandler(InvalidPasswordException.class)
@@ -185,7 +243,7 @@ public class GlobalExceptionHandler {
                                 .path(request.getRequestURI())
                                 .build();
 
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+                return jsonError(HttpStatus.BAD_REQUEST, error);
         }
 
         @ExceptionHandler(FileUploadException.class)
@@ -201,7 +259,7 @@ public class GlobalExceptionHandler {
                                 .path(request.getRequestURI())
                                 .build();
 
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+                return jsonError(HttpStatus.BAD_REQUEST, error);
         }
 
         @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -228,7 +286,7 @@ public class GlobalExceptionHandler {
                                 .path(request.getRequestURI())
                                 .build();
 
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+                return jsonError(HttpStatus.BAD_REQUEST, error);
         }
 
         @ExceptionHandler(ValidationException.class)
@@ -244,7 +302,7 @@ public class GlobalExceptionHandler {
                                 .path(request.getRequestURI())
                                 .build();
 
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+                return jsonError(HttpStatus.BAD_REQUEST, error);
         }
 
         @ExceptionHandler(RateLimitExceededException.class)
@@ -262,6 +320,7 @@ public class GlobalExceptionHandler {
 
                 return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                                 .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
+                                .contentType(MediaType.APPLICATION_JSON)
                                 .body(error);
         }
 
@@ -278,7 +337,7 @@ public class GlobalExceptionHandler {
                                 .path(request.getRequestURI())
                                 .build();
 
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+                return jsonError(HttpStatus.BAD_REQUEST, error);
         }
 
         @ExceptionHandler(IllegalStateException.class)
@@ -294,18 +353,90 @@ public class GlobalExceptionHandler {
                                 .path(request.getRequestURI())
                                 .build();
 
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+                return jsonError(HttpStatus.BAD_REQUEST, error);
         }
 
+        /**
+         * The catch-all. Reaching it means nothing above recognised the failure, so by definition
+         * the exception's own text was never written for a user to read.
+         *
+         * <p>It is therefore NOT sent to the client. An unrecognised exception's message is
+         * whatever some library chose to say, and that routinely includes the things an error
+         * message must not carry: absolute URLs of internal services, configuration property and
+         * environment-variable names, SQL and constraint names, class and file paths. What the
+         * reader gets instead is a fixed sentence and the correlation id, which is the same id in
+         * the log line below — enough for support to find the exact failure without publishing it.
+         * </p>
+         */
         @ExceptionHandler(Exception.class)
         public ResponseEntity<ErrorResponse> handleGenericException(Exception ex, HttpServletRequest request) {
                 log.error("Unhandled exception at {}: {}", request.getRequestURI(), ex.getMessage(), ex);
+
+                String reference = LoggingUtils.getCorrelationId();
+                String message = "Something went wrong on the server and the request could not be "
+                                + "completed. Please try again."
+                                + (reference != null && !reference.isEmpty()
+                                                ? " If it keeps happening, quote reference " + reference + "."
+                                                : "");
+
                 ErrorResponse error = ErrorResponse.builder()
                         .status("error")
-                        .message("An internal server error occurred: " + ex.getMessage())
+                        .message(message)
                         .timestamp(LocalDateTime.now())
                         .path(request.getRequestURI())
                         .build();
-                return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
+                return jsonError(HttpStatus.INTERNAL_SERVER_ERROR, error);
+        }
+
+        /**
+         * A report could not be rendered.
+         *
+         * <p>Handled separately from the catch-all so the reader is told the useful part — that
+         * this is the PDF service and not their data, and that retrying is reasonable — while the
+         * renderer's own message, which names the Gotenberg URL and the property that configures
+         * it, stays in the log. {@code 503} rather than {@code 500}: the report itself is fine and
+         * the same request usually succeeds once the sidecar is back.</p>
+         */
+        @ExceptionHandler(ReportRenderException.class)
+        public ResponseEntity<ErrorResponse> handleReportRenderException(
+                        ReportRenderException ex,
+                        HttpServletRequest request) {
+                log.error("Report rendering failed at {}: {}", request.getRequestURI(), ex.getMessage(), ex);
+
+                String reference = LoggingUtils.getCorrelationId();
+                String message = "The report could not be generated because the PDF service is "
+                                + "temporarily unavailable. Please try again in a few minutes."
+                                + (reference != null && !reference.isEmpty()
+                                                ? " If it keeps happening, quote reference " + reference + "."
+                                                : "");
+
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(message)
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+                return jsonError(HttpStatus.SERVICE_UNAVAILABLE, error);
+        }
+
+        /**
+         * Returns an error body that will actually be written, whatever the caller asked to accept.
+         *
+         * <p>Without the explicit content type this advice is silently defeated on the report
+         * endpoints. They are mapped {@code produces = application/pdf} (or {@code text/csv}) and
+         * their callers send a matching {@code Accept} header, so when Spring tries to serialise
+         * this JSON {@link ErrorResponse} it finds no converter for the requested type, throws
+         * {@code HttpMediaTypeNotAcceptableException} while handling the original exception, and
+         * the client receives a bare {@code 500} with {@code content-length: 0}.</p>
+         *
+         * <p>That is the worst possible shape for a failure: the server logged a precise reason —
+         * "Gotenberg is not reachable at ...", "no employees in range" — and the browser could only
+         * report that the download failed. Naming the type explicitly makes Spring write the body
+         * with the JSON converter and skip negotiation, so the reason reaches the user.</p>
+         */
+        private static ResponseEntity<ErrorResponse> jsonError(HttpStatus status, ErrorResponse error) {
+                return ResponseEntity.status(status)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .body(error);
         }
 }

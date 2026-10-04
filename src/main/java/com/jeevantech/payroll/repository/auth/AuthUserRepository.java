@@ -29,6 +29,61 @@ public interface AuthUserRepository extends JpaRepository<AuthUser, Integer> {
             "WHERE u.username = :username")
     Optional<AuthUser> findByUsernameWithRolesAndPermissions(@Param("username") String username);
 
+    /** The user and their employee, without the permission graph (see {@link #findAuthorityNames}). */
+    @Query("SELECT u FROM AuthUser u JOIN FETCH u.employee WHERE u.username = :username")
+    Optional<AuthUser> findByUsernameWithEmployee(@Param("username") String username);
+
+    /**
+     * Every authority the user holds, as the names Spring Security checks: ROLE_ + role code, the
+     * ENTITY:OPERATION pairs from auth_role_entity_operation, and the legacy perm codes.
+     *
+     * <p>This is what {@link #findByUsernameWithRolesAndPermissions} was loaded for on every request,
+     * and it fetched it by joining roles x legacy permissions x entity-operations in one statement:
+     * a SUPER_ADMIN with 35 legacy and 416 catalogue permissions came back as 14,560 rows of seven
+     * entities each, about three seconds per request against a remote database. As plain strings
+     * it is one row per authority.
+     */
+    @Query(value =
+            "SELECT 'ROLE_' || r.role_code FROM auth_user_role ur " +
+            "  JOIN auth_role r ON r.role_id = ur.role_id WHERE ur.user_id = :userId " +
+            "UNION " +
+            "SELECT e.entity_code || ':' || o.auth_operation_name FROM auth_user_role ur " +
+            "  JOIN auth_role_entity_operation reo ON reo.role_id = ur.role_id " +
+            "  JOIN auth_entity_operation eo ON eo.entity_operation_id = reo.entity_operation_id " +
+            "  JOIN auth_entity e ON e.entity_id = eo.entity_id " +
+            "  JOIN auth_operation o ON o.auth_operation_id = eo.auth_operation_id " +
+            "  WHERE ur.user_id = :userId " +
+            "UNION " +
+            "SELECT p.perm_code FROM auth_user_role ur " +
+            "  JOIN auth_role_permission rp ON rp.role_id = ur.role_id " +
+            "  JOIN auth_permission p ON p.perm_id = rp.perm_id WHERE ur.user_id = :userId",
+            nativeQuery = true)
+    java.util.List<String> findAuthorityNames(@Param("userId") Integer userId);
+
+    /**
+     * The user's catalogue permissions for the permissions screen: entity_operation_id, the
+     * ENTITY:OPERATION code, the entity name and the operation name. One row per role grant, in
+     * place of the roles x permissions x entity-operations graph (see {@link #findAuthorityNames}).
+     */
+    @Query(value =
+            "SELECT eo.entity_operation_id, e.entity_code || ':' || o.auth_operation_name, e.entity_name, o.auth_operation_name " +
+            "FROM auth_user_role ur " +
+            "JOIN auth_role_entity_operation reo ON reo.role_id = ur.role_id " +
+            "JOIN auth_entity_operation eo ON eo.entity_operation_id = reo.entity_operation_id " +
+            "JOIN auth_entity e ON e.entity_id = eo.entity_id " +
+            "JOIN auth_operation o ON o.auth_operation_id = eo.auth_operation_id " +
+            "WHERE ur.user_id = :userId", nativeQuery = true)
+    java.util.List<Object[]> findCataloguePermissionRows(@Param("userId") Integer userId);
+
+    /** The user's legacy permissions: perm_id, perm_code, perm_group, description. */
+    @Query(value =
+            "SELECT p.perm_id, p.perm_code, p.perm_group, p.description " +
+            "FROM auth_user_role ur " +
+            "JOIN auth_role_permission rp ON rp.role_id = ur.role_id " +
+            "JOIN auth_permission p ON p.perm_id = rp.perm_id " +
+            "WHERE ur.user_id = :userId", nativeQuery = true)
+    java.util.List<Object[]> findLegacyPermissionRows(@Param("userId") Integer userId);
+
     @Query("SELECT u FROM AuthUser u WHERE u.username = :username AND u.isActive = true")
     Optional<AuthUser> findActiveUserByUsername(@Param("username") String username);
 

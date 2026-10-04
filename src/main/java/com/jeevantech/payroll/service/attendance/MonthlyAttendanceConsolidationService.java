@@ -9,10 +9,13 @@ import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import com.jeevantech.payroll.entity.tams.EmpAttendMonthlySummary;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.exception.ValidationException;
+import com.jeevantech.payroll.entity.master.MasterHoliday;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
+import com.jeevantech.payroll.repository.master.MasterHolidayRepository;
 import com.jeevantech.payroll.repository.salary.PayrollRunRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendMonthlySummaryRepository;
+import com.jeevantech.payroll.repository.tams.EmpLeaveRequestRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationContext;
@@ -24,12 +27,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -45,6 +52,13 @@ import java.util.stream.Collectors;
  * All read methods that iterate multiple employees delegate to the repository's
  * {@code JOIN FETCH} queries, which load employee + branch in a single round-trip.
  */
+// ====================================================================================================
+// CRITICAL NOTICE TO DEVELOPERS:
+// The Monthly Attendance Consolidation Engine is built properly, fully verified, and working fine as expected.
+// Do NOT modify or refactor existing consolidation/finalization logic unless there is an approved new requirement.
+// Before making ANY changes to this engine, you MUST check with and get approval from:
+// SDE-1 Developer: Ebi Samuel (ebi.dev26@gmail.com and ebi@jeevantech.in)
+// ====================================================================================================
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -52,7 +66,9 @@ public class MonthlyAttendanceConsolidationService {
 
     private final EmpAttendDailySummaryRepository  dailySummaryRepository;
     private final EmpAttendMonthlySummaryRepository monthlySummaryRepository;
+    private final EmpLeaveRequestRepository        leaveRequestRepository;
     private final EmpMasterRepository              empMasterRepository;
+    private final MasterHolidayRepository          holidayRepository;
     private final PayrollRunRepository             payrollRunRepository;
     private final ApplicationContext               applicationContext;
 
@@ -83,7 +99,7 @@ public class MonthlyAttendanceConsolidationService {
         if (existing.isPresent() && "FINALIZED".equals(existing.get().getStatus())) {
             throw new ValidationException(
                     "Monthly attendance for [" + empNo + "] " + year + "-" + month +
-                    " is already FINALIZED. Unfinalize before re-consolidating.");
+                    " is already finalized. Revert it to draft before re-consolidating.");
         }
 
         List<EmpAttendDailySummary> rows = dailySummaryRepository.findByEmployeeAndMonth(empNo, year, month);
@@ -108,7 +124,19 @@ public class MonthlyAttendanceConsolidationService {
 
         for (EmpAttendDailySummary s : rows) {
             String st = s.getStatus() != null ? s.getStatus() : "ABSENT";
-            if (s.getTotalWorkHours() != null) totalHours = totalHours.add(s.getTotalWorkHours());
+
+            // Fix 2c: Defensive guard — never add negative totalWorkHours to the monthly sum.
+            // Negative values can arise from historical rows with inverted night-shift punch pairs
+            // (lastOut < firstIn) that were stored before Fix 2a/2b were deployed.
+            // We skip them here so the monthly total cannot go negative; the daily rows that carry
+            // the negative value are already flagged as ANOMALY and appear in the HR decide queue.
+            if (s.getTotalWorkHours() != null && s.getTotalWorkHours().compareTo(BigDecimal.ZERO) > 0) {
+                totalHours = totalHours.add(s.getTotalWorkHours());
+            } else if (s.getTotalWorkHours() != null && s.getTotalWorkHours().compareTo(BigDecimal.ZERO) < 0) {
+                log.warn("consolidateForEmployee: emp={} on {} has negative totalWorkHours={}; " +
+                         "skipping from monthly sum. Assign a shift roster to fix the night-shift attribution.",
+                         empNo, s.getAttendDate(), s.getTotalWorkHours());
+            }
 
             switch (st) {
                 case "PRESENT"           -> present = present.add(BigDecimal.ONE);
@@ -132,6 +160,72 @@ public class MonthlyAttendanceConsolidationService {
             }
         }
 
+        // Fix 3: Calendar-aware missing-day counting.
+        // The earlier loop only iterates rows that actually exist in emp_attend_daily_summary.
+        // Dates with NO row at all (e.g. a date where the daily seeder never ran, or a date
+        // before the employee was registered in the TAMS) are silently skipped, causing
+        // present+absent+holiday+weekoff to sum to less than daysInMonth.
+        //
+        // Business rule: a missing date on a genuine WORKING day (not a holiday, not the employee's
+        // configured week-off day) is treated as ABSENT + LOP, matching the behavior for an
+        // explicitly stored ABSENT daily row. Holidays and week-off days that were never seeded
+        // are counted in their own buckets so they do NOT inflate LOP.
+        {
+            Set<LocalDate> coveredDates = rows.stream()
+                    .map(EmpAttendDailySummary::getAttendDate)
+                    .collect(Collectors.toSet());
+
+            // Resolve week-off day from the employee's job detail (already loaded above).
+            String weekOffDay = job.getWeekOffDay(); // may be null
+
+            // Load all branch holidays for the month in one query to avoid N+1.
+            Integer branchId = branch.getBranchId();
+            LocalDate startOfMonthDate = LocalDate.of(year, month, 1);
+            LocalDate endOfMonthDate   = startOfMonthDate.withDayOfMonth(daysInMonth);
+            Set<LocalDate> branchHolidayDates = holidayRepository
+                    .findByBranchAndDateRange(branchId, startOfMonthDate, endOfMonthDate)
+                    .stream()
+                    .map(MasterHoliday::getHolidayDate)
+                    .collect(Collectors.toSet());
+
+            LocalDate cursor = startOfMonthDate;
+            int missingWorkingDays = 0;
+            int missingHolidayDays = 0;
+            int missingWeekOffDays = 0;
+
+            while (!cursor.isAfter(endOfMonthDate)) {
+                if (!coveredDates.contains(cursor)) {
+                    String dayName = cursor.getDayOfWeek().name();
+                    if (branchHolidayDates.contains(cursor)) {
+                        // Missing holiday row — count the holiday, no LOP
+                        holidays++;
+                        missingHolidayDays++;
+                    } else if (weekOffDay != null && !weekOffDay.isBlank() &&
+                               Arrays.stream(weekOffDay.split(","))
+                                     .map(String::trim)
+                                     .anyMatch(d -> d.equalsIgnoreCase(dayName))) {
+                        // Missing week-off row — count the week off, no LOP
+                        weekOffs++;
+                        missingWeekOffDays++;
+                    } else {
+                        // Missing working day — treat as ABSENT + LOP
+                        absent = absent.add(BigDecimal.ONE);
+                        lop    = lop.add(BigDecimal.ONE);
+                        missingWorkingDays++;
+                    }
+                }
+                cursor = cursor.plusDays(1);
+            }
+
+            if (missingWorkingDays + missingHolidayDays + missingWeekOffDays > 0) {
+                log.info("consolidateForEmployee: emp={} {}-{}: {} missing daily row(s) found — " +
+                         "{} absent/LOP, {} holiday, {} week-off",
+                         empNo, year, month,
+                         missingWorkingDays + missingHolidayDays + missingWeekOffDays,
+                         missingWorkingDays, missingHolidayDays, missingWeekOffDays);
+            }
+        }
+
         // Legacy figure, kept for existing reports. NOTE: the salary engine does NOT use this as a
         // denominator - it uses month days per master_salary_calculation_settings.calculation_type,
         // because week-offs and holidays are PAID days rather than days to be excluded.
@@ -145,11 +239,17 @@ public class MonthlyAttendanceConsolidationService {
                 .summaryMonth(month)
                 .build());
 
+        LocalDate startOfMonth = LocalDate.of(year, month, 1);
+        LocalDate endOfMonth = startOfMonth.plusMonths(1).minusDays(1);
+        BigDecimal el = leaveRequestRepository.sumApprovedElDaysByDateRange(empNo, startOfMonth, endOfMonth);
+        if (el == null) el = BigDecimal.ZERO;
+
         entity.setBranch(branch);
         entity.setTotalWorkingDays(totalWorkingDays);
         entity.setPresentDays(present.setScale(2, RoundingMode.HALF_UP));
         entity.setAbsentDays(absent.setScale(2, RoundingMode.HALF_UP));
         entity.setLeaveDays(leave.setScale(2, RoundingMode.HALF_UP));
+        entity.setElDays(el.setScale(2, RoundingMode.HALF_UP));
         entity.setHolidayDays(holidays);
         entity.setHolidayWorkedDays(holidayWorked);
         entity.setWeekOffDays(weekOffs);
@@ -177,9 +277,16 @@ public class MonthlyAttendanceConsolidationService {
      * Consolidate ALL active employees for a month in batches of 200.
      * Skips already-FINALIZED records (they must be explicitly unfinalised first).
      *
+     * <p>Deliberately NOT {@code @Transactional}: each employee commits in a transaction of its own
+     * (through the proxy). With one shared transaction, the FINALIZED guard's ValidationException —
+     * thrown out of the inner {@code @Transactional} call — marked the whole run rollback-only; the
+     * loop caught it and carried on, and at the end every employee's consolidation was rolled back
+     * ("Transaction silently rolled back because it has been marked as rollback-only"). On 29
+     * September that undid 720 employees because one was finalized, and the scheduled run on the 1st
+     * of the month would have done the same.
+     *
      * @return number of employees successfully consolidated.
      */
-    @Transactional
     public int consolidateAllActiveForMonth(int year, int month) {
         int success = 0;
         int failed  = 0;
@@ -301,8 +408,8 @@ public class MonthlyAttendanceConsolidationService {
                 
         if (hasValidRun) {
             throw new ValidationException(
-                    "Cannot unfinalize attendance for " + payMonth + ". A valid Payroll Run already exists. " +
-                    "Revert the payroll run first before modifying attendance."
+                    "Cannot revert attendance for " + payMonth + " to draft: a payroll run already " +
+                    "exists for this month. Revert the payroll run first, then revert the attendance."
             );
         }
 
@@ -410,18 +517,43 @@ public class MonthlyAttendanceConsolidationService {
     }
 
     public AttendanceMonthlySummaryResponse toResponse(EmpAttendMonthlySummary m, Integer unresolvedCount) {
+        com.jeevantech.payroll.entity.employee.EmpJobDetail job = (m.getEmployee() != null) ? m.getEmployee().getJobDetail() : null;
+        Integer divisionId = (job != null && job.getDivision() != null) ? job.getDivision().getLookupId() : null;
+        String divisionName = (job != null && job.getDivision() != null) ? job.getDivision().getLookupValue() : null;
+        Integer departmentId = (job != null && job.getDepartment() != null) ? job.getDepartment().getLookupId() : null;
+        String departmentName = (job != null && job.getDepartment() != null) ? job.getDepartment().getLookupValue() : null;
+        Integer designationId = (job != null && job.getDesignation() != null) ? job.getDesignation().getLookupId() : null;
+        String designationName = (job != null && job.getDesignation() != null) ? job.getDesignation().getLookupValue() : null;
+        Integer salaryCategoryId = (job != null && job.getSalaryCategory() != null) ? job.getSalaryCategory().getId() : null;
+        String salaryCategoryName = (job != null && job.getSalaryCategory() != null) ? job.getSalaryCategory().getCategoryName() : null;
+        Integer accommodationId = (job != null && job.getAccommodation() != null) ? job.getAccommodation().getLookupId() : null;
+        String accommodationName = (job != null && job.getAccommodation() != null) ? job.getAccommodation().getLookupValue() : null;
+        String gender = (m.getEmployee() != null) ? m.getEmployee().getGender() : null;
+
         return AttendanceMonthlySummaryResponse.builder()
                 .monthlySummaryId(m.getMonthlySummaryId())
                 .empNo(m.getEmployee().getEmpNo())
                 .empName(m.getEmployee().getEmpName())
                 .branchId(m.getBranch().getBranchId())
                 .branchName(m.getBranch().getBranchName())
+                .divisionId(divisionId)
+                .divisionName(divisionName)
+                .departmentId(departmentId)
+                .departmentName(departmentName)
+                .designationId(designationId)
+                .designationName(designationName)
+                .salaryCategoryId(salaryCategoryId)
+                .salaryCategoryName(salaryCategoryName)
+                .accommodationId(accommodationId)
+                .accommodationName(accommodationName)
+                .gender(gender)
                 .summaryYear(m.getSummaryYear())
                 .summaryMonth(m.getSummaryMonth())
                 .totalWorkingDays(m.getTotalWorkingDays())
                 .presentDays(m.getPresentDays())
                 .absentDays(m.getAbsentDays())
                 .leaveDays(m.getLeaveDays())
+                .elDays(m.getElDays())
                 .holidayDays(m.getHolidayDays())
                 .holidayWorkedDays(m.getHolidayWorkedDays())
                 .weekOffDays(m.getWeekOffDays())

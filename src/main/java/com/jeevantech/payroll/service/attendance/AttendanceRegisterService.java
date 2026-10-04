@@ -56,6 +56,36 @@ import java.util.Set;
  * not been judged absent — attendance was simply never processed for that day. Collapsing the two
  * would silently turn an unprocessed day into an unpaid one on a report people act on.</p>
  *
+ * <h2>Printed day codes</h2>
+ *
+ * <p>The PDF reproduces the mill's pre-existing paper register, whose vocabulary is not quite the
+ * application's: a present day is a tick-like {@code X} and a day with nothing recorded is an
+ * EMPTY box. Every cell therefore carries a second code for print — see
+ * {@link AttendanceRegisterResponse.DayCell#getPrintCode()} and {@link #printCodeFor(String)}.</p>
+ *
+ * <pre>
+ *   engine status              app code   printed
+ *   PRESENT                    P          X        tick-equivalent, as on the paper
+ *   PRESENT (onDutyMins &gt; 0)   OD         OD
+ *   WEEK_OFF                   WO         WO       as on the paper
+ *   (no row for the day)       -          (blank)  an empty box, as on the paper
+ *   HALF_DAY                   HD         HD
+ *   HALF_DAY_LEAVE             HDL        HDL
+ *   HALF_DAY_ON_DUTY           HDO        HDO
+ *   HALF_DAY_PERMISSION        HDP        HDP
+ *   ABSENT                     A          A
+ *   HOLIDAY                    NH         NH
+ *   HOLIDAY_WORKED             HW         HW
+ *   LEAVE                      L          L
+ *   ON_DUTY                    OD         OD
+ *   ANOMALY                    AN         AN
+ *   anything unrecognised      raw        first 3 chars of the raw status
+ * </pre>
+ *
+ * <p>The application code is NOT overwritten with the printed one. The JSON API, the CSV and the
+ * on-screen legend all speak {@code P}, and a client that started receiving {@code X} — or an
+ * empty string where it expected {@code "-"} — would break for the sake of a PDF's wording.</p>
+ *
  * <h2>Cost</h2>
  *
  * <p>Three queries total, regardless of how many employees or days are requested: one for the
@@ -75,9 +105,14 @@ public class AttendanceRegisterService {
     /** Hard ceiling on the window. Guards against a typo'd year turning into a decade-wide scan. */
     private static final long MAX_DAYS = 366;
 
-    private static final DateTimeFormatter TIME  = DateTimeFormatter.ofPattern("HH:mm");
+    // 12-hour with a meridiem, because the register is read on the floor and "14:00" is not.
+    // inTime/outTime are display strings only — nothing parses them back.
+    private static final DateTimeFormatter TIME  = DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH);
     private static final DateTimeFormatter DAY   = DateTimeFormatter.ofPattern("dd-MM-yyyy");
     private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH);
+    // "September-2026" — the heading the mill's paper register has always carried.
+    private static final DateTimeFormatter PAPER_MONTH =
+            DateTimeFormatter.ofPattern("MMMM-yyyy", Locale.ENGLISH);
 
     private static final Map<String, String> LEGEND = new LinkedHashMap<>();
     static {
@@ -170,6 +205,7 @@ public class AttendanceRegisterService {
                 .fromDate(fromDate)
                 .toDate(toDate)
                 .periodLabel(periodLabel(fromDate, toDate))
+                .paperPeriodLabel(paperPeriodLabel(fromDate, toDate))
                 .companyName(companyRepository.findAll().stream()
                         .findFirst().map(c -> c.getCompanyName()).orElse(""))
                 .days(days)
@@ -194,9 +230,11 @@ public class AttendanceRegisterService {
         Integer otMins      = (Integer) r[6];
         Integer onDutyMins  = (Integer) r[8];
 
+        String code = codeFor(status, onDutyMins);
         return AttendanceRegisterResponse.DayCell.builder()
                 .date(date)
-                .code(codeFor(status, onDutyMins))
+                .code(code)
+                .printCode(printCodeFor(code))
                 .inTime(firstIn == null ? "" : firstIn.format(TIME))
                 .outTime(lastOut == null ? "" : lastOut.format(TIME))
                 .workHours(hours == null ? "" : hours.stripTrailingZeros().toPlainString())
@@ -206,7 +244,8 @@ public class AttendanceRegisterService {
 
     private AttendanceRegisterResponse.DayCell blankCell(LocalDate date) {
         return AttendanceRegisterResponse.DayCell.builder()
-                .date(date).code("-").inTime("").outTime("").workHours("").noRecord(true).build();
+                .date(date).code("-").printCode(printCodeFor("-"))
+                .inTime("").outTime("").workHours("").noRecord(true).build();
     }
 
     /**
@@ -244,6 +283,42 @@ public class AttendanceRegisterService {
             default               -> s;
         };
     }
+
+    /**
+     * Translates an application day code into the code the PRINTED register carries.
+     *
+     * <p>Only three codes actually differ, and each for a reason that comes from the paper rather
+     * than from the data:</p>
+     *
+     * <ul>
+     *   <li>{@code P} prints as {@code X}. The paper register is filled in by hand with a tick-like
+     *       cross, and the column that totals them is headed "Sum(X)". Printing {@code P} under a
+     *       heading that says X invites the reader to wonder whether they are the same thing.</li>
+     *   <li>{@code -} (no record) prints as BLANK. An empty box is how the paper says "this day has
+     *       not been filled in yet", which is exactly what no-record means, and it is visually
+     *       distinct from an {@code A} at a glance across 31 narrow columns — where a dash is easy
+     *       to mistake for a cell border.</li>
+     *   <li>An unrecognised engine status is clipped to three characters. It still prints, so a new
+     *       status looks odd rather than vanishing, but it cannot blow the column width out and
+     *       wreck the alignment of every row on the page.</li>
+     * </ul>
+     *
+     * <p>Everything else keeps the app's own short code, so the printed grid and the on-screen
+     * legend agree and nobody has to learn a second vocabulary. All codes are at most three
+     * characters, which is what a ~6mm day column can hold at the grid's font size.</p>
+     */
+    private String printCodeFor(String code) {
+        if (code == null || code.isBlank()) return "";
+        return switch (code) {
+            case "P" -> "X";
+            case "-" -> "";
+            case "HD", "HDL", "HDO", "HDP", "A", "WO", "NH", "HW", "L", "OD", "AN" -> code;
+            default  -> code.length() > 3 ? code.substring(0, 3) : code;
+        };
+    }
+
+    /** Half-day codes, all of which contribute 0.5 to the printed Sum(X) column. */
+    private static final Set<String> HALF_DAY_CODES = Set.of("HD", "HDL", "HDO", "HDP");
 
     // ── totals ────────────────────────────────────────────────────────────────────────────────────
 
@@ -295,7 +370,34 @@ public class AttendanceRegisterService {
         row.setAttendedDays(present
                 .add(half.multiply(new BigDecimal("0.5")))
                 .add(holWorked).add(onDuty));
+
+        row.setSumPresentDays(sumOfPrintedX(row));
         return row;
+    }
+
+    /**
+     * The printed register's {@code Sum(X)} column, scaled to two decimals.
+     *
+     * <p>Counted from what is PRINTED in the row ({@link
+     * AttendanceRegisterResponse.DayCell#getPrintCode()}), not from the bucket totals above. The
+     * column is headed "Sum(X)" and the way anyone checks it is by counting the X's along the row,
+     * so it has to be derived from the same thing they are counting. A half day contributes 0.5,
+     * which is the whole reason the column is printed with decimals at all — a register of only
+     * whole days would not need them.</p>
+     *
+     * <p>Scaled rather than stripped: the paper prints {@code 14.00}, and {@code 14} in a column of
+     * {@code 14.00}s reads as a different kind of number.</p>
+     */
+    private BigDecimal sumOfPrintedX(AttendanceRegisterResponse.EmployeeRow row) {
+        BigDecimal sum = BigDecimal.ZERO;
+        for (AttendanceRegisterResponse.DayCell c : row.getCells()) {
+            if ("X".equals(c.getPrintCode())) {
+                sum = sum.add(BigDecimal.ONE);
+            } else if (HALF_DAY_CODES.contains(c.getPrintCode())) {
+                sum = sum.add(new BigDecimal("0.5"));
+            }
+        }
+        return sum.setScale(2, java.math.RoundingMode.HALF_UP);
     }
 
     // ── identity ──────────────────────────────────────────────────────────────────────────────────
@@ -340,11 +442,27 @@ public class AttendanceRegisterService {
 
     /** "August 2026" for a whole calendar month, an explicit range otherwise. */
     private String periodLabel(LocalDate from, LocalDate to) {
-        boolean wholeMonth = from.getDayOfMonth() == 1
+        return isWholeMonth(from, to) ? from.format(MONTH)
+                                      : from.format(DAY) + " to " + to.format(DAY);
+    }
+
+    /**
+     * "September-2026" for a whole calendar month, the same explicit range as {@link
+     * #periodLabel(LocalDate, LocalDate)} otherwise.
+     *
+     * <p>The hyphen is not a typo: it is what the heading of the register this PDF replaces reads,
+     * and the people who check the printed one against the old one notice.</p>
+     */
+    private String paperPeriodLabel(LocalDate from, LocalDate to) {
+        return isWholeMonth(from, to) ? from.format(PAPER_MONTH)
+                                      : from.format(DAY) + " to " + to.format(DAY);
+    }
+
+    private boolean isWholeMonth(LocalDate from, LocalDate to) {
+        return from.getDayOfMonth() == 1
                 && to.equals(from.withDayOfMonth(from.lengthOfMonth()))
                 && from.getMonth() == to.getMonth()
                 && from.getYear() == to.getYear();
-        return wholeMonth ? from.format(MONTH) : from.format(DAY) + " to " + to.format(DAY);
     }
 
     /** Column count a caller can expect, exposed for tests and for CSV headers. */

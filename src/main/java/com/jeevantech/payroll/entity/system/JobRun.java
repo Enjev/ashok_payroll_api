@@ -23,7 +23,7 @@ public class JobRun extends BaseAuditEntity {
     @Column(name = "job_type", nullable = false, length = 50)
     private String jobType;
 
-    @Column(name = "period", nullable = false, length = 20)
+    @Column(name = "period", nullable = false, length = 64)
     private String period;
 
     @Column(name = "status", nullable = false, length = 20)

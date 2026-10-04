@@ -10,6 +10,7 @@ import com.jeevantech.payroll.entity.employee.EmpJobDetail;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.master.MasterBranch;
 import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
+import com.jeevantech.payroll.entity.tams.EmpAttendDecideStaging;
 import com.jeevantech.payroll.entity.tams.EmpOvertime;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.exception.ValidationException;
@@ -20,9 +21,13 @@ import com.jeevantech.payroll.repository.employee.EmpReportingManagerRepository;
 import com.jeevantech.payroll.repository.master.MasterBranchRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 import com.jeevantech.payroll.repository.tams.EmpOvertimeRepository;
+import com.jeevantech.payroll.repository.tams.EmpShiftRosterRepository;
+import com.jeevantech.payroll.repository.master.MasterRateMultiplierRepository;
+import com.jeevantech.payroll.entity.master.MasterRateMultiplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +51,9 @@ public class OvertimeService {
         private final EmpJobDetailRepository jobDetailRepository;
         private final EmpReportingManagerRepository reportingManagerRepository;
         private final AuthUserRepository authUserRepository;
+        private final MasterRateMultiplierRepository rateMultiplierRepository;
+        private final EmpShiftRosterRepository shiftRosterRepository;
+        private final OvertimeEligibilityPolicy overtimeEligibility;
 
         @Transactional
         public OvertimeResponse createOvertimeRequest(OvertimeRequest request) {
@@ -55,6 +63,14 @@ public class OvertimeService {
                 EmpMaster employee = empMasterRepository.findById(request.getEmpNo())
                                 .orElseThrow(() -> new ResourceNotFoundException("Employee", "empNo",
                                                 request.getEmpNo()));
+
+                // Link to daily summary if exists
+                EmpAttendDailySummary dailySummary = dailySummaryRepository
+                                .findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), request.getOvertimeDate())
+                                .orElse(null);
+
+                assertEarnsOvertime(request.getEmpNo(), request.getOvertimeDate(),
+                                dailySummary != null ? dailySummary.getStatus() : null);
 
                 String branchCode = request.getBranchCode();
                 if (branchCode == null || branchCode.isBlank()) {
@@ -101,10 +117,12 @@ public class OvertimeService {
                         throw new ValidationException("OT end time must be after OT start time");
                 }
 
-                // Link to daily summary if exists
-                EmpAttendDailySummary dailySummary = dailySummaryRepository
-                                .findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), request.getOvertimeDate())
-                                .orElse(null);
+
+                // Resolve OT Rate Multiplier
+                BigDecimal otRateMultiplier = request.getOtRateMultiplier();
+                if (otRateMultiplier == null || otRateMultiplier.compareTo(BigDecimal.ONE) == 0) {
+                        otRateMultiplier = resolveDefaultOtMultiplier(request.getEmpNo());
+                }
 
                 EmpOvertime overtime = EmpOvertime.builder()
                                 .employee(employee)
@@ -114,11 +132,11 @@ public class OvertimeService {
                                 .otStartTime(request.getOtStartTime())
                                 .otEndTime(request.getOtEndTime())
                                 .otMinutes(otMinutes)
-                                .otRateMultiplier(request.getOtRateMultiplier() != null ? request.getOtRateMultiplier()
-                                                : BigDecimal.ONE)
+                                .otRateMultiplier(otRateMultiplier)
                                 .approver(approver)
                                 .status("PENDING")
                                 .reason(request.getComments())
+                                .source(EmpOvertime.SOURCE_EMPLOYEE_REQUEST)
                                 .build();
 
                 overtime = overtimeRepository.save(overtime);
@@ -137,6 +155,14 @@ public class OvertimeService {
                         throw new ValidationException("Overtime request is not in PENDING status");
                 }
 
+                // A request raised before the category rule, or before the category was changed, must
+                // not be approvable into pay. Rejecting it stays possible.
+                String empNo = overtime.getEmployee().getEmpNo();
+                assertEarnsOvertime(empNo, overtime.getOvertimeDate(), dailySummaryRepository
+                                .findByEmployeeEmpNoAndAttendDate(empNo, overtime.getOvertimeDate())
+                                .map(EmpAttendDailySummary::getStatus)
+                                .orElse(null));
+
                 EmpMaster approver = empMasterRepository.findById(request.getApproverEmpNo())
                                 .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo",
                                                 request.getApproverEmpNo()));
@@ -149,6 +175,12 @@ public class OvertimeService {
                 }
 
                 overtime = overtimeRepository.save(overtime);
+
+                // This approval is what makes correction-sourced OT payable: the payout engine
+                // reads emp_attend_daily_summary.overtime_mins, and the correction deliberately
+                // left it at zero when it raised the request.
+                applyCorrectionOtToSummary(overtime, overtime.getOtMinutes());
+
                 return mapToOvertimeResponse(overtime);
         }
 
@@ -175,6 +207,11 @@ public class OvertimeService {
                 }
 
                 overtime = overtimeRepository.save(overtime);
+
+                // Rejected correction OT stays unpaid. The summary is already at zero, but assert it
+                // in case the day was re-processed from punches between the correction and this call.
+                applyCorrectionOtToSummary(overtime, 0);
+
                 return mapToOvertimeResponse(overtime);
         }
 
@@ -269,6 +306,217 @@ public class OvertimeService {
                                 .build();
         }
 
+        // ══════════════════════════════════════════════════════════════
+        // ATTENDANCE-CORRECTION SOURCED OT
+        // ══════════════════════════════════════════════════════════════
+
+        /**
+         * Raises (or refreshes) the overtime request that an attendance correction is asking for,
+         * so the minutes land in the Overtime Approvals queue instead of going straight to payroll.
+         *
+         * One request per employee-day: a single day can carry several staging flags and each is
+         * decided separately, so a second flag on the same day updates this request rather than
+         * adding a duplicate the day would then be paid twice for.
+         *
+         * Re-raising with different minutes resets an already-decided request to PENDING — the
+         * approver signed off on a number, and a new number has to be signed off again.
+         *
+         * @return the pending/updated request, or {@code null} if nothing could be raised.
+         */
+        @Transactional
+        public EmpOvertime raiseFromAttendanceCorrection(EmpAttendDecideStaging decide, int otMinutes) {
+                if (decide == null || otMinutes <= 0) return null;
+
+                String empNo = decide.getEmployee().getEmpNo();
+                LocalDate otDate = decide.getAttendDate();
+
+                EmpOvertime existing = overtimeRepository.findCorrectionRequest(empNo, otDate).orElse(null);
+
+                // OT window shown to the approver: counted back from the punch-out the correction
+                // settled on, so they see which slice of the day is being claimed.
+                java.time.LocalTime otEnd = decide.getDecidedOutTime() != null
+                                ? decide.getDecidedOutTime()
+                                : decide.getOriginalOutTime();
+                if (otEnd == null) otEnd = java.time.LocalTime.MIDNIGHT;
+                java.time.LocalTime otStart = otEnd.minusMinutes(otMinutes);
+
+                String reason = String.format(
+                                "Raised from attendance correction (%s) on %s by %s. Awaiting OT approval before it is payable.",
+                                decide.getFlagType(), otDate, decide.getDecidedBy() != null ? decide.getDecidedBy() : "SYSTEM");
+
+                if (existing != null) {
+                        boolean minutesChanged = existing.getOtMinutes() == null
+                                        || existing.getOtMinutes() != otMinutes;
+
+                        if (!minutesChanged) {
+                                existing.setDecideId(decide.getDecideId());
+                                // Update rate multiplier in case it changed since the request was raised
+                                existing.setOtRateMultiplier(resolveDefaultOtMultiplier(empNo));
+                                return overtimeRepository.save(existing);
+                        }
+
+                        existing.setOtMinutes(otMinutes);
+                        existing.setOtStartTime(otStart);
+                        existing.setOtEndTime(otEnd);
+                        existing.setDecideId(decide.getDecideId());
+                        existing.setReason(reason);
+                        existing.setStatus("PENDING");
+                        existing.setApprovedAt(null);
+                        existing.setComments(null);
+                        log.info("Correction OT request {} reset to PENDING for emp={} date={} ({} mins)",
+                                        existing.getOvertimeId(), empNo, otDate, otMinutes);
+                        return overtimeRepository.save(existing);
+                }
+
+                EmpAttendDailySummary summary = decide.getDailySummary() != null
+                                ? dailySummaryRepository.findById(decide.getDailySummary().getSummaryId()).orElse(null)
+                                : null;
+
+                EmpOvertime raised = EmpOvertime.builder()
+                                .employee(decide.getEmployee())
+                                .branch(decide.getBranch())
+                                .overtimeDate(otDate)
+                                .dailySummary(summary)
+                                .otStartTime(otStart)
+                                .otEndTime(otEnd)
+                                .otMinutes(otMinutes)
+                                .otRateMultiplier(resolveDefaultOtMultiplier(empNo))
+                                .approver(resolveApprover(null, empNo))
+                                .status("PENDING")
+                                .reason(reason)
+                                .source(EmpOvertime.SOURCE_ATTENDANCE_CORRECTION)
+                                .decideId(decide.getDecideId())
+                                .build();
+
+                raised = overtimeRepository.save(raised);
+                log.info("Raised correction OT request {} for emp={} date={} ({} mins) — pending OT approval",
+                                raised.getOvertimeId(), empNo, otDate, otMinutes);
+                return raised;
+        }
+
+        /**
+         * Withdraws the correction-sourced request for an employee-day, used when a correction
+         * removes the OT (decided OT of zero) or is reverted to pending. Leaves employee-raised
+         * requests alone.
+         */
+        @Transactional
+        public void cancelCorrectionOvertime(String empNo, LocalDate otDate, String why) {
+                EmpOvertime existing = overtimeRepository.findCorrectionRequest(empNo, otDate).orElse(null);
+                if (existing == null || "WITHDRAWN".equals(existing.getStatus())) return;
+
+                existing.setStatus("WITHDRAWN");
+                existing.setComments(why);
+                overtimeRepository.save(existing);
+
+                applyCorrectionOtToSummary(existing, 0);
+                log.info("Withdrew correction OT request {} for emp={} date={}: {}",
+                                existing.getOvertimeId(), empNo, otDate, why);
+        }
+
+        /**
+         * The status of the correction-sourced request for an employee-day, or {@code null} when
+         * none has been raised. Read by the correction page so an admin can see that the OT they
+         * approved is still waiting on the overtime chain.
+         */
+        @Transactional(readOnly = true)
+        public String getCorrectionOtStatus(String empNo, LocalDate otDate) {
+                return overtimeRepository.findCorrectionRequest(empNo, otDate)
+                                .map(EmpOvertime::getStatus)
+                                .orElse(null);
+        }
+
+        /**
+         * Which staging record raised the correction OT request for an employee-day, or
+         * {@code null} if none has been raised. Lets the correction page tell "this flag is the
+         * one that owns the day's OT" from "this flag merely happens to sit on the same day".
+         */
+        @Transactional(readOnly = true)
+        public Long getCorrectionOtDecideId(String empNo, LocalDate otDate) {
+                return overtimeRepository.findCorrectionRequest(empNo, otDate)
+                                .map(EmpOvertime::getDecideId)
+                                .orElse(null);
+        }
+
+        /**
+         * Approved minutes of the correction-sourced request for an employee-day, or 0 when there
+         * is none or it has not been approved. This is the only value that may sit in
+         * {@code emp_attend_daily_summary.overtime_mins} for a corrected day.
+         */
+        @Transactional(readOnly = true)
+        public int getApprovedCorrectionOtMins(String empNo, LocalDate otDate) {
+                return overtimeRepository.findCorrectionRequest(empNo, otDate)
+                                .filter(o -> "APPROVED".equals(o.getStatus()))
+                                .map(o -> o.getOtMinutes() != null ? o.getOtMinutes() : 0)
+                                .orElse(0);
+        }
+
+        /**
+         * Writes {@code otMins} onto the daily summary behind a correction-sourced request.
+         * No-op for employee-raised requests: those have never fed the payout engine, and making
+         * them do so here would double-count against the minutes the attendance engine already
+         * derived from the same punches.
+         */
+        private void applyCorrectionOtToSummary(EmpOvertime overtime, int otMins) {
+                if (overtime == null || !EmpOvertime.SOURCE_ATTENDANCE_CORRECTION.equals(overtime.getSource())) {
+                        return;
+                }
+
+                EmpAttendDailySummary summary = overtime.getDailySummary();
+                Long summaryId = summary != null ? summary.getSummaryId() : null;
+                EmpAttendDailySummary managed = summaryId != null
+                                ? dailySummaryRepository.findById(summaryId).orElse(null)
+                                : dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(
+                                                overtime.getEmployee().getEmpNo(), overtime.getOvertimeDate())
+                                                .orElse(null);
+                if (managed == null) {
+                        log.warn("No daily summary for correction OT {} (emp={} date={}) — overtime minutes not applied",
+                                        overtime.getOvertimeId(), overtime.getEmployee().getEmpNo(),
+                                        overtime.getOvertimeDate());
+                        return;
+                }
+
+                managed.setOvertimeMins(otMins);
+                dailySummaryRepository.save(managed);
+                log.info("Correction OT {} ({}): set emp_attend_daily_summary.overtime_mins={} for emp={} date={}",
+                                overtime.getOvertimeId(), overtime.getStatus(), otMins,
+                                overtime.getEmployee().getEmpNo(), overtime.getOvertimeDate());
+        }
+
+        /** Staff and Trainees earn no overtime on a working day; see OvertimeEligibilityPolicy. */
+        private void assertEarnsOvertime(String empNo, LocalDate date, String dayStatus) {
+                if (overtimeEligibility != null && !overtimeEligibility.earnsOvertime(empNo, date, dayStatus)) {
+                        throw new ValidationException(overtimeEligibility.notApplicableMessage(empNo));
+                }
+        }
+
+        /** Globally configured Overtime multiplier, falling back to 1x. */
+        private BigDecimal resolveDefaultOtMultiplier(String empNo) {
+                if (empNo != null) {
+                        EmpJobDetail job = jobDetailRepository.findByEmployee_EmpNo(empNo).orElse(null);
+                        if (job != null && job.getSalaryCategory() != null) {
+                                String categoryName = job.getSalaryCategory().getCategoryName();
+                                List<MasterRateMultiplier> otRates = rateMultiplierRepository.findBySalaryCategoryAndStatus(categoryName, 1);
+                                if (!otRates.isEmpty() && otRates.get(0).getMultiplier() != null) {
+                                        try {
+                                                return new BigDecimal(otRates.get(0).getMultiplier().replaceAll("[^0-9.]", ""));
+                                        } catch (NumberFormatException e) {
+                                                log.warn("Invalid Overtime multiplier configured for {}: {}", categoryName, otRates.get(0).getMultiplier());
+                                        }
+                                }
+                        }
+                }
+
+                List<MasterRateMultiplier> otRates = rateMultiplierRepository.findBySalaryCategoryAndStatus("Overtime", 1);
+                if (!otRates.isEmpty() && otRates.get(0).getMultiplier() != null) {
+                        try {
+                                return new BigDecimal(otRates.get(0).getMultiplier().replaceAll("[^0-9.]", ""));
+                        } catch (NumberFormatException e) {
+                                log.warn("Invalid Overtime multiplier configured globally: {}", otRates.get(0).getMultiplier());
+                        }
+                }
+                return BigDecimal.ONE;
+        }
+
         /**
          * Resolves the approver for an overtime request.
          * Priority: 1) Explicit approver from request, 2) Reporting officer, 3)
@@ -340,54 +588,134 @@ public class OvertimeService {
         @Transactional(readOnly = true)
         public Page<OvertimeResponse> getOvertimeReport(OvertimeReportFilterRequest filter, Pageable pageable) {
                 log.info("Fetching overtime report with filter: {}", filter);
+                Pageable unpagedSort = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
                 return overtimeRepository.findByFilters(
                                 filter.getSearch(),
                                 filter.getStatus(),
+                                filter.getDivisionId(),
                                 filter.getDepartmentId(),
+                                filter.getDesignationId(),
                                 filter.getBranchId(),
                                 filter.getStartDate(),
                                 filter.getEndDate(),
-                                pageable)
+                                unpagedSort)
                                 .map(this::mapToOvertimeResponse);
         }
 
         private OvertimeResponse mapToOvertimeResponse(EmpOvertime overtime) {
-                String otHoursFormatted = String.format("%d:%02d",
-                                overtime.getOtMinutes() / 60, overtime.getOtMinutes() % 60);
+                int otMins = overtime.getOtMinutes() != null ? overtime.getOtMinutes() : 0;
+                String otHoursFormatted = String.format("%d:%02d", otMins / 60, otMins % 60);
 
-                // Extract department information from employee's job details
+                // Extract department, division, designation from job details
                 Integer departmentId = null;
                 String deptName = null;
-                if (overtime.getEmployee().getJobDetail() != null && 
-                    overtime.getEmployee().getJobDetail().getDepartment() != null) {
-                        departmentId = overtime.getEmployee().getJobDetail().getDepartment().getLookupId();
-                        deptName = overtime.getEmployee().getJobDetail().getDepartment().getLookupValue();
+                Integer divisionId = null;
+                String divisionName = null;
+                Integer designationId = null;
+                String designationName = null;
+                if (overtime.getEmployee() != null && overtime.getEmployee().getJobDetail() != null) {
+                        EmpJobDetail jd = overtime.getEmployee().getJobDetail();
+                        if (jd.getDepartment() != null) {
+                                departmentId = jd.getDepartment().getLookupId();
+                                deptName = jd.getDepartment().getLookupValue();
+                        }
+                        if (jd.getDivision() != null) {
+                                divisionId = jd.getDivision().getLookupId();
+                                divisionName = jd.getDivision().getLookupValue();
+                        }
+                        if (jd.getDesignation() != null) {
+                                designationId = jd.getDesignation().getLookupId();
+                                designationName = jd.getDesignation().getLookupValue();
+                        }
+                }
+
+                // Extract shift information
+                String shiftName = "-";
+                String shiftCode = "-";
+                EmpAttendDailySummary ds = overtime.getDailySummary();
+                if (ds == null && overtime.getEmployee() != null && overtime.getOvertimeDate() != null) {
+                        ds = dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(
+                                        overtime.getEmployee().getEmpNo(), overtime.getOvertimeDate())
+                                        .orElse(null);
+                }
+                if (ds != null && ds.getShift() != null) {
+                        shiftName = ds.getShift().getShiftName() != null ? ds.getShift().getShiftName() : "-";
+                        shiftCode = ds.getShift().getShiftCode() != null ? ds.getShift().getShiftCode() : "-";
+                } else if (overtime.getEmployee() != null && overtime.getOvertimeDate() != null && shiftRosterRepository != null) {
+                        try {
+                                var rosterOpt = shiftRosterRepository.findCurrentRosterByEmployee(
+                                                overtime.getEmployee().getEmpNo(), overtime.getOvertimeDate());
+                                if (rosterOpt.isPresent() && rosterOpt.get().getShift() != null) {
+                                        shiftName = rosterOpt.get().getShift().getShiftName() != null ? rosterOpt.get().getShift().getShiftName() : "-";
+                                        shiftCode = rosterOpt.get().getShift().getShiftCode() != null ? rosterOpt.get().getShift().getShiftCode() : "-";
+                                }
+                        } catch (Exception ignored) {}
                 }
 
                 return OvertimeResponse.builder()
                                 .overtimeId(overtime.getOvertimeId())
-                                .empNo(overtime.getEmployee().getEmpNo())
-                                .empName(overtime.getEmployee().getEmpName())
-                                .branchId(overtime.getBranch().getBranchId())
-                                .branchName(overtime.getBranch().getBranchName())
+                                .empNo(overtime.getEmployee() != null ? overtime.getEmployee().getEmpNo() : null)
+                                .empName(overtime.getEmployee() != null ? overtime.getEmployee().getEmpName() : null)
+                                .branchId(overtime.getBranch() != null ? overtime.getBranch().getBranchId() : null)
+                                .branchName(overtime.getBranch() != null ? overtime.getBranch().getBranchName() : null)
                                 .departmentId(departmentId)
                                 .deptName(deptName)
+                                .divisionId(divisionId)
+                                .division(divisionName)
+                                .designationId(designationId)
+                                .designation(designationName)
+                                .shift(shiftName)
+                                .shiftCode(shiftCode)
                                 .overtimeDate(overtime.getOvertimeDate())
                                 .otStartTime(overtime.getOtStartTime())
                                 .otEndTime(overtime.getOtEndTime())
                                 .otMinutes(overtime.getOtMinutes())
                                 .otHoursFormatted(otHoursFormatted)
                                 .otRateMultiplier(overtime.getOtRateMultiplier())
-                                .approverEmpNo(overtime.getApprover() != null ? overtime.getApprover().getEmpNo()
-                                                : null)
-                                .approverName(overtime.getApprover() != null ? overtime.getApprover().getEmpName()
-                                                : null)
+                                .approverEmpNo(overtime.getApprover() != null ? overtime.getApprover().getEmpNo() : null)
+                                .approverName(overtime.getApprover() != null ? overtime.getApprover().getEmpName() : null)
                                 .approvedAt(overtime.getApprovedAt())
                                 .status(overtime.getStatus())
                                 .reason(overtime.getReason())
                                 .comments(overtime.getComments())
+                                .source(overtime.getSource())
+                                .decideId(overtime.getDecideId())
                                 .createdDateTime(overtime.getCreatedDateTime())
                                 .updatedDateTime(overtime.getUpdatedDateTime())
                                 .build();
         }
+
+    @Transactional
+    public void deleteOvertime(Long overtimeId) {
+        log.info("Deleting overtime request: {}", overtimeId);
+        EmpOvertime overtime = overtimeRepository.findByIdWithDetails(overtimeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Overtime", "overtimeId", overtimeId));
+
+        if ("APPROVED".equals(overtime.getStatus())) {
+            applyCorrectionOtToSummary(overtime, 0);
+        }
+
+        overtimeRepository.delete(overtime);
+        log.info("Overtime request {} deleted successfully", overtimeId);
+    }
+
+    @Transactional
+    public int deleteOvertimeBatch(List<Long> overtimeIds) {
+        if (overtimeIds == null || overtimeIds.isEmpty()) {
+            return 0;
+        }
+        log.info("Deleting batch overtime requests: {}", overtimeIds);
+        int count = 0;
+        for (Long id : overtimeIds) {
+            try {
+                deleteOvertime(id);
+                count++;
+            } catch (Exception e) {
+                log.error("Failed to delete overtime request {}: {}", id, e.getMessage());
+            }
+        }
+        return count;
+    }
 }
+
+

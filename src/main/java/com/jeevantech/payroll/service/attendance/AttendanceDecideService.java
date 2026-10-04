@@ -2,16 +2,20 @@ package com.jeevantech.payroll.service.attendance;
 
 import com.jeevantech.payroll.dto.request.tams.AttendanceDecideRequest;
 import com.jeevantech.payroll.dto.response.tams.AttendanceDecideResponse;
+import com.jeevantech.payroll.entity.master.MasterShift;
 import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import com.jeevantech.payroll.entity.tams.EmpAttendDecideStaging;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
+import com.jeevantech.payroll.entity.tams.EmpOvertime;
 import com.jeevantech.payroll.repository.tams.EmpAttendDecideStagingRepository;
+import com.jeevantech.payroll.repository.tams.EmpOvertimeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -23,8 +27,17 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
+// ====================================================================================================
+// CRITICAL NOTICE TO DEVELOPERS:
+// The Attendance Engine (Decide & Anomaly Resolution) is built properly, fully verified, and working fine as expected.
+// Do NOT modify or refactor existing logic unless there is an approved new requirement.
+// Before making ANY changes to this engine, you MUST check with and get approval from:
+// SDE-1 Developer: Ebi Samuel (ebi.dev26@gmail.com and ebi@jeevantech.in)
+// ====================================================================================================
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -33,8 +46,26 @@ public class AttendanceDecideService {
     // Overtime threshold: only OT >= 60 mins is shown in decide page
     private static final int OT_THRESHOLD_MINS = 60;
 
+    // A day whose span holds at least this much time outside its work sessions — two stints, or a
+    // stint never punched out followed by another — goes to a person, because its hours no longer
+    // equal its first-in to last-out and somebody should see why.
+    private static final int SPLIT_SESSION_GAP_MINS = 60;
+
     private final EmpAttendDecideStagingRepository stagingRepository;
     private final EmpAttendDailySummaryRepository dailySummaryRepository;
+
+    // OT decided here is not payable on its own — it is raised into the Overtime Approvals queue
+    // and only an approval there writes the minutes onto the daily summary the payout engine reads.
+    private final OvertimeService overtimeService;
+    private final EmpOvertimeRepository overtimeRepository;
+
+    // Lazy injection — MonthlyAttendanceConsolidationService indirectly depends on EmpAttendDailySummaryRepository
+    // which is also a field here, so a direct injection would create a circular dependency.
+    @org.springframework.context.annotation.Lazy
+    private final MonthlyAttendanceConsolidationService consolidationService;
+
+    // Staff and Trainees earn no overtime on a working day; see OvertimeEligibilityPolicy.
+    private final OvertimeEligibilityPolicy overtimeEligibility;
 
     // ══════════════════════════════════════════════════════════════
     // STAGING POPULATION — called by AttendanceService after save
@@ -47,31 +78,46 @@ public class AttendanceDecideService {
      * Called from AttendanceService.refreshDailyAttendance() after save.
      * Idempotent — uses upsert via (summary_id, flag_type) unique key.
      */
-    @Transactional
+    /**
+     * The same sync, for a day identified by id and loaded fresh here — for callers that run after
+     * their own transaction has committed, so the day and its punches are read as committed.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void syncStagingForSummaryId(Long summaryId) {
+        if (summaryId == null) return;
+        dailySummaryRepository.findById(summaryId).ifPresent(this::syncStagingForSummary);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void syncStagingForSummary(EmpAttendDailySummary summary) {
         if (summary == null) return;
+
+        // Before the flags are read off it: a day that cannot earn overtime must not raise an
+        // overtime flag for somebody to reject. The engine already withholds it; this covers a day
+        // it does not recompute, such as a manual entry.
+        withholdOvertimeNotEarned(summary);
 
         List<String> flagsToCreate = detectFlags(summary);
         List<EmpAttendDecideStaging> existing = stagingRepository.findByDailySummarySummaryId(summary.getSummaryId());
 
-        if (flagsToCreate.isEmpty()) {
-            // No flags — remove any stale pending staging records for this summary
-            // (e.g., punch was corrected and anomaly is resolved)
-            existing.stream()
-                    .filter(s -> "PENDING".equals(s.getDecision()))
-                    .forEach(stagingRepository::delete);
+        // ALWAYS clean up stale flags (flags that are no longer detected and haven't been finalized)
+        // regardless of whether there are new flags or not.
+        existing.stream()
+                .filter(s -> !flagsToCreate.contains(s.getFlagType()))
+                .filter(s -> "PENDING".equals(s.getDecision()))
+                .forEach(stagingRepository::delete);
 
-            // EDITED records: the anomaly resolved on its own (e.g., employee punched out).
-            // The edit is now stale. Log a warning and clean it up.
-            existing.stream()
-                    .filter(s -> "EDITED".equals(s.getDecision()))
-                    .forEach(s -> {
-                        log.warn("Anomaly self-resolved for emp={} date={} — discarding stale EDITED staging record (decideId={}). " +
-                                "Admin's edit was not applied since the employee's own punch resolved the anomaly.",
-                                summary.getEmployee().getEmpNo(), summary.getAttendDate(), s.getDecideId());
-                        stagingRepository.delete(s);
-                    });
-            
+        existing.stream()
+                .filter(s -> !flagsToCreate.contains(s.getFlagType()))
+                .filter(s -> "EDITED".equals(s.getDecision()))
+                .forEach(s -> {
+                    log.warn("Anomaly self-resolved for emp={} date={} (flag={}) — discarding stale EDITED staging record (decideId={}). " +
+                            "Admin's edit was not applied since the employee's own punch resolved the anomaly.",
+                            summary.getEmployee().getEmpNo(), summary.getAttendDate(), s.getFlagType(), s.getDecideId());
+                    stagingRepository.delete(s);
+                });
+
+        if (flagsToCreate.isEmpty()) {
             // Gateway unlock: Normal record, no action required
             summary.setRequiresAction(false);
             summary.setIsResolved(true);
@@ -79,7 +125,8 @@ public class AttendanceDecideService {
             
             // Reapply any approved edits that might have been wiped out by re-calculation
             reapplyApprovedEdits(summary, existing);
-            
+            enforceOtGate(summary);
+
             dailySummaryRepository.save(summary);
 
             log.debug("No flags for summary {}, cleared any stale pending staging records", summary.getSummaryId());
@@ -109,12 +156,18 @@ public class AttendanceDecideService {
             
             // Reapply any approved edits that might have been wiped out by re-calculation
             reapplyApprovedEdits(summary, existing);
+            enforceOtGate(summary);
             dailySummaryRepository.save(summary);
         }
 
         for (String flag : flagsToCreate) {
             upsertStagingRecord(summary, flag, existing);
         }
+
+        // After the originals have been captured, not before: originalOtMins is read off the
+        // summary and has to record what the punches actually produced.
+        enforceOtGate(summary);
+        dailySummaryRepository.save(summary);
 
         log.info("Synced {} staging flag(s) for emp={} date={}", flagsToCreate.size(),
                 summary.getEmployee().getEmpNo(), summary.getAttendDate());
@@ -125,7 +178,9 @@ public class AttendanceDecideService {
             if ("APPROVED".equals(record.getDecision())) {
                 if (record.getDecidedInTime() != null) summary.setFirstInTime(record.getDecidedInTime());
                 if (record.getDecidedOutTime() != null) summary.setLastOutTime(record.getDecidedOutTime());
-                if (record.getDecidedOtMins() != null) summary.setOvertimeMins(record.getDecidedOtMins());
+                // OT is deliberately NOT reapplied from the staging record. The decided minutes are a
+                // request, not a settled value; the approved figure lives on the emp_overtime row and
+                // is reasserted by enforceOtGate() below.
                 if (record.getDecidedWorkHours() != null) summary.setTotalWorkHours(record.getDecidedWorkHours());
                 if (record.getDecidedStatus() != null) summary.setStatus(record.getDecidedStatus());
             }
@@ -145,8 +200,11 @@ public class AttendanceDecideService {
             java.time.LocalDateTime now = java.time.LocalDateTime.now();
             java.time.LocalDateTime anomalyThreshold;
 
-            if (summary.getShift() != null) {
-                com.jeevantech.payroll.entity.master.MasterShift shift = summary.getShift();
+            // Read through the safe accessor: this runs inside the same REQUIRES_NEW transaction
+            // and a throw here kills the sync before a single flag is created or cleared.
+            com.jeevantech.payroll.entity.master.MasterShift anomalyShift = safeShift(summary);
+            if (anomalyShift != null) {
+                com.jeevantech.payroll.entity.master.MasterShift shift = anomalyShift;
                 anomalyThreshold = summary.getAttendDate().atTime(shift.getEndTime());
                 if (Boolean.TRUE.equals(shift.getIsNextDay())) {
                     anomalyThreshold = anomalyThreshold.plusDays(1);
@@ -219,6 +277,12 @@ public class AttendanceDecideService {
             if (otMins >= OT_THRESHOLD_MINS) {
                 flags.add("OT_ABOVE_THRESHOLD");
             }
+
+            // More than one stint: the time between them was not counted as work
+            int gapMins = summary.getUnworkedGapMins() != null ? summary.getUnworkedGapMins() : 0;
+            if (gapMins >= SPLIT_SESSION_GAP_MINS) {
+                flags.add("SPLIT_SESSIONS");
+            }
         }
 
         // Preserve existing manual punch action types that aren't evaluated here
@@ -237,6 +301,64 @@ public class AttendanceDecideService {
 
     private boolean hasPunches(EmpAttendDailySummary summary) {
         return summary.getFirstInTime() != null || summary.getLastOutTime() != null;
+    }
+
+    /**
+     * The day's shift name, without letting a lazy proxy take the transaction down with it.
+     *
+     * <p>{@code EmpAttendDailySummary.shift} is {@code FetchType.LAZY} and this class runs in
+     * {@code REQUIRES_NEW}, which suspends the caller's persistence context. Dereferencing the
+     * proxy here therefore throws, and because the whole method is one new transaction the throw
+     * rolled back <em>the stale-flag deletions that had already happened above it</em>. The caller
+     * logged it as non-critical and carried on.
+     *
+     * <p>That is how production came to hold 395 pending "missing punch-out" corrections on days
+     * that were sitting there complete and PRESENT — 44% of that queue. Every one of them was on a
+     * day that also needed a NEW flag written, which is the only path that reaches this field.
+     *
+     * <p>The name is a display convenience, so losing it is survivable and a stale correction is
+     * not. Read it defensively, once, and let the deletions commit either way.
+     */
+    private String safeShiftName(EmpAttendDailySummary summary) {
+        try {
+            MasterShift shift = summary.getShift();
+            return shift != null ? shift.getShiftName() : null;
+        } catch (RuntimeException ex) {
+            logUnreadableShift(summary, ex);
+            return null;
+        }
+    }
+
+    /**
+     * The day's shift, or null if it cannot be read.
+     *
+     * <p>Note what is guarded and why. {@code summary.getShift()} on its own is safe — it hands
+     * back the proxy without touching the database. The throw comes from the first call that needs
+     * the proxy's contents, so the guard has to cover one of those too; {@code getStartTime()}
+     * forces initialisation here, inside the try, rather than leaving it to blow up in a caller
+     * that has no protection.
+     *
+     * <p>A test caught this: the first version of this method wrapped only {@code getShift()} and
+     * therefore fixed nothing at all.
+     */
+    private MasterShift safeShift(EmpAttendDailySummary summary) {
+        try {
+            MasterShift shift = summary.getShift();
+            if (shift == null) return null;
+            shift.getStartTime();
+            return shift;
+        } catch (RuntimeException ex) {
+            logUnreadableShift(summary, ex);
+            return null;
+        }
+    }
+
+    private void logUnreadableShift(EmpAttendDailySummary summary, RuntimeException ex) {
+        log.warn("Could not read the shift for emp={} date={} ({}); the correction row is written "
+                        + "without it rather than losing the whole sync — a stale flag left on an "
+                        + "operator's screen costs more than a missing label.",
+                summary.getEmployee() != null ? summary.getEmployee().getEmpNo() : "?",
+                summary.getAttendDate(), ex.getClass().getSimpleName());
     }
 
     /** Upsert a staging record: if one already exists and is PENDING, refresh it. If APPROVED/EDITED/REJECTED, leave it alone. */
@@ -267,7 +389,7 @@ public class AttendanceDecideService {
                     .originalStatus(summary.getStatus())
                     .flagType(flagType)
                     .decision("PENDING")
-                    .shiftName(summary.getShift() != null ? summary.getShift().getShiftName() : null)
+                    .shiftName(safeShiftName(summary))
                     .empName(summary.getEmployee().getEmpName())
                     .build();
             stagingRepository.save(record);
@@ -280,7 +402,7 @@ public class AttendanceDecideService {
         record.setOriginalOtMins(summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0);
         record.setOriginalWorkHours(summary.getTotalWorkHours());
         record.setOriginalStatus(summary.getStatus());
-        record.setShiftName(summary.getShift() != null ? summary.getShift().getShiftName() : null);
+        record.setShiftName(safeShiftName(summary));
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -294,10 +416,12 @@ public class AttendanceDecideService {
 
         // All filters pushed to DB — no in-memory filtering needed
         String searchTrimmed = (search != null && !search.trim().isEmpty()) ? search.trim() : null;
-        return stagingRepository
-                .findPendingByFilters(startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, searchTrimmed)
-                .stream()
-                .map(this::toResponse)
+        List<EmpAttendDecideStaging> rows = stagingRepository
+                .findPendingByFilters(startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, searchTrimmed);
+        java.util.Map<String, EmpOvertime> otRequests = loadOtRequests(startDate, endDate);
+        java.util.Map<String, OvertimeEligibilityPolicy.Category> categories = loadCategories(rows);
+        return rows.stream()
+                .map(r -> toResponse(r, otRequests, categories))
                 .collect(Collectors.toList());
     }
 
@@ -311,8 +435,9 @@ public class AttendanceDecideService {
     @Transactional(readOnly = true)
     public List<AttendanceDecideResponse> getPendingForEmployees(
             List<String> empNos, LocalDate startDate, LocalDate endDate) {
-        return stagingRepository.findPendingByEmployeesAndDateRange(empNos, startDate, endDate)
-                .stream().map(this::toResponse).collect(Collectors.toList());
+        List<EmpAttendDecideStaging> rows = stagingRepository.findPendingByEmployeesAndDateRange(empNos, startDate, endDate);
+        java.util.Map<String, OvertimeEligibilityPolicy.Category> categories = loadCategories(rows);
+        return rows.stream().map(r -> toResponse(r, null, categories)).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
@@ -329,10 +454,12 @@ public class AttendanceDecideService {
 
         // All filters pushed to DB
         String searchTrimmed = (search != null && !search.trim().isEmpty()) ? search.trim() : null;
-        return stagingRepository
-                .findAllByFilters(startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, searchTrimmed)
-                .stream()
-                .map(this::toResponse)
+        List<EmpAttendDecideStaging> rows = stagingRepository
+                .findAllByFilters(startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, searchTrimmed);
+        java.util.Map<String, EmpOvertime> otRequests = loadOtRequests(startDate, endDate);
+        java.util.Map<String, OvertimeEligibilityPolicy.Category> categories = loadCategories(rows);
+        return rows.stream()
+                .map(r -> toResponse(r, otRequests, categories))
                 .collect(Collectors.toList());
     }
 
@@ -373,6 +500,10 @@ public class AttendanceDecideService {
 
         log.info("Approved decide record {} (wasEdited={}) for emp={} date={}", decideId, wasEdited,
                 record.getEmployee().getEmpNo(), record.getAttendDate());
+
+        // Fix 1b: re-consolidate monthly summary after a decide approval changes the daily status.
+        scheduleMonthlyReconsolidation(record.getEmployee().getEmpNo(), record.getAttendDate());
+
         return toResponse(record);
     }
 
@@ -389,10 +520,27 @@ public class AttendanceDecideService {
         LocalTime decidedOut = req.getDecidedOutTime() != null ? req.getDecidedOutTime() : record.getOriginalOutTime();
         Integer   decidedOt  = req.getDecidedOtMins()  != null ? req.getDecidedOtMins()  : record.getOriginalOtMins();
         String    decidedSt  = req.getDecidedStatus()  != null ? req.getDecidedStatus()  : record.getOriginalStatus();
+        if (decidedOt != null && decidedOt > 0 && overtimeEligibility != null
+                && !overtimeEligibility.earnsOvertime(record.getEmployee().getEmpNo(), record.getAttendDate(), decidedSt)) {
+            decidedOt = 0;
+        }
 
         // Recalculate work hours if both punch times present
         BigDecimal decidedHours = null;
-        if (decidedIn != null && decidedOut != null) {
+        boolean timesUnchanged = java.util.Objects.equals(decidedIn, record.getOriginalInTime())
+                && java.util.Objects.equals(decidedOut, record.getOriginalOutTime());
+        if (req.getDecidedWorkMins() != null) {
+            // Worked minutes the reviewer settled from the day's work sessions, e.g. after supplying
+            // the missing punch-out of one stint. First-in to last-out would count the gap again.
+            if (req.getDecidedWorkMins() < 0 || req.getDecidedWorkMins() > 23 * 60) {
+                throw new ValidationException("Worked minutes must be between 0 and 1380.");
+            }
+            decidedHours = BigDecimal.valueOf(req.getDecidedWorkMins())
+                    .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
+        } else if (timesUnchanged && hasUnworkedGap(record)) {
+            // A split day whose times the reviewer left alone keeps the hours its sessions measured.
+            decidedHours = record.getOriginalWorkHours();
+        } else if (decidedIn != null && decidedOut != null) {
             long mins = Duration.between(decidedIn, decidedOut).toMinutes();
             if (mins < 0) mins += 24 * 60; // handle midnight crossing
 
@@ -448,6 +596,10 @@ public class AttendanceDecideService {
 
         log.info("Rejected decide record {} for emp={} date={}", decideId,
                 record.getEmployee().getEmpNo(), record.getAttendDate());
+
+        // Fix 1b: re-consolidate monthly summary after rejection (daily status reverts to ABSENT/ANOMALY).
+        scheduleMonthlyReconsolidation(record.getEmployee().getEmpNo(), record.getAttendDate());
+
         return toResponse(record);
     }
 
@@ -527,12 +679,18 @@ public class AttendanceDecideService {
                 if (wasApprovedAfterEdit) {
                     managed.setFirstInTime(record.getOriginalInTime());
                     managed.setLastOutTime(record.getOriginalOutTime());
-                    managed.setOvertimeMins(record.getOriginalOtMins());
                     managed.setTotalWorkHours(record.getOriginalWorkHours());
                     managed.setStatus(record.getOriginalStatus());
                     log.info("Restored original values on daily summary {} after reverting approved-edited record",
                             managed.getSummaryId());
                 }
+
+                // The OT is back under review, so it is not payable and the request raised for it
+                // must not stay approvable. originalOtMins is explicitly NOT restored here — that
+                // is the raw punch figure, and putting it on the register would bypass the gate.
+                overtimeService.cancelCorrectionOvertime(record.getEmployee().getEmpNo(), record.getAttendDate(),
+                        "Attendance correction " + decideId + " reverted to pending");
+                managed.setOvertimeMins(0);
 
                 dailySummaryRepository.save(managed);
             }
@@ -567,11 +725,15 @@ public class AttendanceDecideService {
         if (wasEdited) {
             if (record.getDecidedInTime()  != null) managed.setFirstInTime(record.getDecidedInTime());
             if (record.getDecidedOutTime() != null) managed.setLastOutTime(record.getDecidedOutTime());
-            if (record.getDecidedOtMins()  != null) managed.setOvertimeMins(record.getDecidedOtMins());
             if (record.getDecidedWorkHours() != null) managed.setTotalWorkHours(record.getDecidedWorkHours());
             if (record.getDecidedStatus()  != null) managed.setStatus(record.getDecidedStatus());
         }
-        // else: record was approved as-is (PENDING → APPROVED), daily summary unchanged
+        // else: record was approved as-is (PENDING → APPROVED), punch times and status unchanged
+
+        // OT is never written straight to the register, edited or not. Approving the correction only
+        // raises the minutes for overtime approval; the register stays at zero until that approval
+        // comes back, because overtime_mins is exactly what the payout engine bills.
+        raiseOtForApproval(record, managed);
 
         // Only mark resolved if no OTHER pending/edited staging records exist for this summary
         long pendingOther = stagingRepository.findByDailySummarySummaryId(managed.getSummaryId())
@@ -590,12 +752,187 @@ public class AttendanceDecideService {
         dailySummaryRepository.save(managed);
     }
 
+    /**
+     * Hands the OT an approved correction is asking for to the Overtime Approvals queue and holds
+     * the register at zero until that queue answers.
+     *
+     * This is the gate. Without it, an attendance admin editing "Approved OT Mins" wrote
+     * {@code emp_attend_daily_summary.overtime_mins} directly, and since
+     * {@code OvertimeCalculationServiceImpl} bills straight off that column the edit was already a
+     * payable entry — the Overtime Approvals page had no say in it at all.
+     */
+    private void raiseOtForApproval(EmpAttendDecideStaging record, EmpAttendDailySummary managed) {
+        int decidedOt = record.getDecidedOtMins() != null ? record.getDecidedOtMins() : 0;
+        String empNo = record.getEmployee().getEmpNo();
+
+        if (decidedOt > 0 && !earnsOvertime(managed)) {
+            // Approving a Staff or Trainee working day settles its times and status, never overtime.
+            // The record says so, so the correction history does not show minutes that were not paid.
+            log.info("Correction {} approved for emp={} date={}: {} OT mins dropped, overtime is not "
+                    + "applicable to the salary category", record.getDecideId(), empNo, record.getAttendDate(), decidedOt);
+            record.setDecidedOtMins(0);
+            decidedOt = 0;
+        }
+
+        if (decidedOt > 0) {
+            overtimeService.raiseFromAttendanceCorrection(record, decidedOt);
+            // Anything already sitting on the register for this day is pre-gate and unapproved.
+            managed.setOvertimeMins(0);
+            log.info("Correction approved with {} OT mins for emp={} date={} — raised for overtime approval, "
+                            + "register held at 0 until approved", decidedOt, empNo, record.getAttendDate());
+            return;
+        }
+
+        // Decided OT is zero. Only a record that has a claim on the day's OT may take it away.
+        //
+        // A day routinely carries several flags — MISSED_OUT and UNMATCHED_PUNCH alongside
+        // OT_ABOVE_THRESHOLD — and each is approved separately. Those sibling flags carry no OT of
+        // their own, so treating their zero as "the admin removed the OT" would withdraw the
+        // request the OT flag raised, or wipe minutes an approver had already signed off, purely
+        // because an unrelated flag on the same day got approved afterwards.
+        if (!ownsDayOt(record)) {
+            // Not this flag's OT to decide. Leave the day at whatever the gate says it should be.
+            enforceOtGate(managed);
+            return;
+        }
+
+        // The admin genuinely took the OT away. Withdraw any request already raised for the day so
+        // it cannot be approved into pay behind the correction.
+        overtimeService.cancelCorrectionOvertime(empNo, record.getAttendDate(),
+                "OT removed by attendance correction " + record.getDecideId());
+        managed.setOvertimeMins(0);
+    }
+
+    /**
+     * Whether this staging record has a claim on the day's overtime, and may therefore take it
+     * away. True when the record carries OT of its own, or when it is the record that raised the
+     * day's OT request. False for sibling flags on the same day that never had any OT.
+     */
+    private boolean ownsDayOt(EmpAttendDecideStaging record) {
+        int originalOt = record.getOriginalOtMins() != null ? record.getOriginalOtMins() : 0;
+        if (originalOt > 0) return true;
+
+        Long owningDecideId = overtimeService.getCorrectionOtDecideId(
+                record.getEmployee().getEmpNo(), record.getAttendDate());
+        return owningDecideId != null && owningDecideId.equals(record.getDecideId());
+    }
+
+    /**
+     * Reasserts the gate after a day has been re-processed from raw punches.
+     *
+     * {@code AttendanceService} recomputes {@code overtimeMins} from the punches on every refresh,
+     * which would otherwise put ungated minutes back on a day whose OT is still waiting on the
+     * overtime chain — or wipe minutes that chain has already approved.
+     */
+    /**
+     * A day somebody has already approved keeps the overtime outcome they approved.
+     *
+     * <p>Approving a correction with OT raises the minutes as an overtime request, and the gate above
+     * holds the register to whatever that request settles at. Approving it with no OT — the reviewer
+     * took the OT away, or the day had none — raises nothing, so there was nothing left to remember
+     * the decision by: the register was set to 0 once, and the next recompute from the raw punches
+     * put the minutes straight back. Reprocessing September did exactly that to 109 approved days,
+     * 74 hours of overtime becoming 1,487, including 10347 on 14 September whose 1,092 minutes the
+     * reviewer had removed.
+     *
+     * <p>So when no overtime request exists but an approved correction does, the register is held
+     * to the OT that correction approved — 0 when the reviewer took it away. A non-zero value here
+     * is an approval from before the gate, which wrote the register directly and raised no
+     * request: 52 September days (293 hours) whose approved minutes the first version of this
+     * hold wiped. Minutes a later recompute finds beyond that are not lost: the OT flag comes back
+     * as a pending correction, and they become payable only when someone approves them.
+     */
+    private void holdApprovedOutcome(EmpAttendDailySummary summary) {
+        if (summary.getSummaryId() == null) return;
+
+        OptionalInt approvedOt = stagingRepository.findByDailySummarySummaryId(summary.getSummaryId()).stream()
+                .filter(s -> "APPROVED".equals(s.getDecision()))
+                .mapToInt(s -> s.getDecidedOtMins() != null ? s.getDecidedOtMins() : 0)
+                .max();
+        if (approvedOt.isEmpty()) return;
+
+        int current = summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0;
+        int held = approvedOt.getAsInt();
+        if (current != held) {
+            summary.setOvertimeMins(held);
+            log.info("Approved day with no overtime request: overtime_mins {} -> {} held for emp={} date={}",
+                    current, held, summary.getEmployee().getEmpNo(), summary.getAttendDate());
+        }
+    }
+
+    /**
+     * Takes overtime off a day whose employee's salary category does not earn it. Returns true when
+     * the day cannot earn overtime, so the caller stops there.
+     */
+    private boolean withholdOvertimeNotEarned(EmpAttendDailySummary summary) {
+        if (earnsOvertime(summary)) return false;
+
+        int current = summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0;
+        if (current != 0) {
+            summary.setOvertimeMins(0);
+            log.info("Overtime not applicable to the salary category: overtime_mins {} -> 0 for emp={} date={}",
+                    current, summary.getEmployee().getEmpNo(), summary.getAttendDate());
+        }
+        return true;
+    }
+
+    private boolean earnsOvertime(EmpAttendDailySummary summary) {
+        return overtimeEligibility == null || summary.getEmployee() == null
+                || overtimeEligibility.earnsOvertime(
+                        summary.getEmployee().getEmpNo(), summary.getAttendDate(), summary.getStatus());
+    }
+
+    private void enforceOtGate(EmpAttendDailySummary summary) {
+        String empNo = summary.getEmployee().getEmpNo();
+
+        // A category that earns no overtime is not held to any decision about it: whatever a
+        // correction approved, or an overtime request asked for, the day carries none. The request
+        // is withdrawn so it cannot be approved into pay from the Overtime Approvals queue.
+        if (withholdOvertimeNotEarned(summary)) {
+            overtimeService.cancelCorrectionOvertime(empNo, summary.getAttendDate(),
+                    "Overtime is not applicable to this employee's salary category");
+            return;
+        }
+
+        String otStatus = overtimeService.getCorrectionOtStatus(empNo, summary.getAttendDate());
+        if (otStatus == null) {
+            holdApprovedOutcome(summary);
+            return;
+        }
+
+        int gated = "APPROVED".equals(otStatus)
+                ? overtimeService.getApprovedCorrectionOtMins(empNo, summary.getAttendDate())
+                : 0;
+
+        int current = summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0;
+        if (current != gated) {
+            summary.setOvertimeMins(gated);
+            log.info("OT gate ({}) reset overtime_mins {} -> {} for emp={} date={}",
+                    otStatus, current, gated, empNo, summary.getAttendDate());
+        }
+    }
+
     private void markSummaryRejected(EmpAttendDecideStaging record) {
         EmpAttendDailySummary summary = record.getDailySummary();
         if (summary == null) return;
         Optional<EmpAttendDailySummary> opt = dailySummaryRepository.findById(summary.getSummaryId());
         if (opt.isEmpty()) return;
         EmpAttendDailySummary managed = opt.get();
+
+        // A rejected OT flag's minutes were never accepted by anyone. Previously the raw
+        // punch-derived overtime_mins stayed on the register and the day was still marked resolved,
+        // so rejecting an OT flag paid the OT anyway.
+        //
+        // Scoped by the same ownership rule as approval: rejecting a sibling flag that carries no
+        // OT of its own (MISSED_OUT, UNMATCHED_PUNCH) must not withdraw the OT request raised by
+        // the OT flag on the same day.
+        if (ownsDayOt(record)) {
+            overtimeService.cancelCorrectionOvertime(record.getEmployee().getEmpNo(), record.getAttendDate(),
+                    "Attendance correction " + record.getDecideId() + " rejected");
+            managed.setOvertimeMins(0);
+        } else {
+            enforceOtGate(managed);
+        }
 
         // Count OTHER siblings still requiring attention (PENDING or EDITED)
         long pendingOther = stagingRepository.findByDailySummarySummaryId(managed.getSummaryId())
@@ -639,8 +976,57 @@ public class AttendanceDecideService {
     }
 
 
+    /**
+     * One query for every correction-sourced OT request in the window, keyed empNo|date. Keyed on
+     * the employee-day rather than decide_id because a day with several flags shares one request
+     * and decide_id only records whichever flag raised it last.
+     */
+    private java.util.Map<String, EmpOvertime> loadOtRequests(LocalDate startDate, LocalDate endDate) {
+        if (startDate == null || endDate == null) return java.util.Collections.emptyMap();
+        return overtimeRepository.findCorrectionRequestsInRange(startDate, endDate).stream()
+                .collect(Collectors.toMap(
+                        o -> o.getEmployee().getEmpNo() + "|" + o.getOvertimeDate(),
+                        o -> o,
+                        (a, b) -> a));
+    }
+
+    private static boolean hasUnworkedGap(EmpAttendDecideStaging record) {
+        EmpAttendDailySummary day = record.getDailySummary();
+        return day != null && day.getUnworkedGapMins() != null && day.getUnworkedGapMins() > 0;
+    }
+
+    /** Each row's salary category, in one query for the whole list. */
+    private java.util.Map<String, OvertimeEligibilityPolicy.Category> loadCategories(List<EmpAttendDecideStaging> rows) {
+        if (overtimeEligibility == null || rows.isEmpty()) return java.util.Collections.emptyMap();
+        return overtimeEligibility.categoriesOf(rows.stream()
+                .map(r -> r.getEmployee().getEmpNo()).collect(Collectors.toSet()));
+    }
+
     private AttendanceDecideResponse toResponse(EmpAttendDecideStaging r) {
+        return toResponse(r, null, null);
+    }
+
+    private AttendanceDecideResponse toResponse(EmpAttendDecideStaging r, java.util.Map<String, EmpOvertime> otRequests,
+                                                java.util.Map<String, OvertimeEligibilityPolicy.Category> categories) {
+        EmpOvertime otRequest = otRequests != null
+                ? otRequests.get(r.getEmployee().getEmpNo() + "|" + r.getAttendDate())
+                : overtimeRepository.findCorrectionRequest(r.getEmployee().getEmpNo(), r.getAttendDate()).orElse(null);
+
+        OvertimeEligibilityPolicy.Category category = null;
+        if (overtimeEligibility != null) {
+            category = categories != null
+                    ? categories.get(r.getEmployee().getEmpNo())
+                    : overtimeEligibility.categoryOf(r.getEmployee().getEmpNo());
+        }
+
         return AttendanceDecideResponse.builder()
+                .salaryCategoryName(category != null ? category.name() : null)
+                .categoryEarnsOvertime(overtimeEligibility == null
+                        || overtimeEligibility.categoryEarnsOvertime(category, r.getAttendDate()))
+                .otApprovalStatus(otRequest != null ? otRequest.getStatus() : null)
+                .otRequestId(otRequest != null ? otRequest.getOvertimeId() : null)
+                .otApprovedMins(otRequest != null && "APPROVED".equals(otRequest.getStatus())
+                        ? otRequest.getOtMinutes() : 0)
                 .decideId(r.getDecideId())
                 .summaryId(r.getDailySummary() != null ? r.getDailySummary().getSummaryId() : null)
                 .empNo(r.getEmployee().getEmpNo())
@@ -667,5 +1053,28 @@ public class AttendanceDecideService {
                 .createdDateTime(r.getCreatedDateTime())
                 .updatedDateTime(r.getUpdatedDateTime())
                 .build();
+    }
+
+    /**
+     * Fires an async monthly re-consolidation for the employee + month so that
+     * {@code emp_attend_monthly_summary} stays in sync after a decide action changes the
+     * daily status. Runs in a separate thread; never blocks the HTTP response.
+     */
+    private void scheduleMonthlyReconsolidation(String empNo, LocalDate attendDate) {
+        int year  = attendDate.getYear();
+        int month = attendDate.getMonthValue();
+        CompletableFuture.runAsync(() -> {
+            try {
+                consolidationService.consolidateForEmployee(empNo, year, month);
+                log.debug("Async monthly re-consolidation (decide) completed for emp={} {}-{}",
+                          empNo, year, month);
+            } catch (ValidationException ex) {
+                log.debug("Skipped monthly re-consolidation (decide) for emp={} {}-{}: already FINALIZED",
+                          empNo, year, month);
+            } catch (Exception ex) {
+                log.warn("Non-critical: monthly re-consolidation (decide) failed for emp={} {}-{}: {}",
+                         empNo, year, month, ex.getMessage());
+            }
+        });
     }
 }

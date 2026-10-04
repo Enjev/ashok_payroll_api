@@ -9,6 +9,9 @@ import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.salary.EmpAllowanceDeductionRepository;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -134,10 +137,10 @@ public class AllowanceDeductionService {
                     String effectiveFromDate) {
 
         Specification<EmpAllowanceDeduction> spec = (root, query, cb) -> {
-            var predicates = new ArrayList<jakarta.persistence.criteria.Predicate>();
+            var predicates = new ArrayList<Predicate>();
 
-            jakarta.persistence.criteria.Join<Object, Object> empJoin = root.join("employee", jakarta.persistence.criteria.JoinType.LEFT);
-            jakarta.persistence.criteria.Join<Object, Object> jobJoin = empJoin.join("jobDetail", jakarta.persistence.criteria.JoinType.LEFT);
+            Join<Object, Object> empJoin = root.join("employee", JoinType.LEFT);
+            Join<Object, Object> jobJoin = empJoin.join("jobDetail", JoinType.LEFT);
 
             if (searchTerm != null && !searchTerm.isBlank()) {
                 String s = "%" + searchTerm.trim().toLowerCase() + "%";
@@ -148,27 +151,36 @@ public class AllowanceDeductionService {
             }
 
             if (departmentId != null) {
-                predicates.add(cb.equal(jobJoin.join("department", jakarta.persistence.criteria.JoinType.LEFT).get("lookupId"), departmentId));
+                predicates.add(cb.equal(jobJoin.join("department", JoinType.LEFT).get("lookupId"), departmentId));
             }
             if (designationId != null) {
-                predicates.add(cb.equal(jobJoin.join("designation", jakarta.persistence.criteria.JoinType.LEFT).get("lookupId"), designationId));
+                predicates.add(cb.equal(jobJoin.join("designation", JoinType.LEFT).get("lookupId"), designationId));
             }
             if (divisionId != null) {
-                predicates.add(cb.equal(jobJoin.join("division", jakarta.persistence.criteria.JoinType.LEFT).get("lookupId"), divisionId));
+                predicates.add(cb.equal(jobJoin.join("division", JoinType.LEFT).get("lookupId"), divisionId));
             }
             if (categoryId != null) {
-                predicates.add(cb.equal(jobJoin.join("category", jakarta.persistence.criteria.JoinType.LEFT).get("lookupId"), categoryId));
+                predicates.add(cb.or(
+                        cb.equal(jobJoin.join("salaryCategory", jakarta.persistence.criteria.JoinType.LEFT).get("id"), categoryId),
+                        cb.equal(jobJoin.join("category", jakarta.persistence.criteria.JoinType.LEFT).get("lookupId"), categoryId)
+                ));
             }
 
             if (gender != null && !gender.isBlank()) {
                 predicates.add(cb.equal(cb.lower(empJoin.get("gender")), gender.trim().toLowerCase()));
             }
             if (accommodation != null && !accommodation.isBlank()) {
-                predicates.add(cb.equal(cb.lower(empJoin.get("accommodation")), accommodation.trim().toLowerCase()));
+                var accomJoin = jobJoin.join("accommodation", JoinType.LEFT);
+                try {
+                    Integer accomId = Integer.parseInt(accommodation.trim());
+                    predicates.add(cb.equal(accomJoin.get("lookupId"), accomId));
+                } catch (NumberFormatException e) {
+                    predicates.add(cb.equal(cb.lower(accomJoin.get("lookupValue")), accommodation.trim().toLowerCase()));
+                }
             }
 
             if (branchId != null) {
-                predicates.add(cb.equal(jobJoin.join("branch", jakarta.persistence.criteria.JoinType.LEFT).get("branchId"), branchId));
+                predicates.add(cb.equal(jobJoin.join("branch", JoinType.LEFT).get("branchId"), branchId));
             }
 
             if (variableType != null && !variableType.isBlank()) {
@@ -183,7 +195,7 @@ public class AllowanceDeductionService {
                 predicates.add(cb.equal(root.get("effectiveFromDate"), date));
             }
 
-            return cb.and(predicates.toArray(new jakarta.persistence.criteria.Predicate[0]));
+            return cb.and(predicates.toArray(new Predicate[0]));
         };
 
         var page = assignmentRepository.findAll(spec, pageable);
@@ -332,7 +344,10 @@ public class AllowanceDeductionService {
         if (request.getEmployees() == null || request.getEmployees().isEmpty()) {
             throw new ValidationException("At least one employee must be selected");
         }
-        if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+        boolean hasTopAmount = request.getAmount() != null && request.getAmount().compareTo(BigDecimal.ZERO) > 0;
+        boolean anyEmpHasAmount = request.getEmployees().stream()
+                .anyMatch(e -> e.getAmount() != null && e.getAmount().compareTo(BigDecimal.ZERO) >= 0);
+        if (!hasTopAmount && !anyEmpHasAmount) {
             throw new ValidationException("Amount must be greater than 0");
         }
 
@@ -357,7 +372,7 @@ public class AllowanceDeductionService {
 
         for (AssignEmployeesRequest.EmployeeAssignmentRequest empReq : request.getEmployees()) {
             try {
-                assignSingleEmployee(empReq.getEmpNo(), assignId, request);
+                assignSingleEmployee(empReq.getEmpNo(), assignId, request, empReq.getAmount());
                 successCount++;
                 results.add(Map.of("empNo", empReq.getEmpNo(), "status", "SUCCESS"));
             } catch (Exception e) {
@@ -381,7 +396,7 @@ public class AllowanceDeductionService {
     /**
      * Assign single employee to a batch
      */
-    private void assignSingleEmployee(String empNo, Integer assignId, AssignEmployeesRequest request) {
+    private void assignSingleEmployee(String empNo, Integer assignId, AssignEmployeesRequest request, BigDecimal empAmount) {
         EmpMaster emp = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee", "empNo", empNo));
         
@@ -390,20 +405,21 @@ public class AllowanceDeductionService {
             throw new ValidationException("Employee " + empNo + " is already assigned to this batch");
         }
 
+        BigDecimal effectiveAmount = empAmount != null ? empAmount : request.getAmount();
         EmpAllowanceDeduction assignment = EmpAllowanceDeduction.builder()
                 .assignId(assignId)
                 .employee(emp)
                 .variableType(request.getVariableType())
                 .variableId(request.getVariableId())
                 .variableName(request.getVariableName())
-                .amount(request.getAmount())
+                .amount(effectiveAmount)
                 .effectiveFromDate(request.getEffectiveFromDate())
                 .payMonth(request.getPayMonth())
                 .status("ACTIVE")
                 .build();
 
         assignmentRepository.save(assignment);
-        log.debug("Assigned employee {} to batch {} with variable: {}", empNo, assignId, request.getVariableName());
+        log.debug("Assigned employee {} to batch {} with variable: {} and amount: {}", empNo, assignId, request.getVariableName(), effectiveAmount);
     }
 
     /**
@@ -480,12 +496,30 @@ public class AllowanceDeductionService {
             Object result = entityManager.createNativeQuery(
                     "SELECT nextval('emp_allowance_deduction_assign_id_seq')"
             ).getSingleResult();
-            Integer nextId = ((Number) result).intValue();
-            log.debug("Generated next assignId: {}", nextId);
-            return nextId;
+            if (result != null) {
+                Integer nextId = ((Number) result).intValue();
+                log.info("Generated assignment ID from sequence: {}", nextId);
+                return nextId;
+            } else {
+                log.warn("Sequence returned null, using default 1");
+                return 1;
+            }
         } catch (Exception e) {
-            log.error("Error generating next assignId", e);
-            throw new RuntimeException("Failed to generate assignment ID", e);
+            log.error("Error generating assignment ID from sequence, falling back to manual increment: {}", e.getMessage(), e);
+            // Fallback: query the max and increment
+            try {
+                Object maxResult = entityManager.createQuery(
+                        "SELECT COALESCE(MAX(e.assignId), 0) FROM EmpAllowanceDeduction e"
+                ).getSingleResult();
+
+                Integer maxId = ((Number) maxResult).intValue();
+                Integer nextAssignmentId = maxId + 1;
+                log.info("Using fallback ID generation: maxId={}, nextId={}", maxId, nextAssignmentId);
+                return nextAssignmentId;
+            } catch (Exception fallbackError) {
+                log.error("Fallback ID generation also failed: {}", fallbackError.getMessage(), fallbackError);
+                throw new RuntimeException("Failed to generate assignment ID", fallbackError);
+            }
         }
     }
 }

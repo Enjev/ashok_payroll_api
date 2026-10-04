@@ -26,6 +26,23 @@ public class UserPrincipal implements UserDetails {
     private Integer sessionVersion;
     private Collection<? extends GrantedAuthority> authorities;
 
+    /** A principal from authority names already resolved, e.g. by AuthUserRepository.findAuthorityNames. */
+    public static UserPrincipal create(AuthUser user, java.util.Collection<String> authorityNames) {
+        Set<GrantedAuthority> authorities = new HashSet<>();
+        for (String name : authorityNames) {
+            if (name != null && !name.isBlank()) authorities.add(new SimpleGrantedAuthority(name));
+        }
+        return new UserPrincipal(
+                user.getUserId(),
+                user.getUsername(),
+                user.getPasswordHash(),
+                user.getEmployee().getEmpNo(),
+                user.getIsActive(),
+                user.getCanLogin() != null ? user.getCanLogin() : false,
+                user.getSessionVersion() != null ? user.getSessionVersion() : 1,
+                authorities);
+    }
+
     public static UserPrincipal create(AuthUser user) {
         Set<GrantedAuthority> authorities = new HashSet<>();
 
@@ -42,8 +59,9 @@ public class UserPrincipal implements UserDetails {
                 authorities.add(new SimpleGrantedAuthority(permission));
             });
 
-            // Add LEGACY permissions from auth_role_permission table
-            // Format: PERM_CODE (e.g., VIEW_USERS, MANAGE_ROLES)
+            // Add LEGACY permissions from auth_role_permission table (retired — kept for
+            // backward compatibility; the table is empty now that all grants use the
+            // ENTITY:OPERATION scheme built above).
             role.getPermissions().forEach(permission -> {
                 authorities.add(new SimpleGrantedAuthority(permission.getPermCode()));
             });

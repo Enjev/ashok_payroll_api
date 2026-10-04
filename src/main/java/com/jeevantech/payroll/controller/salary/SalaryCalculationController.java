@@ -24,7 +24,7 @@ public class SalaryCalculationController {
     private final PayrollRunService payrollRunService;
 
     @PostMapping("/preview")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:CREATE')")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_RUN:VIEW_ALL', 'PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<List<SalaryPreviewResponse>>> calculatePreview(
             @Valid @RequestBody SalaryCalculationRequest request) {
 
@@ -49,7 +49,7 @@ public class SalaryCalculationController {
      * records when even one employee was unfinalized, and nothing surfaced that.</p>
      */
     @GetMapping("/eligibility")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:CREATE', 'PROCESS_PAYROLL')")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_RUN:VIEW_ALL', 'PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<PayrollEligibilityResponse>> checkEligibility(
             @RequestParam String payMonth,
             @RequestParam(required = false) List<String> empIds,
@@ -68,7 +68,7 @@ public class SalaryCalculationController {
     }
 
     @GetMapping("/processed-status")
-    @PreAuthorize("hasAnyAuthority('SALARY_ASSIGNMENT:VIEW_ALL', 'SALARY_ASSIGNMENT:CREATE')")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_RUN:VIEW_ALL', 'PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<List<String>>> getProcessedStatus(
             @RequestParam String payMonth) {
         return ResponseEntity.ok(ApiResponse.<List<String>>builder()

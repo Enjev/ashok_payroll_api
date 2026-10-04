@@ -9,12 +9,10 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Turns a day's raw punches into the one IN / OUT pair the attendance rules are measured against.
@@ -95,58 +93,122 @@ public class PunchDirectionResolver {
             return PunchPair.empty();
         }
 
-        List<Resolved> resolved = new ArrayList<>(punches.size());
+        // THE READER DECIDES, NEVER THE PAYLOAD.
+        //
+        // The direction a terminal writes into its own record is not evidence. A registered reader
+        // is physically sited as an entrance or an exit, and that siting is the fact; the field is
+        // whatever the firmware happened to stamp. Production bears this out: across 1-22 September
+        // the two-way readers "Made-Ups" and "Office" wrote IN on all 4,081 of their taps and OUT
+        // on none, so the field carried no information whatsoever.
+        //
+        //   tagged IN          -> every tap is an arrival
+        //   tagged OUT         -> every tap is a departure
+        //   tagged IN_AND_OUT  -> the reader cannot tell us, so POSITION does: the day's earliest
+        //                         such tap is the arrival, the latest is the departure
+        //   no tag at all      -> treated as IN_AND_OUT, because an unregistered reader has told us
+        //                         nothing either. Register it; until then position is the only
+        //                         honest reading. On this data that is 1,288 taps a month.
+        List<LocalDateTime> pinnedIn  = new ArrayList<>();
+        List<LocalDateTime> pinnedOut = new ArrayList<>();
+        List<LocalDateTime> free      = new ArrayList<>();
+
         for (EmpAttendRawPunch p : punches) {
-            if (p.getPunchTime() == null) {
-                continue;
-            }
+            if (p.getPunchTime() == null) continue;
             String deviceType = deviceTypeFor(p.getDeviceId());
-            boolean pinned = TYPE_IN.equalsIgnoreCase(deviceType) || TYPE_OUT.equalsIgnoreCase(deviceType);
-            String direction = pinned
-                    ? (TYPE_IN.equalsIgnoreCase(deviceType) ? IN : OUT)
-                    : normalise(p.getPunchDirection());
-            resolved.add(new Resolved(p.getPunchTime(), direction, pinned));
+            if (TYPE_IN.equalsIgnoreCase(deviceType))       pinnedIn.add(p.getPunchTime());
+            else if (TYPE_OUT.equalsIgnoreCase(deviceType)) pinnedOut.add(p.getPunchTime());
+            else                                            free.add(p.getPunchTime());
         }
-        if (resolved.isEmpty()) {
+        return pair(pinnedIn, pinnedOut, free);
+    }
+
+    /**
+     * The day's taps with the direction their reader gives them: {@link WorkSessions.Kind#IN} and
+     * {@link WorkSessions.Kind#OUT} from readers tagged that way, {@link WorkSessions.Kind#FREE}
+     * from two-way and unregistered readers. Same reading as {@link #resolvePair}.
+     */
+    public List<WorkSessions.Tap> tapsOf(List<EmpAttendRawPunch> punches) {
+        List<WorkSessions.Tap> taps = new ArrayList<>();
+        if (punches == null) return taps;
+        for (EmpAttendRawPunch p : punches) {
+            if (p.getPunchTime() == null) continue;
+            String deviceType = deviceTypeFor(p.getDeviceId());
+            WorkSessions.Kind kind = TYPE_IN.equalsIgnoreCase(deviceType) ? WorkSessions.Kind.IN
+                    : TYPE_OUT.equalsIgnoreCase(deviceType) ? WorkSessions.Kind.OUT
+                    : WorkSessions.Kind.FREE;
+            taps.add(new WorkSessions.Tap(p.getPunchTime(), kind));
+        }
+        return taps;
+    }
+
+    /**
+     * The pairing rules on taps already sorted into pinned-IN, pinned-OUT and free. Shared by the
+     * whole-day pair and by each work session, so a day that is one session reads exactly as its
+     * pair always has.
+     */
+    static PunchPair pair(List<LocalDateTime> pinnedIn, List<LocalDateTime> pinnedOut,
+                          List<LocalDateTime> free) {
+        pinnedIn = new ArrayList<>(pinnedIn);
+        pinnedOut = new ArrayList<>(pinnedOut);
+        free = new ArrayList<>(free);
+        if (pinnedIn.isEmpty() && pinnedOut.isEmpty() && free.isEmpty()) {
             return PunchPair.empty();
         }
-        resolved.sort(Comparator.comparing(Resolved::at));
+        Collections.sort(pinnedIn);
+        Collections.sort(pinnedOut);
+        Collections.sort(free);
 
-        LocalDateTime firstIn = null;
-        LocalDateTime lastOut = null;
-        for (Resolved r : resolved) {
-            if (IN.equals(r.direction())) {
-                if (firstIn == null) {
-                    firstIn = r.at();
+        LocalDateTime firstIn = pinnedIn.isEmpty()  ? null : pinnedIn.get(0);
+        LocalDateTime lastOut = pinnedOut.isEmpty() ? null : pinnedOut.get(pinnedOut.size() - 1);
+        boolean derived = false;
+
+        if (!free.isEmpty()) {
+            LocalDateTime earliestFree = free.get(0);
+            LocalDateTime latestFree   = free.get(free.size() - 1);
+
+            if (firstIn == null && lastOut == null) {
+                // Nothing pinned, so position is all there is.
+                firstIn = earliestFree;
+                derived = true;
+                if (free.size() >= 2) {
+                    lastOut = latestFree;
                 }
+                // ONE tap cannot be both halves of a day. Leaving the departure missing is the
+                // point: the day becomes an anomaly somebody looks at, rather than a silently
+                // complete day of zero hours.
+            } else if (firstIn == null) {
+                firstIn = earliestFree;
+                derived = true;
+            } else if (lastOut == null) {
+                lastOut = latestFree;
+                derived = true;
             } else {
-                lastOut = r.at();
+                // Both halves already pinned. A free tap outside that envelope is still the
+                // earliest arrival, or the latest departure, that the day has evidence for.
+                if (earliestFree.isBefore(firstIn)) { firstIn = earliestFree; derived = true; }
+                if (latestFree.isAfter(lastOut))    { lastOut = latestFree;   derived = true; }
             }
-        }
-        if (firstIn != null && lastOut != null) {
-            return new PunchPair(firstIn, lastOut, false);
         }
 
-        // The day is missing a side. If the punches that were free to carry either direction all
-        // agree, their direction carries no information and the ordering does: first tap in, last
-        // tap out. A single unpaired punch cannot be split this way — in and out would coincide.
-        List<Resolved> derivable = resolved.stream().filter(r -> !r.pinned()).toList();
-        if (derivable.size() >= 2) {
-            Set<String> distinct = new HashSet<>();
-            derivable.forEach(r -> distinct.add(r.direction()));
-            if (distinct.size() == 1) {
-                LocalDateTime earliest = derivable.get(0).at();
-                LocalDateTime latest   = derivable.get(derivable.size() - 1).at();
-                LocalDateTime derivedIn  = firstIn != null ? firstIn : earliest;
-                LocalDateTime derivedOut = lastOut != null ? lastOut : latest;
-                if (derivedOut.isAfter(derivedIn)) {
-                    log.debug("Derived punch pair from ordering: {} punches all recorded as {} — IN {} / OUT {}",
-                            derivable.size(), distinct.iterator().next(), derivedIn, derivedOut);
-                    return new PunchPair(derivedIn, derivedOut, true);
-                }
-            }
+        // An OUT that is not after its IN is not a day, it is a mis-attribution -- most often a
+        // night-shift worker with no roster whose morning departure and evening arrival both landed
+        // on one calendar day. Writing it through produces negative hours, a negative contribution
+        // to the monthly total, and an anomaly nobody can read. Keep the arrival, drop the
+        // departure, and let a human see it.
+        if (firstIn != null && lastOut != null && !lastOut.isAfter(firstIn)) {
+            log.warn("Inverted punch pair: IN {} is not before OUT {} -- keeping the arrival and "
+                            + "discarding the departure to avoid negative work hours. The employee "
+                            + "most likely has no shift roster.",
+                    firstIn, lastOut);
+            return new PunchPair(firstIn, null, derived);
         }
-        return new PunchPair(firstIn, lastOut, false);
+
+        if (derived) {
+            log.debug("Punch pair from reader tags and ordering: IN {} / OUT {} "
+                            + "({} pinned-in, {} pinned-out, {} untagged)",
+                    firstIn, lastOut, pinnedIn.size(), pinnedOut.size(), free.size());
+        }
+        return new PunchPair(firstIn, lastOut, derived);
     }
 
     /**
@@ -226,5 +288,4 @@ public class PunchDirectionResolver {
         return IN;
     }
 
-    private record Resolved(LocalDateTime at, String direction, boolean pinned) {}
 }

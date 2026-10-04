@@ -11,6 +11,7 @@ import java.util.List;
 
 @Repository
 public interface EmpReportingManagerRepository extends JpaRepository<EmpReportingManager, Long> {
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"manager"})
     List<EmpReportingManager> findByEmpNoOrderByPriorityAsc(String empNo);
     void deleteByEmpNo(String empNo);
 

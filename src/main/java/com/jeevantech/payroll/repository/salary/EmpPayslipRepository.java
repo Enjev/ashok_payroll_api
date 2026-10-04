@@ -25,6 +25,26 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
 
     Page<EmpPayslip> findByEmployee_EmpNo(String empNo, Pageable pageable);
 
+    @Query("SELECT p FROM EmpPayslip p " +
+           "LEFT JOIN p.employee e " +
+           "LEFT JOIN e.jobDetail jd " +
+           "WHERE (:empNo IS NULL OR :empNo = '' OR LOWER(e.empNo) LIKE LOWER(CONCAT('%', :empNo, '%')) OR LOWER(e.firstName) LIKE LOWER(CONCAT('%', :empNo, '%')) OR LOWER(e.lastName) LIKE LOWER(CONCAT('%', :empNo, '%'))) " +
+           "AND (:month IS NULL OR :month = '' OR p.payMonth = :month) " +
+           "AND (:branchId IS NULL OR jd.branch.branchId = :branchId) " +
+           "AND (:divisionId IS NULL OR jd.division.lookupId = :divisionId) " +
+           "AND (:departmentId IS NULL OR jd.department.lookupId = :departmentId) " +
+           "AND (:designationId IS NULL OR jd.designation.lookupId = :designationId) " +
+           "AND (:salaryCategoryId IS NULL OR jd.salaryCategory.id = :salaryCategoryId)")
+    Page<EmpPayslip> findFiltered(
+            @Param("empNo") String empNo,
+            @Param("month") String month,
+            @Param("branchId") Integer branchId,
+            @Param("divisionId") Integer divisionId,
+            @Param("departmentId") Integer departmentId,
+            @Param("designationId") Integer designationId,
+            @Param("salaryCategoryId") Integer salaryCategoryId,
+            Pageable pageable);
+
     @Query("SELECT p FROM EmpPayslip p WHERE p.employee.empNo = :empNo AND p.payMonth BETWEEN :fromMonth AND :toMonth ORDER BY p.payMonth")
     List<EmpPayslip> findByEmpNoAndPayMonthRange(
             @Param("empNo") String empNo,

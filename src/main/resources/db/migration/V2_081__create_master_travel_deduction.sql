@@ -1,0 +1,14 @@
+-- V2_081 — INTENTIONALLY EMPTY (placeholder).
+--
+-- An earlier iteration of the travel-deduction work shipped this version to the staging
+-- database (flyway_schema_history rank 15, applied 2026-09-02). It was subsequently
+-- renumbered to V2_085 in the repository, which left staging with an applied migration
+-- that had no corresponding local file — Flyway reports that as
+--   "Detected applied migration not resolved locally: 2.081".
+--
+-- This placeholder restores the version so the history resolves. It is deliberately empty:
+-- the actual table is created by V2_085, which every environment (including staging) has
+-- already applied. Running this file against a fresh database is a no-op, which is correct.
+--
+-- Do not delete, and do not put DDL in here.
+SELECT 1;

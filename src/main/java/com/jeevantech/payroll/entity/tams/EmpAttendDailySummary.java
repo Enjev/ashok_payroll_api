@@ -98,6 +98,41 @@ public class EmpAttendDailySummary extends BaseAuditEntity {
      * True if this attendance record needs HR review.
      * Set when: MISSED_IN, MISSED_OUT, WORKED_ON_LEAVE, WORKED_ON_HOLIDAY, WORKED_ON_WEEKOFF.
      */
+    // ── Shift inference (shadow mode) ─────────────────────────────────────────────────────────
+    //
+    // Which shift measured this day, and which one the punches actually look like. While the
+    // roster is still authoritative these record what the matcher WOULD have chosen, so the two
+    // can be compared over real history before a single day's pay changes. After the cutover the
+    // roles swap: shift_id carries the inferred shift and rostered_shift_id keeps what was
+    // allocated. shift_source is what tells the two situations apart on any given row.
+
+    /** ROSTER, INFERRED or FALLBACK — where {@link #shift} came from. */
+    @Column(name = "shift_source", length = 16)
+    private String shiftSource;
+
+    /** The shift the punch times best match, by total edge distance. Audit record, not a FK. */
+    @Column(name = "inferred_shift_id")
+    private Integer inferredShiftId;
+
+    /** What the roster said for this employee on this date. */
+    @Column(name = "rostered_shift_id")
+    private Integer rosteredShiftId;
+
+    /** Winning edge distance in minutes; 0 is an exact match on both punches. */
+    @Column(name = "inference_score")
+    private Integer inferenceScore;
+
+    /** How many work sessions the day's taps split into (see {@code WorkSessions}). */
+    @Column(name = "session_count")
+    private Integer sessionCount;
+
+    /**
+     * Minutes between first-in and last-out that fall outside every work session — not worked, so
+     * counted neither as work hours nor as overtime. 0 for a one-session day.
+     */
+    @Column(name = "unworked_gap_mins")
+    private Integer unworkedGapMins;
+
     @Column(name = "requires_action", nullable = false)
     @Builder.Default
     private Boolean requiresAction = false;

@@ -10,7 +10,18 @@ public interface EmpWorkGradeAssignmentService {
     EmpWorkGradeAssignmentResponse updateAssignment(Long id, EmpWorkGradeAssignmentRequest request);
     EmpWorkGradeAssignmentResponse getAssignmentById(Long id);
     void deleteAssignment(Long id);
-    Page<EmpWorkGradeAssignmentResponse> searchAssignments(String searchTerm, String status, Pageable pageable);
+    Page<EmpWorkGradeAssignmentResponse> searchAssignments(
+            String searchTerm,
+            String status,
+            Integer workGradeId,
+            Integer branchId,
+            Integer departmentId,
+            Integer divisionId,
+            Pageable pageable);
+
+    default Page<EmpWorkGradeAssignmentResponse> searchAssignments(String searchTerm, String status, Pageable pageable) {
+        return searchAssignments(searchTerm, status, null, null, null, null, pageable);
+    }
 
     void bulkUpdateStatus(java.util.List<Long> ids, String status);
 }

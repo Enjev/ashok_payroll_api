@@ -32,8 +32,9 @@ public class MasterShiftController {
 
     private final MasterShiftService masterShiftService;
 
+    // Dropdown/reference source: any authenticated user (the shift control
+    // page uses /search + byId below, which stay gated).
     @GetMapping
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all shifts", description = "Retrieve all shift master entries")
     public ResponseEntity<ApiResponse<List<ShiftMasterResponse>>> getAllShifts() {
         List<ShiftMasterResponse> shifts = masterShiftService.getAllShifts();
@@ -41,7 +42,6 @@ public class MasterShiftController {
     }
 
     @GetMapping("/active-list")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get active shifts", description = "Retrieve all active shift master entries")
     public ResponseEntity<ApiResponse<List<ShiftMasterResponse>>> getActiveShifts() {
         List<ShiftMasterResponse> shifts = masterShiftService.getActiveShifts();
@@ -49,7 +49,7 @@ public class MasterShiftController {
     }
     
     @GetMapping("/search")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_SETTINGS:VIEW_ALL', 'SHIFT:VIEW_ALL')")
     @Operation(summary = "Search Shifts", description = "Search shifts with pagination")
     public ResponseEntity<ApiResponse<Map<String, Object>>> searchShifts(
             @Parameter(description = "Search term for shift name or code") @RequestParam(name = "searchTerm", required = false) String searchTerm,
@@ -78,7 +78,7 @@ public class MasterShiftController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_SETTINGS:VIEW_ALL', 'SHIFT:VIEW_ALL')")
     @Operation(summary = "Get shift by ID", description = "Retrieve a specific shift master by ID")
     public ResponseEntity<ApiResponse<ShiftMasterResponse>> getShiftById(
             @Parameter(description = "Shift ID") @PathVariable(name = "id") Integer id) {
@@ -87,7 +87,7 @@ public class MasterShiftController {
     }
 
     @GetMapping("/code/{shiftCode}")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_SETTINGS:VIEW_ALL', 'SHIFT:VIEW_ALL')")
     @Operation(summary = "Get shift by code", description = "Retrieve a specific shift master by code")
     public ResponseEntity<ApiResponse<ShiftMasterResponse>> getShiftByCode(
             @Parameter(description = "Shift Code") @PathVariable(name = "shiftCode") String shiftCode) {
@@ -96,7 +96,7 @@ public class MasterShiftController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:CREATE')")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_SETTINGS:CREATE', 'SHIFT:CREATE')")
     @Operation(summary = "Create shift", description = "Create a new shift master entry")
     public ResponseEntity<ApiResponse<ShiftMasterResponse>> createShift(
             @Valid @RequestBody ShiftMasterRequest request) {
@@ -106,7 +106,7 @@ public class MasterShiftController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_SETTINGS:UPDATE', 'SHIFT:UPDATE')")
     @Operation(summary = "Update shift", description = "Update an existing shift master entry")
     public ResponseEntity<ApiResponse<ShiftMasterResponse>> updateShift(
             @Parameter(description = "Shift ID") @PathVariable(name = "id") Integer id,
@@ -116,7 +116,7 @@ public class MasterShiftController {
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_SETTINGS:UPDATE', 'SHIFT:UPDATE')")
     @Operation(summary = "Update shift status", description = "Activate or deactivate a shift")
     public ResponseEntity<ApiResponse<ShiftMasterResponse>> updateStatus(
             @Parameter(description = "Shift ID") @PathVariable(name = "id") Integer id,

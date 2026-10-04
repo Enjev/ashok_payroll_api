@@ -52,6 +52,9 @@ public class SalaryComputationInput {
     /** The day buckets (STEP 1), with absence already derived as the residual. */
     private final AttendanceDays days;
 
+    @Builder.Default
+    private final BigDecimal holidayMultiplier = BigDecimal.valueOf(2);
+
     /**
      * {@code emp_benefit_detail.is_pf}. The <b>only</b> PF gate — there is no salary-threshold
      * eligibility test.
@@ -90,9 +93,19 @@ public class SalaryComputationInput {
     @Builder.Default
     private final BigDecimal otherDeductionTotal = BigDecimal.ZERO;
 
+    @Builder.Default
+    private final BigDecimal foodDeduction = BigDecimal.ZERO;
+
+    @Builder.Default
+    private final BigDecimal travelDeduction = BigDecimal.ZERO;
+
+    @Builder.Default
+    private final BigDecimal attendanceReward = BigDecimal.ZERO;
+
     /** PF norms in force for the pay month, selected by {@code effective_from}. */
     private final BenefitNormsSnapshot pfNorms;
 
     /** ESI norms in force for the pay month, selected by {@code effective_from}. */
     private final BenefitNormsSnapshot esiNorms;
 }
+

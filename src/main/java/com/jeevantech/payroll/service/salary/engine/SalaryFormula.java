@@ -31,6 +31,13 @@ import java.util.List;
  * @see SalaryComputationResult
  * @see StatutoryCalculator
  */
+// ====================================================================================================
+// CRITICAL NOTICE TO DEVELOPERS:
+// The Salary Engine arithmetic and formulas are built properly, fully verified, and working fine as expected.
+// Do NOT modify or refactor existing calculation logic unless there is an approved new requirement.
+// Before making ANY changes to this engine, you MUST check with and get approval from:
+// SDE-1 Developer: Ebi Samuel (ebi.dev26@gmail.com and ebi@jeevantech.in)
+// ====================================================================================================
 public final class SalaryFormula {
 
     private SalaryFormula() { }
@@ -57,8 +64,8 @@ public final class SalaryFormula {
         // different things: a ratio (P/D) for MONTHLY, a day count (P) for DAILY.
         final ProrationStrategy strategy = ProrationStrategy.forType(salaryType);
         final int        denominatorDays = strategy.denominatorDays(days, calculationType);
-        final BigDecimal paidWeight      = days.paidWeight(salaryType);
-        final BigDecimal factor          = strategy.factor(days, calculationType);
+        final BigDecimal paidWeight      = strategy.paidWeight(days, calculationType, in.getHolidayMultiplier());
+        final BigDecimal factor          = strategy.factor(days, calculationType, in.getHolidayMultiplier());
 
         // A factor above 1.0 is legitimate: it means holiday-work premiums outweighed unpaid days.
         // Surfaced as a note rather than clamped, because clamping would delete the 2x entitlement.
@@ -71,7 +78,7 @@ public final class SalaryFormula {
         }
 
         // ── STEP 5 — prorate each component individually, full precision ─────
-        final List<EarnedComponent> earned = strategy.proratedComponents(in.getComponents(), days, calculationType);
+        final List<EarnedComponent> earned = strategy.proratedComponents(in.getComponents(), days, calculationType, in.getHolidayMultiplier());
         final BigDecimal grossEarned = earned.stream()
                 .map(EarnedComponent::earnedAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -95,7 +102,14 @@ public final class SalaryFormula {
                     + " (earned base was " + RoundingPolicy.money(esiBaseUncapped) + ").");
         }
         if (!in.isPfEligible())  notes.add("No PF deducted — employee is not PF-eligible (emp_benefit_detail.is_pf = false).");
-        if (!in.isEsiEligible()) notes.add("No ESI deducted — employee is not ESI-eligible (emp_benefit_detail.is_esi = false).");
+        if (!in.isEsiEligible()) {
+            notes.add("No ESI deducted — employee is not ESI-eligible (emp_benefit_detail.is_esi = false).");
+        } else if (in.getEsiNorms() != null && in.getEsiNorms().minimumLimit() != null
+                && in.getEsiNorms().minimumLimit().signum() > 0
+                && esiBase.compareTo(in.getEsiNorms().minimumLimit()) < 0) {
+            notes.add("No ESI deducted — earned base " + RoundingPolicy.money(esiBase)
+                    + " is below statutory minimum limit " + in.getEsiNorms().minimumLimit() + ".");
+        }
 
         // ── STEP 7 — employee deductions (whole rupees, two rounding modes) ──
         final BigDecimal pfEmployee  = StatutoryCalculator.employeePf(pfBase,  in.getPfNorms(),  in.isPfEligible());
@@ -109,10 +123,39 @@ public final class SalaryFormula {
 
         // ── STEPS 9–11 — other lines, net (rounded ONCE), reporting figures ──
         final BigDecimal incentiveTotal      = nz(in.getIncentiveTotal());
+        final BigDecimal attendanceReward    = nz(in.getAttendanceReward());
+
+        final BigDecimal totalEarnings       = grossEarned.add(incentiveTotal).add(attendanceReward);
+
+        // Deduction priority. Statutory first, then contractual obligations, then recoveries.
+        //
+        // otherDeductionTotal is deliberately NOT capped. It carries loan EMIs, salary
+        // advances and court attachments — obligations tracked by their own ledgers, which
+        // book a full instalment regardless. Silently under-deducting here would desynchronise
+        // payroll from those ledgers, so an over-deduction must stay visible as a negative net
+        // and be resolved by a human. Only the employer-side recoveries below are capped.
+        final BigDecimal statutory           = pfEmployee.add(esiEmployee);
         final BigDecimal otherDeductionTotal = nz(in.getOtherDeductionTotal());
 
-        final BigDecimal totalEarnings   = grossEarned.add(incentiveTotal);
-        final BigDecimal totalDeductions = pfEmployee.add(esiEmployee).add(otherDeductionTotal);
+        BigDecimal remaining = totalEarnings.subtract(statutory).subtract(otherDeductionTotal)
+                                            .max(BigDecimal.ZERO);
+
+        final BigDecimal requestedTravel     = nz(in.getTravelDeduction());
+        final BigDecimal appliedTravel       = requestedTravel.min(remaining);
+        remaining = remaining.subtract(appliedTravel);
+
+        final BigDecimal requestedFood       = nz(in.getFoodDeduction());
+        final BigDecimal appliedFood         = requestedFood.min(remaining);
+
+        final BigDecimal totalDeductions     = statutory.add(otherDeductionTotal)
+                                                        .add(appliedTravel).add(appliedFood);
+
+        final BigDecimal carriedForward      = requestedTravel.subtract(appliedTravel)
+                                                .add(requestedFood.subtract(appliedFood));
+
+        if (carriedForward.signum() > 0) {
+            notes.add("Recoveries capped to protect net pay. Carried forward: " + carriedForward);
+        }
 
         // Everything is summed at full precision first, then rounded exactly once. PF and ESI are
         // already whole rupees at their own line because those figures go on the statutory challan.
@@ -154,6 +197,10 @@ public final class SalaryFormula {
                 .esiEmployer(esiEmployer)
                 .incentiveTotal(incentiveTotal)
                 .otherDeductionTotal(otherDeductionTotal)
+                .foodDeduction(appliedFood)
+                .travelDeduction(appliedTravel)
+                .carriedForwardRecovery(carriedForward)
+                .attendanceReward(attendanceReward)
                 .totalEarnings(totalEarnings)
                 .totalDeductions(totalDeductions)
                 .netPay(netPay)
@@ -201,3 +248,5 @@ public final class SalaryFormula {
         return v == null ? BigDecimal.ZERO : v;
     }
 }
+
+

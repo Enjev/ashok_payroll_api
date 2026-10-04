@@ -47,6 +47,17 @@ public class ShiftRosterResponse {
     @Schema(description = "Branch name", example = "Chennai Head Office")
     private String branchName;
 
+    @Schema(description = "Department name", example = "Quality Control")
+    private String departmentName;
+
+    @Schema(description = "Division name", example = "Spinning")
+    private String divisionName;
+
+    @Schema(description = "Designation name", example = "Supervisor")
+    private String designationName;
+
+
+
     @Schema(description = "Effective from date", example = "2024-01-01")
     private LocalDate effectiveFrom;
 
@@ -70,5 +81,11 @@ public class ShiftRosterResponse {
 
     @Schema(description = "True if the assigned shift is part of the rotation loop", example = "true")
     private Boolean shiftIsRotational;
+
+    @Schema(description = "Salary Category ID", example = "1")
+    private Integer salaryCategoryId;
+
+    @Schema(description = "Salary Category Name", example = "Staff")
+    private String salaryCategoryName;
 }
 

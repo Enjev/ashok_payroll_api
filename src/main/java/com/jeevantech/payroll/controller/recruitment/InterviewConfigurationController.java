@@ -20,25 +20,25 @@ public class InterviewConfigurationController {
     private final InterviewConfigurationService interviewService;
 
     @PostMapping
-    @PreAuthorize("hasAuthority('RECRUITMENT:EDIT')")
+    @PreAuthorize("hasAnyAuthority('RECRUITMENT:EDIT', 'JOB_POSTING:CREATE', 'JOB_POSTING:UPDATE', 'APPLICATION:CREATE', 'APPLICATION:UPDATE', 'INTERVIEW:CREATE', 'INTERVIEW:UPDATE')")
     public ResponseEntity<InterviewConfigurationResponseDTO> createConfiguration(@Valid @RequestBody InterviewConfigurationRequestDTO request) {
         return new ResponseEntity<>(interviewService.createInterviewConfiguration(request), HttpStatus.CREATED);
     }
 
     @GetMapping
-    @PreAuthorize("hasAuthority('RECRUITMENT:VIEW')")
+    @PreAuthorize("hasAnyAuthority('RECRUITMENT:VIEW', 'JOB_POSTING:VIEW_ALL', 'JOB_POSTING:VIEW_OWN', 'APPLICATION:VIEW_ALL', 'APPLICATION:VIEW_OWN', 'INTERVIEW:VIEW_ALL', 'INTERVIEW:VIEW_OWN')")
     public ResponseEntity<List<InterviewConfigurationResponseDTO>> getAllConfigurations() {
         return ResponseEntity.ok(interviewService.getAllConfigurations());
     }
 
     @GetMapping("/job/{jobPostingId}")
-    @PreAuthorize("hasAuthority('RECRUITMENT:VIEW')")
+    @PreAuthorize("hasAnyAuthority('RECRUITMENT:VIEW', 'JOB_POSTING:VIEW_ALL', 'JOB_POSTING:VIEW_OWN', 'APPLICATION:VIEW_ALL', 'APPLICATION:VIEW_OWN', 'INTERVIEW:VIEW_ALL', 'INTERVIEW:VIEW_OWN')")
     public ResponseEntity<List<InterviewConfigurationResponseDTO>> getConfigurationsByJob(@PathVariable Long jobPostingId) {
         return ResponseEntity.ok(interviewService.getConfigurationsByJobPosting(jobPostingId));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('RECRUITMENT:EDIT')")
+    @PreAuthorize("hasAnyAuthority('RECRUITMENT:EDIT', 'JOB_POSTING:CREATE', 'JOB_POSTING:UPDATE', 'APPLICATION:CREATE', 'APPLICATION:UPDATE', 'INTERVIEW:CREATE', 'INTERVIEW:UPDATE')")
     public ResponseEntity<InterviewConfigurationResponseDTO> updateConfiguration(
             @PathVariable Long id, 
             @Valid @RequestBody InterviewConfigurationRequestDTO request) {
@@ -46,7 +46,7 @@ public class InterviewConfigurationController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('RECRUITMENT:DELETE')")
+    @PreAuthorize("hasAnyAuthority('RECRUITMENT:DELETE', 'JOB_POSTING:DELETE', 'APPLICATION:DELETE', 'INTERVIEW:DELETE')")
     public ResponseEntity<Void> deleteConfiguration(@PathVariable Long id) {
         interviewService.deleteInterviewConfiguration(id);
         return ResponseEntity.noContent().build();

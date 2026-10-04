@@ -88,10 +88,10 @@ public class AttendanceSyncController {
      * - Overall watermark (latest punch time seen across all runs)
      *
      * Auth: same X-Sync-Agent-Key as the sync endpoint (SYNC_AGENT authority).
-     * Also accessible by ATTENDANCE:ADMIN users so HR can check health from the dashboard.
+     * Also accessible by ATTENDANCE_REGISTER:VIEW_ALL users so HR can check health from the dashboard.
      */
     @GetMapping("/status")
-    @PreAuthorize("hasAnyAuthority('SYNC_AGENT', 'ATTENDANCE:ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SYNC_AGENT', 'ATTENDANCE_REGISTER:VIEW_ALL')")
     @Operation(
             summary = "Sync status / monitoring page",
             description = "Returns the last sync run result and a history of the 20 most recent batches. " +

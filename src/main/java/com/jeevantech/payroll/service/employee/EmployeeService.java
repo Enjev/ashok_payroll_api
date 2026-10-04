@@ -24,7 +24,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import com.jeevantech.payroll.security.SessionVersionCacheService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -59,6 +61,7 @@ public class EmployeeService {
     private final MasterCommonLookupRepository lookupRepository;
     private final MasterBankBranchRepository bankBranchRepository;
     private final MasterRecommendationRepository recommendationRepository;
+    private final MasterSalaryCategoryRepository salaryCategoryRepository;
 
     // Specialized services
     private final EmployeeContactService contactService;
@@ -78,11 +81,15 @@ public class EmployeeService {
     // Validation
     private final EmployeeValidationService employeeValidationService;
 
+    // Data-scope visibility (EMPLOYEE:VIEW_BRANCHWISE / VIEW_DIVISIONWISE / VIEW_DEPARTMENTWISE / VIEW_OWN)
+    private final EmployeeScopeResolver employeeScopeResolver;
+
     // Grade assignment — used to populate gradeSalary for Worker category
     private final EmpWorkGradeAssignmentRepository workGradeAssignmentRepository;
 
     private final PasswordEncoder passwordEncoder;
     private final SessionVersionCacheService sessionVersionCacheService;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * Create or update a complete employee record.
@@ -137,6 +144,23 @@ public class EmployeeService {
         userManagementService.unlockOtp(user.getUserId());
     }
 
+    /**
+     * Toggle the login OTP (2FA) step for an employee's user account.
+     *
+     * <p>The login endpoint already consults {@code auth_user.is_2fa_enabled}: when it is true an
+     * OTP is emailed and the session is only finalized after verification; when it is false the
+     * password alone completes the login. This method is the admin control for that flag, exposed
+     * next to the Can Login switch on the employee view page.</p>
+     */
+    @Transactional
+    public void updateUserTwoFactor(String empNo, boolean enable) {
+        log.info("Updating two-factor authentication for employee: {}, enable: {}", empNo, enable);
+        AuthUser user = authUserRepository.findByEmployee_EmpNo(empNo)
+                .orElseThrow(() -> new ResourceNotFoundException("User account", "empNo", empNo));
+        user.setIs2faEnabled(enable);
+        authUserRepository.save(user);
+    }
+
     @Transactional
     public EmployeeResponse createOrUpdateEmployee(CreateEmployeeRequest request, boolean isExplicitUpdate) {
         log.info("Creating/Updating employee: {}, isExplicitUpdate={}", request.getEmpNo(), isExplicitUpdate);
@@ -187,6 +211,10 @@ public class EmployeeService {
         }
 
         log.info("Employee saved successfully: {}", employee.getEmpNo());
+
+        // Auto-reconcile any pending staged punches for this employee asynchronously
+        eventPublisher.publishEvent(new EmployeeRegisteredEvent(employee.getEmpNo()));
+
         return buildEmployeeResponse(employee);
     }
 
@@ -223,25 +251,37 @@ public class EmployeeService {
     }
 
     /**
-     * Search employees with pagination.
-     * Supports filtering by job details, geographic location, accommodation, and shift.
+     * Search employees with pagination using an EmployeeSearchCriteria object.
      */
     @Transactional(readOnly = true)
-    public Page<EmployeeSummaryResponse> searchEmployees(String searchTerm, Integer departmentId,
-            Integer designationId, Integer branchId, Integer divisionId, Integer categoryId, String gender,
-            String status, Integer countryId, Integer stateId, Integer districtId, Integer accommodationId,
-            Integer shiftId, Boolean unassignedSalaryOnly, Boolean assignedSalaryOnly, Boolean unassignedGradeOnly, Pageable pageable) {
-        // Trim and normalize search term
-        String normalizedSearchTerm = (searchTerm != null && !searchTerm.trim().isEmpty())
-                ? searchTerm.trim()
+    public Page<EmployeeSummaryResponse> searchEmployees(EmployeeSearchCriteria criteria, Pageable pageable) {
+        if (criteria == null) {
+            criteria = new EmployeeSearchCriteria();
+        }
+
+        String normalizedSearchTerm = (criteria.getSearchTerm() != null && !criteria.getSearchTerm().trim().isEmpty())
+                ? criteria.getSearchTerm().trim()
                 : null;
 
-        log.info("Searching employees with term: {}, dept: {}, desg: {}, branch: {}, div: {}, cat: {}, gender: {}, status: {}, country: {}, state: {}, district: {}, accommodation: {}, shift: {}", 
-                normalizedSearchTerm, departmentId, designationId, branchId, divisionId, categoryId, gender, status, countryId, stateId, districtId, accommodationId, shiftId);
+        log.info("Searching employees with term: {}, dept: {}, desg: {}, branch: {}, div: {}, cat: {}, gender: {}, status: {}, country: {}, state: {}, district: {}, accommodation: {}, shift: {}, unassignedTD: {}", 
+                normalizedSearchTerm, criteria.getDepartmentId(), criteria.getDesignationId(), criteria.getBranchId(), 
+                criteria.getDivisionId(), criteria.getCategoryId(), criteria.getGender(), criteria.getStatus(), 
+                criteria.getCountryId(), criteria.getStateId(), criteria.getDistrictId(), criteria.getAccommodationId(), 
+                criteria.getShiftId(), criteria.getUnassignedTravelDeductionRuleId());
 
-        Page<EmpMaster> employees = empMasterRepository.searchEmployees(normalizedSearchTerm, departmentId,
-                designationId, branchId, divisionId, categoryId, gender, status,
-                countryId, stateId, districtId, accommodationId, shiftId, unassignedSalaryOnly, assignedSalaryOnly, unassignedGradeOnly, pageable);
+        // Enforce the caller's employee-data visibility scope (branch/division/department/own)
+        EmployeeScopeResolver.EmployeeScope scope = employeeScopeResolver.resolve();
+        if (scope.level() == EmployeeScopeResolver.Scope.OWN) {
+            return searchOwnRecordOnly(scope, normalizedSearchTerm, pageable);
+        }
+        employeeScopeResolver.applyTo(criteria, scope);
+
+        Page<EmpMaster> employees = empMasterRepository.searchEmployees(normalizedSearchTerm, criteria.getDepartmentId(),
+                criteria.getDesignationId(), criteria.getBranchId(), criteria.getDivisionId(), criteria.getCategoryId(), criteria.getGender(), criteria.getStatus(),
+                criteria.getCountryId(), criteria.getStateId(), criteria.getDistrictId(), criteria.getAccommodationId(), criteria.getShiftId(), 
+                criteria.getUnassignedShiftOnly(),
+                criteria.getUnassignedSalaryOnly(), criteria.getAssignedSalaryOnly(), criteria.getUnassignedGradeOnly(),
+                criteria.getUnassignedTravelDeductionRuleId(), criteria.getUnassignedTravelDeductionOnly(), pageable);
 
         if (employees.isEmpty()) {
             return employees.map(emp -> buildEmployeeSummary(emp, null));
@@ -263,6 +303,148 @@ public class EmployeeService {
                 ));
 
         return employees.map(emp -> buildEmployeeSummary(emp, latestGrades.get(emp.getEmpNo())));
+    }
+
+    /**
+     * OWN-scope shortcut: the paginated search collapses to at most the caller's own record.
+     */
+    private Page<EmployeeSummaryResponse> searchOwnRecordOnly(
+            EmployeeScopeResolver.EmployeeScope scope, String normalizedSearchTerm, Pageable pageable) {
+        if (scope.ownEmpNo() == null) {
+            return Page.empty(pageable);
+        }
+        Optional<EmpMaster> own = empMasterRepository.findById(scope.ownEmpNo());
+        if (own.isEmpty()) {
+            return Page.empty(pageable);
+        }
+        if (normalizedSearchTerm != null) {
+            String term = normalizedSearchTerm.toLowerCase();
+            EmpMaster emp = own.get();
+            boolean matches = (emp.getEmpNo() != null && emp.getEmpNo().toLowerCase().contains(term))
+                    || (emp.getEmpName() != null && emp.getEmpName().toLowerCase().contains(term));
+            if (!matches) {
+                return Page.empty(pageable);
+            }
+        }
+        return new PageImpl<>(List.of(buildEmployeeSummary(own.get(), null)), pageable, 1);
+    }
+
+    /**
+     * Search employee IDs based on criteria.
+     */
+    @Transactional(readOnly = true)
+    public List<String> searchEmployeeIds(EmployeeSearchCriteria criteria) {
+        if (criteria == null) {
+            criteria = new EmployeeSearchCriteria();
+        }
+
+        String normalizedSearchTerm = (criteria.getSearchTerm() != null && !criteria.getSearchTerm().trim().isEmpty())
+                ? criteria.getSearchTerm().trim()
+                : null;
+
+        log.info("Searching employee IDs with term: {}, dept: {}, desg: {}, branch: {}", 
+                normalizedSearchTerm, criteria.getDepartmentId(), criteria.getDesignationId(), criteria.getBranchId());
+
+        // Enforce the caller's employee-data visibility scope
+        EmployeeScopeResolver.EmployeeScope scope = employeeScopeResolver.resolve();
+        if (scope.level() == EmployeeScopeResolver.Scope.OWN) {
+            if (scope.ownEmpNo() == null || !empMasterRepository.existsByEmpNo(scope.ownEmpNo())) {
+                return List.of();
+            }
+            return List.of(scope.ownEmpNo());
+        }
+        employeeScopeResolver.applyTo(criteria, scope);
+
+        return empMasterRepository.searchEmployeeIds(normalizedSearchTerm, criteria.getDepartmentId(),
+                criteria.getDesignationId(), criteria.getBranchId(), criteria.getDivisionId(), criteria.getCategoryId(), criteria.getGender(), criteria.getStatus(),
+                criteria.getCountryId(), criteria.getStateId(), criteria.getDistrictId(), criteria.getAccommodationId(), criteria.getShiftId(), 
+                criteria.getUnassignedShiftOnly(),
+                criteria.getUnassignedSalaryOnly(), criteria.getAssignedSalaryOnly(), criteria.getUnassignedGradeOnly(),
+                criteria.getUnassignedTravelDeductionRuleId(), criteria.getUnassignedTravelDeductionOnly());
+    }
+
+    /**
+     * Lightweight employee search for the Bulk Manual Attendance employee picker.
+     *
+     * <p>Returns a paged list of {@link com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse}
+     * populated by a single {@code SELECT new} JPQL projection — no entity hydration, no MinIO
+     * presigned-URL generation, no lazy-collection traversal. This makes it ~10–50× faster
+     * than {@link #searchEmployees} when the caller only needs empNo / name / dept / desg /
+     * branch.
+     *
+     * <p>Existing behaviour of all other endpoints is unaffected.
+     */
+    @Transactional(readOnly = true)
+    public org.springframework.data.domain.Page<com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse>
+            searchEmployeesForBulkSelect(EmployeeSearchCriteria criteria,
+                                          org.springframework.data.domain.Pageable pageable) {
+        if (criteria == null) {
+            criteria = new EmployeeSearchCriteria();
+        }
+
+        String normalizedSearchTerm = (criteria.getSearchTerm() != null && !criteria.getSearchTerm().trim().isEmpty())
+                ? criteria.getSearchTerm().trim()
+                : null;
+
+        log.debug("Bulk-select employee search: term={}, dept={}, desg={}, branch={}, div={}, cat={}, shift={}",
+                normalizedSearchTerm, criteria.getDepartmentId(), criteria.getDesignationId(),
+                criteria.getBranchId(), criteria.getDivisionId(), criteria.getCategoryId(), criteria.getShiftId());
+
+        // Honour visibility scope — HR/Admin callers get all; OWN-scope employees see only themselves
+        EmployeeScopeResolver.EmployeeScope scope = employeeScopeResolver.resolve();
+        if (scope.level() == EmployeeScopeResolver.Scope.OWN) {
+            // Collapse to a single-record page for the caller's own record
+            if (scope.ownEmpNo() == null) {
+                return org.springframework.data.domain.Page.empty(pageable);
+            }
+            var own = empMasterRepository.searchForBulkSelect(
+                    scope.ownEmpNo(), null, null, null, null, null, null, "ACTIVE",
+                    org.springframework.data.domain.PageRequest.of(0, 1));
+            return own;
+        }
+        employeeScopeResolver.applyTo(criteria, scope);
+
+        String effectiveStatus = (criteria.getStatus() != null && !criteria.getStatus().isBlank())
+                ? criteria.getStatus() : "ACTIVE";
+
+        return empMasterRepository.searchForBulkSelect(
+                normalizedSearchTerm,
+                criteria.getDepartmentId(),
+                criteria.getDesignationId(),
+                criteria.getBranchId(),
+                criteria.getDivisionId(),
+                criteria.getCategoryId(),
+                criteria.getShiftId(),
+                effectiveStatus,
+                pageable);
+    }
+
+
+    @Transactional(readOnly = true)
+    public Page<EmployeeSummaryResponse> searchEmployees(String searchTerm, Integer departmentId,
+            Integer designationId, Integer branchId, Integer divisionId, Integer categoryId, String gender,
+            String status, Integer countryId, Integer stateId, Integer districtId, Integer accommodationId,
+            Integer shiftId, Boolean unassignedSalaryOnly, Boolean assignedSalaryOnly, Boolean unassignedGradeOnly,
+            Integer unassignedTravelDeductionRuleId, Pageable pageable) {
+        return searchEmployees(EmployeeSearchCriteria.builder()
+                .searchTerm(searchTerm)
+                .departmentId(departmentId)
+                .designationId(designationId)
+                .branchId(branchId)
+                .divisionId(divisionId)
+                .categoryId(categoryId)
+                .gender(gender)
+                .status(status)
+                .countryId(countryId)
+                .stateId(stateId)
+                .districtId(districtId)
+                .accommodationId(accommodationId)
+                .shiftId(shiftId)
+                .unassignedSalaryOnly(unassignedSalaryOnly)
+                .assignedSalaryOnly(assignedSalaryOnly)
+                .unassignedGradeOnly(unassignedGradeOnly)
+                .unassignedTravelDeductionRuleId(unassignedTravelDeductionRuleId)
+                .build(), pageable);
     }
 
     /**
@@ -302,6 +484,16 @@ public class EmployeeService {
             return List.of(); // Return empty list instead of searching with insufficient input
         }
         
+        // Enforce the caller's employee-data visibility scope on dropdown searches too
+        EmployeeScopeResolver.EmployeeScope scope = employeeScopeResolver.resolve();
+        if (scope.level() == EmployeeScopeResolver.Scope.BRANCH) {
+            branchId = scope.branchId();
+        } else if (scope.level() == EmployeeScopeResolver.Scope.DIVISION) {
+            divisionId = scope.divisionId();
+        } else if (scope.level() == EmployeeScopeResolver.Scope.DEPARTMENT) {
+            deptId = scope.departmentId();
+        }
+        
         if (normalizedQuery != null) {
             log.debug("Quick employee search: query='{}', deptId={}, desigId={}, branchId={}, divId={}, catId={}, gender={}, limit={}", 
                     normalizedQuery, deptId, desigId, branchId, divisionId, categoryId, gender, limit);
@@ -313,8 +505,52 @@ public class EmployeeService {
         List<com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse> results = 
                 empMasterRepository.searchQuick(normalizedQuery, deptId, desigId, branchId, divisionId, categoryId, gender, Limit.of(limit));
         
+        if (scope.level() == EmployeeScopeResolver.Scope.OWN) {
+            String ownEmpNo = scope.ownEmpNo();
+            results = results.stream()
+                    .filter(r -> ownEmpNo != null && ownEmpNo.equals(r.getEmpNo()))
+                    .collect(Collectors.toList());
+        }
+        
         log.debug("Quick employee search returned {} results", results.size());
         return results;
+    }
+
+    /**
+     * Quick search for eligible managers (Staff category only)
+     */
+    @Transactional(readOnly = true)
+    public List<com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse> searchManagersQuick(
+            String query, int limit) {
+        
+        Integer staffCategoryId = null;
+        List<MasterSalaryCategory> categories = salaryCategoryRepository.findAll();
+        
+        // Exact match first
+        for (MasterSalaryCategory cat : categories) {
+            if (cat.getCategoryName() != null && cat.getCategoryName().trim().equalsIgnoreCase("STAFF")) {
+                staffCategoryId = cat.getId();
+                break;
+            }
+        }
+        
+        // Partial match fallback
+        if (staffCategoryId == null) {
+            for (MasterSalaryCategory cat : categories) {
+                if (cat.getCategoryName() != null && cat.getCategoryName().trim().toUpperCase().contains("STAFF")) {
+                    staffCategoryId = cat.getId();
+                    break;
+                }
+            }
+        }
+        
+        // If no staff category found at all, return empty
+        if (staffCategoryId == null) {
+            log.warn("Cannot search managers: STAFF salary category not found in master data.");
+            return List.of();
+        }
+        
+        return searchEmployeesQuick(query, null, null, null, null, staffCategoryId, null, limit);
     }
 
     /**
@@ -338,19 +574,14 @@ public class EmployeeService {
         List<EmpJobDetail> jobDetails = empJobDetailRepository.findByReportsTo(managerEmpNo);
         
         return jobDetails.stream()
-            .map(jobDetail -> EmployeeSearchResponse.builder()
-                .empNo(jobDetail.getEmployee().getEmpNo())
-                .empName(jobDetail.getEmployee().getEmpName())
-                .departmentName(jobDetail.getDepartment() != null 
-                    ? jobDetail.getDepartment().getLookupValue() 
-                    : "")
-                .designationName(jobDetail.getDesignation() != null 
-                    ? jobDetail.getDesignation().getLookupValue() 
-                    : "")
-                .branchName(jobDetail.getBranch() != null 
-                    ? jobDetail.getBranch().getBranchName() 
-                    : "")
-                .build())
+            .map(jobDetail -> new EmployeeSearchResponse(
+                jobDetail.getEmployee().getEmpNo(),
+                jobDetail.getEmployee().getEmpName(),
+                jobDetail.getDepartment() != null ? jobDetail.getDepartment().getLookupValue() : "",
+                jobDetail.getDesignation() != null ? jobDetail.getDesignation().getLookupValue() : "",
+                jobDetail.getBranch() != null ? jobDetail.getBranch().getBranchName() : "",
+                null    // categoryName — not available from EmpJobDetail directly
+            ))
             .collect(Collectors.toList());
     }
 
@@ -399,6 +630,15 @@ public class EmployeeService {
         }
         
         emp.setFamilyPhoto(familyPhotoUrl);
+        empMasterRepository.save(emp);
+    }
+
+    @Transactional
+    public void updateStatus(String empNo, String status) {
+        log.info("Updating status for employee: {} to {}", empNo, status);
+        EmpMaster emp = empMasterRepository.findById(empNo)
+                .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
+        emp.setStatus(status);
         empMasterRepository.save(emp);
     }
 
@@ -1241,8 +1481,14 @@ public class EmployeeService {
             if (employee.getJobDetail().getDepartment() != null) {
                 builder.department(employee.getJobDetail().getDepartment().getLookupValue());
             }
+            if (employee.getJobDetail().getDivision() != null) {
+                builder.division(employee.getJobDetail().getDivision().getLookupValue());
+            }
             if (employee.getJobDetail().getDesignation() != null) {
                 builder.designation(employee.getJobDetail().getDesignation().getLookupValue());
+            }
+            if (employee.getJobDetail().getAccommodation() != null) {
+                builder.accommodation(employee.getJobDetail().getAccommodation().getLookupValue());
             }
             if (employee.getJobDetail().getBranch() != null) {
                 builder.branchName(employee.getJobDetail().getBranch().getBranchName())
@@ -1331,6 +1577,7 @@ public class EmployeeService {
                 .ifPresent(user -> {
                     basic.setIsUser(true);
                     basic.setUserId(user.getUserId());
+                    basic.setIs2faEnabled(user.getIs2faEnabled());
                     // Set hashpassword: 1 if user exists and has a passwordHash, 0 otherwise
                     basic.setHashpassword(
                             (user.getPasswordHash() != null && !user.getPasswordHash().isEmpty()) ? 1 : 0);
@@ -1646,7 +1893,7 @@ public class EmployeeService {
      * Returns a map with boolean values for each requested check.
      */
     @Transactional(readOnly = true)
-    public Map<String, Boolean> checkUniqueness(String empNo, String email,
+    public Map<String, Boolean> checkUniqueness(String empNo, String email, String mobile,
                                                  String firstName, String middleName, String lastName,
                                                  String dob, String excludeEmpNo) {
         Map<String, Boolean> result = new HashMap<>();
@@ -1655,8 +1902,8 @@ public class EmployeeService {
             result.put("empNoExists", empMasterRepository.existsByEmpNo(empNo.trim()));
         }
 
-        if (email != null && !email.trim().isEmpty()) {
-            result.put("emailExists", contactDetailRepository.existsByEmailId(email.trim().toLowerCase()));
+        if (mobile != null && !mobile.trim().isEmpty()) {
+            result.put("mobileExists", contactDetailRepository.existsByMobileNo(mobile.trim()));
         }
 
         if (firstName != null && !firstName.trim().isEmpty() && lastName != null && !lastName.trim().isEmpty() && dob != null && !dob.trim().isEmpty()) {
@@ -1673,3 +1920,7 @@ public class EmployeeService {
         return result;
     }
 }
+
+
+
+

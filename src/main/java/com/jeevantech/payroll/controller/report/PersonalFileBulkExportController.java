@@ -47,7 +47,7 @@ public class PersonalFileBulkExportController {
      */
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
-    @PreAuthorize("hasAuthority('EMPLOYEE:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:EXPORT', 'EMPLOYEE:UPDATE')")
     public ApiResponse<PersonalFileBulkJobResponse> start(
             @Valid @RequestBody PersonalFileBulkExportRequest request,
             @AuthenticationPrincipal UserPrincipal currentUser) {
@@ -66,7 +66,7 @@ public class PersonalFileBulkExportController {
      * instead of leaving the browser to invent one from a signed URL.
      */
     @GetMapping("/{jobId}/download")
-    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:EXPORT', 'EMPLOYEE:VIEW_ALL')")
     public ResponseEntity<Resource> download(@PathVariable Long jobId) {
         PersonalFileBulkExportService.BulkArtifact artifact = bulkExportService.loadArtifact(jobId);
         return ResponseEntity.ok()
@@ -82,7 +82,7 @@ public class PersonalFileBulkExportController {
      * a user who can see the roster can see how an export over it is going.
      */
     @GetMapping("/{jobId}")
-    @PreAuthorize("hasAuthority('EMPLOYEE:VIEW_ALL')")
+    @PreAuthorize("hasAnyAuthority('EMPLOYEE:EXPORT', 'EMPLOYEE:VIEW_ALL')")
     public ApiResponse<PersonalFileBulkJobResponse> status(@PathVariable Long jobId) {
         return ApiResponse.success(bulkExportService.status(jobId));
     }

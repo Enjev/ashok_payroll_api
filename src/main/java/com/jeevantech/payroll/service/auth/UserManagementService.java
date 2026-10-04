@@ -171,37 +171,39 @@ public class UserManagementService {
 
     @Transactional(readOnly = true)
     public List<PermissionResponse> getUserPermissions(Integer userId) {
-        AuthUser user = userRepository.findByIdWithRolesAndPermissions(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+        if (!userRepository.existsById(userId)) {
+            throw new ResourceNotFoundException("User", "id", userId);
+        }
 
+        // Two flat queries. The screen loads this on every page, and the old fetch of the whole
+        // roles x permissions x entity-operations graph returned 14,560 rows for a SUPER_ADMIN.
+        // Same fields and the same de-duplication as before: catalogue permissions, then legacy ones
+        // whose code is not already listed.
         List<PermissionResponse> permissionResponses = new ArrayList<>();
         Set<String> addedPermissions = new HashSet<>();
 
-        for (AuthRole role : user.getRoles()) {
-            log.debug("Processing role: {}", role.getRoleCode());
-            if (role.getRoleEntityOperations() != null) {
-                log.debug("REO count for role {}: {}", role.getRoleCode(), role.getRoleEntityOperations().size());
-                for (var reo : role.getRoleEntityOperations()) {
-                    var eo = reo.getEntityOperation();
-                    if (eo != null && eo.getEntity() != null && eo.getOperation() != null) {
-                        String entityCode = eo.getEntity().getEntityCode();
-                        String opName = eo.getOperation().getOperationName();
-                        String permissionString = entityCode + ":" + opName;
-                        log.debug("Found Permission: {}", permissionString);
+        for (Object[] r : userRepository.findCataloguePermissionRows(userId)) {
+            String permissionString = (String) r[1];
+            if (permissionString == null || !addedPermissions.add(permissionString)) continue;
+            String entityName = (String) r[2];
+            String opName = (String) r[3];
+            permissionResponses.add(PermissionResponse.builder()
+                    .permId(r[0] != null ? ((Number) r[0]).intValue() : null)
+                    .permCode(permissionString)
+                    .permGroup(entityName)
+                    .description(opName + " " + entityName)
+                    .build());
+        }
 
-                        if (!addedPermissions.contains(permissionString)) {
-                            permissionResponses.add(PermissionResponse.builder()
-                                    .permId(eo.getEntityOperationId())
-                                    .permCode(permissionString)
-                                    .permGroup(eo.getEntity().getEntityName())
-                                    .description(
-                                            eo.getOperation().getOperationName() + " " + eo.getEntity().getEntityName())
-                                    .build());
-                            addedPermissions.add(permissionString);
-                        }
-                    }
-                }
-            }
+        for (Object[] r : userRepository.findLegacyPermissionRows(userId)) {
+            String permCode = (String) r[1];
+            if (permCode == null || !addedPermissions.add(permCode)) continue;
+            permissionResponses.add(PermissionResponse.builder()
+                    .permId(r[0] != null ? ((Number) r[0]).intValue() : null)
+                    .permCode(permCode)
+                    .permGroup(r[2] != null ? (String) r[2] : "Legacy")
+                    .description(r[3] != null ? (String) r[3] : permCode)
+                    .build());
         }
 
         return permissionResponses;

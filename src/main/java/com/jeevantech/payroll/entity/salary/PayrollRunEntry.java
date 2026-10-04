@@ -153,6 +153,17 @@ public class PayrollRunEntry extends BaseAuditEntity {
     @Column(name = "pf_admin", precision = 12, scale = 2)
     private BigDecimal pfAdmin;
 
+    /**
+     * Employer-side recovery that could not be taken this month without pushing net pay below
+     * zero, so it was not deducted.
+     *
+     * <p>Recorded rather than discarded so the shortfall is auditable and reportable. It is NOT
+     * automatically recovered next month — carrying a balance forward changes how much an
+     * employee is paid and is a payroll policy decision, not an engine default.</p>
+     */
+    @Column(name = "unrecovered_recovery", precision = 12, scale = 2)
+    private BigDecimal unrecoveredRecovery;
+
     /** MONTHLY or DAILY — which formula produced this entry. */
     @Column(name = "salary_type", length = 20)
     private String salaryType;

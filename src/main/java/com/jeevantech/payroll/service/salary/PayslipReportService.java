@@ -107,7 +107,7 @@ public class PayslipReportService {
     //  Data assembly
     // ═════════════════════════════════════════════════════════════════════════
 
-    private PayslipReportData buildData(EmpPayslip slip) {
+    PayslipReportData buildData(EmpPayslip slip) {
         EmpMaster emp = slip.getEmployee();
         // Re-read with the graph so the identity lookups below do not each cost a lazy load.
         EmpMaster full = empMasterRepository.findByEmpNoWithJobDetail(emp.getEmpNo()).orElse(emp);
@@ -176,39 +176,20 @@ public class PayslipReportService {
      * the paid days rather than stored, because the payslip snapshot keeps earned values — and for a
      * daily worker earned/paid-days IS the rate.</p>
      */
-    private List<PayslipReportData.Line> buildEarnings(EmpPayslip slip) {
-        BigDecimal basic = lineAmount(slip, "Basic", "BASIC");
-        BigDecimal da    = lineAmount(slip, "DA");
-        BigDecimal hra   = lineAmount(slip, "HRA");
-        BigDecimal wa    = lineAmount(slip, "WA");
-        BigDecimal si    = lineAmount(slip, "SI");
-
-        // Any earning line that is not one of the five known components — so a bespoke component is
-        // printed rather than silently dropped from a statutory form.
-        BigDecimal other = BigDecimal.ZERO;
-        for (EmpPayslipLine l : slip.getLines()) {
-            if (!"EARNING".equals(l.getLineType())) continue;
-            String n = l.getVariableName() == null ? "" : l.getVariableName().trim().toUpperCase();
-            if (n.equals("BASIC") || n.equals("DA") || n.equals("HRA") || n.equals("WA") || n.equals("SI")) continue;
-            other = other.add(nz(l.getAmount()));
-        }
-
-        BigDecimal incentive = allowanceTotal(slip);
-        BigDecimal paidDays  = slip.getPaidWeight() != null ? slip.getPaidWeight() : slip.getPaidDays();
-
+    List<PayslipReportData.Line> buildEarnings(EmpPayslip slip) {
+        BigDecimal paidDays = slip.getPaidWeight() != null ? slip.getPaidWeight() : slip.getPaidDays();
         List<PayslipReportData.Line> out = new ArrayList<>();
-        out.add(line("Bascic+DA", scale(basic.add(da), paidDays), basic.add(da)));
-        out.add(line("HRA",       scale(hra, paidDays),           hra));
-        // The reference groups washing allowance with incentive on one row.
-        out.add(line("WA & Incentive", scale(wa, paidDays), wa.add(incentive)));
-        out.add(line("Attendance Incentive", scale(si, paidDays), si));
-        if (other.signum() != 0) {
-            out.add(line("Other Earnings", "", other));
+
+        for (EmpPayslipLine l : slip.getLines()) {
+            if ("EARNING".equalsIgnoreCase(l.getLineType()) && nz(l.getAmount()).signum() > 0) {
+                String name = l.getVariableName() == null ? "Earning" : l.getVariableName().trim();
+                out.add(line(name, scale(l.getAmount(), paidDays), l.getAmount()));
+            }
         }
         return out;
     }
 
-    private List<PayslipReportData.Line> buildDeductions(EmpPayslip slip) {
+    List<PayslipReportData.Line> buildDeductions(EmpPayslip slip) {
         List<PayslipReportData.Line> out = new ArrayList<>();
 
         // Statutory lines first, then everything else by name, so the same slip always reads the
@@ -238,16 +219,16 @@ public class PayslipReportService {
     }
 
     /** Per-day rate implied by an earned amount, blank when there are no paid days. */
-    private String scale(BigDecimal earned, BigDecimal paidDays) {
-        if (paidDays == null || paidDays.signum() == 0 || nz(earned).signum() == 0) return "";
-        return earned.divide(paidDays, 0, RoundingMode.HALF_UP).toPlainString();
+    String scale(BigDecimal earned, BigDecimal paidDays) {
+        if (paidDays == null || paidDays.signum() <= 0 || nz(earned).signum() <= 0) return "";
+        return earned.divide(paidDays, 2, RoundingMode.HALF_UP).toPlainString();
     }
 
-    private String scaleTotal(EmpPayslip slip) {
+    String scaleTotal(EmpPayslip slip) {
         BigDecimal paidDays = slip.getPaidWeight() != null ? slip.getPaidWeight() : slip.getPaidDays();
         BigDecimal gross = nz(slip.getGrossEarnings());
-        if (paidDays == null || paidDays.signum() == 0 || gross.signum() == 0) return "";
-        return gross.divide(paidDays, 0, RoundingMode.HALF_UP).toPlainString();
+        if (paidDays == null || paidDays.signum() <= 0 || gross.signum() <= 0) return "";
+        return gross.divide(paidDays, 2, RoundingMode.HALF_UP).toPlainString();
     }
 
     private BigDecimal lineAmount(EmpPayslip slip, String... names) {

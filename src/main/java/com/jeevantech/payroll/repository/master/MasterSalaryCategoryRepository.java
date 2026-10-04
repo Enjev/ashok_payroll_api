@@ -26,4 +26,38 @@ public interface MasterSalaryCategoryRepository extends JpaRepository<MasterSala
     );
 
     java.util.List<MasterSalaryCategory> findByCategoryNameIn(@org.springframework.data.repository.query.Param("categoryNames") java.util.Collection<String> categoryNames);
+
+    /** One employee's salary category and whether it earns overtime. */
+    interface OvertimeCategoryRow {
+        String getEmpNo();
+        String getCategoryName();
+        Boolean getOtEligible();
+    }
+
+    /**
+     * The salary category each employee is paid under, resolved the way the overtime payout
+     * resolves it: the active salary assignment first, the job detail's category otherwise. An
+     * employee with neither earns overtime, as every employee did before categories decided it.
+     */
+    @Query(value = """
+            SELECT e.emp_no AS empNo,
+                   COALESCE(sa.category_name, jd.category_name) AS categoryName,
+                   COALESCE(sa.ot_eligible, jd.ot_eligible, TRUE) AS otEligible
+              FROM emp_master e
+              LEFT JOIN LATERAL (
+                    SELECT c.category_name, c.ot_eligible
+                      FROM salary_assignment a
+                      JOIN master_salary_category c ON c.id = a.category_id
+                     WHERE a.emp_no = e.emp_no AND a.status = 'ACTIVE' AND a.effective_to IS NULL
+                     ORDER BY a.effective_date DESC
+                     LIMIT 1) sa ON TRUE
+              LEFT JOIN LATERAL (
+                    SELECT c.category_name, c.ot_eligible
+                      FROM emp_job_detail j
+                      JOIN master_salary_category c ON c.id = j.salary_category_fk
+                     WHERE j.emp_no = e.emp_no
+                     LIMIT 1) jd ON TRUE
+             WHERE e.emp_no IN (:empNos)
+            """, nativeQuery = true)
+    java.util.List<OvertimeCategoryRow> findOvertimeCategories(@Param("empNos") java.util.Collection<String> empNos);
 }

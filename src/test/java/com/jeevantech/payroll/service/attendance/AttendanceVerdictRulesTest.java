@@ -3,6 +3,8 @@ package com.jeevantech.payroll.service.attendance;
 import com.jeevantech.payroll.dto.request.tams.ManualAttendanceRequest;
 import com.jeevantech.payroll.dto.request.tams.PunchRequest;
 import com.jeevantech.payroll.dto.request.tams.ShiftRosterRequest;
+import com.jeevantech.payroll.dto.response.tams.AttendanceSummaryResponse;
+import java.math.BigDecimal;
 import com.jeevantech.payroll.entity.employee.EmpJobDetail;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.master.MasterBranch;
@@ -99,7 +101,7 @@ class AttendanceVerdictRulesTest {
     @BeforeEach
     void setUp() {
         AttendanceTestWiring.useRealResolvers(punchDirectionResolver, attendanceDayResolver,
-                attendanceDeviceRepository, shiftRosterRepository);
+                attendanceDeviceRepository, shiftRosterRepository, dailySummaryRepository);
 
         branch = MasterBranch.builder().branchId(1).build();
         employee = EmpMaster.builder().empNo(EMP).empName("Test").status("ACTIVE").build();
@@ -421,6 +423,69 @@ class AttendanceVerdictRulesTest {
 
             assertThat(overridden.getStatus()).isEqualTo("ON_DUTY");
             assertThat(overridden.getFirstInTime()).isEqualTo(LocalTime.of(9, 0));
+        }
+
+        @Test
+        @DisplayName("night shift with outTime on the next morning succeeds and records work hours")
+        void nightShiftManualEntrySucceeds() {
+            EmpAttendDailySummary existing = EmpAttendDailySummary.builder()
+                    .employee(employee).branch(branch).attendDate(DAY)
+                    .shift(NIGHT).status("ABSENT").build();
+            when(dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(EMP, DAY))
+                    .thenReturn(Optional.of(existing));
+
+            attendanceService.recordManualAttendance(ManualAttendanceRequest.builder()
+                    .empNo(EMP).attendDate(DAY).status("PRESENT")
+                    .inTime(LocalTime.of(22, 0)).outTime(LocalTime.of(6, 0))
+                    .remarks("night shift").build());
+
+            assertThat(existing.getFirstInTime()).isEqualTo(LocalTime.of(22, 0));
+            assertThat(existing.getLastOutTime()).isEqualTo(LocalTime.of(6, 0));
+            assertThat(existing.getTotalWorkHours()).isNotNull();
+            // 8 hours minus 60 mins break = 7 hours
+            assertThat(existing.getTotalWorkHours().doubleValue()).isEqualTo(7.0);
+            assertThat(existing.getIsManualOverride()).isTrue();
+        }
+
+        @Test
+        @DisplayName("identical in and out time is rejected")
+        void identicalInOutTimeIsRejected() {
+            assertThatThrownBy(() -> attendanceService.recordManualAttendance(
+                    ManualAttendanceRequest.builder()
+                            .empNo(EMP).attendDate(DAY).status("PRESENT")
+                            .inTime(LocalTime.of(9, 0)).outTime(LocalTime.of(9, 0))
+                            .build()))
+                    .isInstanceOf(ValidationException.class)
+                    .hasMessageContaining("cannot be identical");
+        }
+
+        @Test
+        @DisplayName("unrostered manual entry dynamically matches shift from inTime")
+        void unrosteredManualEntryMatchesShift() {
+            when(shiftRosterRepository.findCurrentRosterByEmployee(anyString(), any()))
+                    .thenReturn(Optional.empty());
+            when(dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(EMP, DAY))
+                    .thenReturn(Optional.empty());
+
+            AttendanceSummaryResponse resp = attendanceService.recordManualAttendance(ManualAttendanceRequest.builder()
+                    .empNo(EMP).attendDate(DAY).status("PRESENT")
+                    .inTime(LocalTime.of(22, 0)).outTime(LocalTime.of(6, 0))
+                    .build());
+
+            assertThat(resp.getShiftId()).isEqualTo(2);
+            assertThat(resp.getTotalWorkHours()).isEqualTo(new BigDecimal("7.00"));
+        }
+
+        @Test
+        @DisplayName("inverted daytime times resulting in >16h duration are rejected")
+        void excessiveDurationIsRejected() {
+            assertThatThrownBy(() -> attendanceService.recordManualAttendance(
+                    ManualAttendanceRequest.builder()
+                            .empNo(EMP).attendDate(DAY).status("PRESENT")
+                            .inTime(LocalTime.of(9, 0)).outTime(LocalTime.of(8, 0))
+                            .build()))
+                    .isInstanceOf(ValidationException.class)
+                    .hasMessageContaining("cannot exceed 16 hours");
         }
     }
 

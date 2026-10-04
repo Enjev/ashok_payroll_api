@@ -51,7 +51,7 @@ public class UserManagementController {
     }
 
     @GetMapping("/users")
-    @PreAuthorize("hasAuthority('VIEW_USERS')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get all users", description = "Retrieve all user accounts")
     public ResponseEntity<ApiResponse<List<UserResponse>>> getAllUsers() {
         List<UserResponse> users = userManagementService.getAllUsers();
@@ -68,7 +68,7 @@ public class UserManagementController {
     }
 
     @GetMapping("/users/{userId}")
-    @PreAuthorize("hasAuthority('VIEW_USERS')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Get user by ID", description = "Retrieve a specific user by ID")
     public ResponseEntity<ApiResponse<UserResponse>> getUserById(
             @Parameter(description = "User ID") @PathVariable Integer userId) {
@@ -77,7 +77,7 @@ public class UserManagementController {
     }
 
     @PostMapping("/users")
-    @PreAuthorize("hasAuthority('MANAGE_USERS')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:CREATE')")
     @Operation(summary = "Create user", description = "Create a new user account linked to an employee")
     public ResponseEntity<ApiResponse<UserResponse>> createUser(
             @Valid @RequestBody CreateUserRequest request) {
@@ -87,7 +87,7 @@ public class UserManagementController {
     }
 
     @PutMapping("/users/{userId}")
-    @PreAuthorize("hasAuthority('MANAGE_USERS')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:UPDATE')")
     @Operation(summary = "Update user", description = "Update an existing user account")
     public ResponseEntity<ApiResponse<UserResponse>> updateUser(
             @Parameter(description = "User ID") @PathVariable Integer userId,
@@ -97,7 +97,7 @@ public class UserManagementController {
     }
 
     @PostMapping("/users/{userId}/password")
-    @PreAuthorize("hasAuthority('MANAGE_USERS')")
+    @PreAuthorize("hasAuthority('EMPLOYEE:PASSWORD_UPDATE')")
     @Operation(summary = "Reset user password (Admin)", description = "Admin can reset a user's password")
     public ResponseEntity<ApiResponse<Void>> resetUserPassword(
             @Parameter(description = "User ID") @PathVariable Integer userId,
@@ -107,7 +107,7 @@ public class UserManagementController {
     }
 
     @PostMapping("/users/{userId}/roles")
-    @PreAuthorize("hasAuthority('MANAGE_USERS')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:UPDATE')")
     @Operation(summary = "Assign roles to user", description = "Assign one or more roles to a user")
     public ResponseEntity<ApiResponse<Void>> assignRolesToUser(
             @Parameter(description = "User ID") @PathVariable Integer userId,
@@ -117,7 +117,7 @@ public class UserManagementController {
     }
 
     @GetMapping("/users/{userId}/permissions")
-    @PreAuthorize("hasAuthority('VIEW_USERS') or principal.userId == #userId")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:VIEW_ALL') or principal.userId == #userId")
     @Operation(summary = "Get user permissions", description = "Get all effective permissions for a user (aggregated from roles)")
     public ResponseEntity<ApiResponse<List<PermissionResponse>>> getUserPermissions(
             @Parameter(description = "User ID") @PathVariable Integer userId) {
@@ -126,7 +126,7 @@ public class UserManagementController {
     }
 
     @PostMapping("/users/{userId}/unlock-otp")
-    @PreAuthorize("hasAuthority('MANAGE_USERS')")
+    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:UPDATE')")
     @Operation(summary = "Unlock user OTP lockout (Admin)", description = "Clear OTP lockout and reset failed attempt count for a user")
     public ResponseEntity<ApiResponse<Void>> unlockOtp(
             @Parameter(description = "User ID") @PathVariable Integer userId) {

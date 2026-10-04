@@ -1,0 +1,31 @@
+---
+title: Ashok Payroll - System & Audit (4 tables)
+---
+erDiagram
+    %% ============================================================================================
+    %% LEVEL 1 VIEW - Background jobs, notifications, todos, Envers revision table.
+    %% Only key columns (PK / FK / UK) are shown; see master.mermaid for every column.
+    %% Tables drawn as boxes without columns belong to another domain and are shown only as link targets.
+    %% Solid line = DB-enforced FK, dotted line = logical reference with no FK constraint.
+    %% ============================================================================================
+
+    revinfo {
+        int rev PK
+    }
+    sys_job_run {
+        bigint id PK
+        varchar triggered_by FK
+    }
+    sys_notification {
+        int notification_id PK
+        int user_id FK
+    }
+    sys_todo_item {
+        int id PK
+        int user_id FK
+    }
+
+    %% --- relationships ---
+    auth_user ||--o{ sys_notification : "user_id"
+    auth_user ||--o{ sys_todo_item : "user_id"
+    emp_master |o--o{ sys_job_run : "triggered_by"
