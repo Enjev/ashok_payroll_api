@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.employee;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.response.employee.WorkValidationResponse;
 import com.jeevantech.payroll.service.employee.WorkValidationService;
 import lombok.RequiredArgsConstructor;
@@ -48,7 +49,7 @@ public class WorkValidationController {
             @RequestParam(required = false) Integer size) {
 
         Pageable pageable = (page != null && size != null)
-                ? PageRequest.of(page, size)
+                ? PageRequest.of(page, PaginationConfig.capSize(size))
                 : PageRequest.of(0, Integer.MAX_VALUE);
 
         Page<WorkValidationResponse> data = workValidationService.getWorkValidationReport(

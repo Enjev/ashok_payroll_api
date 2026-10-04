@@ -7,6 +7,7 @@ import com.jeevantech.payroll.entity.master.MasterWorkCapacity;
 import com.jeevantech.payroll.entity.master.MasterWorkGrade;
 import com.jeevantech.payroll.exception.DuplicateResourceException;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.mapper.master.MasterDataMapper;
 import com.jeevantech.payroll.repository.master.MasterJobDetailRepository;
 import com.jeevantech.payroll.repository.master.MasterWorkCapacityRepository;
@@ -104,6 +105,9 @@ public class MasterWorkGradeServiceImpl implements MasterWorkGradeService {
             List<Integer> capacityIds = request.getWorkCapacityId().stream()
                     .map(Long::intValue).collect(Collectors.toList());
             Set<MasterWorkCapacity> capacities = new HashSet<>(workCapacityRepository.findAllById(capacityIds));
+            if (capacities.size() != new HashSet<>(capacityIds).size()) {
+                throw new ValidationException("One or more selected work capacities do not exist");
+            }
             entity.setWorkCapacities(capacities);
         } else {
             entity.setWorkCapacities(new HashSet<>());
@@ -114,6 +118,9 @@ public class MasterWorkGradeServiceImpl implements MasterWorkGradeService {
             List<Integer> jobDetailIds = request.getJobDetailId().stream()
                     .map(Long::intValue).collect(Collectors.toList());
             Set<MasterJobDetail> jobDetails = new HashSet<>(jobDetailRepository.findAllById(jobDetailIds));
+            if (jobDetails.size() != new HashSet<>(jobDetailIds).size()) {
+                throw new ValidationException("One or more selected job details do not exist");
+            }
             entity.setJobDetails(jobDetails);
         } else {
             entity.setJobDetails(new HashSet<>());

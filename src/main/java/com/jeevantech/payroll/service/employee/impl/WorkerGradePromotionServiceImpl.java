@@ -49,6 +49,7 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
     private final MasterMachineRepository machineRepository;
     private final EmpReportingManagerRepository reportingManagerRepository;
     private final EmpPerformanceLogRepository performanceLogRepository;
+    private final com.jeevantech.payroll.service.employee.TaskPerformanceService taskPerformanceService;
 
     @Override
     @Transactional(readOnly = true)
@@ -214,6 +215,40 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
                     .build());
         }
 
+        // Task-team days count like machine days: the person's own task efficiency (rating x 10) joins
+        // the average, so a worker whose days are mostly tasks is judged on those, not on zero.
+        List<WorkerPromotionAnalyticsDTO.DailyTaskWorkDTO> taskHistory = new ArrayList<>();
+        double taskEffTotal = 0.0;
+        int taskEffCount = 0;
+        int taskBetterDays = 0;
+        for (var o : taskPerformanceService.memberOutcomes(startDate, endDate)) {
+            if (!empNo.equals(o.empNo())) continue;
+            taskHistory.add(WorkerPromotionAnalyticsDTO.DailyTaskWorkDTO.builder()
+                    .date(o.date().toString())
+                    .taskNames(o.taskNames())
+                    .estimatedHours(o.estimatedHours())
+                    .workedHours(o.workedHours())
+                    .overrunHours(o.overrunHours())
+                    .teamRating(o.teamRating())
+                    .rating(o.rating())
+                    .efficiencyPercent(o.efficiencyPercent())
+                    .performance(o.band() != null ? o.band() : "-")
+                    .teamSize(o.teamSize())
+                    .headcountStatus(o.headcountBand())
+                    .build());
+            if (o.efficiencyPercent() != null) {
+                taskEffTotal += o.efficiencyPercent().doubleValue();
+                taskEffCount++;
+                totalEff += o.efficiencyPercent().doubleValue();
+                effCount++;
+            }
+            if ("Better".equals(o.band())) taskBetterDays++;
+        }
+        taskHistory.sort(Comparator.comparing(WorkerPromotionAnalyticsDTO.DailyTaskWorkDTO::getDate));
+        BigDecimal avgTaskEfficiency = taskEffCount > 0
+                ? BigDecimal.valueOf(taskEffTotal / taskEffCount).setScale(1, RoundingMode.HALF_UP)
+                : null;
+
         BigDecimal avgEfficiency = effCount > 0
                 ? BigDecimal.valueOf(totalEff / effCount).setScale(2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO;
@@ -271,8 +306,10 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
         }
 
         // Calculate Intelligent Fit Score based on Work Management Performance Logs
-        int totalWorkedDays = workHistory.size();
-        int highCapacityDays = 0;
+        // A task day is a worked day; one rated Better (8+) is the counterpart of a machine day
+        // where the person ran more than the grade expects.
+        int totalWorkedDays = workHistory.size() + taskHistory.size();
+        int highCapacityDays = taskBetterDays;
         for (WorkerPromotionAnalyticsDTO.DailyMachineWorkDTO dto : workHistory) {
             if ("High".equalsIgnoreCase(dto.getMachineCompareStatus())) {
                 highCapacityDays++;
@@ -359,6 +396,9 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
                 .recommendationStatus(recommendationStatus)
                 .recommendationReason(recommendationReason)
                 .machineWorkHistory(workHistory)
+                .taskWorkHistory(taskHistory)
+                .avgTaskEfficiencyPercentage(avgTaskEfficiency)
+                .taskDays(taskHistory.size())
                 .merits(merits)
                 .demerits(demerits)
                 .supervisorEmpNo(supEmpNo)
@@ -373,14 +413,14 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
     public WorkerPromotionResponseDTO createPromotionRequest(WorkerPromotionRequestDTO request, String currentUserEmpNo) {
         String empNo = request.getEmpNo();
         if (empNo == null || empNo.trim().isEmpty()) {
-            throw new IllegalArgumentException("Employee ID is required");
+            throw new com.jeevantech.payroll.exception.ValidationException("Employee ID is required");
         }
 
         // Check for existing pending request
         Optional<EmpWorkerGradePromotion> existingPending = promotionRepository
                 .findFirstByEmployee_EmpNoAndStatusIn(empNo, List.of("PENDING_SUPERVISOR", "PENDING_MANAGER", "PENDING_GM", "PENDING_MD"));
         if (existingPending.isPresent()) {
-            throw new IllegalStateException("A promotion request is already pending review for employee " + empNo);
+            throw new com.jeevantech.payroll.exception.ValidationException("A promotion request is already pending review for employee " + empNo);
         }
 
         EmpMaster emp = empMasterRepository.findById(empNo)
@@ -474,7 +514,7 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
                 .orElseThrow(() -> new ResourceNotFoundException("WorkerPromotion", "id", id));
 
         if (!promotion.getStatus().startsWith("PENDING_")) {
-            throw new IllegalStateException("Promotion request " + id + " is already in finalized status: " + promotion.getStatus());
+            throw new com.jeevantech.payroll.exception.ValidationException("Promotion request " + id + " is already in finalized status: " + promotion.getStatus());
         }
 
         int currentLevel = promotion.getCurrentLevel() != null ? promotion.getCurrentLevel() : 1;
@@ -513,7 +553,7 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
 
         if ("REJECT".equalsIgnoreCase(action.getAction())) {
             if (action.getRejectionReason() == null || action.getRejectionReason().trim().isEmpty()) {
-                throw new IllegalArgumentException("Rejection reason is mandatory when rejecting a promotion request");
+                throw new com.jeevantech.payroll.exception.ValidationException("Rejection reason is mandatory when rejecting a promotion request");
             }
             promotion.setStatus("REJECTED");
             promotion.setRejectionReason(action.getRejectionReason());

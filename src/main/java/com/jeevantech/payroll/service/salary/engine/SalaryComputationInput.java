@@ -105,7 +105,43 @@ public class SalaryComputationInput {
     /** PF norms in force for the pay month, selected by {@code effective_from}. */
     private final BenefitNormsSnapshot pfNorms;
 
+    /**
+     * PF norms that take effect part-way through the pay month (for example a ceiling revision
+     * effective on the 16th), or null when the whole month is under {@link #pfNorms}.
+     *
+     * <p>When set, PF is computed once under each set of norms and the two results are blended by
+     * calendar days: the days before the effective date use {@link #pfNorms}, the days from it
+     * onward use this.</p>
+     */
+    private final BenefitNormsSnapshot pfNormsNext;
+
+    /**
+     * Share of the pay month, between 0 and 1, that falls on or after the date {@link #pfNormsNext}
+     * takes effect (calendar days from that date to month end divided by days in the month).
+     * Ignored when {@link #pfNormsNext} is null.
+     */
+    @Builder.Default
+    private final BigDecimal pfNextWeight = BigDecimal.ZERO;
+
     /** ESI norms in force for the pay month, selected by {@code effective_from}. */
     private final BenefitNormsSnapshot esiNorms;
+
+    /**
+     * Days of the pay period PF covers (see {@link EligibilityWindow}), out of {@link #pfPeriodDays}.
+     * Null means the whole period. PF is then worked out on that share of the earned PF base.
+     */
+    private final Integer pfEligibleDays;
+    private final Integer pfPeriodDays;
+
+    /** Days of the pay period ESI covers, out of {@link #esiPeriodDays}. Null means the whole period. */
+    private final Integer esiEligibleDays;
+    private final Integer esiPeriodDays;
+
+    /** ESI norms that take effect part-way through the pay month, or null (see {@link #pfNormsNext}). */
+    private final BenefitNormsSnapshot esiNormsNext;
+
+    /** Share of the month (0..1) on or after {@link #esiNormsNext}'s effective date. */
+    @Builder.Default
+    private final BigDecimal esiNextWeight = BigDecimal.ZERO;
 }
 

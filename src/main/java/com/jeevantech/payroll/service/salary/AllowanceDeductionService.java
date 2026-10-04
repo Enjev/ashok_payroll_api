@@ -135,6 +135,25 @@ public class AllowanceDeductionService {
                     String variableType,
                     String variableName,
                     String effectiveFromDate) {
+        return listAssignments(pageable, searchTerm, departmentId, designationId, divisionId, categoryId,
+                gender, accommodation, branchId, variableType, variableName, effectiveFromDate, null);
+    }
+
+    @Transactional(readOnly = true)
+    public org.springframework.data.domain.Page<com.jeevantech.payroll.dto.response.salary.EmpAllowanceDeductionResponse>
+    listAssignments(Pageable pageable,
+                    String searchTerm,
+                    Integer departmentId,
+                    Integer designationId,
+                    Integer divisionId,
+                    Integer categoryId,
+                    String gender,
+                    String accommodation,
+                    Integer branchId,
+                    String variableType,
+                    String variableName,
+                    String effectiveFromDate,
+                    String payMonth) {
 
         Specification<EmpAllowanceDeduction> spec = (root, query, cb) -> {
             var predicates = new ArrayList<Predicate>();
@@ -193,6 +212,9 @@ public class AllowanceDeductionService {
             if (effectiveFromDate != null && !effectiveFromDate.isBlank()) {
                 java.time.LocalDate date = java.time.LocalDate.parse(effectiveFromDate);
                 predicates.add(cb.equal(root.get("effectiveFromDate"), date));
+            }
+            if (payMonth != null && !payMonth.isBlank()) {
+                predicates.add(cb.equal(root.get("payMonth"), payMonth.trim()));
             }
 
             return cb.and(predicates.toArray(new Predicate[0]));

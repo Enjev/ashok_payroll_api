@@ -2,8 +2,8 @@
 
 ## Overview
 
-- **API URL:** https://stagingpayrollapi.techverseindia.com
-- **Frontend URL:** https://stagingpayroll.techverseindia.com
+- **API URL:** https://stagingaskprapi.enjev.com
+- **Frontend URL:** https://stagingaskpr.enjev.com
 - **Branch:** `staging`
 - **Technology:** Java 21, Spring Boot 4.0, PostgreSQL
 
@@ -121,7 +121,7 @@ sudo systemctl reload nginx
 
 ```bash
 # Get SSL certificate
-sudo certbot --nginx -d stagingpayrollapi.techverseindia.com
+sudo certbot --nginx -d stagingaskprapi.enjev.com
 
 # Test auto-renewal
 sudo certbot renew --dry-run
@@ -175,17 +175,17 @@ The application uses these environment variables:
 
 ### Health Check
 ```
-GET https://stagingpayrollapi.techverseindia.com/actuator/health
+GET https://stagingaskprapi.enjev.com/actuator/health
 ```
 
 ### Swagger UI
 ```
-https://stagingpayrollapi.techverseindia.com/swagger-ui.html
+https://stagingaskprapi.enjev.com/swagger-ui.html
 ```
 
 ### API Documentation
 ```
-https://stagingpayrollapi.techverseindia.com/v3/api-docs
+https://stagingaskprapi.enjev.com/v3/api-docs
 ```
 
 ---
@@ -275,7 +275,9 @@ docker compose -p payroll-staging up -d
 ## CORS Configuration
 
 The staging API is configured to accept requests from:
-- `https://stagingpayroll.techverseindia.com`
+- `https://stagingaskpr.enjev.com`
+
+Production uses `https://ashokpayroll.enjev.com` (API: `https://ashokpayrollapi.enjev.com/api/v1/`). Local development origins (`http://localhost:3000`, etc.) belong in local `.env` only.
 
 To add more origins, update the `CORS_ALLOWED_ORIGINS` environment variable in the deployment workflow (comma-separated).
 

@@ -115,6 +115,7 @@ public class AllowanceDeductionReportServiceImpl implements AllowanceDeductionRe
 
         // Map to track (empNo + "_" + normalizedVariableName) so we avoid duplicates if both assigned and master preview exist
         Map<String, AllowanceDeductionReportItem> itemsMap = new LinkedHashMap<>();
+        Set<String> assignedEmpVarKeys = new HashSet<>();
 
         // 2. Fetch from emp_allowance_deduction for this payMonth
         Specification<EmpAllowanceDeduction> spec = (root, query, cb) -> {
@@ -223,8 +224,9 @@ public class AllowanceDeductionReportServiceImpl implements AllowanceDeductionRe
                     .source("ASSIGNED")
                     .build();
 
-            String key = emp.getEmpNo() + "_" + (varName != null ? varName.toLowerCase() : "");
-            itemsMap.put(key, item);
+            // Key by the assignment's own id so two assignments of the same variable to one employee both show.
+            itemsMap.put("A_" + record.getId(), item);
+            assignedEmpVarKeys.add(emp.getEmpNo() + "_" + (varName != null ? varName.toLowerCase() : ""));
         }
 
         // 3. For Master configuration preview variables (Mess Fee, Bus Fee, Attendance Reward):
@@ -244,19 +246,23 @@ public class AllowanceDeductionReportServiceImpl implements AllowanceDeductionRe
             }
         }
 
+        boolean truncated = false;
         for (MasterVariable mv : previewVarsToRun) {
             try {
                 Map<String, Object> previewResult = previewService.preview(
-                        criteria, PageRequest.of(0, 5000), mv.getId(), finalPayMonth);
+                        criteria, PageRequest.of(0, Integer.MAX_VALUE), mv.getId(), finalPayMonth);
                 @SuppressWarnings("unchecked")
                 List<AllowanceDeductionPreviewResponse> pRows = (List<AllowanceDeductionPreviewResponse>) previewResult.get("content");
+                if (Boolean.TRUE.equals(previewResult.get("truncated"))) {
+                    truncated = true;
+                }
                 if (pRows != null) {
                     for (AllowanceDeductionPreviewResponse pr : pRows) {
                         String key = pr.getEmpNo() + "_" + mv.getVariableName().trim().toLowerCase();
                         // If not already assigned in emp_allowance_deduction, add master calculated!
-                        if (!itemsMap.containsKey(key)) {
+                        if (!assignedEmpVarKeys.contains(key) && !itemsMap.containsKey("M_" + key)) {
                             String vType = mv.getType() == 1 ? "Incentive" : "Deduction";
-                            itemsMap.put(key, AllowanceDeductionReportItem.builder()
+                            itemsMap.put("M_" + key, AllowanceDeductionReportItem.builder()
                                     .empNo(pr.getEmpNo())
                                     .empName(pr.getEmpName())
                                     .category(pr.getSalaryCategoryName())
@@ -325,6 +331,10 @@ public class AllowanceDeductionReportServiceImpl implements AllowanceDeductionRe
                 .totalDeductions(totalDeductions)
                 .netAmount(netAmount)
                 .records(items)
+                .truncated(truncated)
+                .warning(truncated
+                        ? "The employee list was larger than the report can scan in one run, so rule-calculated amounts (mess fee, bus fee, attendance reward) are incomplete. Narrow the filters (branch, division, department) and run it again."
+                        : null)
                 .build();
     }
 

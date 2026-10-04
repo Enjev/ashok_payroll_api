@@ -82,9 +82,14 @@ public class PayrollReportController {
     @Operation(summary = "Salary abstract for a month, grouped by department / division / branch / category")
     public ResponseEntity<ApiResponse<SalaryAbstractResponse>> salaryAbstract(
             @RequestParam String payMonth,
-            @RequestParam(defaultValue = "DEPARTMENT") String groupBy) {
+            @RequestParam(defaultValue = "DEPARTMENT") String groupBy,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer divisionId,
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer salaryCategoryId) {
 
-        SalaryAbstractResponse data = abstractService.build(payMonth, parseGroupBy(groupBy));
+        SalaryAbstractResponse data = abstractService.build(payMonth, parseGroupBy(groupBy),
+                branchId, divisionId, designationId, salaryCategoryId);
         return ResponseEntity.ok(ApiResponse.success("Salary abstract generated", data));
     }
 
@@ -93,9 +98,14 @@ public class PayrollReportController {
     @Operation(summary = "Salary abstract as PDF")
     public ResponseEntity<byte[]> salaryAbstractPdf(
             @RequestParam String payMonth,
-            @RequestParam(defaultValue = "DEPARTMENT") String groupBy) {
+            @RequestParam(defaultValue = "DEPARTMENT") String groupBy,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer divisionId,
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer salaryCategoryId) {
 
-        SalaryAbstractResponse data = abstractService.build(payMonth, parseGroupBy(groupBy));
+        SalaryAbstractResponse data = abstractService.build(payMonth, parseGroupBy(groupBy),
+                branchId, divisionId, designationId, salaryCategoryId);
         byte[] pdf = renderService.abstractPdf(data);
         return download(pdf, MediaType.APPLICATION_PDF,
                 "Salary-Abstract_" + groupBy.toUpperCase(Locale.ENGLISH) + "_" + payMonth + ".pdf");
@@ -106,9 +116,14 @@ public class PayrollReportController {
     @Operation(summary = "Salary abstract as CSV")
     public ResponseEntity<byte[]> salaryAbstractCsv(
             @RequestParam String payMonth,
-            @RequestParam(defaultValue = "DEPARTMENT") String groupBy) {
+            @RequestParam(defaultValue = "DEPARTMENT") String groupBy,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer divisionId,
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer salaryCategoryId) {
 
-        SalaryAbstractResponse data = abstractService.build(payMonth, parseGroupBy(groupBy));
+        SalaryAbstractResponse data = abstractService.build(payMonth, parseGroupBy(groupBy),
+                branchId, divisionId, designationId, salaryCategoryId);
         return download(csvBytes(renderService.abstractCsv(data)), MediaType.valueOf("text/csv"),
                 "Salary-Abstract_" + groupBy.toUpperCase(Locale.ENGLISH) + "_" + payMonth + ".csv");
     }

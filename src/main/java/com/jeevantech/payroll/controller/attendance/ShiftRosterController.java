@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.attendance;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.tams.ShiftRosterRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.tams.ShiftRosterResponse;
@@ -38,7 +39,7 @@ public class ShiftRosterController {
             @RequestParam(name = "sortDir", defaultValue = "desc") String sortDir) {
 
         Sort sort = sortDir.equalsIgnoreCase("desc") ? Sort.by(sortBy).descending() : Sort.by(sortBy).ascending();
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         return ResponseEntity.ok(ApiResponse.success(shiftRosterService.getAllRosters(pageable)));
     }
@@ -55,16 +56,19 @@ public class ShiftRosterController {
             @RequestParam(name = "deptId", required = false) Integer deptId,
             @RequestParam(name = "designationId", required = false) Integer designationId,
             @RequestParam(name = "salaryCategoryId", required = false) Integer salaryCategoryId,
+            @RequestParam(name = "gender", required = false) String gender,
+            @RequestParam(name = "accommodationId", required = false) Integer accommodationId,
             @RequestParam(name = "page", defaultValue = "0") int page,
             @RequestParam(name = "size", defaultValue = "10") int size,
             @RequestParam(name = "sortBy", defaultValue = "createdDateTime") String sortBy,
             @RequestParam(name = "sortDir", defaultValue = "desc") String sortDir) {
 
         Sort sort = sortDir.equalsIgnoreCase("desc") ? Sort.by(sortBy).descending() : Sort.by(sortBy).ascending();
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         return ResponseEntity.ok(ApiResponse.success(
-                shiftRosterService.searchRosters(searchTerm, branchId, divisionId, shiftId, deptId, designationId, salaryCategoryId, pageable)));
+                shiftRosterService.searchRosters(searchTerm, branchId, divisionId, shiftId, deptId, designationId, salaryCategoryId,
+                        gender, accommodationId, pageable)));
     }
 
     @GetMapping("/{id}")
@@ -75,7 +79,7 @@ public class ShiftRosterController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('SHIFT:CREATE', 'SHIFT:ASSIGN')")
+    @PreAuthorize("hasAnyAuthority('SHIFT:CREATE', 'SHIFT:ASSIGN', 'SHIFT_ROSTER:CREATE')")
     @Operation(summary = "Assign shift", description = "Assign a shift to an employee")
     public ResponseEntity<ApiResponse<ShiftRosterResponse>> createRoster(
             @Valid @RequestBody ShiftRosterRequest request) {
@@ -84,7 +88,7 @@ public class ShiftRosterController {
     }
 
     @PostMapping("/bulk")
-    @PreAuthorize("hasAnyAuthority('SHIFT:CREATE', 'SHIFT:ASSIGN')")
+    @PreAuthorize("hasAnyAuthority('SHIFT:CREATE', 'SHIFT:ASSIGN', 'SHIFT_ROSTER:CREATE')")
     @Operation(summary = "Assign shift in bulk", description = "Assign a shift to multiple employees")
     public ResponseEntity<ApiResponse<java.util.List<ShiftRosterResponse>>> bulkCreateRoster(
             @Valid @RequestBody com.jeevantech.payroll.dto.request.tams.ShiftRosterBulkRequest request) {
@@ -93,7 +97,7 @@ public class ShiftRosterController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('SHIFT:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('SHIFT:UPDATE', 'SHIFT_ROSTER:UPDATE')")
     @Operation(summary = "Update roster assignment", description = "Update an existing shift assignment")
     public ResponseEntity<ApiResponse<ShiftRosterResponse>> updateRoster(
             @PathVariable(name = "id") Integer id,
@@ -103,7 +107,7 @@ public class ShiftRosterController {
     }
 
     @PatchMapping("/{id}/lock")
-    @PreAuthorize("hasAuthority('SHIFT:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('SHIFT:UPDATE', 'SHIFT_ROSTER:UPDATE')")
     @Operation(summary = "Pin or release a shift assignment",
                description = "A locked assignment is skipped by the shift rotation job, so the employee "
                            + "stays on this shift while their team rotates.")
@@ -119,7 +123,7 @@ public class ShiftRosterController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('SHIFT:DELETE')")
+    @PreAuthorize("hasAnyAuthority('SHIFT:DELETE', 'SHIFT_ROSTER:DELETE')")
     @Operation(summary = "Delete roster assignment", description = "Delete a shift assignment")
     public ResponseEntity<ApiResponse<Void>> deleteRoster(@PathVariable(name = "id") Integer id) {
         shiftRosterService.deleteRoster(id);

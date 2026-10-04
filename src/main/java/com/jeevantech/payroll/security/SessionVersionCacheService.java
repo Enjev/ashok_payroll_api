@@ -15,12 +15,13 @@ import org.springframework.stereotype.Service;
  * within the same bean bypass the proxy. Separating the cache into its own
  * @Service ensures the cache advice is always applied.
  *
- * Cache spec: maximumSize=5000, expireAfterWrite=30s  (configured in application.yml)
+ * Cache spec: maximumSize=1000, expireAfterWrite=30 minutes, as built in CacheConfig (the
+ * spring.cache.caffeine.spec in application.yml is not used because CacheConfig defines the CacheManager)
  *
  * Eviction policy:
  *   - On login: evictForUser() is called immediately after incrementSessionVersion(),
  *     so the next request fetches the new version from DB and re-warms the cache.
- *   - After 30s TTL: entry expires naturally — next read hits DB once and re-warms.
+ *   - After the 30 minute TTL: entry expires naturally — next read hits DB once and re-warms.
  */
 @Slf4j
 @Service
@@ -31,7 +32,7 @@ public class SessionVersionCacheService {
 
     /**
      * Returns the current session version for a user.
-     * First call hits the DB; subsequent calls within 30s are served from memory.
+     * First call hits the DB; subsequent calls within 30 minutes are served from memory.
      *
      * @param userId the user to look up
      * @return the current sessionVersion, or null if the user doesn't exist

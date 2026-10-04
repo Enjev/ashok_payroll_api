@@ -28,7 +28,7 @@ class MasterSalaryCategoryOvertimeTest {
     void setUp() {
         repository = mock(MasterSalaryCategoryRepository.class);
         service = new MasterSalaryCategoryService(repository, mock(MasterCommonLookupRepository.class),
-                mock(MasterVariableRepository.class));
+                mock(MasterVariableRepository.class), mock(com.jeevantech.payroll.repository.master.MasterSalaryCalculationSettingRepository.class));
         when(repository.findByCategoryName(any())).thenReturn(Optional.empty());
         when(repository.save(any())).thenAnswer(i -> i.getArgument(0));
     }

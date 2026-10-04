@@ -341,7 +341,7 @@ public class PersonalFileReportService {
 
     private void validateLang(String lang) {
         if (!SUPPORTED_LANGS.contains(lang)) {
-            throw new IllegalArgumentException("Unsupported report language: " + lang + " (expected one of " + SUPPORTED_LANGS + ")");
+            throw new com.jeevantech.payroll.exception.ValidationException("Unsupported report language: " + lang + " (expected one of " + SUPPORTED_LANGS + ")");
         }
     }
 }

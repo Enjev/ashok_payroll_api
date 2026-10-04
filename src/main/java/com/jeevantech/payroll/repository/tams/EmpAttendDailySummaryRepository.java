@@ -17,6 +17,16 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 @Repository
 public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttendDailySummary, Long>, JpaSpecificationExecutor<EmpAttendDailySummary> {
 
+    /**
+     * Days each employee was expected to work in the window — every day except weekly offs and
+     * holidays. The denominator for "what share of their working days were irregular".
+     */
+    @Query("SELECT s.employee.empNo, COUNT(s) FROM EmpAttendDailySummary s " +
+           "WHERE s.attendDate BETWEEN :startDate AND :endDate " +
+           "AND s.status NOT IN ('WEEK_OFF', 'HOLIDAY') GROUP BY s.employee.empNo")
+    List<Object[]> countWorkingDaysByEmployee(@Param("startDate") LocalDate startDate,
+                                              @Param("endDate") LocalDate endDate);
+
     Optional<EmpAttendDailySummary> findByEmployeeEmpNoAndAttendDate(String empNo, LocalDate attendDate);
 
     List<EmpAttendDailySummary> findByEmployeeEmpNoOrderByAttendDateDesc(String empNo);

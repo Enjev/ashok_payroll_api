@@ -19,6 +19,8 @@ public class PaymentDistributionFilterRequest {
     private Integer departmentId;
     private Integer designationId;
     private Integer salaryCategoryId;
+    private String gender;
+    private Integer accommodationId;
     private Long companyId;
     private String searchTerm;
     private LocalDate paidDate;

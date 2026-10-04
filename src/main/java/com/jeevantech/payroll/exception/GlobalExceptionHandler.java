@@ -6,6 +6,8 @@ import com.jeevantech.payroll.util.LoggingUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
+import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -21,8 +23,17 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import jakarta.validation.ConstraintViolationException;
 
 @Slf4j
 @RestControllerAdvice
@@ -68,7 +79,7 @@ public class GlobalExceptionHandler {
 
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
-                                .message(ex.getMessage())
+                                .message("The requested resource was not found.")
                                 .timestamp(LocalDateTime.now())
                                 .path(request.getRequestURI())
                                 .build();
@@ -108,15 +119,49 @@ public class GlobalExceptionHandler {
                 return jsonError(HttpStatus.CONFLICT, error);
         }
 
+        @ExceptionHandler(JobAlreadyRunningException.class)
+        public ResponseEntity<ErrorResponse> handleJobAlreadyRunning(
+                        JobAlreadyRunningException ex,
+                        HttpServletRequest request) {
+                log.warn("Job already running at {}: {}", request.getRequestURI(), ex.getMessage());
+
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(ex.getMessage())
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+
+                return jsonError(HttpStatus.CONFLICT, error);
+        }
+
         @ExceptionHandler(DataIntegrityViolationException.class)
         public ResponseEntity<ErrorResponse> handleDataIntegrityViolationException(
                         DataIntegrityViolationException ex,
                         HttpServletRequest request) {
                 log.error("Data integrity violation at {}: {}", request.getRequestURI(), ex.getMessage());
 
+                // Distinguish unique-constraint failures from null/FK violations.
+                // Never surface the raw SQL message — just the category.
+                String userMessage;
+                Throwable root = ex.getRootCause();
+                String rootMsg = root != null ? root.getMessage() : ex.getMessage();
+                if (rootMsg != null && (rootMsg.toLowerCase().contains("duplicate") ||
+                        rootMsg.toLowerCase().contains("unique"))) {
+                        userMessage = "Value already exists. Please use a unique value.";
+                } else if (rootMsg != null && (rootMsg.toLowerCase().contains("null") ||
+                        rootMsg.toLowerCase().contains("not null"))) {
+                        userMessage = "A required field is missing. Please check your request.";
+                } else if (rootMsg != null && (rootMsg.toLowerCase().contains("foreign key") ||
+                        rootMsg.toLowerCase().contains("referenced"))) {
+                        userMessage = "The request references a record that does not exist or cannot be modified.";
+                } else {
+                        userMessage = "The request contains invalid data. Please check your input.";
+                }
+
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
-                                .message("Value already exists")
+                                .message(userMessage)
                                 .timestamp(LocalDateTime.now())
                                 .path(request.getRequestURI())
                                 .build();
@@ -175,22 +220,6 @@ public class GlobalExceptionHandler {
                                 .build();
 
                 return jsonError(HttpStatus.UNAUTHORIZED, error);
-        }
-
-        @ExceptionHandler(ActiveSessionExistsException.class)
-        public ResponseEntity<ErrorResponse> handleActiveSessionExistsException(
-                        ActiveSessionExistsException ex,
-                        HttpServletRequest request) {
-                log.warn("Active session conflict: {}", ex.getMessage());
-
-                ErrorResponse error = ErrorResponse.builder()
-                                .status("error")
-                                .message(ex.getMessage())
-                                .timestamp(LocalDateTime.now())
-                                .path(request.getRequestURI())
-                                .build();
-
-                return jsonError(HttpStatus.CONFLICT, error);
         }
 
         @ExceptionHandler(AuthenticationException.class)
@@ -269,18 +298,21 @@ public class GlobalExceptionHandler {
                 log.error("Validation error: {}", ex.getMessage());
 
                 List<ErrorResponse.FieldError> fieldErrors = new ArrayList<>();
+                List<String> messages = new ArrayList<>();
                 ex.getBindingResult().getAllErrors().forEach(error -> {
-                        String fieldName = ((FieldError) error).getField();
+                        String fieldName = error instanceof FieldError ? ((FieldError) error).getField() : error.getObjectName();
                         String errorMessage = error.getDefaultMessage();
                         fieldErrors.add(ErrorResponse.FieldError.builder()
                                         .field(fieldName)
                                         .message(errorMessage)
                                         .build());
+                        messages.add(fieldName + " " + errorMessage);
                 });
 
+                String joinedMessage = messages.isEmpty() ? "Validation failed" : "Validation failed: " + String.join(", ", messages);
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
-                                .message("Validation failed")
+                                .message(joinedMessage)
                                 .errors(fieldErrors)
                                 .timestamp(LocalDateTime.now())
                                 .path(request.getRequestURI())
@@ -328,11 +360,13 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ErrorResponse> handleIllegalArgumentException(
                         IllegalArgumentException ex,
                         HttpServletRequest request) {
-                log.error("Illegal argument: {}", ex.getMessage());
+                // Log full message for support — never echo it: may contain font/bundle paths,
+                // service URLs or config property names (A21).
+                log.error("Illegal argument at {}: {}", request.getRequestURI(), ex.getMessage());
 
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
-                                .message(ex.getMessage())
+                                .message("The request contains an invalid value. Please check your input.")
                                 .timestamp(LocalDateTime.now())
                                 .path(request.getRequestURI())
                                 .build();
@@ -344,16 +378,163 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ErrorResponse> handleIllegalStateException(
                         IllegalStateException ex,
                         HttpServletRequest request) {
-                log.error("Illegal state: {}", ex.getMessage());
+                // Log full message for support — never echo it: may contain font/bundle paths,
+                // service URLs or config property names (A21).
+                log.error("Illegal state at {}: {}", request.getRequestURI(), ex.getMessage());
 
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message("The operation could not be completed due to the current state of the data. Please refresh and try again.")
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+
+                return jsonError(HttpStatus.BAD_REQUEST, error);
+        }
+
+        @ExceptionHandler({
+                HttpMessageNotReadableException.class,
+                DateTimeParseException.class
+        })
+        public ResponseEntity<ErrorResponse> handleBadRequestExceptions(Exception ex, HttpServletRequest request) {
+                log.error("Bad request exception at {}: {}", request.getRequestURI(), ex.getMessage());
+
+                String message = "The request could not be processed due to invalid parameters or malformed data.";
+                // Do not leak internal exception details to the client
+
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(message)
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+                return jsonError(HttpStatus.BAD_REQUEST, error);
+        }
+
+        /**
+         * An unknown {@code sortBy}/{@code sort} property reached Spring Data (for example
+         * {@code ?sortBy=nonsense}). It is a client error, not a server failure. Depending on the
+         * query style Spring surfaces it either directly or wrapped in
+         * {@link InvalidDataAccessApiUsageException}; any other data-access usage error still goes
+         * to the generic handler.
+         */
+        @ExceptionHandler({ PropertyReferenceException.class, InvalidDataAccessApiUsageException.class })
+        public ResponseEntity<ErrorResponse> handleInvalidSortProperty(Exception ex, HttpServletRequest request) {
+                boolean sortProblem = false;
+                for (Throwable t = ex; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+                        String name = t.getClass().getSimpleName();
+                        String msg = t.getMessage() == null ? "" : t.getMessage();
+                        if (t instanceof PropertyReferenceException || "UnknownPathException".equals(name)
+                                        || msg.contains("No property '") || msg.contains("Could not resolve attribute")) {
+                                sortProblem = true;
+                                break;
+                        }
+                }
+                if (!sortProblem) {
+                        return handleGenericException(ex, request);
+                }
+                log.warn("Invalid sort/property reference at {}: {}", request.getRequestURI(), ex.getMessage());
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message("Invalid sort field. Please choose a supported column to sort by.")
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+                return jsonError(HttpStatus.BAD_REQUEST, error);
+        }
+
+        @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+        public ResponseEntity<ErrorResponse> handleMethodArgumentTypeMismatch(
+                        MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+                log.error("Type mismatch for parameter '{}' at {}: {}", ex.getName(), request.getRequestURI(), ex.getMessage());
+                // Only expose the parameter name, never the value (could be PII)
+                String message = "Invalid value for parameter '" + ex.getName() + "'. Please check the request.";
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(message)
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+                return jsonError(HttpStatus.BAD_REQUEST, error);
+        }
+
+        @ExceptionHandler(MissingServletRequestParameterException.class)
+        public ResponseEntity<ErrorResponse> handleMissingServletRequestParameter(
+                        MissingServletRequestParameterException ex, HttpServletRequest request) {
+                log.error("Missing required parameter '{}' at {}", ex.getParameterName(), request.getRequestURI());
+                String message = "Required parameter '" + ex.getParameterName() + "' is missing.";
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(message)
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+                return jsonError(HttpStatus.BAD_REQUEST, error);
+        }
+
+        @ExceptionHandler(ConstraintViolationException.class)
+        public ResponseEntity<ErrorResponse> handleConstraintViolationException(
+                        ConstraintViolationException ex, HttpServletRequest request) {
+                log.error("Constraint violation at {}: {}", request.getRequestURI(), ex.getMessage());
+
+                List<ErrorResponse.FieldError> fieldErrors = new ArrayList<>();
+                List<String> messages = new ArrayList<>();
+                ex.getConstraintViolations().forEach(cv -> {
+                        // Property path like "methodName.paramName" — take the last segment
+                        String path = cv.getPropertyPath().toString();
+                        String fieldName = path.contains(".") ? path.substring(path.lastIndexOf('.') + 1) : path;
+                        fieldErrors.add(ErrorResponse.FieldError.builder()
+                                        .field(fieldName)
+                                        .message(cv.getMessage())
+                                        .build());
+                        messages.add(fieldName + " " + cv.getMessage());
+                });
+
+                String joinedMessage = messages.isEmpty() ? "Validation failed" : "Validation failed: " + String.join(", ", messages);
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(joinedMessage)
+                                .errors(fieldErrors)
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+                return jsonError(HttpStatus.BAD_REQUEST, error);
+        }
+
+        @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+        public ResponseEntity<ErrorResponse> handleMethodNotSupportedException(HttpRequestMethodNotSupportedException ex, HttpServletRequest request) {
+                log.warn("Method not supported at {}: {}", request.getRequestURI(), ex.getMessage());
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
                                 .message(ex.getMessage())
                                 .timestamp(LocalDateTime.now())
                                 .path(request.getRequestURI())
                                 .build();
+                return jsonError(HttpStatus.METHOD_NOT_ALLOWED, error);
+        }
 
-                return jsonError(HttpStatus.BAD_REQUEST, error);
+        @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+        public ResponseEntity<ErrorResponse> handleMediaTypeNotSupportedException(HttpMediaTypeNotSupportedException ex, HttpServletRequest request) {
+                log.warn("Media type not supported at {}: {}", request.getRequestURI(), ex.getMessage());
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message(ex.getMessage())
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+                return jsonError(HttpStatus.UNSUPPORTED_MEDIA_TYPE, error);
+        }
+
+        @ExceptionHandler(MaxUploadSizeExceededException.class)
+        public ResponseEntity<ErrorResponse> handleMaxUploadSizeExceededException(MaxUploadSizeExceededException ex, HttpServletRequest request) {
+                log.warn("Max upload size exceeded at {}: {}", request.getRequestURI(), ex.getMessage());
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .message("File size exceeds the configured maximum limit.")
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+                return jsonError(HttpStatus.PAYLOAD_TOO_LARGE, error);
         }
 
         /**
@@ -439,4 +620,7 @@ public class GlobalExceptionHandler {
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .body(error);
         }
+
+
+
 }

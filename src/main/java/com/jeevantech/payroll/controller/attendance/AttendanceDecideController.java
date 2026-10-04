@@ -17,6 +17,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import com.jeevantech.payroll.service.attendance.IrregularityScoring;
 import java.util.List;
 
 @RestController
@@ -28,6 +29,29 @@ public class AttendanceDecideController {
 
     private final AttendanceDecideService decideService;
     private final CorrectionSessionService correctionSessionService;
+
+    // ── GET: Employees ranked by correction irregularities ──
+
+    @GetMapping("/irregularity-ranking")
+    @PreAuthorize("hasAuthority('ATTENDANCE_CORRECTION:VIEW_ALL')")
+    @Operation(summary = "Rank employees by attendance irregularities",
+               description = "Missed in/out, anomaly, unmatched punch, insufficient hours, late in and early out, "
+                       + "weighted per occurrence and shown against the employee's working days")
+    public ResponseEntity<ApiResponse<List<IrregularityScoring.Ranked>>> getIrregularityRanking(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer divisionId,
+            @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer categoryId,
+            @RequestParam(defaultValue = "0") int limit) {
+        List<IrregularityScoring.Ranked> ranking = decideService.getIrregularityRanking(
+                startDate, endDate, search, branchId, divisionId, departmentId, designationId, categoryId, limit);
+        return ResponseEntity.ok(ApiResponse.success(
+                "Ranked " + ranking.size() + " employee(s)", ranking));
+    }
 
     // ── GET: Pending records (awaiting decision) ──
 
@@ -59,7 +83,7 @@ public class AttendanceDecideController {
     @PreAuthorize("hasAuthority('ATTENDANCE_CORRECTION:VIEW_ALL')")
     @Operation(summary = "Get decide history",
                description = "Fetch all decided (approved/edited/rejected) records for audit")
-    public ResponseEntity<ApiResponse<List<AttendanceDecideResponse>>> getHistory(
+    public ResponseEntity<ApiResponse<?>> getHistory(
             @Parameter(description = "Start date") @RequestParam
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @Parameter(description = "End date") @RequestParam
@@ -69,7 +93,17 @@ public class AttendanceDecideController {
             @Parameter(description = "Division ID filter") @RequestParam(required = false) Integer divisionId,
             @Parameter(description = "Department ID filter") @RequestParam(required = false) Integer departmentId,
             @Parameter(description = "Designation ID filter") @RequestParam(required = false) Integer designationId,
-            @Parameter(description = "Category ID filter") @RequestParam(required = false) Integer categoryId) {
+            @Parameter(description = "Category ID filter") @RequestParam(required = false) Integer categoryId,
+            @Parameter(description = "1-based page of employee-days; omit for the full list") @RequestParam(required = false) Integer page,
+            @Parameter(description = "Employee-days per page (max 100)") @RequestParam(required = false, defaultValue = "20") int size) {
+
+        if (page != null) {
+            var paged = decideService.getHistoryPage(startDate, endDate, search, branchId, divisionId,
+                    departmentId, designationId, categoryId, page, size);
+            correctionSessionService.withSessions(paged.content());
+            return ResponseEntity.ok(ApiResponse.success(
+                    "Fetched " + paged.content().size() + " historical record(s) of " + paged.totalElements() + " day(s)", paged));
+        }
 
         List<AttendanceDecideResponse> records = correctionSessionService.withSessions(decideService.getHistoryRecords(
                 startDate, endDate, search, branchId, divisionId, departmentId, designationId, categoryId));

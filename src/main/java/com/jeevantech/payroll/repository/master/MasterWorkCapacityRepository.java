@@ -14,8 +14,8 @@ import java.util.Optional;
 public interface MasterWorkCapacityRepository extends JpaRepository<MasterWorkCapacity, Integer> {
 
     @Query("SELECT m FROM MasterWorkCapacity m WHERE " +
-            "(:search IS NULL OR LOWER(m.capacityName) LIKE LOWER(CONCAT('%', :search, '%')) " +
-            "OR LOWER(m.description) LIKE LOWER(CONCAT('%', :search, '%')))")
+            "(CAST(:search AS text) IS NULL OR LOWER(m.capacityName) LIKE LOWER(CONCAT('%', CAST(:search AS text), '%')) " +
+            "OR LOWER(m.description) LIKE LOWER(CONCAT('%', CAST(:search AS text), '%')))")
     Page<MasterWorkCapacity> searchWorkCapacity(@Param("search") String search, Pageable pageable);
 
     Optional<MasterWorkCapacity> findByCapacityNameIgnoreCase(String capacityName);

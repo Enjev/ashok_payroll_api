@@ -259,11 +259,11 @@ public class SalaryCertificateReportService {
         boolean isEsiEligible = benefit != null && Boolean.TRUE.equals(benefit.getIsEsi());
         boolean isPfEligible = benefit != null && Boolean.TRUE.equals(benefit.getIsPf());
 
-        BigDecimal esiRate = benefitsNormsRepository.findByBenefitNameIgnoreCase("ESI")
+        BigDecimal esiRate = benefitsNormsRepository.findEffectiveFor("ESI", java.time.LocalDate.now()).stream().findFirst()
                 .map(BenefitsNorms::getEmployeeContribution)
                 .orElse(new BigDecimal("0.75"));
 
-        BigDecimal pfRate = benefitsNormsRepository.findByBenefitNameIgnoreCase("PF")
+        BigDecimal pfRate = benefitsNormsRepository.findEffectiveFor("PF", java.time.LocalDate.now()).stream().findFirst()
                 .map(BenefitsNorms::getEmployeeContribution)
                 .orElse(new BigDecimal("12.00"));
 

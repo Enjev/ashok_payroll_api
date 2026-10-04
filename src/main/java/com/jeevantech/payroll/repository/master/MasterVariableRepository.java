@@ -53,4 +53,21 @@ public interface MasterVariableRepository extends JpaRepository<MasterVariable, 
      * Find active variables by type and status.
      */
     List<MasterVariable> findByTypeAndStatus(Integer type, Integer status);
+
+    // ---- In-use checks (one count query per usage kind) -------------------------------------
+
+    @Query("SELECT COUNT(a) FROM SalaryAssignmentVariable a WHERE a.variable.id = :variableId")
+    long countSalaryAssignmentsByVariable(@Param("variableId") Integer variableId);
+
+    @Query("SELECT COUNT(f) FROM MasterFoodDeduction f WHERE f.variable.id = :variableId AND (f.status IS NULL OR f.status <> 0)")
+    long countActiveFoodRulesByVariable(@Param("variableId") Integer variableId);
+
+    @Query("SELECT COUNT(t) FROM MasterTravelDeduction t WHERE t.variable.id = :variableId AND (t.status IS NULL OR t.status <> 0)")
+    long countActiveTravelRulesByVariable(@Param("variableId") Integer variableId);
+
+    @Query("SELECT COUNT(r) FROM MasterAttendanceReward r WHERE r.variable.id = :variableId AND (r.status IS NULL OR r.status <> 0)")
+    long countActiveAttendanceRewardsByVariable(@Param("variableId") Integer variableId);
+
+    @Query("SELECT COUNT(e) FROM EmpAllowanceDeduction e WHERE e.variableId = :variableId AND e.status = 'ACTIVE'")
+    long countActiveAllowanceDeductionAssignmentsByVariable(@Param("variableId") Integer variableId);
 }

@@ -1,0 +1,75 @@
+package com.jeevantech.payroll.service.employee;
+
+import com.jeevantech.payroll.entity.employee.EmpTaskAssignment;
+import com.jeevantech.payroll.entity.employee.EmpTaskAssignmentMember;
+import com.jeevantech.payroll.entity.master.MasterTask;
+import com.jeevantech.payroll.repository.employee.EmpTaskAssignmentRepository;
+import com.jeevantech.payroll.repository.master.MasterTaskRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.stream.Collectors;
+
+/**
+ * Per-person results of completed task teams, in the same terms as machine work (efficiency %,
+ * Bad/Good/Better, Low/Equal/High) so every consumer reads task output one way.
+ *
+ * <p>Efficiency is the rating, scaled down by any time over the estimate (see {@link TaskRatings}).
+ * A person's rating is their own when the supervisor set or changed it; otherwise the team rating,
+ * which completing the task copies to everyone.
+ */
+@Service
+@RequiredArgsConstructor
+public class TaskPerformanceService {
+
+    private final EmpTaskAssignmentRepository assignmentRepository;
+    private final MasterTaskRepository taskRepository;
+
+    /** One person on one completed team. */
+    public record MemberOutcome(Long assignmentId, LocalDate date, Long divisionId, Long departmentId,
+                                String empNo, BigDecimal rating, BigDecimal efficiencyPercent, String band,
+                                String taskNames, BigDecimal estimatedHours, BigDecimal workedHours, BigDecimal overrunHours,
+                                BigDecimal teamRating,
+                                int teamSize, int expectedMin, int expectedMax, String headcountBand) {}
+
+    @Transactional(readOnly = true)
+    public List<MemberOutcome> memberOutcomes(LocalDate from, LocalDate to) {
+        List<EmpTaskAssignment> teams = assignmentRepository.findCompletedBetween(from, to);
+        if (teams.isEmpty()) return List.of();
+
+        Set<Integer> taskIds = teams.stream().flatMap(t -> t.getTaskIds().stream()).collect(Collectors.toSet());
+        Map<Integer, MasterTask> tasks = taskRepository.findAllById(taskIds).stream()
+                .collect(Collectors.toMap(MasterTask::getTaskId, t -> t));
+
+        List<MemberOutcome> out = new ArrayList<>();
+        for (EmpTaskAssignment team : teams) {
+            int min = 0;
+            int max = 0;
+            List<String> names = new ArrayList<>();
+            for (Integer id : team.getTaskIds()) {
+                MasterTask t = tasks.get(id);
+                if (t == null) continue;
+                names.add(t.getTaskName());
+                min += t.getMinPersons() != null ? t.getMinPersons() : 0;
+                max += t.getMaxPersons() != null ? t.getMaxPersons() : 0;
+            }
+            int size = team.getMembers().size();
+            String headcount = TaskRatings.headcountBand(size, min, max);
+            String taskNames = String.join(", ", names);
+            for (EmpTaskAssignmentMember m : team.getMembers()) {
+                BigDecimal rating = m.getRating() != null ? m.getRating() : team.getTeamRating();
+                BigDecimal efficiency = TaskRatings.efficiencyPercent(rating, team.getEstimatedHours(), team.getWorkedHours());
+                out.add(new MemberOutcome(team.getId(), team.getAssignmentDate(), team.getDivisionId(),
+                        team.getDepartmentId(), m.getEmpNo(), rating, efficiency,
+                        TaskRatings.band(efficiency), taskNames, team.getEstimatedHours(), team.getWorkedHours(),
+                        TaskRatings.overrunHours(team.getEstimatedHours(), team.getWorkedHours()),
+                        team.getTeamRating(), size, min, max, headcount));
+            }
+        }
+        return out;
+    }
+}

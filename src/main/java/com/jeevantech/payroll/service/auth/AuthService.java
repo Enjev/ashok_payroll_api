@@ -384,11 +384,17 @@ public class AuthService {
         public void logout(Integer userId) {
                 AuthUser user = userRepository.findById(userId)
                                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
-                
+
                 user.setIsLoggedIn(false);
+
+                // Bump the session version so any outstanding access tokens
+                // (valid up to 24h) are immediately rejected by JwtAuthenticationFilter.
+                userRepository.incrementSessionVersion(userId);
+                sessionVersionCache.evictForUser(userId);
+
                 userRepository.save(user);
-                
-                log.info("User {} explicitly logged out. Session freed.", user.getUsername());
+
+                log.info("User {} explicitly logged out. Session freed and tokens invalidated.", user.getUsername());
         }
 
         @Transactional
@@ -410,7 +416,7 @@ public class AuthService {
                                                 "Contact details not found for employee: " + request.getEmpNo()));
 
                 if (!contact.getEmailId().equalsIgnoreCase(request.getEmail())) {
-                        throw new IllegalArgumentException("Email does not match employee records");
+                        throw new com.jeevantech.payroll.exception.ValidationException("Email does not match employee records");
                 }
 
                 // Validate password
@@ -472,6 +478,10 @@ public class AuthService {
 
                 // Save to history
                 savePasswordHistory(user, user.getPasswordHash());
+
+                // Invalidate all outstanding tokens so the old password cannot be used
+                userRepository.incrementSessionVersion(user.getUserId());
+                sessionVersionCache.evictForUser(user.getUserId());
 
                 log.info("Password changed successfully for user: {}", username);
         }
@@ -566,6 +576,10 @@ public class AuthService {
                 token.setUsed(true);
                 token.setUsedAt(LocalDateTime.now());
                 passwordResetTokenRepository.save(token);
+
+                // Invalidate all outstanding tokens so the old (compromised) password cannot be used
+                userRepository.incrementSessionVersion(user.getUserId());
+                sessionVersionCache.evictForUser(user.getUserId());
 
                 log.info("Password reset successfully for user: {}", user.getUsername());
         }

@@ -198,6 +198,182 @@ public final class StatutoryCalculator {
         return RoundingPolicy.esi(percentOf(esiBase, esiNorms.employerContribution()));
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    //  PF as one outcome — handles a norms change that takes effect mid-month
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Everything PF produces for one employee and month: the contributory base, whether the
+     * ceiling bit, the employee deduction and the employer split.
+     */
+    @Getter
+    @Builder
+    public static class PfOutcome {
+        private final BigDecimal base;
+        private final boolean capApplied;
+        private final BigDecimal employeePf;
+        private final EmployerPf employerPf;
+        /** True when the month straddled a norms change and the figures are a day-weighted blend. */
+        private final boolean split;
+    }
+
+    /**
+     * PF for the month. With no mid-month change this is exactly {@link #applyCeiling},
+     * {@link #employeePf} and {@link #employerPf} under {@code norms}, so months without a
+     * change are unaffected.
+     *
+     * <p>When {@code nextNorms} takes effect part-way through the month, PF is worked out for the
+     * full month under each set of norms (each with its own ceiling and percentages) and the two are
+     * combined by calendar days: {@code (1 − w) × old + w × new}, where {@code w} is the share of the
+     * month on or after the effective date. The blend is done on unrounded figures and rounded once
+     * per line, in the same way as the normal path, and EPF stays the residual
+     * {@code total12 − eps} so EPF + EPS equals the 12% remitted.</p>
+     *
+     * @param nextWeight share of the month (0..1) on or after {@code nextNorms}' effective date
+     */
+    public static PfOutcome pf(BigDecimal pfBaseUncapped,
+                               BenefitNormsSnapshot norms,
+                               BenefitNormsSnapshot nextNorms,
+                               BigDecimal nextWeight,
+                               boolean eligible) {
+        boolean split = norms != null && nextNorms != null && nextWeight != null
+                && nextWeight.signum() > 0 && nextWeight.compareTo(BigDecimal.ONE) < 0;
+        if (!split) {
+            BigDecimal base = applyCeiling(pfBaseUncapped, norms);
+            return PfOutcome.builder()
+                    .base(base)
+                    .capApplied(base.compareTo(pfBaseUncapped) < 0)
+                    .employeePf(employeePf(base, norms, eligible))
+                    .employerPf(employerPf(base, norms, eligible))
+                    .split(false)
+                    .build();
+        }
+
+        final BigDecimal wNew = nextWeight;
+        final BigDecimal wOld = BigDecimal.ONE.subtract(wNew);
+        final BigDecimal baseOld = applyCeiling(pfBaseUncapped, norms);
+        final BigDecimal baseNew = applyCeiling(pfBaseUncapped, nextNorms);
+        final BigDecimal base = blend(wOld, baseOld, wNew, baseNew);
+        final boolean capApplied = baseOld.compareTo(pfBaseUncapped) < 0 || baseNew.compareTo(pfBaseUncapped) < 0;
+
+        if (!eligible) {
+            return PfOutcome.builder()
+                    .base(base).capApplied(capApplied)
+                    .employeePf(BigDecimal.ZERO)
+                    .employerPf(employerPf(base, norms, false))
+                    .split(true)
+                    .build();
+        }
+
+        BigDecimal employeeRaw = blend(wOld, percentOf(baseOld, norms.employeeContribution()),
+                                       wNew, percentOf(baseNew, nextNorms.employeeContribution()));
+        BigDecimal total12Raw  = blend(wOld, percentOf(baseOld, TWELVE), wNew, percentOf(baseNew, TWELVE));
+        BigDecimal epsRaw      = blend(wOld, percentOf(baseOld, norms.employerEps()),
+                                       wNew, percentOf(baseNew, nextNorms.employerEps()));
+        BigDecimal edliRaw     = blend(wOld, percentOf(baseOld, norms.edli()),
+                                       wNew, percentOf(baseNew, nextNorms.edli()));
+        BigDecimal adminRaw    = blend(wOld, percentOf(baseOld, norms.epfAdmin().add(norms.edliAdmin())),
+                                       wNew, percentOf(baseNew, nextNorms.epfAdmin().add(nextNorms.edliAdmin())));
+
+        BigDecimal total12 = RoundingPolicy.pf(total12Raw);
+        BigDecimal eps     = RoundingPolicy.pf(epsRaw);
+        BigDecimal edli    = RoundingPolicy.money(edliRaw);
+        BigDecimal admin   = RoundingPolicy.money(adminRaw);
+
+        EmployerPf employer = EmployerPf.builder()
+                .total12(total12)
+                .eps(eps)
+                .epf(total12.subtract(eps))      // RESIDUAL — see employerPf()
+                .edli(edli)
+                .admin(admin)
+                .totalCost(total12.add(edli).add(admin))
+                .build();
+
+        return PfOutcome.builder()
+                .base(base).capApplied(capApplied)
+                .employeePf(RoundingPolicy.pf(employeeRaw))
+                .employerPf(employer)
+                .split(true)
+                .build();
+    }
+
+    /** ESI for the month: base, whether the ceiling bit, the employee and employer amounts. */
+    @Getter
+    @Builder
+    public static class EsiOutcome {
+        private final BigDecimal base;
+        private final boolean capApplied;
+        private final BigDecimal employeeEsi;
+        private final BigDecimal employerEsi;
+        /** True when the month straddled an ESI norms change and the figures are a day-weighted blend. */
+        private final boolean split;
+    }
+
+    /**
+     * ESI for the month. With no mid-month change this is exactly {@link #applyCeiling},
+     * {@link #employeeEsi} and {@link #employerEsi} under {@code norms}.
+     *
+     * <p>When {@code nextNorms} takes effect part-way through the month, the amount payable under
+     * each set of norms is worked out (including each one's ceiling and its minimum limit below which
+     * no ESI is due) and the two unrounded amounts are blended by calendar days, then rounded up once,
+     * the same way ESI is rounded on the normal path.</p>
+     */
+    public static EsiOutcome esi(BigDecimal esiBaseUncapped,
+                                 BenefitNormsSnapshot norms,
+                                 BenefitNormsSnapshot nextNorms,
+                                 BigDecimal nextWeight,
+                                 boolean eligible) {
+        boolean split = norms != null && nextNorms != null && nextWeight != null
+                && nextWeight.signum() > 0 && nextWeight.compareTo(BigDecimal.ONE) < 0;
+        if (!split) {
+            BigDecimal base = applyCeiling(esiBaseUncapped, norms);
+            return EsiOutcome.builder()
+                    .base(base)
+                    .capApplied(base.compareTo(esiBaseUncapped) < 0)
+                    .employeeEsi(employeeEsi(base, norms, eligible))
+                    .employerEsi(employerEsi(base, norms, eligible))
+                    .split(false)
+                    .build();
+        }
+
+        final BigDecimal wNew = nextWeight;
+        final BigDecimal wOld = BigDecimal.ONE.subtract(wNew);
+        final BigDecimal baseOld = applyCeiling(esiBaseUncapped, norms);
+        final BigDecimal baseNew = applyCeiling(esiBaseUncapped, nextNorms);
+        final BigDecimal base = blend(wOld, baseOld, wNew, baseNew);
+        final boolean capApplied = baseOld.compareTo(esiBaseUncapped) < 0 || baseNew.compareTo(esiBaseUncapped) < 0;
+
+        if (!eligible) {
+            return EsiOutcome.builder().base(base).capApplied(capApplied)
+                    .employeeEsi(BigDecimal.ZERO).employerEsi(BigDecimal.ZERO).split(true).build();
+        }
+        BigDecimal empRaw = blend(wOld, esiRaw(baseOld, norms, norms.employeeContribution()),
+                                  wNew, esiRaw(baseNew, nextNorms, nextNorms.employeeContribution()));
+        BigDecimal erRaw  = blend(wOld, esiRaw(baseOld, norms, norms.employerContribution()),
+                                  wNew, esiRaw(baseNew, nextNorms, nextNorms.employerContribution()));
+        return EsiOutcome.builder()
+                .base(base).capApplied(capApplied)
+                .employeeEsi(RoundingPolicy.esi(empRaw))
+                .employerEsi(RoundingPolicy.esi(erRaw))
+                .split(true)
+                .build();
+    }
+
+    /** ESI amount before rounding under one set of norms: zero below the norms' minimum limit. */
+    private static BigDecimal esiRaw(BigDecimal base, BenefitNormsSnapshot norms, BigDecimal percent) {
+        if (norms.minimumLimit() != null && norms.minimumLimit().signum() > 0
+                && base.compareTo(norms.minimumLimit()) < 0) {
+            return BigDecimal.ZERO;
+        }
+        return percentOf(base, percent);
+    }
+
+    /** {@code wA × a + wB × b} at full intermediate precision. */
+    private static BigDecimal blend(BigDecimal wA, BigDecimal a, BigDecimal wB, BigDecimal b) {
+        return wA.multiply(a).add(wB.multiply(b))
+                .setScale(RoundingPolicy.INTERMEDIATE_SCALE, RoundingMode.HALF_UP);
+    }
+
     /** {@code amount × percent / 100}, kept at full precision. */
     private static BigDecimal percentOf(BigDecimal amount, BigDecimal percent) {
         if (amount == null || percent == null) return BigDecimal.ZERO;

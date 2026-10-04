@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.master;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.master.CompanyRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.master.CompanyResponse;
@@ -91,6 +92,7 @@ public class MasterCompanyController {
     @Operation(summary = "Search Companies", description = "Search companies with pagination")
     public ResponseEntity<ApiResponse<Map<String, Object>>> searchCompanies(
             @Parameter(description = "Search term for company name or code") @RequestParam(value = "searchTerm", required = false) String searchTerm,
+            @Parameter(description = "Active status filter") @RequestParam(value = "isActive", required = false) Boolean isActive,
             @Parameter(description = "Page number (0-based)") @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "Page size") @RequestParam(defaultValue = "20") int size,
             @Parameter(description = "Sort field") @RequestParam(defaultValue = "companyName") String sortBy,
@@ -100,9 +102,9 @@ public class MasterCompanyController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
         
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
         
-        Page<CompanyResponse> companies = companyService.searchCompanies(searchTerm, pageable);
+        Page<CompanyResponse> companies = companyService.searchCompanies(searchTerm, isActive, pageable);
         
         Map<String, Object> response = new HashMap<>();
         response.put("content", companies.getContent());

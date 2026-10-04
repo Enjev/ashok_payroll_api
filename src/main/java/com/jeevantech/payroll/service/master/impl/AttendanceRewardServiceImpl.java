@@ -24,6 +24,7 @@ public class AttendanceRewardServiceImpl implements AttendanceRewardService {
     @Override
     @Transactional
     public AttendanceRewardDTO createAttendanceReward(AttendanceRewardDTO dto) {
+        validateReward(dto, null);
         MasterAttendanceReward entity = new MasterAttendanceReward();
         MasterSalaryCategory category = categoryRepository.findById(dto.getSalaryCategoryId())
                 .orElseThrow(() -> new ResourceNotFoundException("Salary category", "id", dto.getSalaryCategoryId()));
@@ -46,6 +47,7 @@ public class AttendanceRewardServiceImpl implements AttendanceRewardService {
     @Override
     @Transactional
     public AttendanceRewardDTO updateAttendanceReward(Integer id, AttendanceRewardDTO dto) {
+        validateReward(dto, id);
         MasterAttendanceReward entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Attendance reward", "id", id));
 
@@ -88,6 +90,34 @@ public class AttendanceRewardServiceImpl implements AttendanceRewardService {
         repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Attendance reward", "id", id));
         repository.deleteById(id);
+    }
+
+    private void validateReward(AttendanceRewardDTO dto, Integer excludeId) {
+        if (dto.getMinLeaves() == null || dto.getMaxLeaves() == null) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Minimum and maximum leaves are required");
+        }
+        if (dto.getMinLeaves().compareTo(dto.getMaxLeaves()) > 0) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Minimum leaves cannot be greater than maximum leaves");
+        }
+        
+        // Only an active band can clash with an active band. One reward is paid per employee, so
+        // bands must be separate (a touching pair such as 0-1 and 1.01-2 is fine).
+        if (dto.getStatus() != null && dto.getStatus() != 1) {
+            return;
+        }
+        java.util.List<MasterAttendanceReward> existing = repository.findActiveByCategoryId(dto.getSalaryCategoryId()).stream()
+            .filter(r -> excludeId == null || !r.getId().equals(excludeId))
+            .toList();
+
+        for (MasterAttendanceReward r : existing) {
+            if (dto.getMinLeaves().compareTo(r.getMaxLeaves()) <= 0 && dto.getMaxLeaves().compareTo(r.getMinLeaves()) >= 0) {
+                throw new com.jeevantech.payroll.exception.ValidationException(
+                        "Leave range overlaps with an existing active band in this category ("
+                        + r.getMinLeaves().stripTrailingZeros().toPlainString() + " to "
+                        + r.getMaxLeaves().stripTrailingZeros().toPlainString()
+                        + "). Only one reward is paid per employee, so bands must not overlap.");
+            }
+        }
     }
 
     private AttendanceRewardDTO mapToDTO(MasterAttendanceReward entity) {

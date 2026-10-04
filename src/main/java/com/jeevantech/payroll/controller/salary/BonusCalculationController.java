@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.salary;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.PagedResponse;
 import com.jeevantech.payroll.dto.salary.bonus.*;
@@ -38,6 +39,8 @@ public class BonusCalculationController {
 @RequestParam(required = false) Integer departmentId,
 @RequestParam(required = false) Integer designationId,
             @RequestParam(required = false) Integer salaryCategoryId,
+            @RequestParam(required = false) String gender,
+            @RequestParam(required = false) Integer accommodationId,
             @RequestParam(required = false) String searchTerm,
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
@@ -46,10 +49,10 @@ public class BonusCalculationController {
             @RequestParam(defaultValue = "desc") String sortDir) {
 
         Sort sort = sortDir.equalsIgnoreCase("asc") ? Sort.by(sortBy).ascending() : Sort.by(sortBy).descending();
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
 
         PagedResponse<BonusCalculationResponse> result = bonusCalculationService.getBonusList(
-companyId, year, branchId, divisionId, departmentId, designationId, salaryCategoryId, searchTerm, status, pageable);
+companyId, year, branchId, divisionId, departmentId, designationId, salaryCategoryId, gender, accommodationId, searchTerm, status, pageable);
 
         return ResponseEntity.ok(ApiResponse.success("Bonus list retrieved successfully", result));
     }

@@ -55,7 +55,7 @@ public class AttendanceImportService {
         Set<String> reprocessKeys = new LinkedHashSet<>();
 
         try {
-            if (filename.endsWith(".xlsx") || filename.endsWith(".xls")) {
+            if (filename.toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx")) {
                 parseExcel(file.getInputStream(), result, reprocessKeys);
             } else {
                 parseText(file.getInputStream(), result, reprocessKeys);
@@ -189,7 +189,7 @@ public class AttendanceImportService {
                 .orElseThrow(() -> new IllegalArgumentException("Employee not found: " + empNo));
 
         if (!direction.equals("IN") && !direction.equals("OUT")) {
-            throw new IllegalArgumentException("Invalid punch direction '" + direction + "' for " + empNo + ". Must be IN or OUT.");
+            throw new com.jeevantech.payroll.exception.ValidationException("Invalid punch direction '" + direction + "' for " + empNo + ". Must be IN or OUT.");
         }
 
         LocalDateTime pTime = parseDateTime(punchDateTime, empNo);
@@ -229,7 +229,7 @@ public class AttendanceImportService {
         if (employee.getJobDetail() != null && employee.getJobDetail().getBranch() != null) {
             return employee.getJobDetail().getBranch();
         }
-        throw new IllegalArgumentException("No valid branch found for employee " + employee.getEmpNo() + " and no branch ID provided in import.");
+        throw new com.jeevantech.payroll.exception.ValidationException("No valid branch found for employee " + employee.getEmpNo() + " and no branch ID provided in import.");
     }
 
     private int reprocessDailySummaries(Set<String> reprocessKeys) {
@@ -278,7 +278,7 @@ public class AttendanceImportService {
         try {
             return LocalDateTime.parse(value.trim());
         } catch (DateTimeParseException e) {
-            throw new IllegalArgumentException("Invalid date/time '" + value + "' for " + empNo + ". Supported formats include yyyy-MM-dd HH:mm, dd-MMM-yy HH:mm, M/d/yyyy H:mm, etc.");
+            throw new com.jeevantech.payroll.exception.ValidationException("Invalid date/time '" + value + "' for " + empNo + ". Supported formats include yyyy-MM-dd HH:mm, dd-MMM-yy HH:mm, M/d/yyyy H:mm, etc.");
         }
     }
 
@@ -289,7 +289,7 @@ public class AttendanceImportService {
             try {
                 return LocalTime.parse(value, TIME_FMT_SEC);
             } catch (DateTimeParseException e2) {
-                throw new IllegalArgumentException("Invalid time format '" + value + "'. Expected HH:mm or HH:mm:ss");
+                throw new com.jeevantech.payroll.exception.ValidationException("Invalid time format '" + value + "'. Expected HH:mm or HH:mm:ss");
             }
         }
     }

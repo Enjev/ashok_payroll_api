@@ -61,6 +61,7 @@ public class DashboardService {
     private final RequiredManPowerRepository requiredManPowerRepository;
     private final EmpAttendDailySummaryRepository attendDailySummaryRepository;
     private final EmpJobDetailRepository empJobDetailRepository;
+    private final com.jeevantech.payroll.service.employee.TaskPerformanceService taskPerformanceService;
     private final EmpExitDetailRepository empExitDetailRepository;
 
 
@@ -897,8 +898,72 @@ public class DashboardService {
                 deptItem.setTotalGradeAnalyzed(deptItem.getTotalGradeAnalyzed() + 1);
             }
         }
+        // Task work, read the same way as machine work: Bad/Good/Better per rated person and
+        // Low/Equal/High per team (size against the persons its tasks need).
+        List<com.jeevantech.payroll.service.employee.TaskPerformanceService.MemberOutcome> taskOutcomes =
+                taskPerformanceService.memberOutcomes(startDate, endDate);
+        if (!taskOutcomes.isEmpty()) {
+            // Like machine work, a person counts under their own division and department (the
+            // team's are only the fallback), and the salary category filter applies to the person.
+            boolean categoryFiltered = salaryCategory != null && !salaryCategory.trim().isEmpty()
+                    && !"ALL".equalsIgnoreCase(salaryCategory.trim());
+            Map<String, EmpJobDetail> memberJob = new HashMap<>();
+            List<String> memberNos = taskOutcomes.stream().map(o -> o.empNo()).distinct().collect(Collectors.toList());
+            for (com.jeevantech.payroll.entity.employee.EmpMaster e : empMasterRepository.findAllByEmpNoInWithJobDetail(memberNos)) {
+                if (e.getJobDetail() != null) memberJob.put(e.getEmpNo(), e.getJobDetail());
+            }
+            Set<Long> teamsCounted = new HashSet<>();
+            for (var o : taskOutcomes) {
+                EmpJobDetail jd = memberJob.get(o.empNo());
+                if (categoryFiltered) {
+                    String cat = (jd != null && jd.getSalaryCategory() != null) ? jd.getSalaryCategory().getCategoryName() : null;
+                    if (cat == null || !cat.equalsIgnoreCase(salaryCategory.trim())) continue;
+                }
+                Integer divId = (jd != null && jd.getDivision() != null) ? jd.getDivision().getLookupId()
+                        : (o.divisionId() != null ? o.divisionId().intValue() : null);
+                Integer deptId = (jd != null && jd.getDepartment() != null) ? jd.getDepartment().getLookupId()
+                        : (o.departmentId() != null ? o.departmentId().intValue() : null);
+                boolean firstOfTeam = teamsCounted.add(o.assignmentId());
+                boolean bad = "Bad".equals(o.band()), good = "Good".equals(o.band()), better = "Better".equals(o.band());
+                boolean low = "Low".equals(o.headcountBand()), equal = "Equal".equals(o.headcountBand()), high = "High".equals(o.headcountBand());
 
-
+                if (divId != null && divSummaryMap.containsKey(divId)) {
+                    var item = divSummaryMap.get(divId);
+                    item.setTaskTotalAssigned(item.getTaskTotalAssigned() + 1);
+                    if (bad) item.setTaskBadCount(item.getTaskBadCount() + 1);
+                    if (good) item.setTaskGoodCount(item.getTaskGoodCount() + 1);
+                    if (better) item.setTaskBetterCount(item.getTaskBetterCount() + 1);
+                    if (firstOfTeam) {
+                        if (low) item.setTaskLowCount(item.getTaskLowCount() + 1);
+                        if (equal) item.setTaskEqualCount(item.getTaskEqualCount() + 1);
+                        if (high) item.setTaskHighCount(item.getTaskHighCount() + 1);
+                    }
+                }
+                if (divisionId == null || (divId != null && divId.equals(divisionId))) {
+                    String deptKey = (divId != null ? divId : 0) + "_" + (deptId != null ? String.valueOf(deptId) : "General");
+                    var deptItem = deptAnalyticsMap.get(deptKey);
+                    if (deptItem == null) {
+                        deptItem = DivisionWorkAnalyticsResponse.DepartmentAnalyticsItem.builder()
+                                .departmentId(deptId)
+                                .departmentName(deptId != null ? deptIdToName.getOrDefault(deptId, "Dept " + deptId) : "General")
+                                .divisionId(divId)
+                                .divisionName(divId != null && divSummaryMap.containsKey(divId) ? divSummaryMap.get(divId).getDivisionName() : null)
+                                .build();
+                        deptAnalyticsMap.put(deptKey, deptItem);
+                    }
+                    if (bad) deptItem.setTaskBadCount(deptItem.getTaskBadCount() + 1);
+                    if (good) deptItem.setTaskGoodCount(deptItem.getTaskGoodCount() + 1);
+                    if (better) deptItem.setTaskBetterCount(deptItem.getTaskBetterCount() + 1);
+                    if (bad || good || better) deptItem.setTaskTotalPerformanceLogged(deptItem.getTaskTotalPerformanceLogged() + 1);
+                    if (firstOfTeam) {
+                        if (low) deptItem.setTaskLowCount(deptItem.getTaskLowCount() + 1);
+                        if (equal) deptItem.setTaskEqualCount(deptItem.getTaskEqualCount() + 1);
+                        if (high) deptItem.setTaskHighCount(deptItem.getTaskHighCount() + 1);
+                        deptItem.setTaskTeamsAnalyzed(deptItem.getTaskTeamsAnalyzed() + 1);
+                    }
+                }
+            }
+        }
 
         return DivisionWorkAnalyticsResponse.builder()
                 .totalDivisions(totalDivisions)

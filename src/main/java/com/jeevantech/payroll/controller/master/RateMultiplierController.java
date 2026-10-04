@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.master;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.master.RateMultiplierDTO;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.service.master.RateMultiplierService;
@@ -70,7 +71,7 @@ public class RateMultiplierController {
                 : Sort.by(sortBy).ascending();
 
         // Cap page size to prevent unbounded queries (M6)
-        int cappedSize = Math.min(size, 200);
+        int cappedSize = PaginationConfig.capSize(size);
         Pageable pageable = PageRequest.of(page, cappedSize, sort);
         Page<RateMultiplierDTO> rateMultipliers = service.searchRateMultipliers(searchTerm, categoryId, entity, pageable);
 

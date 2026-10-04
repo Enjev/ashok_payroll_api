@@ -14,6 +14,10 @@ import java.math.BigDecimal;
 public class BenefitResponse {
     private Boolean isPf;
     private Boolean isEsi;
+    private java.time.LocalDate pfEffectiveFrom;
+    private java.time.LocalDate pfEffectiveTo;
+    private java.time.LocalDate esiEffectiveFrom;
+    private java.time.LocalDate esiEffectiveTo;
     private BigDecimal volPfPct;
     private Boolean isTravel;
     private Boolean isFood;

@@ -41,7 +41,9 @@ public interface EmpTravelDeductionAssignmentRepository extends JpaRepository<Em
     @Query("SELECT a.employee.empNo FROM EmpTravelDeductionAssignment a WHERE a.travelDeduction.id = :travelDeductionId")
     List<String> findAssignedEmpNos(@Param("travelDeductionId") Integer travelDeductionId);
 
-    @Query("SELECT DISTINCT a.employee.empNo FROM EmpTravelDeductionAssignment a WHERE a.status = 'ACTIVE'")
+    /** Employees already on a live travel rule. Assignments under a soft-deleted rule (status 0) do not count. */
+    @Query("SELECT DISTINCT a.employee.empNo FROM EmpTravelDeductionAssignment a "
+         + "WHERE a.status = 'ACTIVE' AND a.travelDeduction.status = 1")
     List<String> findAllAssignedEmpNos();
 
     void deleteByTravelDeduction_IdAndId(Integer travelDeductionId, Long id);
@@ -67,4 +69,11 @@ public interface EmpTravelDeductionAssignmentRepository extends JpaRepository<Em
             @Param("status") String status,
             @Param("periodStart") java.time.LocalDate periodStart,
             @Param("periodEnd") java.time.LocalDate periodEnd);
+
+    /** True when the employee has a live (rule status 1) ACTIVE travel assignment whose window covers the date. */
+    @Query("SELECT COUNT(a) > 0 FROM EmpTravelDeductionAssignment a "
+         + "WHERE a.employee.empNo = :empNo AND a.status = 'ACTIVE' AND a.travelDeduction.status = 1 "
+         + "AND (a.effectiveFrom IS NULL OR a.effectiveFrom <= :date) "
+         + "AND (a.effectiveTo IS NULL OR a.effectiveTo >= :date)")
+    boolean existsCoveringDate(@Param("empNo") String empNo, @Param("date") java.time.LocalDate date);
 }

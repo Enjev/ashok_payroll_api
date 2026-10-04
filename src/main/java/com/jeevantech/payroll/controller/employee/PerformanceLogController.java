@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.employee;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.employee.PerformanceLogDTO;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.PagedResponse;
@@ -46,7 +47,7 @@ public class PerformanceLogController {
      */
     private static final Set<String> EMPLOYEE_VIEW_AUTHORITIES = Set.of(
             "EMPLOYEE:VIEW_ALL", "EMPLOYEE:VIEW_BRANCHWISE", "EMPLOYEE:VIEW_DIVISIONWISE",
-            "EMPLOYEE:VIEW_DEPARTMENTWISE", "EMPLOYEE:VIEW_OWN", "WORKER:VIEW_ALL");
+            "EMPLOYEE:VIEW_DEPARTMENTWISE", "EMPLOYEE:VIEW_OWN");
 
     private boolean hasEmployeeViewAuthority(Authentication authentication) {
         return authentication.getAuthorities().stream()
@@ -140,7 +141,7 @@ public class PerformanceLogController {
             empNoFilter = getManagerEmpNo(authentication);
         }
 
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdDateTime"));
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), Sort.by(Sort.Direction.DESC, "createdDateTime"));
         Page<PerformanceLogDTO> logs = performanceLogService.getAllLogs(
                 search, startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, empNoFilter, pageable);
 
@@ -154,7 +155,7 @@ public class PerformanceLogController {
             @PathVariable String empNo,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "logDate", "createdDateTime"));
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), Sort.by(Sort.Direction.DESC, "logDate", "createdDateTime"));
         Page<PerformanceLogDTO> logs = performanceLogService.getLogsByEmployee(empNo, pageable);
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(logs)));
     }

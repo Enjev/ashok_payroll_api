@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.service.auth;
 
+import com.jeevantech.payroll.security.CachedUserPrincipalLoader;
 import com.jeevantech.payroll.dto.request.auth.AssignRoleRequest;
 import com.jeevantech.payroll.dto.request.auth.CreateUserRequest;
 import com.jeevantech.payroll.dto.request.auth.UpdateUserRequest;
@@ -34,6 +35,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class UserManagementService {
 
+    private final CachedUserPrincipalLoader principalLoader;
     private final AuthUserRepository userRepository;
     private final AuthRoleRepository roleRepository;
     private final EmpMasterRepository empMasterRepository;
@@ -110,6 +112,7 @@ public class UserManagementService {
         AuthUser user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
 
+        String previousUsername = user.getUsername();
         if (request.getUsername() != null) {
             if (!user.getUsername().equals(request.getUsername()) &&
                     userRepository.existsByUsername(request.getUsername())) {
@@ -131,6 +134,9 @@ public class UserManagementService {
         }
 
         user = userRepository.save(user);
+        // Deactivate / lock-out / rename must bite on the next request, not after the principal cache TTL.
+        principalLoader.evict(previousUsername);
+        principalLoader.evict(user.getUsername());
         log.info("User updated successfully: {}", userId);
 
         return mapToUserResponse(user);
@@ -150,6 +156,7 @@ public class UserManagementService {
         user.setForcePwChange(request.getForcePwChange() != null ? request.getForcePwChange() : true);
 
         userRepository.save(user);
+        principalLoader.evict(user.getUsername());
         userRepository.incrementSessionVersion(userId);
         sessionVersionCacheService.evictForUser(userId);
         log.info("Password reset successfully by admin for user: {}", userId);
@@ -166,6 +173,7 @@ public class UserManagementService {
         user.setRoles(roles);
 
         userRepository.save(user);
+        principalLoader.evict(user.getUsername());
         log.info("Roles assigned successfully to user: {}", userId);
     }
 

@@ -60,7 +60,7 @@ public class PersonalFileBulkExportService {
         // LinkedHashSet: drop a selection that repeats an employee without losing order.
         List<String> targets = new ArrayList<>(new LinkedHashSet<>(empNos));
         if (targets.isEmpty()) {
-            throw new IllegalArgumentException("No employees selected for bulk export");
+            throw new com.jeevantech.payroll.exception.ValidationException("No employees selected for bulk export");
         }
 
         JobRun run = jobRunService.startJobRun(JOB_TYPE, PERIOD_PREFIX + lang, "MANUAL", triggeredBy);

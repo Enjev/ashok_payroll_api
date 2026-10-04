@@ -27,6 +27,7 @@ public interface AbsenteeismReportService {
             Integer designationId,
             Integer categoryId,
             Integer shiftId,
+            String searchTerm,
             Pageable pageable
     );
 
@@ -43,7 +44,8 @@ public interface AbsenteeismReportService {
             Integer departmentId,
             Integer designationId,
             Integer categoryId,
-            Integer shiftId
+            Integer shiftId,
+            String searchTerm
     );
     
     /**
@@ -60,6 +62,7 @@ public interface AbsenteeismReportService {
             Integer designationId,
             Integer categoryId,
             Integer shiftId,
+            String searchTerm,
             String groupType
     );
 }

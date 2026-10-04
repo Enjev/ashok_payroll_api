@@ -86,6 +86,15 @@ public class PayslipReportService {
     public byte[] renderPayslipPdfById(Long payslipId) {
         EmpPayslip slip = payslipRepository.findById(payslipId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payslip", "id", payslipId));
+        
+        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null) {
+            boolean hasGlobalView = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("PAYSLIP:VIEW_ALL") || a.getAuthority().equals("PAYSLIP:EXPORT"));
+            if (!hasGlobalView && !slip.getEmployee().getEmpNo().equals(auth.getName())) {
+                throw new org.springframework.security.access.AccessDeniedException("Cannot view payslip of another employee");
+            }
+        }
+        
         return renderPayslipPdf(slip);
     }
 
@@ -181,7 +190,7 @@ public class PayslipReportService {
         List<PayslipReportData.Line> out = new ArrayList<>();
 
         for (EmpPayslipLine l : slip.getLines()) {
-            if ("EARNING".equalsIgnoreCase(l.getLineType()) && nz(l.getAmount()).signum() > 0) {
+            if (("EARNING".equalsIgnoreCase(l.getLineType()) || "ALLOWANCE".equalsIgnoreCase(l.getLineType())) && nz(l.getAmount()).signum() > 0) {
                 String name = l.getVariableName() == null ? "Earning" : l.getVariableName().trim();
                 out.add(line(name, scale(l.getAmount(), paidDays), l.getAmount()));
             }

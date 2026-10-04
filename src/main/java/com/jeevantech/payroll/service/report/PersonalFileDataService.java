@@ -500,7 +500,7 @@ public class PersonalFileDataService {
     }
 
     private BigDecimal employeeContribution(String benefitName) {
-        return benefitsNormsRepository.findByBenefitNameIgnoreCase(benefitName)
+        return benefitsNormsRepository.findEffectiveFor(benefitName, java.time.LocalDate.now()).stream().findFirst()
                 .map(BenefitsNorms::getEmployeeContribution)
                 .orElse(null);
     }

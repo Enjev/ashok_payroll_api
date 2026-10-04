@@ -39,6 +39,8 @@ import java.util.Objects;
 public class EmpMachineAssignmentService {
 
     private final EmpMachineAssignmentRepository repository;
+    // Task teams: a person on a task team that day is not available for machine work.
+    private final com.jeevantech.payroll.repository.employee.EmpTaskAssignmentRepository taskAssignmentRepository;
     private final EmpJobDetailRepository empJobDetailRepository;
     private final EmployeeScopeResolver employeeScopeResolver;
     private final MasterWorkCapacityRepository workCapacityRepository;
@@ -228,6 +230,7 @@ public class EmpMachineAssignmentService {
         Set<String> assignedEmpNos = assigned.stream()
                 .map(EmpMachineAssignment::getEmpNo)
                 .collect(Collectors.toSet());
+        taskAssignmentRepository.findAllAssignedEmpNos(date).forEach(e -> assignedEmpNos.add(e.trim()));
 
         Map<String, MachineAssignmentResponse> map = new LinkedHashMap<>();
         
@@ -534,9 +537,24 @@ public class EmpMachineAssignmentService {
 
     @Transactional
     public EmpMachineAssignment assignMachine(MachineAssignmentRequest request) {
+        if (request.getEmpNo() == null || request.getEmpNo().isBlank()) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Employee number is required.");
+        }
+        // A missing date means "today"; it is never left null for the duplicate check below.
         LocalDate assignmentDate = request.getDate() != null ? request.getDate() : LocalDate.now();
 
+        if (request.getEmpNo() != null && !taskAssignmentRepository
+                .findAssignedEmpNos(assignmentDate, -1L, List.of(request.getEmpNo().trim())).isEmpty()) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Employee is already in a task team on this date.");
+        }
+
         if (request.getMachineIds() != null && !request.getMachineIds().isEmpty()) {
+            // Check if this employee already has an assignment for this date+shift (A37 fix)
+            boolean hasDuplicate = repository.existsByEmpNoAndEffectiveFromAndShiftIdAndStatus(
+                    request.getEmpNo(), assignmentDate, request.getShiftId(), "ACTIVE");
+            if (hasDuplicate) {
+                throw new com.jeevantech.payroll.exception.ValidationException("Employee already has a machine assignment for this date and shift.");
+            }
             List<EmpMachineAssignment> existingAssignments;
             if (request.getShiftId() != null) {
                 existingAssignments = repository.findActiveAssignmentsForDateAndShift(assignmentDate, request.getShiftId());
@@ -551,7 +569,7 @@ public class EmpMachineAssignmentService {
             
             for (Integer requestedMachineId : request.getMachineIds()) {
                 if (assignedMachineIds.contains(requestedMachineId)) {
-                    throw new IllegalArgumentException("Machine ID " + requestedMachineId + " is already assigned in this shift.");
+                    throw new com.jeevantech.payroll.exception.ValidationException("Machine ID " + requestedMachineId + " is already assigned in this shift.");
                 }
             }
         }
@@ -651,20 +669,24 @@ public class EmpMachineAssignmentService {
                 .build();
     }
 
-    public List<com.jeevantech.payroll.entity.master.MasterMachine> getAvailableMachines(LocalDate date, Integer shiftId) {
+    public List<com.jeevantech.payroll.dto.response.employee.AvailableMachineResponse> getAvailableMachines(LocalDate date, Integer shiftId) {
         List<com.jeevantech.payroll.entity.master.MasterMachine> allMachines = machineRepository.findByIsActive(1);
-        if (date == null || shiftId == null) {
-            return allMachines;
+        Set<Integer> assignedMachineIds = java.util.Collections.emptySet();
+        if (date != null && shiftId != null) {
+            assignedMachineIds = repository.findActiveAssignmentsForDateAndShift(date, shiftId).stream()
+                    .filter(a -> a.getMachineIds() != null)
+                    .flatMap(a -> a.getMachineIds().stream())
+                    .collect(Collectors.toSet());
         }
-
-        List<EmpMachineAssignment> assignments = repository.findActiveAssignmentsForDateAndShift(date, shiftId);
-        Set<Integer> assignedMachineIds = assignments.stream()
-                .filter(a -> a.getMachineIds() != null)
-                .flatMap(a -> a.getMachineIds().stream())
-                .collect(Collectors.toSet());
-
+        final Set<Integer> taken = assignedMachineIds;
         return allMachines.stream()
-                .filter(m -> !assignedMachineIds.contains(m.getMachineId()))
+                .filter(m -> !taken.contains(m.getMachineId()))
+                .map(m -> com.jeevantech.payroll.dto.response.employee.AvailableMachineResponse.builder()
+                        .machineId(m.getMachineId())
+                        .machineName(m.getMachineName())
+                        .divisionId(m.getDivisionId())
+                        .departmentId(m.getDepartmentId())
+                        .build())
                 .collect(Collectors.toList());
     }
 }

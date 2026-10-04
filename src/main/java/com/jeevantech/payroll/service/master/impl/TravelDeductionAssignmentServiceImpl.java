@@ -135,7 +135,7 @@ public class TravelDeductionAssignmentServiceImpl implements TravelDeductionAssi
                 .orElseThrow(() -> new ResourceNotFoundException("Assignment not found: " + assignmentId));
 
         if (!assignment.getTravelDeduction().getId().equals(travelDeductionId)) {
-            throw new IllegalArgumentException("Assignment does not belong to travel deduction rule: " + travelDeductionId);
+            throw new com.jeevantech.payroll.exception.ValidationException("Assignment does not belong to travel deduction rule: " + travelDeductionId);
         }
 
         assignmentRepository.delete(assignment);

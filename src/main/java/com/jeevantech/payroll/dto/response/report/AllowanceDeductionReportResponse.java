@@ -20,4 +20,7 @@ public class AllowanceDeductionReportResponse {
     private BigDecimal totalDeductions;
     private BigDecimal netAmount;
     private List<AllowanceDeductionReportItem> records;
+    /** True when rule-calculated rows were cut short; totals under-count and the UI must warn. */
+    private boolean truncated;
+    private String warning;
 }

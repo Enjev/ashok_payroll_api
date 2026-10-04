@@ -36,9 +36,11 @@ public class ShiftRosterService {
 
     @Transactional(readOnly = true)
     public Page<ShiftRosterResponse> searchRosters(String searchTerm, Integer branchId, Integer divisionId, Integer shiftId,
-                                                   Integer deptId, Integer designationId, Integer salaryCategoryId, Pageable pageable) {
+                                                   Integer deptId, Integer designationId, Integer salaryCategoryId,
+                                                   String gender, Integer accommodationId, Pageable pageable) {
+        String normalizedGender = (gender != null && !gender.trim().isEmpty()) ? gender.trim() : null;
         String normalizedSearchTerm = (searchTerm != null && !searchTerm.trim().isEmpty()) ? searchTerm.trim() : null;
-        return rosterRepository.searchRosters(normalizedSearchTerm, branchId, divisionId, shiftId, deptId, designationId, salaryCategoryId, pageable)
+        return rosterRepository.searchRosters(normalizedSearchTerm, branchId, divisionId, shiftId, deptId, designationId, salaryCategoryId, normalizedGender, accommodationId, pageable)
                 .map(this::mapToResponse);
     }
 
@@ -94,7 +96,7 @@ public class ShiftRosterService {
 
             MasterBranch branch = employee.getJobDetail() != null ? employee.getJobDetail().getBranch() : null;
             if (branch == null) {
-                throw new IllegalStateException("Employee " + employee.getEmpNo() + " does not have a branch assigned.");
+                throw new com.jeevantech.payroll.exception.ValidationException("Employee " + employee.getEmpNo() + " does not have a branch assigned.");
             }
 
             EmpShiftRoster roster = EmpShiftRoster.builder()
@@ -141,14 +143,14 @@ public class ShiftRosterService {
 
     private void validateDateRange(java.time.LocalDate effectiveFrom, java.time.LocalDate effectiveTo) {
         if (effectiveTo != null && effectiveFrom.isAfter(effectiveTo)) {
-            throw new IllegalArgumentException("Effective from date must not be after effective to date");
+            throw new com.jeevantech.payroll.exception.ValidationException("Effective from date must not be after effective to date");
         }
     }
 
     private void checkOverlap(String empNo, java.time.LocalDate effectiveFrom, java.time.LocalDate effectiveTo, Integer excludeRosterId) {
         java.time.LocalDate newTo = effectiveTo != null ? effectiveTo : java.time.LocalDate.of(9999, 12, 31);
         if (rosterRepository.existsOverlappingRoster(empNo, effectiveFrom, newTo, excludeRosterId)) {
-            throw new IllegalStateException(
+            throw new com.jeevantech.payroll.exception.ValidationException(
                 "Employee already has an active shift assignment covering this date range. " +
                 "Please delete the existing assignment first and try again.");
         }

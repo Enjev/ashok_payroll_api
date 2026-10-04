@@ -39,8 +39,9 @@ public class AttendanceDeviceController {
     @GetMapping
     @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:VIEW')")
     @Operation(summary = "List devices", description = "List all registered attendance devices")
-    public ResponseEntity<ApiResponse<Page<DeviceResponse>>> listDevices(Pageable pageable) {
-        Page<DeviceResponse> devices = deviceService.listDevices(pageable);
+    public ResponseEntity<ApiResponse<Page<DeviceResponse>>> listDevices(
+            @RequestParam(required = false) String search, Pageable pageable) {
+        Page<DeviceResponse> devices = deviceService.listDevices(search, pageable);
         return ResponseEntity.ok(ApiResponse.success("Devices retrieved successfully", devices));
     }
 
@@ -71,4 +72,15 @@ public class AttendanceDeviceController {
         deviceService.deactivateDevice(deviceId);
         return ResponseEntity.ok(ApiResponse.success("Device deactivated successfully", null));
     }
+
+    @PostMapping("/{deviceId}/reset-password")
+    @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:UPDATE')")
+    @Operation(summary = "Reset device password", description = "Reset an attendance device password")
+    public ResponseEntity<ApiResponse<Void>> resetDevicePassword(
+            @PathVariable Long deviceId,
+            @Valid @RequestBody com.jeevantech.payroll.dto.request.tams.DevicePasswordResetRequest request) {
+        deviceService.resetDevicePassword(deviceId, request.getPassword());
+        return ResponseEntity.ok(ApiResponse.success("Device password reset successfully", null));
+    }
 }
+

@@ -67,6 +67,7 @@ class WorkerPromotionWorkflowTest {
     @Mock private MasterMachineRepository machineRepository;
     @Mock private EmpReportingManagerRepository reportingManagerRepository;
     @Mock private EmpPerformanceLogRepository performanceLogRepository;
+    @Mock private TaskPerformanceService taskPerformanceService;
 
     @InjectMocks private WorkerGradePromotionServiceImpl service;
 

@@ -128,15 +128,15 @@ public class MasterCompanyService {
     }
     
     @Transactional(readOnly = true)
-    public Page<CompanyResponse> searchCompanies(String searchTerm, Pageable pageable) {
+    public Page<CompanyResponse> searchCompanies(String searchTerm, Boolean isActive, Pageable pageable) {
         // Trim and normalize search term
         String normalizedSearchTerm = (searchTerm != null && !searchTerm.trim().isEmpty()) 
                 ? searchTerm.trim() 
                 : null;
         
-        log.info("Searching companies with term: {}", normalizedSearchTerm);
+        log.info("Searching companies with term: {}, isActive: {}", normalizedSearchTerm, isActive);
         
-        Page<MasterCompany> companies = companyRepository.searchCompanies(normalizedSearchTerm, pageable);
+        Page<MasterCompany> companies = companyRepository.searchCompanies(normalizedSearchTerm, isActive, pageable);
         return companies.map(this::mapToResponse);
     }
 
@@ -164,7 +164,7 @@ public class MasterCompanyService {
     private void validateDeactivation(Integer companyId, String companyName) {
         long branchCount = companyRepository.countBranchesByCompany(companyId);
         if (branchCount > 0) {
-            throw new IllegalStateException(
+            throw new com.jeevantech.payroll.exception.ValidationException(
                 String.format("Cannot deactivate company '%s'. %d branch%s currently associated with this company. Please deactivate or remove branch%s first.",
                     companyName, branchCount, branchCount == 1 ? " is" : "es are", branchCount == 1 ? "" : "es"));
         }

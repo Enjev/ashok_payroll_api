@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.master;
 
+import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.master.CompanyBankAccountRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.master.CompanyBankAccountResponse;
@@ -95,7 +96,7 @@ public class MasterCompanyBankAccountController {
                 ? Sort.by(sortBy).descending()
                 : Sort.by(sortBy).ascending();
 
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
         Page<CompanyBankAccountResponse> results = bankAccountService.searchBankAccounts(companyId, searchTerm, pageable);
 
         Map<String, Object> response = new HashMap<>();

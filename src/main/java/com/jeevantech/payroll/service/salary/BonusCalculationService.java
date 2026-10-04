@@ -16,6 +16,8 @@ Integer divisionId,
 Integer departmentId,
 Integer designationId,
             Integer salaryCategoryId,
+            String gender,
+            Integer accommodationId,
             String searchTerm,
             String status,
             Pageable pageable);

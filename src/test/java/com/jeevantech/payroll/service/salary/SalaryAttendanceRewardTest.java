@@ -200,8 +200,9 @@ class SalaryAttendanceRewardTest {
         // The line must be the ad-hoc allowance line
         PayrollRunEntryLine singleLine = rewardLines.get(0);
         assertEquals(0, ATTENDANCE_REWARD_AMOUNT.compareTo(singleLine.getAmount()));
-        assertEquals("ALLOWANCE", singleLine.getLineType(),
-                "Ad-hoc line type should be ALLOWANCE");
+        // Ad-hoc allowances are stored as earnings so they show on the earnings side of the payslip.
+        assertEquals("EARNING", singleLine.getLineType(),
+                "Ad-hoc line type should be EARNING");
 
         // Crucial: Gross earnings must be 21,000, NOT 22,000 (which was the bug before our fix)
         BigDecimal expectedGross = BASIC_SALARY.add(ATTENDANCE_REWARD_AMOUNT);

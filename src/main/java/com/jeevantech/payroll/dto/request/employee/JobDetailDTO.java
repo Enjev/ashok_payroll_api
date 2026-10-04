@@ -31,6 +31,7 @@ public class JobDetailDTO {
 
     /** Required for a complete (active) employee record. */
     @NotNull(groups = ValidationGroups.FullSave.class, message = "Date of joining is required")
+    // @PastOrPresent has no group (Default): checked on draft and full saves when a date is given.
     @PastOrPresent(message = "Date of joining cannot be a future date")
     private LocalDate dateOfJoining;
 

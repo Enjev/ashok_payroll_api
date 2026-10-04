@@ -74,6 +74,8 @@ public class BenefitsNormsRequest {
     private BigDecimal edliAdmin;
 
     @NotNull(message = "Effective from date is required")
-    @FutureOrPresent(message = "Effective from date must be today or in the future")
+    // Any date is accepted, including a past one: HR records a rate change (for example a PF
+    // ceiling revision) with the date the law made it effective. Payroll then applies the previous
+    // norms to the days before this date and these norms from this date onward.
     private LocalDate effectiveFrom;
 }

@@ -28,7 +28,7 @@ public class MasterRecommendationService {
     // @CacheEvict(value = CacheConfig.CACHE_RECOMMENDATIONS, allEntries = true)
     public RecommendationResponse createRecommendation(RecommendationRequest request) {
         if (repository.existsByNameIgnoreCase(request.getName())) {
-            throw new IllegalArgumentException("Recommendation with this name already exists");
+            throw new com.jeevantech.payroll.exception.DuplicateResourceException("Recommendation with this name already exists");
         }
 
         MasterRecommendation recommendation = new MasterRecommendation();
@@ -40,7 +40,7 @@ public class MasterRecommendationService {
         try {
             return RecommendationResponse.fromEntity(repository.save(recommendation));
         } catch (DataIntegrityViolationException e) {
-            throw new IllegalArgumentException("Recommendation with this name already exists");
+            throw new com.jeevantech.payroll.exception.DuplicateResourceException("Recommendation with this name already exists");
         }
     }
 
@@ -52,7 +52,7 @@ public class MasterRecommendationService {
 
         if (!recommendation.getName().equalsIgnoreCase(request.getName()) &&
                 repository.existsByNameIgnoreCase(request.getName())) {
-            throw new IllegalArgumentException("Recommendation with this name already exists");
+            throw new com.jeevantech.payroll.exception.DuplicateResourceException("Recommendation with this name already exists");
         }
 
         recommendation.setName(request.getName());
@@ -63,7 +63,7 @@ public class MasterRecommendationService {
         try {
             return RecommendationResponse.fromEntity(repository.save(recommendation));
         } catch (DataIntegrityViolationException e) {
-            throw new IllegalArgumentException("Recommendation with this name already exists");
+            throw new com.jeevantech.payroll.exception.DuplicateResourceException("Recommendation with this name already exists");
         }
     }
 

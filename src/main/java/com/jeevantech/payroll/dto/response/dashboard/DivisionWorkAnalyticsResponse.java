@@ -50,6 +50,15 @@ public class DivisionWorkAnalyticsResponse {
         private long lowCount;
         private long equalCount;
         private long highCount;
+
+        // Task work, per person (Bad/Good/Better) and per team (Low/Equal/High)
+        private long taskTotalAssigned;
+        private long taskBadCount;
+        private long taskGoodCount;
+        private long taskBetterCount;
+        private long taskLowCount;
+        private long taskEqualCount;
+        private long taskHighCount;
     }
 
     @Data
@@ -73,5 +82,15 @@ public class DivisionWorkAnalyticsResponse {
         private long equalCount;
         private long highCount;
         private long totalGradeAnalyzed;
+
+        // Task work: Bad/Good/Better per person rated, Low/Equal/High per team
+        private long taskBadCount;
+        private long taskGoodCount;
+        private long taskBetterCount;
+        private long taskTotalPerformanceLogged;
+        private long taskLowCount;
+        private long taskEqualCount;
+        private long taskHighCount;
+        private long taskTeamsAnalyzed;
     }
 }

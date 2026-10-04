@@ -29,6 +29,55 @@ public class PerformanceDashboardService {
     private final com.jeevantech.payroll.repository.master.MasterMachineRepository machineRepository;
     private final com.jeevantech.payroll.repository.master.MasterWorkGradeRepository masterWorkGradeRepository;
     private final EmpAttendDailySummaryRepository attendSummaryRepository;
+    private final TaskPerformanceService taskPerformanceService;
+    private final com.jeevantech.payroll.repository.employee.EmpMasterRepository empMasterRepository;
+
+    /**
+     * Task work for the same window: one row per person per completed team, with their own rating,
+     * efficiency and Bad/Good/Better, filtered by the person's branch, department and designation.
+     */
+    @Transactional(readOnly = true)
+    public List<com.jeevantech.payroll.dto.response.employee.TaskPerformanceRow> getTaskDataByRange(
+            LocalDate startDate, LocalDate endDate, Integer branchId, Integer departmentId, Integer designationId) {
+        var outcomes = taskPerformanceService.memberOutcomes(startDate, endDate);
+        if (outcomes.isEmpty()) return java.util.Collections.emptyList();
+
+        List<String> empNos = outcomes.stream().map(o -> o.empNo()).distinct().collect(Collectors.toList());
+        Map<String, com.jeevantech.payroll.entity.employee.EmpMaster> people = new HashMap<>();
+        for (var e : empMasterRepository.findAllByEmpNoInWithJobDetail(empNos)) people.put(e.getEmpNo(), e);
+
+        List<com.jeevantech.payroll.dto.response.employee.TaskPerformanceRow> rows = new java.util.ArrayList<>();
+        for (var o : outcomes) {
+            var emp = people.get(o.empNo());
+            EmpJobDetail jd = emp != null ? emp.getJobDetail() : null;
+            if (branchId != null && (jd == null || jd.getBranch() == null || !branchId.equals(jd.getBranch().getBranchId()))) continue;
+            if (departmentId != null && (jd == null || jd.getDepartment() == null || !departmentId.equals(jd.getDepartment().getLookupId()))) continue;
+            if (designationId != null && (jd == null || jd.getDesignation() == null || !designationId.equals(jd.getDesignation().getLookupId()))) continue;
+            rows.add(com.jeevantech.payroll.dto.response.employee.TaskPerformanceRow.builder()
+                    .date(o.date())
+                    .empNo(o.empNo())
+                    .empName(emp != null ? emp.getEmpName() : null)
+                    .divisionName(jd != null && jd.getDivision() != null ? jd.getDivision().getLookupValue() : null)
+                    .departmentName(jd != null && jd.getDepartment() != null ? jd.getDepartment().getLookupValue() : null)
+                    .taskNames(o.taskNames())
+                    .estimatedHours(o.estimatedHours())
+                    .workedHours(o.workedHours())
+                    .overrunHours(o.overrunHours())
+                    .teamRating(o.teamRating())
+                    .rating(o.rating())
+                    .efficiencyPercent(o.efficiencyPercent())
+                    .performance(o.band())
+                    .teamSize(o.teamSize())
+                    .expectedMin(o.expectedMin())
+                    .expectedMax(o.expectedMax())
+                    .headcountStatus(o.headcountBand())
+                    .build());
+        }
+        rows.sort(java.util.Comparator
+                .comparing(com.jeevantech.payroll.dto.response.employee.TaskPerformanceRow::getDate).reversed()
+                .thenComparing(com.jeevantech.payroll.dto.response.employee.TaskPerformanceRow::getEmpNo));
+        return rows;
+    }
 
     @Transactional(readOnly = true)
     public List<MachineAssignmentResponse> getDashboardDataByRange(

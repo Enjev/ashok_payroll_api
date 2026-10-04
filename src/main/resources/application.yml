@@ -1,11 +1,14 @@
 server:
   port: ${SERVER_PORT:8080}
+  forward-headers-strategy: native
 
 spring:
   servlet:
     multipart:
-      max-file-size: 5MB
-      max-request-size: 10MB
+      # Largest allowed upload (Excel imports, 10 MB). Documents and images are held to
+      # 5 MB by FileValidationService (app.upload.max-file-size-mb).
+      max-file-size: 10MB
+      max-request-size: 12MB
 
   datasource:
     url: ${SPRING_DATASOURCE_URL}
@@ -63,6 +66,9 @@ spring:
     properties:
       hibernate:
         format_sql: ${SPRING_JPA_FORMAT_SQL:false}
+        # List screens map many entities and read lazy to-one/collection associations per row
+        # (employee -> job detail -> department/branch/...), i.e. N+1 over the DB link. Batch them.
+        default_batch_fetch_size: 100
         jdbc:
           # Without a batch size, saveAll() issues ONE INSERT per row - and payroll writes one row
           # per entry PLUS one per payslip line, so a 5,000-employee run was ~45,000 individual
@@ -80,6 +86,7 @@ spring:
     cache-names:
       - session-versions
     caffeine:
+      # NOTE: not applied - CacheConfig defines the CacheManager (30 minute TTL, max 1000 per cache).
       spec: maximumSize=5000,expireAfterWrite=30s
   # ──────────────────────────────────────────────────────────────────────────
 
@@ -97,6 +104,8 @@ payroll:
 
 # JWT Secret and Storage
 app:
+  upload:
+    max-file-size-mb: 5
   attendance:
     # ── Which shift measures a day ────────────────────────────────────────────────────────
     # The mill moves workers between shifts to hold a minimum crew, and the shift roster does

@@ -3,6 +3,7 @@ package com.jeevantech.payroll.dto.request.master;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -29,12 +30,13 @@ public class CompanyBankAccountRequest {
     private String bankName;
 
     @NotBlank(message = "IFSC code is required")
-    @Size(max = 50, message = "IFSC code must not exceed 50 characters")
+    @Pattern(regexp = "^[A-Z]{4}0[A-Z0-9]{6}$", message = "Enter valid 11-character IFSC code (e.g. SBIN0001234)")
     @Schema(description = "Bank IFSC code", example = "SBIN0001234", requiredMode = Schema.RequiredMode.REQUIRED)
     private String ifscCode;
 
     @NotBlank(message = "Account number is required")
-    @Size(max = 100, message = "Account number must not exceed 100 characters")
+    @Size(max = 50, message = "Account number must not exceed 50 characters")
+    @Pattern(regexp = "^[0-9A-Za-z]+$", message = "Account number should contain only letters and digits")
     @Schema(description = "Bank account number", example = "123456789012", requiredMode = Schema.RequiredMode.REQUIRED)
     private String accountNumber;
 
