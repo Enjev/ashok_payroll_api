@@ -105,16 +105,16 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                 Join<EmpMaster, EmpJobDetail> jobJoin = empJoin.join("jobDetail", JoinType.LEFT);
                 com.jeevantech.payroll.util.EmployeeFilterPredicates.addAccommodation(predicates, cb, jobJoin, request.getAccommodationId());
                 if (request.getBranchId() != null) {
-                    predicates.add(cb.equal(jobJoin.get("branch").get("branchId"), request.getBranchId()));
+                    predicates.add(cb.equal(jobJoin.join("branch", JoinType.LEFT).get("branchId"), request.getBranchId()));
                 }
                 if (request.getDivisionId() != null) {
-                    predicates.add(cb.equal(jobJoin.get("division").get("lookupId"), request.getDivisionId()));
+                    predicates.add(cb.equal(jobJoin.join("division", JoinType.LEFT).get("lookupId"), request.getDivisionId()));
                 }
                 if (request.getDepartmentId() != null) {
-                    predicates.add(cb.equal(jobJoin.get("department").get("lookupId"), request.getDepartmentId()));
+                    predicates.add(cb.equal(jobJoin.join("department", JoinType.LEFT).get("lookupId"), request.getDepartmentId()));
                 }
                 if (request.getDesignationId() != null) {
-                    predicates.add(cb.equal(jobJoin.get("designation").get("lookupId"), request.getDesignationId()));
+                    predicates.add(cb.equal(jobJoin.join("designation", JoinType.LEFT).get("lookupId"), request.getDesignationId()));
                 }
                 if (catFilterId != null) {
                     Subquery<String> saSubquery = query.subquery(String.class);
@@ -126,7 +126,7 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                                     cb.isNull(saRoot.get("effectiveTo"))
                             );
                     predicates.add(cb.or(
-                            cb.equal(jobJoin.get("salaryCategory").get("id"), catFilterId),
+                            cb.equal(jobJoin.join("salaryCategory", JoinType.LEFT).get("id"), catFilterId),
                             empJoin.get("empNo").in(saSubquery)
                     ));
                 }
