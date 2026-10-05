@@ -478,6 +478,9 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
 
         @Query("SELECT COUNT(e) FROM EmpMaster e WHERE e.status = 'ACTIVE' OR e.status IS NULL")
         long countActive();
+
+        @Query("SELECT COUNT(e) FROM EmpMaster e WHERE (e.status = 'ACTIVE' OR e.status IS NULL) AND LOWER(e.jobDetail.salaryCategory.categoryName) LIKE '%worker%'")
+        long countActiveWorkers();
 }
 
 
