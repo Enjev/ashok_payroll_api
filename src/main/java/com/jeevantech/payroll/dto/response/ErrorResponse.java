@@ -17,6 +17,8 @@ import java.util.List;
 public class ErrorResponse {
     private String status;
     private String message;
+    /** Machine-readable reason for the few errors a client reacts to (e.g. LAST_MEMBER_CONFIRM_REQUIRED). */
+    private String code;
     private List<FieldError> errors;
     private LocalDateTime timestamp;
     private String path;
