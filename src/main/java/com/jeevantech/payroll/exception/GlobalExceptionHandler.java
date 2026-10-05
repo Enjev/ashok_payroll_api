@@ -103,6 +103,21 @@ public class GlobalExceptionHandler {
                 return jsonError(HttpStatus.CONFLICT, error);
         }
 
+        @ExceptionHandler(TaskCloseConfirmationRequiredException.class)
+        public ResponseEntity<ErrorResponse> handleTaskCloseConfirmationRequired(
+                        TaskCloseConfirmationRequiredException ex,
+                        HttpServletRequest request) {
+                ErrorResponse error = ErrorResponse.builder()
+                                .status("error")
+                                .code(TaskCloseConfirmationRequiredException.CODE)
+                                .message(ex.getMessage())
+                                .timestamp(LocalDateTime.now())
+                                .path(request.getRequestURI())
+                                .build();
+
+                return jsonError(HttpStatus.CONFLICT, error);
+        }
+
         @ExceptionHandler(DuplicateResourceException.class)
         public ResponseEntity<ErrorResponse> handleDuplicateResourceException(
                         DuplicateResourceException ex,

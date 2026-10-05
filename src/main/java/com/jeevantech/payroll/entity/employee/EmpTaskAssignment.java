@@ -81,9 +81,11 @@ public class EmpTaskAssignment extends BaseAuditEntity {
     @Column(name = "machine_id")
     private Set<Integer> machineIds = new LinkedHashSet<>();
 
+    /** Every stint on this team, active or finished; see {@link EmpTaskAssignmentMember}. */
     @Builder.Default
-    @ElementCollection
+    @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true)
     @BatchSize(size = 50)
-    @CollectionTable(name = "emp_task_assignment_members", joinColumns = @JoinColumn(name = "assignment_id"))
+    @JoinColumn(name = "assignment_id", nullable = false)
+    @OrderBy("joinedAt ASC, id ASC")
     private List<EmpTaskAssignmentMember> members = new ArrayList<>();
 }

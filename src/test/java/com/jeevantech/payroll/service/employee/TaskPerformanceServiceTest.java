@@ -31,7 +31,59 @@ class TaskPerformanceServiceTest {
     }
 
     private static EmpTaskAssignmentMember member(String empNo, String rating) {
-        return new EmpTaskAssignmentMember(empNo, rating == null ? null : new BigDecimal(rating), null);
+        return EmpTaskAssignmentMember.builder().empNo(empNo).joinedAt(LocalTime.of(8, 0))
+                .rating(rating == null ? null : new BigDecimal(rating)).build();
+    }
+
+    @Test
+    @DisplayName("someone who worked within the estimate is not penalised for the team overrunning")
+    void efficiencyUsesOwnHours() {
+        EmpTaskAssignmentRepository teams = mock(EmpTaskAssignmentRepository.class);
+        MasterTaskRepository tasks = mock(MasterTaskRepository.class);
+        EmpTaskAssignmentMember shortStay = member("A", "8");
+        shortStay.setTaskHours(new BigDecimal("1"));
+        EmpTaskAssignmentMember fullStay = member("B", "8");
+        fullStay.setTaskHours(new BigDecimal("6"));
+        EmpTaskAssignment team = EmpTaskAssignment.builder()
+                .id(3L).assignmentDate(LocalDate.of(2026, 9, 15)).startTime(LocalTime.of(8, 0))
+                .estimatedHours(new BigDecimal("4")).workedHours(new BigDecimal("6")).teamRating(new BigDecimal("8"))
+                .status("COMPLETED")
+                .taskIds(new LinkedHashSet<>(List.of(1)))
+                .members(new ArrayList<>(List.of(shortStay, fullStay)))
+                .build();
+        when(teams.findCompletedBetween(any(), any())).thenReturn(List.of(team));
+        when(tasks.findAllById(any())).thenReturn(List.of(task(1, "Cleaning", 1, 4)));
+
+        var out = new TaskPerformanceService(teams, tasks)
+                .memberOutcomes(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30));
+
+        // A: 1 h of a 4 h estimate, no penalty. B: 6 h, scaled by 4/6.
+        assertThat(out).extracting(o -> o.empNo() + ":" + o.efficiencyPercent())
+                .containsExactly("A:80.0", "B:53.3");
+    }
+
+    @Test
+    @DisplayName("a person who left and rejoined counts once, with the rating they were given")
+    void rejoinedPersonCountsOnce() {
+        EmpTaskAssignmentRepository teams = mock(EmpTaskAssignmentRepository.class);
+        MasterTaskRepository tasks = mock(MasterTaskRepository.class);
+        EmpTaskAssignmentMember first = member("A", "6");
+        EmpTaskAssignmentMember second = member("A", null);
+        EmpTaskAssignment team = EmpTaskAssignment.builder()
+                .id(2L).assignmentDate(LocalDate.of(2026, 9, 15)).startTime(LocalTime.of(8, 0))
+                .estimatedHours(new BigDecimal("4")).workedHours(new BigDecimal("4")).teamRating(new BigDecimal("8"))
+                .status("COMPLETED")
+                .taskIds(new LinkedHashSet<>(List.of(1)))
+                .members(new ArrayList<>(List.of(first, second, member("B", null))))
+                .build();
+        when(teams.findCompletedBetween(any(), any())).thenReturn(List.of(team));
+        when(tasks.findAllById(any())).thenReturn(List.of(task(1, "Cleaning", 1, 4)));
+
+        var out = new TaskPerformanceService(teams, tasks)
+                .memberOutcomes(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30));
+
+        assertThat(out).extracting(o -> o.empNo() + ":" + o.rating() + ":" + o.teamSize())
+                .containsExactly("A:6:2", "B:8:2");
     }
 
     @Test
