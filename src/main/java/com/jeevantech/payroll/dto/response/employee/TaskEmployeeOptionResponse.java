@@ -23,4 +23,8 @@ public class TaskEmployeeOptionResponse {
     private String punchInTime;
     /** Scheduled working hours of the employee's shift; null when the shift is unknown. */
     private BigDecimal shiftWorkingHours;
+    /** Hours this person has already spent on tasks today (finished stints). */
+    private BigDecimal taskHoursToday;
+    /** Shift hours not yet used by tasks; null when the shift is unknown. */
+    private BigDecimal remainingShiftHours;
 }

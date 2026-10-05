@@ -57,14 +57,26 @@ public class TaskPerformanceService {
                 min += t.getMinPersons() != null ? t.getMinPersons() : 0;
                 max += t.getMaxPersons() != null ? t.getMaxPersons() : 0;
             }
-            int size = team.getMembers().size();
+            // A person who left and rejoined has several stints on the team; they are one person here.
+            Map<String, BigDecimal> ownRatings = new LinkedHashMap<>();
+            Map<String, BigDecimal> ownHours = new HashMap<>();
+            for (EmpTaskAssignmentMember m : team.getMembers()) {
+                BigDecimal prev = ownRatings.get(m.getEmpNo());
+                ownRatings.put(m.getEmpNo(), m.getRating() != null ? m.getRating() : prev);
+                if (m.getTaskHours() != null) ownHours.merge(m.getEmpNo(), m.getTaskHours(), BigDecimal::add);
+            }
+            int size = ownRatings.size();
             String headcount = TaskRatings.headcountBand(size, min, max);
             String taskNames = String.join(", ", names);
-            for (EmpTaskAssignmentMember m : team.getMembers()) {
-                BigDecimal rating = m.getRating() != null ? m.getRating() : team.getTeamRating();
-                BigDecimal efficiency = TaskRatings.efficiencyPercent(rating, team.getEstimatedHours(), team.getWorkedHours());
+            for (Map.Entry<String, BigDecimal> member : ownRatings.entrySet()) {
+                BigDecimal rating = member.getValue() != null ? member.getValue() : team.getTeamRating();
+                // The overrun penalty looks at the time this person spent, not the whole team's elapsed
+                // time: someone who joined for an hour of a long task is not penalised for the rest.
+                BigDecimal own = ownHours.get(member.getKey());
+                BigDecimal workedForPerson = own != null && own.signum() > 0 ? own : team.getWorkedHours();
+                BigDecimal efficiency = TaskRatings.efficiencyPercent(rating, team.getEstimatedHours(), workedForPerson);
                 out.add(new MemberOutcome(team.getId(), team.getAssignmentDate(), team.getDivisionId(),
-                        team.getDepartmentId(), m.getEmpNo(), rating, efficiency,
+                        team.getDepartmentId(), member.getKey(), rating, efficiency,
                         TaskRatings.band(efficiency), taskNames, team.getEstimatedHours(), team.getWorkedHours(),
                         TaskRatings.overrunHours(team.getEstimatedHours(), team.getWorkedHours()),
                         team.getTeamRating(), size, min, max, headcount));
