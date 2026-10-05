@@ -30,6 +30,7 @@ import java.util.ArrayList;
 
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
+@lombok.extern.slf4j.Slf4j
 @RequiredArgsConstructor
 public class SecurityConfig {
 
@@ -44,6 +45,10 @@ public class SecurityConfig {
     private String activeProfile;
     @Value("${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:4200,http://localhost:8081,http://localhost:8082,http://localhost:8083}")
     private String corsAllowedOrigins;
+
+    /** When true, any origin on any port is allowed and CORS_ALLOWED_ORIGINS is ignored. Local/dev use only. */
+    @Value("${CORS_ALLOWED_DISABLED:false}")
+    private boolean corsAllowedDisabled;
 
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -66,10 +71,16 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
         
-        // Parse allowed origins from environment variable or use defaults
-        List<String> origins = Arrays.asList(corsAllowedOrigins.split(","));
-        configuration.setAllowedOrigins(origins);
-        
+        if (corsAllowedDisabled) {
+            // Patterns, not "*": a literal "*" is rejected when allowCredentials is true.
+            log.warn("CORS_ALLOWED_DISABLED=true: accepting requests from ALL origins. Do not use on a public server.");
+            configuration.setAllowedOriginPatterns(List.of("*"));
+        } else {
+            // Parse allowed origins from environment variable or use defaults
+            List<String> origins = Arrays.asList(corsAllowedOrigins.split(","));
+            configuration.setAllowedOrigins(origins);
+        }
+
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "Accept", "X-Requested-With", "X-API-Key"));
         // Content-Disposition must be exposed or the browser hides it from JavaScript: the

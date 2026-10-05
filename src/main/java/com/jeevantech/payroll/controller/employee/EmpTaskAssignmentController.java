@@ -2,6 +2,8 @@ package com.jeevantech.payroll.controller.employee;
 
 import com.jeevantech.payroll.dto.request.employee.TaskAssignmentRequest;
 import com.jeevantech.payroll.dto.request.employee.TaskCompletionRequest;
+import com.jeevantech.payroll.dto.request.employee.TaskMembersAddRequest;
+import com.jeevantech.payroll.dto.request.employee.TaskMembersReleaseRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.employee.TaskAssignmentResponse;
 import com.jeevantech.payroll.dto.response.employee.TaskEmployeeOptionResponse;
@@ -85,6 +87,25 @@ public class EmpTaskAssignmentController {
         return ResponseEntity.ok(ApiResponse.success("Task assignment updated successfully", Map.of("id", saved.getId())));
     }
 
+    @PostMapping("/{id}/members")
+    @PreAuthorize("hasAuthority('TASK_ASSIGNMENT:UPDATE')")
+    @Operation(summary = "Add people to a running task")
+    public ResponseEntity<ApiResponse<Map<String, Long>>> addMembers(@PathVariable Long id,
+                                                                     @Valid @RequestBody TaskMembersAddRequest request) {
+        EmpTaskAssignment saved = service.addMembers(id, request);
+        return ResponseEntity.ok(ApiResponse.success("Members added successfully", Map.of("id", saved.getId())));
+    }
+
+    @PostMapping("/{id}/members/release")
+    @PreAuthorize("hasAuthority('TASK_ASSIGNMENT:UPDATE')")
+    @Operation(summary = "Release people from a running task, optionally moving them to another task. "
+            + "Releasing the last active member needs confirmClose=true (409 LAST_MEMBER_CONFIRM_REQUIRED otherwise).")
+    public ResponseEntity<ApiResponse<Map<String, Long>>> releaseMembers(@PathVariable Long id,
+                                                                         @Valid @RequestBody TaskMembersReleaseRequest request) {
+        EmpTaskAssignment saved = service.releaseMembers(id, request);
+        return ResponseEntity.ok(ApiResponse.success("Members released successfully", Map.of("id", saved.getId())));
+    }
+
     @PutMapping("/{id}/complete")
     @PreAuthorize("hasAuthority('TASK_ASSIGNMENT:UPDATE')")
     @Operation(summary = "Complete a started task team (or change how a completed one was recorded)")
@@ -98,7 +119,11 @@ public class EmpTaskAssignmentController {
     @PreAuthorize("hasAuthority('TASK_ASSIGNMENT:DELETE')")
     @Operation(summary = "Delete a started task team, or reopen a completed one")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.delete(id);
+        List<String> notRestored = service.delete(id);
+        if (!notRestored.isEmpty()) {
+            return ResponseEntity.ok(ApiResponse.success("Task reopened, but " + String.join(", ", notRestored)
+                    + " now work on another task and stay released. Add them back once they are free.", null));
+        }
         return ResponseEntity.ok(ApiResponse.success("Task assignment deleted successfully", null));
     }
 }

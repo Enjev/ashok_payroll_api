@@ -128,21 +128,36 @@ public class WorkValidationService {
             Map<Integer, String> taskNames = new HashMap<>();
             taskRepository.findAllById(taskTeams.stream().flatMap(t -> t.getTaskIds().stream()).collect(Collectors.toSet()))
                     .forEach(t -> taskNames.put(t.getTaskId(), t.getTaskName()));
+            // One person can do several tasks in a day: their rows are merged into one entry.
+            Map<String, TaskDay> taskDays = new LinkedHashMap<>();
             for (var team : taskTeams) {
                 String names = team.getTaskIds().stream().map(taskNames::get).filter(Objects::nonNull)
                         .collect(Collectors.joining(", "));
-                String hours = team.getWorkedHours() == null ? "-" : team.getWorkedHours().stripTrailingZeros().toPlainString();
                 boolean done = "COMPLETED".equals(team.getStatus());
-                for (var m : team.getMembers()) {
-                    java.math.BigDecimal own = m.getRating() != null ? m.getRating() : team.getTeamRating();
-                    taskTeamByKey.putIfAbsent(m.getEmpNo() + "_" + team.getAssignmentDate(), new TaskInfo(
+                // A person's logged hours are their own time on the task (all their stints), not the
+                // team's elapsed time: people join and leave while the task runs.
+                Map<String, java.math.BigDecimal> ownHours = new LinkedHashMap<>();
+                Map<String, java.math.BigDecimal> ownRating = new LinkedHashMap<>();
+                for (var s : team.getMembers()) {
+                    if (s.getTaskHours() != null) ownHours.merge(s.getEmpNo(), s.getTaskHours(), java.math.BigDecimal::add);
+                    else ownHours.putIfAbsent(s.getEmpNo(), null);
+                    if (s.getRating() != null) ownRating.put(s.getEmpNo(), s.getRating());
+                    else ownRating.putIfAbsent(s.getEmpNo(), null);
+                }
+                for (var e : ownRating.entrySet()) {
+                    String empNo = e.getKey();
+                    java.math.BigDecimal hours = ownHours.get(empNo);
+                    java.math.BigDecimal own = e.getValue() != null ? e.getValue() : team.getTeamRating();
+                    // The overrun penalty uses this person's own time, falling back to the team's.
+                    java.math.BigDecimal workedForPerson = hours != null && hours.signum() > 0 ? hours : team.getWorkedHours();
+                    taskDays.computeIfAbsent(empNo + "_" + team.getAssignmentDate(), k -> new TaskDay()).add(
                             names, hours,
                             done && team.getTeamRating() != null ? team.getTeamRating().toPlainString() : "-",
                             done && own != null ? own.toPlainString() : "-",
-                            done ? TaskRatings.efficiencyPercent(own, team.getEstimatedHours(), team.getWorkedHours()) : null,
-                            done ? TaskRatings.band(TaskRatings.efficiencyPercent(own, team.getEstimatedHours(), team.getWorkedHours())) : null));
+                            done ? TaskRatings.efficiencyPercent(own, team.getEstimatedHours(), workedForPerson) : null);
                 }
             }
+            taskDays.forEach((k, d) -> taskTeamByKey.put(k, d.toInfo()));
         }
 
         // ── 5. Index attendance by empNo_date key ────────────────────────────
@@ -451,6 +466,50 @@ public class WorkValidationService {
     /** One person's result on a task team that day. */
     private record TaskInfo(String names, String hours, String teamRating, String rating,
                             java.math.BigDecimal efficiency, String band) {}
+
+    /**
+     * One person's task work for one day, possibly across several tasks: hours add up, and efficiency
+     * is averaged weighted by the hours spent on each task (plain average when hours are unknown).
+     */
+    private static final class TaskDay {
+        private final Set<String> names = new LinkedHashSet<>();
+        private java.math.BigDecimal hours;
+        private boolean allHoursKnown = true;
+        private String teamRating = "-";
+        private String rating = "-";
+        private java.math.BigDecimal effSum = java.math.BigDecimal.ZERO;
+        private java.math.BigDecimal effWeightedSum = java.math.BigDecimal.ZERO;
+        private java.math.BigDecimal effWeight = java.math.BigDecimal.ZERO;
+        private int effCount;
+
+        void add(String taskNames, java.math.BigDecimal taskHours, String team, String own, java.math.BigDecimal efficiency) {
+            names.add(taskNames);
+            if (taskHours == null) allHoursKnown = false;
+            else hours = hours == null ? taskHours : hours.add(taskHours);
+            if ("-".equals(teamRating)) teamRating = team;
+            if ("-".equals(rating)) rating = own;
+            if (efficiency != null) {
+                effSum = effSum.add(efficiency);
+                effCount++;
+                if (taskHours != null) {
+                    effWeightedSum = effWeightedSum.add(efficiency.multiply(taskHours));
+                    effWeight = effWeight.add(taskHours);
+                }
+            }
+        }
+
+        TaskInfo toInfo() {
+            java.math.BigDecimal eff = null;
+            if (effCount > 0) {
+                eff = allHoursKnown && effWeight.signum() > 0
+                        ? effWeightedSum.divide(effWeight, 1, java.math.RoundingMode.HALF_UP)
+                        : effSum.divide(java.math.BigDecimal.valueOf(effCount), 1, java.math.RoundingMode.HALF_UP);
+            }
+            return new TaskInfo(String.join(", ", names),
+                    hours == null || !allHoursKnown ? "-" : hours.stripTrailingZeros().toPlainString(),
+                    teamRating, rating, eff, TaskRatings.band(eff));
+        }
+    }
 
     private String nonEmpty(String val) {
         return (val == null || val.isBlank()) ? "-" : val;
