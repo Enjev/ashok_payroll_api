@@ -16,6 +16,18 @@ public interface EntityRepository extends JpaRepository<AuthEntity, Integer> {
     Optional<AuthEntity> findByEntityCode(String entityCode);
     
     boolean existsByEntityCode(String entityCode);
+
+    @Query("SELECT COUNT(e) > 0 FROM AuthEntity e WHERE LOWER(TRIM(e.entityCode)) = LOWER(TRIM(:entityCode))")
+    boolean existsByEntityCodeIgnoreCase(@Param("entityCode") String entityCode);
+
+    @Query("SELECT COUNT(e) > 0 FROM AuthEntity e WHERE LOWER(TRIM(e.entityName)) = LOWER(TRIM(:entityName))")
+    boolean existsByEntityNameIgnoreCase(@Param("entityName") String entityName);
+
+    @Query("SELECT COUNT(e) > 0 FROM AuthEntity e WHERE LOWER(TRIM(e.entityCode)) = LOWER(TRIM(:entityCode)) AND e.entityId != :entityId")
+    boolean existsByEntityCodeIgnoreCaseAndEntityIdNot(@Param("entityCode") String entityCode, @Param("entityId") Integer entityId);
+
+    @Query("SELECT COUNT(e) > 0 FROM AuthEntity e WHERE LOWER(TRIM(e.entityName)) = LOWER(TRIM(:entityName)) AND e.entityId != :entityId")
+    boolean existsByEntityNameIgnoreCaseAndEntityIdNot(@Param("entityName") String entityName, @Param("entityId") Integer entityId);
     
     @Query("SELECT e FROM AuthEntity e WHERE " +
            "(:searchTerm IS NULL OR :searchTerm = '' OR " +

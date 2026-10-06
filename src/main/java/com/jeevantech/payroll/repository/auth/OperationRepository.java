@@ -16,6 +16,12 @@ public interface OperationRepository extends JpaRepository<AuthOperation, Intege
     Optional<AuthOperation> findByOperationName(String operationName);
     
     boolean existsByOperationName(String operationName);
+
+    @Query("SELECT COUNT(o) > 0 FROM AuthOperation o WHERE LOWER(TRIM(o.operationName)) = LOWER(TRIM(:operationName))")
+    boolean existsByOperationNameIgnoreCase(@Param("operationName") String operationName);
+
+    @Query("SELECT COUNT(o) > 0 FROM AuthOperation o WHERE LOWER(TRIM(o.operationName)) = LOWER(TRIM(:operationName)) AND o.operationId != :operationId")
+    boolean existsByOperationNameIgnoreCaseAndOperationIdNot(@Param("operationName") String operationName, @Param("operationId") Integer operationId);
     
     @Query("SELECT o FROM AuthOperation o WHERE " +
            "(:searchTerm IS NULL OR :searchTerm = '' OR " +
