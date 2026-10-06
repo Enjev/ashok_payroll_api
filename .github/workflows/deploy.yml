@@ -282,6 +282,9 @@ jobs:
     name: Trigger Coolify Deploy
     runs-on: ubuntu-latest
     needs: [setup, build-and-push]
+    # Without this, the skipped verify job (staging) skips deploy too, because the default
+    # success() check looks at every upstream job, not just the ones listed in needs.
+    if: ${{ !cancelled() && needs.setup.result == 'success' && needs.build-and-push.result == 'success' }}
     timeout-minutes: 5
     environment: ${{ needs.setup.outputs.environment }}
 
