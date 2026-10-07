@@ -3,13 +3,16 @@ package com.jeevantech.payroll.service.employee;
 import com.jeevantech.payroll.dto.request.employee.MachineAssignmentRequest;
 import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.employee.EmpMachineAssignmentRepository;
+import com.jeevantech.payroll.entity.master.MasterMachine;
 import com.jeevantech.payroll.repository.employee.EmpTaskAssignmentRepository;
+import com.jeevantech.payroll.repository.master.MasterMachineRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -32,7 +35,12 @@ class EmpMachineAssignmentValidationTest {
         repository = mock(EmpMachineAssignmentRepository.class);
         EmpTaskAssignmentRepository tasks = mock(EmpTaskAssignmentRepository.class);
         when(tasks.findAssignedEmpNos(any(), any(), any())).thenReturn(List.of());
-        service = new EmpMachineAssignmentService(repository, tasks, null, null, null, null, null, null, null, null);
+        // The refusal names the machine, so the service looks it up.
+        MasterMachineRepository machines = mock(MasterMachineRepository.class);
+        MasterMachine machine = mock(MasterMachine.class);
+        when(machine.getMachineName()).thenReturn("Loom 7");
+        when(machines.findById(1)).thenReturn(Optional.of(machine));
+        service = new EmpMachineAssignmentService(repository, tasks, null, null, null, null, machines, null, null, null);
     }
 
     private static MachineAssignmentRequest request(String empNo) {
@@ -72,6 +80,6 @@ class EmpMachineAssignmentValidationTest {
         other.setMachineIds(List.of(1));
         when(repository.findActiveAssignmentsForDateAndShift(LocalDate.of(2026, 9, 18), 2)).thenReturn(List.of(other));
         assertThatThrownBy(() -> service.assignMachine(request("E1")))
-                .isInstanceOf(ValidationException.class).hasMessageContaining("already assigned");
+                .isInstanceOf(ValidationException.class).hasMessageContaining("Loom 7").hasMessageContaining("already assigned");
     }
 }
