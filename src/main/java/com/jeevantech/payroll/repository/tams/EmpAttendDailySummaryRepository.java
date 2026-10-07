@@ -30,9 +30,9 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
     /**
      * Days an attendance record still flags as needing action, but that have no open (pending or
      * edited) correction. They block finalising the month and cannot be seen or acted on in Attendance
-     * Correction. Columns: summaryId, empNo, attendDate, actionType, status.
+     * Correction. Columns: summaryId, empNo, attendDate, actionType, status, empName.
      */
-    @Query("SELECT d.summaryId, d.employee.empNo, d.attendDate, d.actionType, d.status " +
+    @Query("SELECT d.summaryId, d.employee.empNo, d.attendDate, d.actionType, d.status, d.employee.empName " +
            "FROM EmpAttendDailySummary d " +
            "WHERE d.requiresAction = true AND d.isResolved = false " +
            "AND d.attendDate BETWEEN :startDate AND :endDate " +
