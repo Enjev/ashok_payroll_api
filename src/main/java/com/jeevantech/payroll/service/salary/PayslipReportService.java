@@ -240,7 +240,7 @@ public class PayslipReportService {
         return gross.divide(paidDays, 2, RoundingMode.HALF_UP).toPlainString();
     }
 
-    private BigDecimal lineAmount(EmpPayslip slip, String... names) {
+    private BigDecimal earningsTotal(EmpPayslip slip, String... names) {
         BigDecimal total = BigDecimal.ZERO;
         for (EmpPayslipLine l : slip.getLines()) {
             if (!"EARNING".equals(l.getLineType())) continue;

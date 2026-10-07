@@ -40,20 +40,33 @@ public class EntityService {
     public EntityResponse createOrUpdateEntity(EntityRequest request) {
         AuthEntity entity;
 
+        String code = request.getEntityCode() != null ? request.getEntityCode().trim() : "";
+        String name = request.getEntityName() != null ? request.getEntityName().trim() : "";
+
         if (request.getEntityId() != null) {
             entity = entityRepository.findById(request.getEntityId())
                     .orElseThrow(() -> new ResourceNotFoundException("Entity", "id", request.getEntityId()));
             log.info("Updating entity: {}", request.getEntityId());
+
+            if (entityRepository.existsByEntityCodeIgnoreCaseAndEntityIdNot(code, request.getEntityId())) {
+                throw new DuplicateResourceException("Entity", "code", code);
+            }
+            if (entityRepository.existsByEntityNameIgnoreCaseAndEntityIdNot(name, request.getEntityId())) {
+                throw new DuplicateResourceException("Entity", "name", name);
+            }
         } else {
-            if (entityRepository.existsByEntityCode(request.getEntityCode())) {
-                throw new DuplicateResourceException("Entity", "code", request.getEntityCode());
+            if (entityRepository.existsByEntityCodeIgnoreCase(code)) {
+                throw new DuplicateResourceException("Entity", "code", code);
+            }
+            if (entityRepository.existsByEntityNameIgnoreCase(name)) {
+                throw new DuplicateResourceException("Entity", "name", name);
             }
             entity = new AuthEntity();
             log.info("Creating new entity");
         }
 
-        entity.setEntityCode(request.getEntityCode());
-        entity.setEntityName(request.getEntityName());
+        entity.setEntityCode(code);
+        entity.setEntityName(name);
         entity.setIsActive(request.getIsActive() != null ? request.getIsActive() : true);
 
         entity = entityRepository.save(entity);
@@ -103,19 +116,25 @@ public class EntityService {
     public OperationResponse createOrUpdateOperation(OperationRequest request) {
         AuthOperation operation;
 
+        String name = request.getOperationName() != null ? request.getOperationName().trim() : "";
+
         if (request.getOperationId() != null) {
             operation = operationRepository.findById(request.getOperationId())
                     .orElseThrow(() -> new ResourceNotFoundException("Operation", "id", request.getOperationId()));
             log.info("Updating operation: {}", request.getOperationId());
+
+            if (operationRepository.existsByOperationNameIgnoreCaseAndOperationIdNot(name, request.getOperationId())) {
+                throw new DuplicateResourceException("Operation", "name", name);
+            }
         } else {
-            if (operationRepository.existsByOperationName(request.getOperationName())) {
-                throw new DuplicateResourceException("Operation", "name", request.getOperationName());
+            if (operationRepository.existsByOperationNameIgnoreCase(name)) {
+                throw new DuplicateResourceException("Operation", "name", name);
             }
             operation = new AuthOperation();
             log.info("Creating new operation");
         }
 
-        operation.setOperationName(request.getOperationName());
+        operation.setOperationName(name);
         operation.setIsActive(request.getIsActive() != null ? request.getIsActive() : true);
 
         operation = operationRepository.save(operation);
@@ -176,7 +195,16 @@ public class EntityService {
                     .orElseThrow(() -> new ResourceNotFoundException("EntityOperation", "id",
                             request.getEntityOperationId()));
             log.info("Updating entity-operation: {}", request.getEntityOperationId());
+
+            if (entityOperationRepository.existsByEntityIdAndOperationIdAndNotId(
+                    request.getEntityId(), request.getOperationId(), request.getEntityOperationId())) {
+                throw new DuplicateResourceException("This entity and operation mapping already exists");
+            }
         } else {
+            if (entityOperationRepository.existsByEntityIdAndOperationId(
+                    request.getEntityId(), request.getOperationId())) {
+                throw new DuplicateResourceException("This entity and operation mapping already exists");
+            }
             entityOperation = new AuthEntityOperation();
             log.info("Creating new entity-operation");
         }

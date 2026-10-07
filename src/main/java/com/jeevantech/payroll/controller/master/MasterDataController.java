@@ -46,6 +46,31 @@ public class MasterDataController {
         return ResponseEntity.ok(ApiResponse.success(lookups));
     }
 
+    // ===== Public Endpoints for Job Application Forms =====
+
+    @GetMapping("/public/common-lookup")
+    @Operation(summary = "Get public common lookups", description = "Retrieve specific common lookup values for public forms")
+    public ResponseEntity<ApiResponse<List<CommonLookupResponse>>> getPublicLookups(
+            @Parameter(description = "Filter by category code") @RequestParam(name = "categoryCode") String categoryCode) {
+        if (!List.of("NATION", "LANG", "GENDER", "MARITAL").contains(categoryCode)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(ApiResponse.error("Access Denied"));
+        }
+        List<CommonLookupResponse> lookups = masterDataService.getAllLookups(categoryCode);
+        return ResponseEntity.ok(ApiResponse.success(lookups));
+    }
+
+    @GetMapping("/public/geo-tree")
+    @Operation(summary = "Get public geo tree data", description = "Retrieve specific geo tree hierarchy for public forms")
+    public ResponseEntity<ApiResponse<List<GeoTreeResponse>>> getPublicGeoTree(
+            @Parameter(description = "Filter by node type (e.g., STATE, DISTRICT)") @RequestParam(name = "nodeType", required = false) String nodeType,
+            @Parameter(description = "Filter by parent node ID") @RequestParam(name = "parentId", required = false) Integer parentId) {
+        if (nodeType != null && !List.of("STATE", "DISTRICT", "CITY").contains(nodeType)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(ApiResponse.error("Access Denied"));
+        }
+        List<GeoTreeResponse> nodes = masterDataService.getAllGeoNodes(nodeType, parentId);
+        return ResponseEntity.ok(ApiResponse.success(nodes));
+    }
+
     @GetMapping("/common-lookup/search")
     @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL')")
     @Operation(summary = "Search Common Lookups", description = "Search any common lookup by category code with pagination")

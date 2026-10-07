@@ -17,6 +17,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import com.jeevantech.payroll.service.attendance.CorrectionOrphanRepair;
 import com.jeevantech.payroll.service.attendance.IrregularityScoring;
 import java.util.List;
 
@@ -29,6 +30,7 @@ public class AttendanceDecideController {
 
     private final AttendanceDecideService decideService;
     private final CorrectionSessionService correctionSessionService;
+    private final CorrectionOrphanRepair orphanRepair;
 
     // ── GET: Employees ranked by correction irregularities ──
 
@@ -51,6 +53,23 @@ public class AttendanceDecideController {
                 startDate, endDate, search, branchId, divisionId, departmentId, designationId, categoryId, limit);
         return ResponseEntity.ok(ApiResponse.success(
                 "Ranked " + ranking.size() + " employee(s)", ranking));
+    }
+
+    // ── POST: Repair flagged days that have no correction to act on ──
+
+    @PostMapping("/repair-orphans")
+    @PreAuthorize("hasAuthority('ATTENDANCE_CORRECTION:APPROVE')")
+    @Operation(summary = "Repair days flagged for action that have no correction",
+               description = "Lists (apply=false, the default) or repairs days whose attendance record needs action "
+                       + "but that have no pending or edited correction, which blocks finalising the month. "
+                       + "Existing corrections are never rewritten.")
+    public ResponseEntity<ApiResponse<CorrectionOrphanRepair.Report>> repairOrphans(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(defaultValue = "false") boolean apply) {
+        CorrectionOrphanRepair.Report report = orphanRepair.run(startDate, endDate, apply);
+        return ResponseEntity.ok(ApiResponse.success(
+                (apply ? "Repaired " : "Found ") + report.days() + " day(s) for " + report.employees() + " employee(s)", report));
     }
 
     // ── GET: Pending records (awaiting decision) ──

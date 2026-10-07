@@ -115,16 +115,16 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
             Join<EmpMaster, EmpJobDetail> jobJoin = empJoin.join("jobDetail", JoinType.LEFT);
 
             if (branchId != null) {
-                predicates.add(cb.equal(jobJoin.get("branch").get("branchId"), branchId));
+                predicates.add(cb.equal(jobJoin.join("branch", JoinType.LEFT).get("branchId"), branchId));
             }
             if (divisionId != null) {
-                predicates.add(cb.equal(jobJoin.get("division").get("lookupId"), divisionId));
+                predicates.add(cb.equal(jobJoin.join("division", JoinType.LEFT).get("lookupId"), divisionId));
             }
             if (departmentId != null) {
-                predicates.add(cb.equal(jobJoin.get("department").get("lookupId"), departmentId));
+                predicates.add(cb.equal(jobJoin.join("department", JoinType.LEFT).get("lookupId"), departmentId));
             }
             if (designationId != null) {
-                predicates.add(cb.equal(jobJoin.get("designation").get("lookupId"), designationId));
+                predicates.add(cb.equal(jobJoin.join("designation", JoinType.LEFT).get("lookupId"), designationId));
             }
             if (salaryCategoryId != null) {
                 predicates.add(cb.equal(root.get("salaryCategory").get("id"), salaryCategoryId));

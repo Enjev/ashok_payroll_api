@@ -569,7 +569,10 @@ public class EmpMachineAssignmentService {
             
             for (Integer requestedMachineId : request.getMachineIds()) {
                 if (assignedMachineIds.contains(requestedMachineId)) {
-                    throw new com.jeevantech.payroll.exception.ValidationException("Machine ID " + requestedMachineId + " is already assigned in this shift.");
+                    String machineName = machineRepository.findById(requestedMachineId)
+                              .map(com.jeevantech.payroll.entity.master.MasterMachine::getMachineName)
+                              .orElse("ID " + requestedMachineId);
+                      throw new com.jeevantech.payroll.exception.ValidationException("Machine '" + machineName + "' is already assigned in this shift.");
                 }
             }
         }
