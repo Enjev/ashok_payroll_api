@@ -5,7 +5,12 @@ import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.PagedResponse;
 import com.jeevantech.payroll.dto.response.tams.AttendanceMonthlySummaryResponse;
 import com.jeevantech.payroll.entity.tams.EmpAttendMonthlySummary;
+import com.jeevantech.payroll.dto.system.JobRunResponseDTO;
+import com.jeevantech.payroll.entity.system.JobRun;
+import com.jeevantech.payroll.repository.system.JobRunRepository;
 import com.jeevantech.payroll.service.attendance.MonthlyAttendanceConsolidationService;
+import com.jeevantech.payroll.service.attendance.MonthlyConsolidationRunner;
+import com.jeevantech.payroll.service.system.JobRunService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -19,6 +24,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.YearMonth;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -27,7 +33,8 @@ import java.util.stream.Collectors;
  *
  * <h3>Workflow</h3>
  * <pre>
- *   POST /consolidate/{year}/{month}        ← aggregate daily records → DRAFT
+ *   POST /consolidate/{year}/{month}        ← start async aggregation → DRAFT (202 + job run)
+ *   GET  /consolidate/status/{year}/{month} ← poll the latest consolidation job
  *   POST /consolidate/{empNo}/{year}/{month} ← single-employee variant
  *   GET  /{year}/{month}                    ← review all summaries
  *   GET  /{empNo}/{year}/{month}            ← review one employee
@@ -46,31 +53,57 @@ import java.util.stream.Collectors;
      description = "Consolidate, review, and finalize monthly attendance before payroll runs")
 public class AttendanceMonthlySummaryController {
 
+    private static final String CONSOLIDATION_JOB_TYPE = "ATTENDANCE_MONTHLY_CONSOLIDATION";
+
     private final MonthlyAttendanceConsolidationService consolidationService;
+    private final MonthlyConsolidationRunner consolidationRunner;
+    private final JobRunService jobRunService;
+    private final JobRunRepository jobRunRepository;
 
     // ══════════════════════════════════════════════════════════════════════
     //  CONSOLIDATION
     // ══════════════════════════════════════════════════════════════════════
 
     /**
-     * Aggregate daily attendance for ALL active employees into monthly summary rows.
-     * Safe to call multiple times — always overwrites existing DRAFT rows.
-     * Already-FINALIZED rows are skipped (must unfinalize first).
-     *
-     * @return number of employees successfully consolidated.
+     * Start aggregating daily attendance for ALL active employees into monthly summary rows.
+     * Runs in the background (takes minutes for the whole mill): returns 202 with the job run
+     * immediately; poll {@code GET /consolidate/status/{year}/{month}} for progress.
+     * Safe to call multiple times — overwrites DRAFT rows, skips FINALIZED ones.
      */
     @PostMapping("/consolidate/{year}/{month}")
-    @Operation(summary = "Bulk consolidate monthly attendance",
-               description = "Aggregate daily records for all active employees into EmpAttendMonthlySummary rows (DRAFT). "
-                           + "Safe to re-run; FINALIZED rows are skipped.")
+    @Operation(summary = "Start bulk monthly attendance consolidation (async)",
+               description = "Starts a background job that aggregates daily records for all active employees into "
+                           + "EmpAttendMonthlySummary rows (DRAFT). Returns the job run; poll the status endpoint. "
+                           + "Safe to re-run; FINALIZED rows are skipped. Rejected if already running for the month.")
     @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:CREATE')")
-    public ResponseEntity<ApiResponse<Integer>> consolidateAll(
+    public ResponseEntity<ApiResponse<JobRunResponseDTO>> consolidateAll(
             @Parameter(description = "Year (e.g. 2026)")  @PathVariable int year,
-            @Parameter(description = "Month (1–12)")      @PathVariable int month) {
+            @Parameter(description = "Month (1–12)")      @PathVariable int month,
+            Authentication auth) {
 
-        int consolidated = consolidationService.consolidateAllActiveForMonth(year, month);
-        return ResponseEntity.ok(ApiResponse.success(
-                "Consolidated " + consolidated + " employee(s) for " + year + "-" + month, consolidated));
+        String period = YearMonth.of(year, month).toString();
+        String requestedBy = auth != null ? auth.getName() : "SYSTEM";
+        JobRun run = jobRunService.startJobRun(CONSOLIDATION_JOB_TYPE, period, "MANUAL", requestedBy);
+        consolidationRunner.run(run.getId(), year, month);
+        return ResponseEntity.accepted().body(ApiResponse.success(
+                "Consolidation started for " + period, jobRunService.toResponseDTO(run)));
+    }
+
+    /**
+     * Latest consolidation job for the month (data is null if none has ever run).
+     */
+    @GetMapping("/consolidate/status/{year}/{month}")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:CREATE')")
+    @Operation(summary = "Status of the latest bulk consolidation for a month")
+    public ResponseEntity<ApiResponse<JobRunResponseDTO>> consolidationStatus(
+            @PathVariable int year, @PathVariable int month) {
+
+        String period = YearMonth.of(year, month).toString();
+        JobRunResponseDTO dto = jobRunRepository
+                .findFirstByJobTypeAndPeriodOrderByStartedAtDesc(CONSOLIDATION_JOB_TYPE, period)
+                .map(jobRunService::toResponseDTO)
+                .orElse(null);
+        return ResponseEntity.ok(ApiResponse.success("Consolidation status", dto));
     }
 
     /**

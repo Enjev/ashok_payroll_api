@@ -16,6 +16,7 @@ import com.jeevantech.payroll.repository.salary.PayrollRunRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendMonthlySummaryRepository;
 import com.jeevantech.payroll.repository.tams.EmpLeaveRequestRepository;
+import com.jeevantech.payroll.service.system.JobRunService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationContext;
@@ -71,6 +72,7 @@ public class MonthlyAttendanceConsolidationService {
     private final MasterHolidayRepository          holidayRepository;
     private final PayrollRunRepository             payrollRunRepository;
     private final ApplicationContext               applicationContext;
+    private final JobRunService                    jobRunService;
 
     // ══════════════════════════════════════════════════════════════════════
     //  CONSOLIDATION
@@ -288,10 +290,23 @@ public class MonthlyAttendanceConsolidationService {
      * @return number of employees successfully consolidated.
      */
     public int consolidateAllActiveForMonth(int year, int month) {
+        return consolidateAllActiveForMonth(year, month, null).success();
+    }
+
+    /** Outcome of a bulk consolidation run. */
+    public record ConsolidationResult(int total, int success, int skipped, int failed) {}
+
+    /**
+     * Same as {@link #consolidateAllActiveForMonth(int, int)}, but reports live progress to the
+     * given job run (when {@code runId} is non-null) so a polling client can show it.
+     */
+    public ConsolidationResult consolidateAllActiveForMonth(int year, int month, Long runId) {
         int success = 0;
         int failed  = 0;
         int skipped = 0;
+        int done    = 0;
         int page    = 0;
+        int total   = 0;
 
         MonthlyAttendanceConsolidationService proxy =
                 applicationContext.getBean(MonthlyAttendanceConsolidationService.class);
@@ -299,6 +314,7 @@ public class MonthlyAttendanceConsolidationService {
         Page<EmpMaster> empPage;
         do {
             empPage = empMasterRepository.findByStatus("ACTIVE", PageRequest.of(page++, 200));
+            total = (int) empPage.getTotalElements();
             for (EmpMaster e : empPage.getContent()) {
                 try {
                     proxy.consolidateForEmployee(e.getEmpNo(), year, month);
@@ -311,12 +327,16 @@ public class MonthlyAttendanceConsolidationService {
                     failed++;
                     log.warn("Failed to consolidate emp={} for {}-{}: {}", e.getEmpNo(), year, month, ex.getMessage());
                 }
+                done++;
+                if (runId != null && (done % 10 == 0 || done == total)) {
+                    jobRunService.updateJobProgress(runId, total, success + skipped, failed);
+                }
             }
         } while (empPage.hasNext());
 
         log.info("Bulk consolidation {}-{}: success={}, skipped(finalized)={}, failed={}",
                 year, month, success, skipped, failed);
-        return success;
+        return new ConsolidationResult(total, success, skipped, failed);
     }
 
     // ══════════════════════════════════════════════════════════════════════
