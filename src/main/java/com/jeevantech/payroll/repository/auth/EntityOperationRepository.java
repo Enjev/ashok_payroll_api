@@ -16,6 +16,12 @@ public interface EntityOperationRepository extends JpaRepository<AuthEntityOpera
 
     @EntityGraph(attributePaths = {"entity", "operation"})
     List<AuthEntityOperation> findAll();
+
+    @Query("SELECT COUNT(eo) > 0 FROM AuthEntityOperation eo WHERE eo.entity.entityId = :entityId AND eo.operation.operationId = :operationId")
+    boolean existsByEntityIdAndOperationId(@Param("entityId") Integer entityId, @Param("operationId") Integer operationId);
+
+    @Query("SELECT COUNT(eo) > 0 FROM AuthEntityOperation eo WHERE eo.entity.entityId = :entityId AND eo.operation.operationId = :operationId AND eo.entityOperationId != :id")
+    boolean existsByEntityIdAndOperationIdAndNotId(@Param("entityId") Integer entityId, @Param("operationId") Integer operationId, @Param("id") Integer id);
     
     @Query("SELECT eo FROM AuthEntityOperation eo LEFT JOIN FETCH eo.entity e LEFT JOIN FETCH eo.operation o WHERE " +
            "(:searchTerm IS NULL OR :searchTerm = '' OR " +
