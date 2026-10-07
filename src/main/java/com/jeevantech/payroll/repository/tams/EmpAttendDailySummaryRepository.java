@@ -27,6 +27,21 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
     List<Object[]> countWorkingDaysByEmployee(@Param("startDate") LocalDate startDate,
                                               @Param("endDate") LocalDate endDate);
 
+    /**
+     * Days an attendance record still flags as needing action, but that have no open (pending or
+     * edited) correction. They block finalising the month and cannot be seen or acted on in Attendance
+     * Correction. Columns: summaryId, empNo, attendDate, actionType, status.
+     */
+    @Query("SELECT d.summaryId, d.employee.empNo, d.attendDate, d.actionType, d.status " +
+           "FROM EmpAttendDailySummary d " +
+           "WHERE d.requiresAction = true AND d.isResolved = false " +
+           "AND d.attendDate BETWEEN :startDate AND :endDate " +
+           "AND NOT EXISTS (SELECT 1 FROM EmpAttendDecideStaging s " +
+           "                WHERE s.dailySummary.summaryId = d.summaryId AND s.decision IN ('PENDING', 'EDITED')) " +
+           "ORDER BY d.attendDate, d.employee.empNo")
+    List<Object[]> findFlaggedWithoutOpenCorrection(@Param("startDate") LocalDate startDate,
+                                                    @Param("endDate") LocalDate endDate);
+
     Optional<EmpAttendDailySummary> findByEmployeeEmpNoAndAttendDate(String empNo, LocalDate attendDate);
 
     List<EmpAttendDailySummary> findByEmployeeEmpNoOrderByAttendDateDesc(String empNo);
