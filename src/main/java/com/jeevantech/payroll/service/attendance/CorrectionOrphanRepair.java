@@ -43,14 +43,15 @@ public class CorrectionOrphanRepair {
         return Action.RESYNC;
     }
 
-    public record Day(Long summaryId, String empNo, LocalDate date, String actionType, String status, Action action) {}
+    public record Day(Long summaryId, String empNo, String empName, LocalDate date, String actionType, String status, Action action) {}
 
     public record Report(boolean applied, LocalDate startDate, LocalDate endDate, int days, int employees,
                          Map<String, Integer> byAction, Map<String, Integer> byFlag,
                          int cleared, int resynced, int failed, int stillFlaggedWithoutCorrection,
-                         List<Day> sample) {}
+                         List<Day> items) {}
 
-    private static final int SAMPLE_SIZE = 40;
+    /** Most days returned in the report; the counts always cover every day. */
+    private static final int MAX_ITEMS = 2000;
     private static final int BATCH = 500;
 
     private final EmpAttendDailySummaryRepository dailySummaryRepository;
@@ -94,7 +95,7 @@ public class CorrectionOrphanRepair {
         }
 
         return new Report(apply, start, end, days.size(), employees.size(), byAction, byFlag,
-                cleared, resynced, failed, still, days.stream().limit(SAMPLE_SIZE).toList());
+                cleared, resynced, failed, still, days.stream().limit(MAX_ITEMS).toList());
     }
 
     private List<Day> plan(LocalDate start, LocalDate end) {
@@ -111,7 +112,7 @@ public class CorrectionOrphanRepair {
         for (Object[] r : rows) {
             Long id = (Long) r[0];
             String actionType = (String) r[3];
-            out.add(new Day(id, (String) r[1], (LocalDate) r[2], actionType, (String) r[4],
+            out.add(new Day(id, (String) r[1], (String) r[5], (LocalDate) r[2], actionType, (String) r[4],
                     classify(actionType, withPunches.contains(id))));
         }
         return out;

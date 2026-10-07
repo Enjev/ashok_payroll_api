@@ -8,6 +8,7 @@ import com.jeevantech.payroll.repository.salary.PayrollRunRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
 import com.jeevantech.payroll.repository.tams.EmpAttendMonthlySummaryRepository;
 import com.jeevantech.payroll.repository.tams.EmpLeaveRequestRepository;
+import com.jeevantech.payroll.service.system.JobRunService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationContext;
@@ -62,7 +63,7 @@ class MonthlyBulkConsolidationTest {
         MonthlyAttendanceConsolidationService service = new MonthlyAttendanceConsolidationService(
                 mock(EmpAttendDailySummaryRepository.class), mock(EmpAttendMonthlySummaryRepository.class),
                 mock(EmpLeaveRequestRepository.class), empRepo, mock(MasterHolidayRepository.class),
-                mock(PayrollRunRepository.class), ctx);
+                mock(PayrollRunRepository.class), ctx, mock(JobRunService.class));
 
         assertThat(service.consolidateAllActiveForMonth(2026, 9)).isEqualTo(2);
         verify(proxy).consolidateForEmployee("A", 2026, 9);
