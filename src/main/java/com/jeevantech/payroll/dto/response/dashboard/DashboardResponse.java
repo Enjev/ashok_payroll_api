@@ -15,6 +15,7 @@ public class DashboardResponse {
     @AllArgsConstructor
     public static class Summary {
         private long totalEmployees;
+        private long totalActiveWorkers;
         private BigDecimal totalPayrollAmount;
         private int dutyProcessedDays;
         private String payrollStatus;
