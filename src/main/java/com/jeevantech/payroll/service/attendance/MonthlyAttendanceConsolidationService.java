@@ -104,7 +104,22 @@ public class MonthlyAttendanceConsolidationService {
                     " is already finalized. Revert it to draft before re-consolidating.");
         }
 
-        List<EmpAttendDailySummary> rows = dailySummaryRepository.findByEmployeeAndMonth(empNo, year, month);
+        // The employee's active window within the month. Payroll counts only days from the date of
+        // joining (a mid-month joiner is a normal case), so the buckets must be built over the same
+        // window — otherwise the pre-joining weekends/holidays/absences below land in the summary and
+        // the buckets exceed the calendar ("allocated 12 but the period has only 9").
+        LocalDate monthStart = LocalDate.of(year, month, 1);
+        LocalDate windowStart = monthStart;
+        LocalDate doj = job.getDateOfJoining();
+        if (doj != null && doj.isAfter(monthStart)) {
+            windowStart = doj;
+        }
+        final LocalDate windowStartFinal = windowStart;
+
+        List<EmpAttendDailySummary> rows = dailySummaryRepository.findByEmployeeAndMonth(empNo, year, month)
+                .stream()
+                .filter(r -> r.getAttendDate() == null || !r.getAttendDate().isBefore(windowStartFinal))
+                .collect(Collectors.toList());
 
         // ── Aggregate ────────────────────────────────────────────────────
         int daysInMonth = YearMonth.of(year, month).lengthOfMonth();
@@ -190,7 +205,7 @@ public class MonthlyAttendanceConsolidationService {
                     .map(MasterHoliday::getHolidayDate)
                     .collect(Collectors.toSet());
 
-            LocalDate cursor = startOfMonthDate;
+            LocalDate cursor = windowStartFinal;   // not the 1st: days before joining are not this employee's
             int missingWorkingDays = 0;
             int missingHolidayDays = 0;
             int missingWeekOffDays = 0;
@@ -231,7 +246,8 @@ public class MonthlyAttendanceConsolidationService {
         // Legacy figure, kept for existing reports. NOTE: the salary engine does NOT use this as a
         // denominator - it uses month days per master_salary_calculation_settings.calculation_type,
         // because week-offs and holidays are PAID days rather than days to be excluded.
-        int totalWorkingDays = Math.max(daysInMonth - holidays - weekOffs, 0);
+        int daysInWindow = daysInMonth - (windowStartFinal.getDayOfMonth() - 1);
+        int totalWorkingDays = Math.max(daysInWindow - holidays - weekOffs, 0);
 
         // ── Upsert ───────────────────────────────────────────────────────
         EmpAttendMonthlySummary entity = existing.orElseGet(() -> EmpAttendMonthlySummary.builder()
