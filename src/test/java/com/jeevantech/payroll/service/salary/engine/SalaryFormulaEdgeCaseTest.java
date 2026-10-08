@@ -130,9 +130,9 @@ class SalaryFormulaEdgeCaseTest {
     }
 
     @Test
-    @DisplayName("ESI base is capped flat at 21,000 with no eligibility exit — the employee still contributes")
-    void esiCapIsABaseCapNotAnEligibilityTest() {
-        // ESI-flagged components contracted 30,000, full month -> earned 30,000, above the ceiling.
+    @DisplayName("above the ESI ceiling on full-month contracted pay: no ESI at all, employee or employer")
+    void aboveEsiCeilingMeansNoEsi() {
+        // ESI-flagged components contracted 30,000 a month (BASIC + DA + HRA), full attendance.
         AttendanceDays days = AttendanceDays.reconcile(bd("27"), bd("4"), bd("0"), bd("0"), bd("0"), 31);
         SalaryComputationResult r = SalaryFormula.compute(base()
                 .empNo("CAP-ESI")
@@ -140,13 +140,57 @@ class SalaryFormulaEdgeCaseTest {
                 .days(days)
                 .build());
 
-        assertTrue(r.isEsiCapApplied());
-        assertEquals("21000.00", r.esiBaseForDisplay().toPlainString());
-        assertEquals(158, r.getEsiEmployee().intValueExact(),
-                "CEILING(21000 x 0.75%) = 158 — the employee does NOT exit ESI above the ceiling");
-        assertEquals(683, r.getEsiEmployer().intValueExact(), "CEILING(21000 x 3.25%)");
-        assertTrue(r.getEsiEmployee().signum() > 0,
-                "a base cap, not an eligibility threshold — contribution must never become zero here");
+        assertEquals(0, r.getEsiEmployee().signum(), "above 21,000 the employee is outside ESI");
+        assertEquals(0, r.getEsiEmployer().signum(), "and the employer pays no ESI either");
+        assertEquals(0, r.getEsiBase().signum());
+        assertTrue(r.getNotes().stream().anyMatch(n -> n.contains("exceeds the ESI ceiling")));
+    }
+
+    @Test
+    @DisplayName("MONTHLY: contracted ESI pay at or under 21,000 still pays ESI; over it does not, even with LOP")
+    void monthlyCeilingTestIsOnContractedPayNotEarnedPay() {
+        // 7000+6000+5000+1000 (SI) = 19,000 ESI-flagged -> under the ceiling -> ESI applies.
+        AttendanceDays full = AttendanceDays.reconcile(bd("27"), bd("4"), bd("0"), bd("0"), bd("0"), 31);
+        SalaryComputationResult under = SalaryFormula.compute(base().empNo("UNDER").days(full).build());
+        assertTrue(under.getEsiEmployee().signum() > 0);
+
+        // 25,000 ESI-flagged contracted, but only 10 worked days: earned is far below 21,000, yet
+        // the employee is above the ceiling on contracted pay, so still no ESI.
+        AttendanceDays lop = AttendanceDays.reconcile(bd("10"), bd("4"), bd("0"), bd("0"), bd("0"), 31);
+        SalaryComputationResult over = SalaryFormula.compute(base()
+                .empNo("OVER-LOP")
+                .components(components("10000", "8000", "7000", "0", "0"))
+                .days(lop)
+                .build());
+        assertEquals(0, over.getEsiEmployee().signum(), "absence must not bring them back under the ceiling");
+        assertEquals(0, over.getEsiEmployer().signum());
+    }
+
+    @Test
+    @DisplayName("DAILY: ESI-flagged daily rate x 26 decides it — 800/day (20,800) pays ESI, 820/day (21,320) does not")
+    void dailyCeilingTestUsesRateTimes26() {
+        AttendanceDays days = AttendanceDays.reconcile(bd("26"), bd("0"), bd("0"), bd("0"), bd("0"), 30);
+
+        SalaryComputationResult atLimit = SalaryFormula.compute(base()
+                .empNo("D-UNDER").salaryType(SalaryType.DAILY)
+                .components(components("300", "300", "200", "0", "0"))   // 800/day -> 20,800
+                .days(days).build());
+        assertTrue(atLimit.getEsiEmployee().signum() > 0, "20,800 is under the ceiling");
+
+        SalaryComputationResult over = SalaryFormula.compute(base()
+                .empNo("D-OVER").salaryType(SalaryType.DAILY)
+                .components(components("300", "300", "220", "0", "0"))   // 820/day -> 21,320
+                .days(days).build());
+        assertEquals(0, over.getEsiEmployee().signum(), "21,320 is over the ceiling");
+        assertEquals(0, over.getEsiEmployer().signum());
+
+        // Few days worked, so earnings are far under 21,000, but the contracted pay is over it.
+        AttendanceDays few = AttendanceDays.reconcile(bd("8"), bd("0"), bd("0"), bd("0"), bd("0"), 30);
+        SalaryComputationResult overFewDays = SalaryFormula.compute(base()
+                .empNo("D-OVER-FEW").salaryType(SalaryType.DAILY)
+                .components(components("300", "300", "220", "0", "0"))
+                .days(few).build());
+        assertEquals(0, overFewDays.getEsiEmployee().signum(), "judged on contracted pay, not attendance");
     }
 
     @Test

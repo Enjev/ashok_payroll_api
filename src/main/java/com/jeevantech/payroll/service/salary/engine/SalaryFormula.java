@@ -101,8 +101,12 @@ public final class SalaryFormula {
         final BigDecimal esiContributory = EligibilityWindow.scale(
                 esiBaseUncapped, in.getEsiEligibleDays(), in.getEsiPeriodDays());
         final boolean esiCovered = in.isEsiEligible() && (in.getEsiEligibleDays() == null || in.getEsiEligibleDays() > 0);
+        // Above the ESI ceiling the employee is outside ESI. The test is on FULL-MONTH contracted pay
+        // (daily rate x 26 for a daily worker), never on attendance-reduced earnings.
+        final BigDecimal esiContractedMonthly = esiContractedMonthlyBase(in, salaryType);
         final StatutoryCalculator.EsiOutcome esiOutcome = StatutoryCalculator.esi(
-                esiContributory, in.getEsiNorms(), in.getEsiNormsNext(), in.getEsiNextWeight(), esiCovered);
+                esiContributory, esiContractedMonthly,
+                in.getEsiNorms(), in.getEsiNormsNext(), in.getEsiNextWeight(), esiCovered);
         final BigDecimal esiBase         = esiOutcome.getBase();
         final boolean    esiCapApplied   = esiOutcome.isCapApplied();
 
@@ -132,6 +136,10 @@ public final class SalaryFormula {
         } else if (esiCapApplied) {
             notes.add("ESI base capped at the ceiling " + in.getEsiNorms().ceilingLimit()
                     + " (earned base was " + RoundingPolicy.money(esiBaseUncapped) + ").");
+        }
+        if (esiOutcome.isExemptAboveCeiling()) {
+            notes.add("No ESI deducted — full-month ESI-eligible pay " + RoundingPolicy.money(esiContractedMonthly)
+                    + " exceeds the ESI ceiling " + in.getEsiNorms().ceilingLimit() + ".");
         }
         if (!in.isPfEligible())  notes.add("No PF deducted — employee is not PF-eligible (emp_benefit_detail.is_pf = false).");
         if (!in.isEsiEligible()) {
@@ -247,6 +255,32 @@ public final class SalaryFormula {
      * handled by the caller narrowing the active window in STEP 0 and reflected in
      * {@code calendarDaysInPeriod}.</p>
      */
+    /** Days a daily worker is assumed to work in a month when testing the ESI ceiling. */
+    private static final int ESI_CEILING_TEST_DAYS_DAILY = 26;
+
+    /**
+     * Full-month contracted ESI-eligible pay, used only to decide whether the employee is above the
+     * ESI ceiling. Independent of attendance: absence never brings someone back under the ceiling.
+     * DAILY is the ESI-flagged daily rate x 26; MONTHLY is the contracted monthly amount. WEEKLY has
+     * no confirmed rule, so it returns null (the ceiling stays a plain cap for it).
+     */
+    private static BigDecimal esiContractedMonthlyBase(SalaryComputationInput in, SalaryType salaryType) {
+        if (salaryType != SalaryType.DAILY && salaryType != SalaryType.MONTHLY) {
+            return null;
+        }
+        BigDecimal base = in.getComponents().stream()
+                .filter(PayComponent::esiApplicable)
+                .map(PayComponent::contractedAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (salaryType == SalaryType.DAILY) {
+            base = base.multiply(BigDecimal.valueOf(ESI_CEILING_TEST_DAYS_DAILY));
+        }
+        if (in.isIncentiveEsiApplicable() && in.getIncentiveTotal() != null) {
+            base = base.add(in.getIncentiveTotal());
+        }
+        return base;
+    }
+
     private static void validate(SalaryComputationInput in) {
         if (in == null) {
             throw new IllegalArgumentException("SalaryComputationInput is null.");
