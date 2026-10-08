@@ -31,6 +31,9 @@ public interface EmpAllowanceDeductionRepository extends JpaRepository<EmpAllowa
     // Check if employee already assigned to this batch
     Optional<EmpAllowanceDeduction> findByAssignIdAndEmployee_EmpNo(Integer assignId, String empNo);
 
+    // Duplicate guard: one ACTIVE assignment per employee, variable and pay month
+    boolean existsByEmployee_EmpNoAndVariableIdAndPayMonthAndStatus(String empNo, Integer variableId, String payMonth, String status);
+
     // Get all assignments by variable type and status
     Page<EmpAllowanceDeduction> findByVariableTypeAndStatus(String variableType, String status, Pageable pageable);
 

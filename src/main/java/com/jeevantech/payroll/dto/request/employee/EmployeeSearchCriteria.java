@@ -32,4 +32,10 @@ public class EmployeeSearchCriteria {
     private Boolean unassignedShiftOnly;
     private Boolean unassignedTravelDeductionOnly;
     private Integer unassignedTravelDeductionRuleId;
+    /**
+     * Allowance/deduction assign screen: leave out employees who already hold an ACTIVE assignment of
+     * this variable for {@link #excludeAssignedPayMonth}. Both must be set for the filter to apply.
+     */
+    private Integer excludeAssignedVariableId;
+    private String excludeAssignedPayMonth;
 }

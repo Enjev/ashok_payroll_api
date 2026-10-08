@@ -427,6 +427,14 @@ public class AllowanceDeductionService {
             throw new ValidationException("Employee " + empNo + " is already assigned to this batch");
         }
 
+        // One ACTIVE assignment per employee per variable per pay month. variableId fixes both the
+        // variable type and the name, so it is the uniqueness key together with the pay month.
+        if (request.getPayMonth() != null && assignmentRepository.existsByEmployee_EmpNoAndVariableIdAndPayMonthAndStatus(
+                empNo, request.getVariableId(), request.getPayMonth(), "ACTIVE")) {
+            throw new ValidationException("Employee " + empNo + " already has " + request.getVariableName()
+                    + " assigned for " + request.getPayMonth());
+        }
+
         BigDecimal effectiveAmount = empAmount != null ? empAmount : request.getAmount();
         EmpAllowanceDeduction assignment = EmpAllowanceDeduction.builder()
                 .assignId(assignId)
