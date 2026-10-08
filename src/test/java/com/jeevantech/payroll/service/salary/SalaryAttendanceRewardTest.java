@@ -2,7 +2,6 @@ package com.jeevantech.payroll.service.salary;
 
 import com.jeevantech.payroll.entity.employee.EmpBenefitDetail;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
-import com.jeevantech.payroll.entity.master.MasterAttendanceReward;
 import com.jeevantech.payroll.entity.master.MasterSalaryCalculationSetting;
 import com.jeevantech.payroll.entity.master.MasterSalaryCategory;
 import com.jeevantech.payroll.entity.master.MasterVariable;
@@ -44,7 +43,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 
 @ExtendWith(MockitoExtension.class)
-@DisplayName("Salary attendance reward calculation and deduplication unit tests")
+@DisplayName("Salary attendance reward is paid only as an assigned variable")
 class SalaryAttendanceRewardTest {
 
     @Mock private EmpMasterRepository empMasterRepository;
@@ -116,160 +115,57 @@ class SalaryAttendanceRewardTest {
         benefit.setIsPf(false);
         benefit.setIsEsi(false);
         ctx.benefitDetailByEmp.put(EMP_NO, benefit);
-
-        // 4. Master Attendance Reward rule: 0 to 0 leaves => 1000.00
-        MasterAttendanceReward masterReward = new MasterAttendanceReward();
-        masterReward.setId(1);
-        masterReward.setSalaryCategory(category);
-        masterReward.setMinLeaves(BigDecimal.ZERO);
-        masterReward.setMaxLeaves(BigDecimal.ZERO);
-        masterReward.setRewardAmount(ATTENDANCE_REWARD_AMOUNT);
-        masterReward.setStatus(1);
-        ctx.attendanceRewardsByCategoryId.put(CATEGORY_ID, List.of(masterReward));
     }
 
-    @Test
-    @DisplayName("1. Automatic Master Attendance Reward is applied when NO ad-hoc attendance reward is assigned")
-    void testAutomaticMasterAttendanceRewardAppliedWhenNoAdHoc() {
-        // Full attendance: 27 present, 4 week offs = 31 days (0 leaves, 0 absent)
-        EmpAttendMonthlySummary attendance = EmpAttendMonthlySummary.builder()
+    private void fullAttendance() {
+        ctx.monthlyAttendanceByEmp.put(EMP_NO, EmpAttendMonthlySummary.builder()
                 .presentDays(new BigDecimal("27.00"))
                 .holidayWorkedDays(0)
                 .holidayDays(0)
                 .weekOffDays(4)
                 .leaveDays(BigDecimal.ZERO)
-                .build();
-        ctx.monthlyAttendanceByEmp.put(EMP_NO, attendance);
-
-        PayrollRunEntry entry = salaryCalculationService.computeForEmployee(
-                emp, PAY_MONTH.toString(), PAY_MONTH, null, ctx);
-
-        assertNotNull(entry, "Payroll entry should be generated");
-
-        // "Attendance Reward" line must be present from engine
-        Optional<PayrollRunEntryLine> rewardLine = entry.getLines().stream()
-                .filter(l -> "Attendance Reward".equals(l.getVariableName()))
-                .findFirst();
-
-        assertTrue(rewardLine.isPresent(), "Master Attendance Reward line should be present");
-        assertEquals(0, ATTENDANCE_REWARD_AMOUNT.compareTo(rewardLine.get().getAmount()),
-                "Reward line amount should match master setting (1000.00)");
-        assertEquals("EARNING", rewardLine.get().getLineType(),
-                "Master Attendance Reward line type should be EARNING");
-
-        // Total gross must be Basic (20,000) + Attendance Reward (1,000) = 21,000
-        BigDecimal expectedGross = BASIC_SALARY.add(ATTENDANCE_REWARD_AMOUNT);
-        assertEquals(0, expectedGross.compareTo(entry.getGrossEarnings()),
-                "Gross earnings should include the automatic Attendance Reward exactly once (21000.00)");
+                .build());
     }
 
     @Test
-    @DisplayName("2. Master Attendance Reward is skipped when Ad-Hoc Attendance Reward is assigned (NO double counting)")
-    void testMasterAttendanceRewardSkippedWhenAdHocAttendanceRewardPresent() {
-        // Full attendance: 0 leaves (eligible for master reward)
-        EmpAttendMonthlySummary attendance = EmpAttendMonthlySummary.builder()
-                .presentDays(new BigDecimal("27.00"))
-                .holidayWorkedDays(0)
-                .holidayDays(0)
-                .weekOffDays(4)
-                .leaveDays(BigDecimal.ZERO)
-                .build();
-        ctx.monthlyAttendanceByEmp.put(EMP_NO, attendance);
-
-        // Assign Ad-Hoc Attendance Reward via Assign Allowance & Deductions
-        EmpAllowanceDeduction adHocReward = new EmpAllowanceDeduction();
-        adHocReward.setPayMonth(PAY_MONTH.toString());
-        adHocReward.setVariableName("Attendance Reward");
-        adHocReward.setVariableType("INCENTIVE");
-        adHocReward.setAmount(ATTENDANCE_REWARD_AMOUNT);
-        ctx.customDeductionsByEmp.put(EMP_NO, List.of(adHocReward));
+    @DisplayName("1. No attendance reward is paid unless it is assigned as a variable")
+    void testNoAttendanceRewardWithoutAssignedVariable() {
+        fullAttendance();
 
         PayrollRunEntry entry = salaryCalculationService.computeForEmployee(
                 emp, PAY_MONTH.toString(), PAY_MONTH, null, ctx);
 
         assertNotNull(entry, "Payroll entry should be generated");
+        boolean hasReward = entry.getLines().stream()
+                .anyMatch(l -> l.getVariableName() != null && l.getVariableName().toLowerCase().contains("attendance"));
+        assertFalse(hasReward, "No automatic attendance reward line should exist");
+        assertEquals(0, BASIC_SALARY.compareTo(entry.getGrossEarnings()),
+                "Gross earnings should be the contracted basic only");
+    }
 
-        // Exactly ONE Attendance Reward line must exist across all lines
-        List<PayrollRunEntryLine> rewardLines = entry.getLines().stream()
-                .filter(l -> l.getVariableName() != null && l.getVariableName().toLowerCase().contains("attendance reward"))
+    @Test
+    @DisplayName("2. An assigned attendance variable is paid exactly once under its own name")
+    void testAssignedAttendanceVariablePaidOnce() {
+        fullAttendance();
+
+        EmpAllowanceDeduction adHoc = new EmpAllowanceDeduction();
+        adHoc.setPayMonth(PAY_MONTH.toString());
+        adHoc.setVariableName("Attendance Incentive");
+        adHoc.setVariableType("INCENTIVE");
+        adHoc.setAmount(ATTENDANCE_REWARD_AMOUNT);
+        ctx.customDeductionsByEmp.put(EMP_NO, List.of(adHoc));
+
+        PayrollRunEntry entry = salaryCalculationService.computeForEmployee(
+                emp, PAY_MONTH.toString(), PAY_MONTH, null, ctx);
+
+        assertNotNull(entry, "Payroll entry should be generated");
+        List<PayrollRunEntryLine> lines = entry.getLines().stream()
+                .filter(l -> l.getVariableName() != null && l.getVariableName().toLowerCase().contains("attendance"))
                 .toList();
-
-        assertEquals(1, rewardLines.size(),
-                "There should be ONLY ONE Attendance Reward line on the payslip, not duplicated");
-
-        // The line must be the ad-hoc allowance line
-        PayrollRunEntryLine singleLine = rewardLines.get(0);
-        assertEquals(0, ATTENDANCE_REWARD_AMOUNT.compareTo(singleLine.getAmount()));
-        // Ad-hoc allowances are stored as earnings so they show on the earnings side of the payslip.
-        assertEquals("EARNING", singleLine.getLineType(),
-                "Ad-hoc line type should be EARNING");
-
-        // Crucial: Gross earnings must be 21,000, NOT 22,000 (which was the bug before our fix)
-        BigDecimal expectedGross = BASIC_SALARY.add(ATTENDANCE_REWARD_AMOUNT);
-        assertEquals(0, expectedGross.compareTo(entry.getGrossEarnings()),
-                "Gross earnings must NOT be inflated by duplicate attendance reward (expected 21000.00, not 22000.00)");
-    }
-
-    @Test
-    @DisplayName("3. Master Attendance Reward is skipped when Ad-Hoc 'Attendance Incentive' is assigned")
-    void testMasterAttendanceRewardSkippedWhenAdHocAttendanceIncentivePresent() {
-        EmpAttendMonthlySummary attendance = EmpAttendMonthlySummary.builder()
-                .presentDays(new BigDecimal("27.00"))
-                .holidayWorkedDays(0)
-                .holidayDays(0)
-                .weekOffDays(4)
-                .leaveDays(BigDecimal.ZERO)
-                .build();
-        ctx.monthlyAttendanceByEmp.put(EMP_NO, attendance);
-
-        // Assign Ad-Hoc with name "Monthly Attendance Incentive"
-        BigDecimal customIncentiveAmount = new BigDecimal("1500.00");
-        EmpAllowanceDeduction adHocIncentive = new EmpAllowanceDeduction();
-        adHocIncentive.setPayMonth(PAY_MONTH.toString());
-        adHocIncentive.setVariableName("Monthly Attendance Incentive");
-        adHocIncentive.setVariableType("ALLOWANCE");
-        adHocIncentive.setAmount(customIncentiveAmount);
-        ctx.customDeductionsByEmp.put(EMP_NO, List.of(adHocIncentive));
-
-        PayrollRunEntry entry = salaryCalculationService.computeForEmployee(
-                emp, PAY_MONTH.toString(), PAY_MONTH, null, ctx);
-
-        assertNotNull(entry);
-
-        // Master Attendance Reward (1000) should NOT be added
-        Optional<PayrollRunEntryLine> masterRewardLine = entry.getLines().stream()
-                .filter(l -> "Attendance Reward".equals(l.getVariableName()) && "EARNING".equals(l.getLineType()))
-                .findFirst();
-        assertFalse(masterRewardLine.isPresent(),
-                "Master attendance reward must be skipped when ad-hoc attendance incentive is present");
-
-        // Gross earnings should be 20,000 + 1,500 = 21,500 (NOT 22,500)
-        BigDecimal expectedGross = BASIC_SALARY.add(customIncentiveAmount);
-        assertEquals(0, expectedGross.compareTo(entry.getGrossEarnings()),
-                "Gross earnings should only include the ad-hoc incentive (21500.00)");
-    }
-
-    @Test
-    @DisplayName("4. When employee has leaves exceeding maxLeaves, Attendance Reward is NOT granted")
-    void testAttendanceRewardNotGrantedWhenLeavesExceedMax() {
-        // Attendance with 2 leaves (minLeaves=0, maxLeaves=0)
-        EmpAttendMonthlySummary attendance = EmpAttendMonthlySummary.builder()
-                .presentDays(new BigDecimal("25.00"))
-                .holidayWorkedDays(0)
-                .holidayDays(0)
-                .weekOffDays(4)
-                .leaveDays(new BigDecimal("2.00"))
-                .build();
-        ctx.monthlyAttendanceByEmp.put(EMP_NO, attendance);
-
-        PayrollRunEntry entry = salaryCalculationService.computeForEmployee(
-                emp, PAY_MONTH.toString(), PAY_MONTH, null, ctx);
-
-        assertNotNull(entry);
-
-        // No attendance reward line should exist
-        boolean hasAttendanceReward = entry.getLines().stream()
-                .anyMatch(l -> l.getVariableName() != null && l.getVariableName().toLowerCase().contains("attendance reward"));
-        assertFalse(hasAttendanceReward, "No attendance reward should be awarded when employee exceeded max leaves");
+        assertEquals(1, lines.size(), "Exactly one attendance line expected");
+        assertEquals("Attendance Incentive", lines.get(0).getVariableName());
+        assertEquals("EARNING", lines.get(0).getLineType());
+        assertEquals(0, BASIC_SALARY.add(ATTENDANCE_REWARD_AMOUNT).compareTo(entry.getGrossEarnings()),
+                "Gross earnings should be basic + the assigned incentive (21000.00)");
     }
 }
