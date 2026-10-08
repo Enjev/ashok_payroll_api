@@ -127,7 +127,6 @@ public class SalaryCalculationService {
     private final MasterSalaryCalculationSettingRepository calcSettingRepository;
     private final MasterRateMultiplierRepository rateMultiplierRepository;
     private final com.jeevantech.payroll.repository.master.MasterFoodDeductionRepository foodDeductionRepository;
-    private final com.jeevantech.payroll.repository.master.MasterAttendanceRewardRepository attendanceRewardRepository;
     private final com.jeevantech.payroll.repository.master.MasterCommonLookupRepository lookupRepository;
     private final BenefitNormsResolver benefitNormsResolver;
     private final com.jeevantech.payroll.repository.salary.EmpLoanRepaymentRepository loanRepaymentRepository;
@@ -163,7 +162,6 @@ public class SalaryCalculationService {
         /** Salary type and denominator policy, by salary category id. */
         public Map<Integer, MasterSalaryCalculationSetting> calcSettingByCategory = new HashMap<>();
         public Map<Integer, List<com.jeevantech.payroll.entity.master.MasterFoodDeduction>> foodDeductionsByCategoryId = new HashMap<>();
-        public Map<Integer, List<com.jeevantech.payroll.entity.master.MasterAttendanceReward>> attendanceRewardsByCategoryId = new HashMap<>();
         /**
          * {@code master_common_lookup} ids to labels for {@code SALARY_TYPE} — e.g. 26 -> "Daily".
          *
@@ -387,17 +385,12 @@ public class SalaryCalculationService {
             }
         }
 
-        // 8c. Food Deductions & Attendance Rewards — bulk-fetched with JOIN FETCH (no N+1)
+        // 8c. Food Deductions — bulk-fetched with JOIN FETCH (no N+1)
         foodDeductionRepository.findAllActive().stream()
                 .filter(f -> f.getSalaryCategory() != null)
                 .forEach(f -> ctx.foodDeductionsByCategoryId
                         .computeIfAbsent(f.getSalaryCategory().getId(), k -> new ArrayList<>()).add(f));
 
-        attendanceRewardRepository.findByStatus(1).stream()
-                .filter(r -> r.getSalaryCategory() != null)
-                .forEach(r -> ctx.attendanceRewardsByCategoryId
-                        .computeIfAbsent(r.getSalaryCategory().getId(), k -> new ArrayList<>()).add(r));
-        
         return ctx;
     }
 
@@ -628,9 +621,8 @@ public class SalaryCalculationService {
         EligibilityWindow.Share esiShare = EligibilityWindow.share(
                 periodStart, periodEnd, benefit.getEsiEffectiveFrom(), benefit.getEsiEffectiveTo());
 
-        // ── STEP 9a: Food Deduction & Attendance Reward ──────────────────────
+        // ── STEP 9a: Food Deduction ──────────────────────
         BigDecimal foodDeduction = BigDecimal.ZERO;
-        BigDecimal attendanceReward = BigDecimal.ZERO;
         BigDecimal travelDeduction = BigDecimal.ZERO;
 
         boolean hasAdHocFood = adHoc.stream().anyMatch(e -> {
@@ -640,16 +632,6 @@ public class SalaryCalculationService {
         boolean hasAdHocTravel = adHoc.stream().anyMatch(e -> {
             String n = e.getVariableName() == null ? "" : e.getVariableName().toLowerCase();
             return n.contains("travel") || n.contains("bus");
-        });
-        // If the employee has an ad-hoc "Attendance Reward" / "Attendance Incentive" assignment
-        // (assigned via Assign Allowance & Deductions), that amount is ALREADY included in
-        // incentiveTotal above and will flow into totalEarnings via SalaryFormula.
-        // Computing it again from MasterAttendanceReward would count it a second time — causing
-        // a duplicate ₹ on the payslip and an inflated gross. The same guard pattern is used
-        // for food (hasAdHocFood) and travel (hasAdHocTravel).
-        boolean hasAdHocAttendanceReward = adHoc.stream().anyMatch(e -> {
-            String n = e.getVariableName() == null ? "" : e.getVariableName().toLowerCase();
-            return n.contains("attendance reward") || n.contains("attendance incentive");
         });
 
         if (assignment.getSalaryCategory() != null) {
@@ -672,19 +654,6 @@ public class SalaryCalculationService {
                                 matchedRule, days.worked().add(days.holidayWorked()), days.absent(), calendarDaysInPeriod);
                         foodDeduction = foodDeduction.add(rate.multiply(deductDays));
                     }
-                }
-            }
-
-            // Only compute attendance reward from master settings when no ad-hoc assignment exists.
-            // When hasAdHocAttendanceReward is true the amount is already in incentiveTotal and
-            // the engine adds it to totalEarnings via the incentiveTotal path — adding it here too
-            // would inflate the gross by the same amount a second time.
-            if (!hasAdHocAttendanceReward) {
-                BigDecimal totalLeaves = days.paidLeave().add(days.absent());
-                com.jeevantech.payroll.entity.master.MasterAttendanceReward band = AttendanceRewardRules.select(
-                        ctx.attendanceRewardsByCategoryId.getOrDefault(catId, List.of()), totalLeaves);
-                if (band != null && band.getRewardAmount() != null) {
-                    attendanceReward = band.getRewardAmount();   // one band, one reward
                 }
             }
         }
@@ -723,7 +692,6 @@ public class SalaryCalculationService {
                 .incentiveTotal(incentiveTotal)
                 .foodDeduction(foodDeduction)
                 .travelDeduction(travelDeduction)
-                .attendanceReward(attendanceReward)
                 .incentiveEsiApplicable(true)   // confirmed: ESI applies to the monthly incentive
                 .otherDeductionTotal(otherDeductionTotal)
                 .pfNorms(ctx.pfNorms)
