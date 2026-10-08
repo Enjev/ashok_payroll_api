@@ -74,6 +74,9 @@ public class AllowanceDeductionController {
                 .categoryId(categoryId)
                 .gender(gender)
                 .accommodationId(accommodationId)
+                // Already-assigned employees are not offered again for this variable + month.
+                .excludeAssignedVariableId(variableId)
+                .excludeAssignedPayMonth(payMonth != null && !payMonth.isBlank() ? payMonth.trim() : null)
                 .build();
 
         Map<String, Object> body = previewService.preview(criteria, pageable, variableId, payMonth);

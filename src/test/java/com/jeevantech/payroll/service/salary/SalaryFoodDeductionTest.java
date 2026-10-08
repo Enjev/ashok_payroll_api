@@ -126,10 +126,11 @@ class SalaryFoodDeductionTest {
     @Test
     @DisplayName("Food deduction charges for (Present + On Duty + Holiday Worked) * Food Deduction Master Amount per Day")
     void testFoodDeductionChargesForPresentOnDutyAndHolidayWorkedDays() {
-        // Attendance: 20 present days, 2 on duty days, 1 holiday worked day, 1 holiday, 4 week offs
+        // Attendance: 22 present days (20 plain + 2 on duty — presentDays already includes on-duty,
+        // as the consolidation service stores it), 1 holiday worked day, 1 holiday, 4 week offs
         // Calendar days = 31, residual absent = 3
         EmpAttendMonthlySummary attendance = EmpAttendMonthlySummary.builder()
-                .presentDays(new BigDecimal("20.00"))
+                .presentDays(new BigDecimal("22.00"))
                 .onDutyDays(new BigDecimal("2.00"))
                 .holidayWorkedDays(1)
                 .holidayDays(1)

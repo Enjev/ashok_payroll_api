@@ -285,7 +285,8 @@ public class EmployeeService {
                 criteria.getCountryId(), criteria.getStateId(), criteria.getDistrictId(), criteria.getAccommodationId(), criteria.getShiftId(), 
                 criteria.getUnassignedShiftOnly(),
                 criteria.getUnassignedSalaryOnly(), criteria.getAssignedSalaryOnly(), criteria.getUnassignedGradeOnly(),
-                criteria.getUnassignedTravelDeductionRuleId(), criteria.getUnassignedTravelDeductionOnly(), pageable);
+                criteria.getUnassignedTravelDeductionRuleId(), criteria.getUnassignedTravelDeductionOnly(),
+                criteria.getExcludeAssignedVariableId(), criteria.getExcludeAssignedPayMonth(), pageable);
 
         if (employees.isEmpty()) {
             return employees.map(emp -> buildEmployeeSummary(emp, null));
@@ -364,7 +365,8 @@ public class EmployeeService {
                 criteria.getCountryId(), criteria.getStateId(), criteria.getDistrictId(), criteria.getAccommodationId(), criteria.getShiftId(), 
                 criteria.getUnassignedShiftOnly(),
                 criteria.getUnassignedSalaryOnly(), criteria.getAssignedSalaryOnly(), criteria.getUnassignedGradeOnly(),
-                criteria.getUnassignedTravelDeductionRuleId(), criteria.getUnassignedTravelDeductionOnly());
+                criteria.getUnassignedTravelDeductionRuleId(), criteria.getUnassignedTravelDeductionOnly(),
+                criteria.getExcludeAssignedVariableId(), criteria.getExcludeAssignedPayMonth());
     }
 
     /**

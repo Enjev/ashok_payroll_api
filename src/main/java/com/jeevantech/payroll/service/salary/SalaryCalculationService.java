@@ -772,7 +772,10 @@ public class SalaryCalculationService {
             BigDecimal weekOff = monthly.getWeekOffDaysPaid() != null
                     ? monthly.getWeekOffDaysPaid()                       // the six-day rule has been applied
                     : bd(monthly.getWeekOffDays());                      // fallback until it lands
-            BigDecimal workedDays = nz(monthly.getPresentDays()).add(nz(monthly.getOnDutyDays()));
+            // presentDays ALREADY includes on-duty days (consolidation adds each ON_DUTY day to both
+            // present and onDuty). Adding onDutyDays again counted every on-duty day twice and pushed
+            // the buckets past the calendar ("allocated 31 but the period has only 30").
+            BigDecimal workedDays = nz(monthly.getPresentDays());
             return AttendanceDays.reconcile(
                     workedDays,
                     weekOff,

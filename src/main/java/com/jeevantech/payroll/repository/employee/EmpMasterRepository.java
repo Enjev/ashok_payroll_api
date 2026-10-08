@@ -196,7 +196,8 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) "
                         +
                         "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status IN ('ACTIVE', 'PENDING_APPROVAL'))) " +
-                        "AND ((:unassignedTravelDeductionOnly IS NULL OR :unassignedTravelDeductionOnly = false) AND :unassignedTravelDeductionRuleId IS NULL OR NOT EXISTS (SELECT 1 FROM EmpTravelDeductionAssignment tda WHERE tda.employee = e AND tda.status = 'ACTIVE' AND tda.travelDeduction.status = 1)) ")
+                        "AND ((:unassignedTravelDeductionOnly IS NULL OR :unassignedTravelDeductionOnly = false) AND :unassignedTravelDeductionRuleId IS NULL OR NOT EXISTS (SELECT 1 FROM EmpTravelDeductionAssignment tda WHERE tda.employee = e AND tda.status = 'ACTIVE' AND tda.travelDeduction.status = 1)) " +
+                        "AND (:excludeVariableId IS NULL OR :excludePayMonth IS NULL OR NOT EXISTS (SELECT 1 FROM EmpAllowanceDeduction ad WHERE ad.employee = e AND ad.variableId = :excludeVariableId AND ad.payMonth = :excludePayMonth AND ad.status = 'ACTIVE')) ")
         Page<EmpMaster> searchEmployees(
                         @Param("searchTerm") String searchTerm,
                         @Param("departmentId") Integer departmentId,
@@ -217,6 +218,8 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         @Param("unassignedGradeOnly") Boolean unassignedGradeOnly,
                         @Param("unassignedTravelDeductionRuleId") Integer unassignedTravelDeductionRuleId,
                         @Param("unassignedTravelDeductionOnly") Boolean unassignedTravelDeductionOnly,
+                        @Param("excludeVariableId") Integer excludeVariableId,
+                        @Param("excludePayMonth") String excludePayMonth,
                         Pageable pageable);
 
         @Query("SELECT DISTINCT e.empNo FROM EmpMaster e " +
@@ -252,7 +255,8 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) " +
                         "AND (:assignedSalaryOnly IS NULL OR :assignedSalaryOnly = false OR EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) " +
                         "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status IN ('ACTIVE', 'PENDING_APPROVAL'))) " +
-                        "AND ((:unassignedTravelDeductionOnly IS NULL OR :unassignedTravelDeductionOnly = false) AND :unassignedTravelDeductionRuleId IS NULL OR NOT EXISTS (SELECT 1 FROM EmpTravelDeductionAssignment tda WHERE tda.employee = e AND tda.status = 'ACTIVE' AND tda.travelDeduction.status = 1)) ")
+                        "AND ((:unassignedTravelDeductionOnly IS NULL OR :unassignedTravelDeductionOnly = false) AND :unassignedTravelDeductionRuleId IS NULL OR NOT EXISTS (SELECT 1 FROM EmpTravelDeductionAssignment tda WHERE tda.employee = e AND tda.status = 'ACTIVE' AND tda.travelDeduction.status = 1)) " +
+                        "AND (:excludeVariableId IS NULL OR :excludePayMonth IS NULL OR NOT EXISTS (SELECT 1 FROM EmpAllowanceDeduction ad WHERE ad.employee = e AND ad.variableId = :excludeVariableId AND ad.payMonth = :excludePayMonth AND ad.status = 'ACTIVE')) ")
         List<String> searchEmployeeIds(
                         @Param("searchTerm") String searchTerm,
                         @Param("departmentId") Integer departmentId,
@@ -272,7 +276,9 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         @Param("assignedSalaryOnly") Boolean assignedSalaryOnly,
                         @Param("unassignedGradeOnly") Boolean unassignedGradeOnly,
                         @Param("unassignedTravelDeductionRuleId") Integer unassignedTravelDeductionRuleId,
-                        @Param("unassignedTravelDeductionOnly") Boolean unassignedTravelDeductionOnly);
+                        @Param("unassignedTravelDeductionOnly") Boolean unassignedTravelDeductionOnly,
+                        @Param("excludeVariableId") Integer excludeVariableId,
+                        @Param("excludePayMonth") String excludePayMonth);
 
         @Query("SELECT new com.jeevantech.payroll.dto.response.employee.EmployeeSearchResponse(" +
                         "e.empNo, e.empName, dept.lookupValue, desg.lookupValue, br.branchName, salCat.categoryName) " +

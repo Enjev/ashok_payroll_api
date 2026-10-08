@@ -311,6 +311,12 @@ public class EmployeeController {
             @Parameter(description = "Only return employees not assigned to any travel deduction rule")
             @RequestParam(required = false) Boolean unassignedTravelDeductionOnly,
 
+            @Parameter(description = "Allowance/deduction variable ID; with excludeAssignedPayMonth, hides employees already assigned it")
+            @RequestParam(required = false) Integer excludeAssignedVariableId,
+
+            @Parameter(description = "Pay month (yyyy-MM) for excludeAssignedVariableId")
+            @RequestParam(required = false) String excludeAssignedPayMonth,
+
             @Parameter(description = "Page number (0-based)")
             @RequestParam(defaultValue = "0") int page,
 
@@ -329,6 +335,8 @@ public class EmployeeController {
 
         Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
         EmployeeSearchCriteria criteria = EmployeeSearchCriteria.builder()
+                .excludeAssignedVariableId(excludeAssignedVariableId)
+                .excludeAssignedPayMonth(excludeAssignedPayMonth)
                 .searchTerm(searchTerm)
                 .departmentId(departmentId)
                 .designationId(designationId)

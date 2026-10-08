@@ -276,7 +276,7 @@ public class AllowanceDeductionPreviewService {
         }
 
         BigDecimal present = nz(attend.getPresentDays());
-        BigDecimal onDuty = nz(attend.getOnDutyDays());
+        // presentDays already includes on-duty days; adding onDutyDays again would charge them twice.
         BigDecimal holidayWorked = attend.getHolidayWorkedDays() != null
                 ? BigDecimal.valueOf(attend.getHolidayWorkedDays())
                 : BigDecimal.ZERO;
@@ -285,7 +285,7 @@ public class AllowanceDeductionPreviewService {
         // same class payroll uses: present days only when "deduct on present" is on, plus absent
         // days when "deduct on absent" is on.
         BigDecimal deductDays = FoodDeductionRules.chargeableDays(
-                rule, present.add(onDuty).add(holidayWorked), nz(attend.getAbsentDays()), calendarDays);
+                rule, present.add(holidayWorked), nz(attend.getAbsentDays()), calendarDays);
 
         BigDecimal amount = rate.multiply(deductDays);
         return new FoodResult(amount, deductDays.stripTrailingZeros().toPlainString() + " days × ₹" + rate.toPlainString() + "/day");
