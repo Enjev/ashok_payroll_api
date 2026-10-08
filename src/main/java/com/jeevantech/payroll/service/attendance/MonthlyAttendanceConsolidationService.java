@@ -436,16 +436,19 @@ public class MonthlyAttendanceConsolidationService {
         }
         
         // ── Strict Payroll-Lock Guard ──
+        // Scoped to THIS employee: the lock exists because a payroll entry was computed from this
+        // attendance. An employee who was skipped or failed in the month's run (or was never in it)
+        // has no entry, so their attendance can still be corrected — blocking them on the strength
+        // of everyone else's run left a skipped employee impossible to fix.
         String payMonth = String.format("%04d-%02d", m.getSummaryYear(), m.getSummaryMonth());
-        List<PayrollRun> runs = payrollRunRepository.findByPayMonth(payMonth);
-        
-        boolean hasValidRun = runs.stream()
-                .anyMatch(r -> !"REVERTED".equals(r.getStatus()) && !"FAILED".equals(r.getStatus()));
-                
-        if (hasValidRun) {
+        boolean hasPayrollEntry = payrollRunRepository.existsActiveEntryForEmployee(
+                payMonth, m.getEmployee().getEmpNo());
+
+        if (hasPayrollEntry) {
             throw new ValidationException(
-                    "Cannot revert attendance for " + payMonth + " to draft: a payroll run already " +
-                    "exists for this month. Revert the payroll run first, then revert the attendance."
+                    "Cannot revert attendance for " + payMonth + " to draft: employee [" +
+                    m.getEmployee().getEmpNo() + "] is already in a payroll run for this month. " +
+                    "Revert the payroll run first, then revert the attendance."
             );
         }
 

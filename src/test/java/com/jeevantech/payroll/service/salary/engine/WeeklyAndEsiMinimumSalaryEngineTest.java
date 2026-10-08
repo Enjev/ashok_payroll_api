@@ -269,13 +269,15 @@ class WeeklyAndEsiMinimumSalaryEngineTest {
     @Test
     @DisplayName("ESI At Minimum Limit: Base ₹2,600 == ₹2,600 floor -> Normal ESI applies (0.75% = ₹20)")
     void testEsiAtMinimumFloorApplies() {
-        // Rate ₹400, worked 6.5 days (or components totaling exactly 2600)
+        // Daily rate ₹100 (BASIC 60 + DA 40), worked 26 days -> ESI base exactly ₹2,600. The rate is
+        // kept small on purpose: contracted pay x 26 must stay under the ₹21,000 ceiling, or the
+        // employee is outside ESI altogether.
         List<PayComponent> comps = List.of(
-                PayComponent.of("BASIC", "1500", true, true),
-                PayComponent.of("DA", "1100", true, true)
+                PayComponent.of("BASIC", "60", true, true),
+                PayComponent.of("DA", "40", true, true)
         );
         AttendanceDays days = AttendanceDays.reconcile(
-                bd("1"), bd("0"), bd("0"), bd("0"), bd("0"), 1);
+                bd("26"), bd("0"), bd("0"), bd("0"), bd("0"), 31);
 
         SalaryComputationResult res = SalaryFormula.compute(SalaryComputationInput.builder()
                 .empNo("ESI002")
@@ -296,7 +298,7 @@ class WeeklyAndEsiMinimumSalaryEngineTest {
     }
 
     @Test
-    @DisplayName("ESI Ceiling: Base ₹25,000 capped at ₹21,000 -> Employee ESI is ₹158")
+    @DisplayName("ESI Ceiling: full-month ESI pay ₹25,200 is above ₹21,000 -> no ESI for employee or employer")
     void testEsiCeilingApplied() {
         AttendanceDays days = AttendanceDays.reconcile(
                 bd("31"), bd("0"), bd("0"), bd("0"), bd("0"), 31);
@@ -313,10 +315,9 @@ class WeeklyAndEsiMinimumSalaryEngineTest {
                 .esiNorms(ESI_NORMS) // ceiling = 21000
                 .build());
 
-        assertEquals(new BigDecimal("21000.00"), RoundingPolicy.money(res.getEsiBase()));
-        assertTrue(res.isEsiCapApplied());
-        // 21000 * 0.75% = 157.50 -> CEILING rounds to 158
-        assertEquals(new BigDecimal("158"), res.getEsiEmployee());
+        assertEquals(0, res.getEsiEmployee().signum());
+        assertEquals(0, res.getEsiEmployer().signum());
+        assertEquals(0, res.getEsiBase().signum());
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -350,11 +351,11 @@ class WeeklyAndEsiMinimumSalaryEngineTest {
         assertEquals(new BigDecimal("30000.00"), RoundingPolicy.money(res.getGrossEarned()));
         assertEquals(new BigDecimal("32000.00"), RoundingPolicy.money(res.getTotalEarnings()));
 
-        // Statutory: PF capped at 15000 -> 1800. ESI capped at 21000 -> 158. Statutory = 1958
+        // Statutory: PF capped at 15000 -> 1800. ESI: ESI-flagged pay is above 21000, so none. Statutory = 1800
         // Other Deductions: 2000 (Advance) + 300 (Food) + 200 (Travel) = 2500
-        // Total Deductions = 1958 + 2500 = 4458
-        // Net Pay = 32000 - 4458 = 27542
-        assertEquals(new BigDecimal("4458.00"), RoundingPolicy.money(res.getTotalDeductions()));
-        assertEquals(new BigDecimal("27542.00"), RoundingPolicy.money(res.getNetPay()));
+        // Total Deductions = 1800 + 2500 = 4300
+        // Net Pay = 32000 - 4300 = 27700
+        assertEquals(new BigDecimal("4300.00"), RoundingPolicy.money(res.getTotalDeductions()));
+        assertEquals(new BigDecimal("27700.00"), RoundingPolicy.money(res.getNetPay()));
     }
 }
