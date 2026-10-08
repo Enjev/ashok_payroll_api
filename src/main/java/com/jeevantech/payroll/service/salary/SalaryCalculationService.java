@@ -432,8 +432,7 @@ public class SalaryCalculationService {
             try {
                 PayrollRunEntry entry = computeForEmployee(emp, request.getPayMonth(), yearMonth, null, ctx);
                 if (entry != null) {
-                    responses.add(mapToPreviewResponse(entry, ctx.draftAttendanceEmpNos.contains(empNo),
-                        adHocAllowanceTotal(ctx, empNo, request.getPayMonth())));
+                    responses.add(mapToPreviewResponse(entry, ctx.draftAttendanceEmpNos.contains(empNo)));
                 }
                 // A null return already recorded its reason in ctx.skippedWithReason.
             } catch (Exception ex) {
@@ -974,12 +973,11 @@ public class SalaryCalculationService {
     }
 
     /** Map an entry onto the UI preview DTO. Additive — existing fields keep their meaning. */
-    private SalaryPreviewResponse mapToPreviewResponse(PayrollRunEntry e, boolean draftAttendance,
-                                                       BigDecimal adHocAllowances) {
+    private SalaryPreviewResponse mapToPreviewResponse(PayrollRunEntry e, boolean draftAttendance) {
         Map<String, BigDecimal> dynEarnings = new LinkedHashMap<>();
-        // Ad-hoc allowances and incentives are stored as EARNING lines, so they are reported from the
-        // inputs rather than inferred from the lines.
-        BigDecimal customAllowances = adHocAllowances != null ? adHocAllowances : BigDecimal.ZERO;
+        // Ad-hoc allowances and incentives are stored as EARNING lines and already shown in dynEarnings,
+        // so customAllowances only carries legacy ALLOWANCE/INCENTIVE lines (no double listing).
+        BigDecimal customAllowances = BigDecimal.ZERO;
         BigDecimal customDeductions = BigDecimal.ZERO;
 
         for (PayrollRunEntryLine l : e.getLines()) {
@@ -1234,18 +1232,6 @@ public class SalaryCalculationService {
             return setting.getSalaryType();
         }
         return null;
-    }
-
-    /** Sum of the pay month's ad-hoc allowances / incentives for an employee (stored as earnings). */
-    private BigDecimal adHocAllowanceTotal(SalaryCalculationContext ctx, String empNo, String payMonth) {
-        return ctx.customDeductionsByEmp.getOrDefault(empNo, List.of()).stream()
-                .filter(e -> payMonth.equals(e.getPayMonth()))
-                .filter(e -> {
-                    String vt = e.getVariableType() != null ? e.getVariableType().toUpperCase().trim() : "";
-                    return "ALLOWANCE".equals(vt) || "INCENTIVE".equals(vt) || "EARNING".equals(vt);
-                })
-                .map(e -> nz(e.getAmount()))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private static BigDecimal nz(BigDecimal v)  { return v == null ? BigDecimal.ZERO : v; }
