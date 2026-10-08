@@ -307,6 +307,8 @@ public final class StatutoryCalculator {
         private final BigDecimal employerEsi;
         /** True when the month straddled an ESI norms change and the figures are a day-weighted blend. */
         private final boolean split;
+        /** True when full-month ESI-eligible pay exceeds the ceiling, so no ESI is due (non-split path). */
+        private final boolean exemptAboveCeiling;
     }
 
     /**
@@ -323,9 +325,47 @@ public final class StatutoryCalculator {
                                  BenefitNormsSnapshot nextNorms,
                                  BigDecimal nextWeight,
                                  boolean eligible) {
+        return esi(esiBaseUncapped, null, norms, nextNorms, nextWeight, eligible);
+    }
+
+    /**
+     * True when the employee's full-month ESI-eligible pay is above the norms' ceiling. Above the
+     * ceiling the employee is outside ESI altogether: no employee share and no employer share.
+     * A null pay or a norms set without a ceiling never exempts.
+     */
+    public static boolean aboveEsiCeiling(BigDecimal contractedMonthlyBase, BenefitNormsSnapshot norms) {
+        return contractedMonthlyBase != null && norms != null && norms.ceilingLimit() != null
+                && norms.ceilingLimit().signum() > 0
+                && contractedMonthlyBase.compareTo(norms.ceilingLimit()) > 0;
+    }
+
+    /**
+     * ESI for the month, with the above-ceiling exemption.
+     *
+     * @param contractedMonthlyBase the FULL-MONTH contracted ESI-eligible pay (daily rate x 26 for a
+     *        daily worker), deliberately independent of attendance. When it exceeds a norms set's
+     *        ceiling that set yields no ESI at all. Null disables the exemption (the ceiling is then
+     *        only a cap on the base).
+     */
+    public static EsiOutcome esi(BigDecimal esiBaseUncapped,
+                                 BigDecimal contractedMonthlyBase,
+                                 BenefitNormsSnapshot norms,
+                                 BenefitNormsSnapshot nextNorms,
+                                 BigDecimal nextWeight,
+                                 boolean eligible) {
         boolean split = norms != null && nextNorms != null && nextWeight != null
                 && nextWeight.signum() > 0 && nextWeight.compareTo(BigDecimal.ONE) < 0;
         if (!split) {
+            if (aboveEsiCeiling(contractedMonthlyBase, norms)) {
+                return EsiOutcome.builder()
+                        .base(BigDecimal.ZERO)
+                        .capApplied(false)
+                        .employeeEsi(BigDecimal.ZERO)
+                        .employerEsi(BigDecimal.ZERO)
+                        .split(false)
+                        .exemptAboveCeiling(true)
+                        .build();
+            }
             BigDecimal base = applyCeiling(esiBaseUncapped, norms);
             return EsiOutcome.builder()
                     .base(base)
@@ -338,19 +378,22 @@ public final class StatutoryCalculator {
 
         final BigDecimal wNew = nextWeight;
         final BigDecimal wOld = BigDecimal.ONE.subtract(wNew);
-        final BigDecimal baseOld = applyCeiling(esiBaseUncapped, norms);
-        final BigDecimal baseNew = applyCeiling(esiBaseUncapped, nextNorms);
+        final boolean exemptOld = aboveEsiCeiling(contractedMonthlyBase, norms);
+        final boolean exemptNew = aboveEsiCeiling(contractedMonthlyBase, nextNorms);
+        final BigDecimal baseOld = exemptOld ? BigDecimal.ZERO : applyCeiling(esiBaseUncapped, norms);
+        final BigDecimal baseNew = exemptNew ? BigDecimal.ZERO : applyCeiling(esiBaseUncapped, nextNorms);
         final BigDecimal base = blend(wOld, baseOld, wNew, baseNew);
-        final boolean capApplied = baseOld.compareTo(esiBaseUncapped) < 0 || baseNew.compareTo(esiBaseUncapped) < 0;
+        final boolean capApplied = (!exemptOld && baseOld.compareTo(esiBaseUncapped) < 0)
+                || (!exemptNew && baseNew.compareTo(esiBaseUncapped) < 0);
 
         if (!eligible) {
             return EsiOutcome.builder().base(base).capApplied(capApplied)
                     .employeeEsi(BigDecimal.ZERO).employerEsi(BigDecimal.ZERO).split(true).build();
         }
-        BigDecimal empRaw = blend(wOld, esiRaw(baseOld, norms, norms.employeeContribution()),
-                                  wNew, esiRaw(baseNew, nextNorms, nextNorms.employeeContribution()));
-        BigDecimal erRaw  = blend(wOld, esiRaw(baseOld, norms, norms.employerContribution()),
-                                  wNew, esiRaw(baseNew, nextNorms, nextNorms.employerContribution()));
+        BigDecimal empRaw = blend(wOld, exemptOld ? BigDecimal.ZERO : esiRaw(baseOld, norms, norms.employeeContribution()),
+                                  wNew, exemptNew ? BigDecimal.ZERO : esiRaw(baseNew, nextNorms, nextNorms.employeeContribution()));
+        BigDecimal erRaw  = blend(wOld, exemptOld ? BigDecimal.ZERO : esiRaw(baseOld, norms, norms.employerContribution()),
+                                  wNew, exemptNew ? BigDecimal.ZERO : esiRaw(baseNew, nextNorms, nextNorms.employerContribution()));
         return EsiOutcome.builder()
                 .base(base).capApplied(capApplied)
                 .employeeEsi(RoundingPolicy.esi(empRaw))
