@@ -46,11 +46,14 @@ public interface PayrollRunRepository extends JpaRepository<PayrollRun, Long> {
     List<Object[]> findLiveRunMembership(@Param("payMonth") String payMonth,
                                          @Param("empNos") List<String> empNos);
 
-    /** Every employee that is in a live (not discarded/reverted/failed) run for the month. */
-    @Query("SELECT DISTINCT e.employee.empNo FROM PayrollRunEntry e "
+    /**
+     * Employees sitting in a run that has not been published yet (draft, computed, approved), as
+     * {@code [empNo, runId, status]}. They have no payslip, so they are "in a run", not "processed".
+     */
+    @Query("SELECT e.employee.empNo, e.payrollRun.id, e.payrollRun.status FROM PayrollRunEntry e "
          + "WHERE e.payrollRun.payMonth = :payMonth AND e.payrollRun.isActive = true "
-         + "AND e.payrollRun.status IN ('DRAFT', 'COMPUTED', 'APPROVED', 'PUBLISHED')")
-    List<String> findLiveRunEmpNos(@Param("payMonth") String payMonth);
+         + "AND e.payrollRun.status IN ('DRAFT', 'COMPUTED', 'APPROVED')")
+    List<Object[]> findUnpublishedRunMembership(@Param("payMonth") String payMonth);
 
     /** Every attempt for a month and type, newest first ?" the run history. */
     @Query("SELECT r FROM PayrollRun r "
