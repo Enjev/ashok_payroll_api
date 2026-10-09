@@ -20,7 +20,7 @@ public interface PayrollRunRepository extends JpaRepository<PayrollRun, Long> {
      *
      *             <p>This was a hard defect: after one revert plus one rerun there were two rows for
      *             the month, so the NEXT attempt failed permanently ?" a month could be rerun exactly
-     *             once. Use {@link #findActiveByPayMonthAndRunType} to find the live run, or
+     *             once. Use {@link #findLiveRunMembership} to find the live runs, or
      *             {@link #findAttempts} for the history.</p>
      */
     @Deprecated
