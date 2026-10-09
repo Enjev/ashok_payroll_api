@@ -67,6 +67,9 @@ public class EmpMachineAssignment extends BaseAuditEntity {
     @Column(name = "performance", length = 100)
     private String performance;
 
+    @Column(name = "remarks", length = 500)
+    private String remarks;
+
     @Column(name = "status", length = 20)
     private String status;
 
