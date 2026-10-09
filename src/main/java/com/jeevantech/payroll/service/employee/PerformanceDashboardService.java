@@ -308,6 +308,7 @@ public class PerformanceDashboardService {
                 .efficiencyText(assignment.getEfficiencyText())
                 .workHours(assignment.getWorkHours())
                 .performance(assignment.getPerformance())
+                .remarks(assignment.getRemarks())
                 .branchId(branchId)
                 .branchName(branchName)
                 .designationId(designationId)
