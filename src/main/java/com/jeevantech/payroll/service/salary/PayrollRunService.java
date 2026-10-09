@@ -868,13 +868,18 @@ public class PayrollRunService {
      * UI would show them as paid.</p>
      */
     public List<String> getProcessedEmployees(String payMonth) {
-        // Paid employees, plus those already sitting in a live run (computed but not yet published),
-        // so the next batch cannot select them again.
-        return java.util.stream.Stream.concat(
-                        payslipRepository.findActiveByPayMonth(payMonth).stream()
-                                .map(p -> p.getEmployee().getEmpNo()),
-                        payrollRunRepository.findLiveRunEmpNos(payMonth).stream())
-                .distinct()
+        return payslipRepository.findActiveByPayMonth(payMonth)
+                .stream()
+                .map(p -> p.getEmployee().getEmpNo())
                 .toList();
+    }
+
+    /** empNo to {runId, status} for employees in an unpublished run, so the UI can lock and label them. */
+    public java.util.Map<String, java.util.Map<String, Object>> getEmployeesInOpenRuns(String payMonth) {
+        java.util.Map<String, java.util.Map<String, Object>> result = new java.util.LinkedHashMap<>();
+        for (Object[] row : payrollRunRepository.findUnpublishedRunMembership(payMonth)) {
+            result.put((String) row[0], java.util.Map.of("runId", row[1], "status", row[2]));
+        }
+        return result;
     }
 }
