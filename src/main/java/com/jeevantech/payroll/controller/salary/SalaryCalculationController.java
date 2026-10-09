@@ -77,4 +77,15 @@ public class SalaryCalculationController {
                 .data(payrollRunService.getProcessedEmployees(payMonth))
                 .build());
     }
+
+    @GetMapping("/in-run-status")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_RUN:VIEW_ALL', 'PAYROLL_RUN:CREATE')")
+    public ResponseEntity<ApiResponse<java.util.Map<String, java.util.Map<String, Object>>>> getInRunStatus(
+            @RequestParam String payMonth) {
+        return ResponseEntity.ok(ApiResponse.<java.util.Map<String, java.util.Map<String, Object>>>builder()
+                .status("success")
+                .message("Fetched employees in unpublished runs")
+                .data(payrollRunService.getEmployeesInOpenRuns(payMonth))
+                .build());
+    }
 }
