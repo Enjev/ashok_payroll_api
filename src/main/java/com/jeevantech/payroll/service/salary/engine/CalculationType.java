@@ -14,8 +14,9 @@ package com.jeevantech.payroll.service.salary.engine;
 public enum CalculationType {
 
     /**
-     * D = the number of calendar days in the employee's active window, capped at 31.
-     * August gives 31, February 28 or 29. <b>This is what the business uses.</b>
+     * D = the number of calendar days in the pay month (28-31): August gives 31, February 28 or 29.
+     * A mid-month joiner or leaver is therefore paid {@code days on the rolls / days in the month}.
+     * <b>This is what the business uses.</b>
      */
     ACTUAL_MONTH_DAYS,
 
@@ -50,10 +51,10 @@ public enum CalculationType {
         };
     }
 
-    /** Resolve D. {@code calendarDaysInPeriod} is only consulted by {@link #ACTUAL_MONTH_DAYS}. */
-    public int denominator(int calendarDaysInPeriod) {
+    /** Resolve D. {@code calendarDaysInMonth} is only consulted by {@link #ACTUAL_MONTH_DAYS}. */
+    public int denominator(int calendarDaysInMonth) {
         return switch (this) {
-            case ACTUAL_MONTH_DAYS -> Math.min(calendarDaysInPeriod, 31);
+            case ACTUAL_MONTH_DAYS -> Math.min(calendarDaysInMonth, 31);
             case FIXED_30_DAYS     -> 30;
             case FIXED_26_DAYS     -> 26;
             case DAYS_7            -> 7;

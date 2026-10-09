@@ -41,7 +41,7 @@ public class MonthlyProration implements ProrationStrategy {
     @Override
     public int denominatorDays(AttendanceDays days, CalculationType calculationType) {
         CalculationType ct = calculationType == null ? CalculationType.ACTUAL_MONTH_DAYS : calculationType;
-        return ct.denominator(days.calendarDaysInPeriod());
+        return ct.denominator(days.calendarDaysInMonth());
     }
 
     /**
