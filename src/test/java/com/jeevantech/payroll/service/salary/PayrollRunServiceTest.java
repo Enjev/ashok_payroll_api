@@ -23,6 +23,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -58,33 +59,48 @@ class PayrollRunServiceTest {
         request = new PayrollRunRequest();
         request.setPayMonth("2026-08");
         request.setRunType("REGULAR");
+        request.setEmpIds(List.of("10382"));
 
         authUser = new AuthUser();
         authUser.setUsername("admin");
     }
 
     @Test
-    void createRun_ThrowsException_WhenAnActiveRunAlreadyExists() {
-        PayrollRun existingRun = new PayrollRun();
-        existingRun.setStatus("DRAFT");
-        existingRun.setPayMonth(request.getPayMonth());
-        existingRun.setRunType(request.getRunType());
-        existingRun.setIsActive(true);
+    void createRun_ThrowsException_WhenAnEmployeeIsAlreadyInALiveRun() {
+        request.setEmpIds(List.of("10382", "10407"));
+        when(payrollRunRepository.findLiveRunMembership(request.getPayMonth(), request.getEmpIds()))
+                .thenReturn(List.<Object[]>of(new Object[]{"10382", 7L, "COMPUTED"}));
 
-        when(payrollRunRepository.findActiveByPayMonthAndRunType(request.getPayMonth(), request.getRunType()))
-                .thenReturn(Optional.of(existingRun));
-
-        assertThrows(DuplicateResourceException.class, () ->
+        DuplicateResourceException ex = assertThrows(DuplicateResourceException.class, () ->
                 payrollRunService.createRun(request, "admin"));
 
+        assertTrue(ex.getMessage().contains("10382") && ex.getMessage().contains("run #7"));
         verify(payrollRunRepository, never()).save(any());
+    }
+
+    @Test
+    void createRun_Succeeds_ForAnotherBatch_WhenEmployeesAreNotInAnyLiveRun() {
+        // A month is processed in batches: an existing live run for OTHER employees does not block.
+        request.setEmpIds(List.of("20001"));
+        when(payrollRunRepository.findLiveRunMembership(request.getPayMonth(), request.getEmpIds()))
+                .thenReturn(List.of());
+        when(payrollRunRepository.findMaxAttemptNo(request.getPayMonth(), request.getRunType()))
+                .thenReturn(1);
+        when(authUserRepository.findByUsername("admin")).thenReturn(Optional.of(authUser));
+
+        PayrollRun savedRun = new PayrollRun();
+        savedRun.setId(8L);
+        savedRun.setStatus("DRAFT");
+        savedRun.setAttemptNo(2);
+        when(payrollRunRepository.save(any(PayrollRun.class))).thenReturn(savedRun);
+
+        assertEquals(2, payrollRunService.createRun(request, "admin").getAttemptNo());
     }
 
     @Test
     void createRun_Succeeds_WhenThePreviousAttemptWasRecalled() {
         // A recalled run is INACTIVE, so it does not block a new attempt.
-        when(payrollRunRepository.findActiveByPayMonthAndRunType(request.getPayMonth(), request.getRunType()))
-                .thenReturn(Optional.empty());
+
         when(payrollRunRepository.findMaxAttemptNo(request.getPayMonth(), request.getRunType()))
                 .thenReturn(1);
         when(authUserRepository.findByUsername("admin")).thenReturn(Optional.of(authUser));
@@ -120,8 +136,7 @@ class PayrollRunServiceTest {
      */
     @Test
     void createRun_Succeeds_OnTheThirdAttempt_AfterTwoRecalls() {
-        when(payrollRunRepository.findActiveByPayMonthAndRunType(request.getPayMonth(), request.getRunType()))
-                .thenReturn(Optional.empty());   // both earlier attempts are inactive
+
         when(payrollRunRepository.findMaxAttemptNo(request.getPayMonth(), request.getRunType()))
                 .thenReturn(2);
         when(authUserRepository.findByUsername("admin")).thenReturn(Optional.of(authUser));
