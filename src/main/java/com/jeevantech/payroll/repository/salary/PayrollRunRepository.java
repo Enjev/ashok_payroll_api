@@ -35,17 +35,22 @@ public interface PayrollRunRepository extends JpaRepository<PayrollRun, Long> {
     boolean existsActiveEntryForEmployee(@Param("payMonth") String payMonth, @Param("empNo") String empNo);
 
     /**
-     * The single ACTIVE run for a month and type, if there is one.
-     *
-     * <p>At most one can exist ?" the partial unique index {@code uq_payroll_run_active_month}
-     * guarantees it at the database level, so this can safely return {@link Optional}. Reverted,
-     * discarded and superseded attempts are excluded, which is what allows a month to be rerun
-     * without limit.</p>
+     * Employees of the given list that already sit in a live run for the month, with the run they
+     * are in. A month may have several active runs (batches); what must not happen is the same
+     * employee being in two of them. Each row is {@code [empNo, runId, status]}.
      */
-    @Query("SELECT r FROM PayrollRun r "
-         + "WHERE r.payMonth = :payMonth AND r.runType = :runType AND r.isActive = true")
-    Optional<PayrollRun> findActiveByPayMonthAndRunType(@Param("payMonth") String payMonth,
-                                                        @Param("runType") String runType);
+    @Query("SELECT e.employee.empNo, e.payrollRun.id, e.payrollRun.status FROM PayrollRunEntry e "
+         + "WHERE e.payrollRun.payMonth = :payMonth AND e.payrollRun.isActive = true "
+         + "AND e.payrollRun.status IN ('DRAFT', 'COMPUTED', 'APPROVED', 'PUBLISHED') "
+         + "AND e.employee.empNo IN :empNos")
+    List<Object[]> findLiveRunMembership(@Param("payMonth") String payMonth,
+                                         @Param("empNos") List<String> empNos);
+
+    /** Every employee that is in a live (not discarded/reverted/failed) run for the month. */
+    @Query("SELECT DISTINCT e.employee.empNo FROM PayrollRunEntry e "
+         + "WHERE e.payrollRun.payMonth = :payMonth AND e.payrollRun.isActive = true "
+         + "AND e.payrollRun.status IN ('DRAFT', 'COMPUTED', 'APPROVED', 'PUBLISHED')")
+    List<String> findLiveRunEmpNos(@Param("payMonth") String payMonth);
 
     /** Every attempt for a month and type, newest first ?" the run history. */
     @Query("SELECT r FROM PayrollRun r "

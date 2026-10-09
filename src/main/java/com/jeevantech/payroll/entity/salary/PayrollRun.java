@@ -45,8 +45,8 @@ public class PayrollRun extends BaseAuditEntity {
     private Integer attemptNo = 1;
 
     /**
-     * Exactly one ACTIVE run per {@code (payMonth, runType)} — enforced by the partial unique index
-     * {@code uq_payroll_run_active_month}, not merely by application code.
+     * A month may have several ACTIVE runs (payroll is run in batches). An employee may be in only
+     * one of them — checked in {@code PayrollRunService.createRun}.
      *
      * <p>Reverting, discarding or superseding a run sets this to {@code false} and cascades the flag
      * to its entries and payslips. The replacement attempt becomes the single active record for the

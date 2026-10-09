@@ -51,9 +51,9 @@ import java.util.stream.Collectors;
  *
  * <h2>The attempt model — nothing is ever deleted</h2>
  * <p>A month may be run many times. Each run is an <b>attempt</b>, and exactly one attempt per
- * {@code (payMonth, runType)} is ACTIVE at a time — enforced by the partial unique index
- * {@code uq_payroll_run_active_month}, so the database itself refuses two live records rather than
- * trusting this code. Recalling a published run <b>deactivates</b> its payslips instead of deleting
+ * {@code (payMonth, runType)} may be ACTIVE at a time (payroll is run in batches), but an employee
+ * may be in only one live run — checked in {@code createRun}, with {@code uq_payslip_emp_month_active}
+ * as the database backstop. Recalling a published run <b>deactivates</b> its payslips instead of deleting
  * them, so the figures people were actually paid stay inspectable and an attempt-to-attempt
  * comparison remains possible.</p>
  *
@@ -103,18 +103,18 @@ public class PayrollRunService {
     // ─────────────────────────────────────────────────────────────────────────
     @Transactional
     public PayrollRunResponse createRun(PayrollRunRequest request, String currentUserEmpNo) {
-        // Only ONE active run per (pay_month, run_type) may exist. Note this queries the ACTIVE run
-        // specifically: the old version used findByPayMonthAndRunType, which returns Optional on a
-        // non-unique key and threw IncorrectResultSizeDataAccessException (HTTP 500) as soon as a
-        // month had more than one attempt — so a month could be rerun exactly once, ever.
-        Optional<PayrollRun> active = payrollRunRepository.findActiveByPayMonthAndRunType(
-                request.getPayMonth(), request.getRunType());
-        if (active.isPresent()) {
+        // A month is processed in batches: several runs may be active at once, but an employee may
+        // be in only one of them. Reject the request if any selected employee is already in a live run.
+        List<Object[]> clashes = payrollRunRepository.findLiveRunMembership(
+                request.getPayMonth(), request.getEmpIds());
+        if (!clashes.isEmpty()) {
+            String sample = clashes.stream().limit(5)
+                    .map(c -> c[0] + " (run #" + c[1] + ", " + c[2] + ")")
+                    .collect(java.util.stream.Collectors.joining(", "));
             throw new DuplicateResourceException(
-                    "An active payroll run for month '" + request.getPayMonth()
-                    + "' and type '" + request.getRunType()
-                    + "' already exists with status: " + active.get().getStatus()
-                    + ". Complete it, or recall/discard it before starting a new attempt.");
+                    clashes.size() + " selected employee(s) are already in an active payroll run for "
+                    + request.getPayMonth() + ": " + sample + (clashes.size() > 5 ? ", ..." : "")
+                    + ". Deselect them, or discard/recall that run first.");
         }
 
         // A rerun is a NEW attempt. Nothing from previous attempts is deleted.
@@ -868,9 +868,13 @@ public class PayrollRunService {
      * UI would show them as paid.</p>
      */
     public List<String> getProcessedEmployees(String payMonth) {
-        return payslipRepository.findActiveByPayMonth(payMonth)
-                .stream()
-                .map(p -> p.getEmployee().getEmpNo())
+        // Paid employees, plus those already sitting in a live run (computed but not yet published),
+        // so the next batch cannot select them again.
+        return java.util.stream.Stream.concat(
+                        payslipRepository.findActiveByPayMonth(payMonth).stream()
+                                .map(p -> p.getEmployee().getEmpNo()),
+                        payrollRunRepository.findLiveRunEmpNos(payMonth).stream())
+                .distinct()
                 .toList();
     }
 }
