@@ -471,6 +471,7 @@ public class EmpMachineAssignmentService {
                         .efficiencyText(assignment.getEfficiencyText())
                         .workHours(assignment.getWorkHours())
                         .performance(assignment.getPerformance())
+                        .remarks(assignment.getRemarks())
                         .build();
 
                 response.setEmpName((String) details[1]);
@@ -598,6 +599,11 @@ public class EmpMachineAssignmentService {
         assignment.setEfficiencyText(request.getEfficiencyText());
         assignment.setWorkHours(request.getWorkHours());
         assignment.setPerformance(request.getPerformance());
+        String remarks = request.getRemarks() != null ? request.getRemarks().trim() : null;
+        if (remarks != null && remarks.length() > 500) {
+            throw new com.jeevantech.payroll.exception.ValidationException("Remarks must be at most 500 characters.");
+        }
+        assignment.setRemarks(remarks == null || remarks.isEmpty() ? null : remarks);
         repository.save(assignment);
     }
 
@@ -611,6 +617,7 @@ public class EmpMachineAssignmentService {
             assignment.setPerformance(null);
             assignment.setEfficiencyText(null);
             assignment.setWorkHours(null);
+            assignment.setRemarks(null);
             repository.save(assignment);
         } else {
             // If performance is NOT logged (Tab 2), hard delete the assignment completely (reverts to Tab 1)
@@ -659,6 +666,7 @@ public class EmpMachineAssignmentService {
                 .efficiencyText(assignment.getEfficiencyText())
                 .workHours(assignment.getWorkHours())
                 .performance(assignment.getPerformance())
+                .remarks(assignment.getRemarks())
                 .branchId(branchId)
                 .branchName(branchName)
                 .designationId(designationId)

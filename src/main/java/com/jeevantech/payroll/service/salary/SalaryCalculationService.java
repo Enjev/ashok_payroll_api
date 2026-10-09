@@ -733,6 +733,8 @@ public class SalaryCalculationService {
                                                  LocalDate periodEnd,
                                                  int calendarDaysInPeriod) {
         EmpAttendMonthlySummary monthly = ctx.monthlyAttendanceByEmp.get(empNo);
+        // The divisor is the whole pay month, not the joiner's/leaver's shorter active window.
+        final int calendarDaysInMonth = java.time.YearMonth.from(periodStart).lengthOfMonth();
 
         if (monthly != null) {
             // ── Production path: one map lookup, no iteration ──
@@ -749,7 +751,8 @@ public class SalaryCalculationService {
                     bd(monthly.getHolidayDays()),
                     bd(monthly.getHolidayWorkedDays()),
                     nz(monthly.getLeaveDays()),
-                    calendarDaysInPeriod);
+                    calendarDaysInPeriod,
+                    calendarDaysInMonth);
         }
 
         // ── Preview path: re-aggregate from daily records ──
@@ -783,7 +786,8 @@ public class SalaryCalculationService {
                 default -> log.debug("resolveAttendanceDays: unknown status '{}' for emp={} on {}", st, empNo, d);
             }
         }
-        return AttendanceDays.reconcile(worked, weekOff, holiday, holidayWorked, paidLeave, calendarDaysInPeriod);
+        return AttendanceDays.reconcile(worked, weekOff, holiday, holidayWorked, paidLeave,
+                calendarDaysInPeriod, calendarDaysInMonth);
     }
 
     /**

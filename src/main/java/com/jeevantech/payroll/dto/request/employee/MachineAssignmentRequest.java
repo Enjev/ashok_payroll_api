@@ -18,4 +18,7 @@ public class MachineAssignmentRequest {
     private String efficiencyText;
     private String workHours;
     private String performance;
+
+    @jakarta.validation.constraints.Size(max = 500, message = "Remarks must be at most 500 characters")
+    private String remarks;
 }

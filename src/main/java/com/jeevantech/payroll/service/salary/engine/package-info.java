@@ -44,7 +44,7 @@
  *                     If that is negative, more days were allocated than exist -> hard error,
  *                     because it is a data fault and must never become a pay decision.
  *
- * STEP 2  Denominator ACTUAL_MONTH_DAYS -> calendar days in the period (max 31)   <-- what we use
+ * STEP 2  Denominator ACTUAL_MONTH_DAYS -> calendar days in the pay month (28-31) <-- what we use
  *                     FIXED_30_DAYS     -> 30
  *                     FIXED_26_DAYS     -> 26
  *                     Each calendar day counts ONCE in D, including a double-wage holiday.
