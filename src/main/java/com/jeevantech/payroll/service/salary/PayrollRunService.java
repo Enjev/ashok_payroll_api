@@ -89,6 +89,7 @@ public class PayrollRunService {
     private final EmpPayslipRepository payslipRepository;
     private final PayrollRunAuditRepository auditRepository;
     private final SalaryLoanService loanService;
+    private final org.springframework.transaction.support.TransactionTemplate transactionTemplate;
 
     /**
      * How long after publishing a run may still be recalled without a privileged override.
@@ -399,13 +400,54 @@ public class PayrollRunService {
     // ─────────────────────────────────────────────────────────────────────────
     // Publish run (with duplicate-payslip guard)
     // ─────────────────────────────────────────────────────────────────────────
+    /**
+     * Step 1 of publishing, synchronous and quick: claim the run by moving APPROVED → PUBLISHING.
+     * Committed before the controller starts {@link #publishRunAsync}, so a second click or a second
+     * user is rejected here by the state check instead of publishing the same run twice.
+     */
     @Transactional
-    public PayrollRunResponse publishRun(Long runId, String publisherEmpNo) {
+    public PayrollRunResponse startPublish(Long runId) {
         PayrollRun run = payrollRunRepository.findById(runId)
                 .orElseThrow(() -> new ResourceNotFoundException("PayrollRun", "id", runId));
 
         if (!"APPROVED".equals(run.getStatus())) {
             throw new PayrollRunStateException(runId, run.getStatus(), "APPROVED");
+        }
+        run.setStatus("PUBLISHING");
+        return mapToRunResponse(payrollRunRepository.save(run));
+    }
+
+    /**
+     * Step 2: generate the payslips in the background. Ends in PUBLISHED, or back in APPROVED with
+     * the reason appended to the remarks so the run can be published again — it is never left in
+     * PUBLISHING, which the UI would poll forever.
+     */
+    @Async("payrollRunExecutor")
+    public void publishRunAsync(Long runId, String publisherEmpNo) {
+        try {
+            transactionTemplate.executeWithoutResult(tx -> executePublish(runId, publisherEmpNo));
+        } catch (Exception e) {
+            log.error("PayrollRun #{} publish failed: {}", runId, e.getMessage(), e);
+            try {
+                transactionTemplate.executeWithoutResult(tx -> payrollRunRepository.findById(runId).ifPresent(run -> {
+                    run.setStatus("APPROVED");
+                    run.setRemarks((run.getRemarks() != null ? run.getRemarks() + "\n" : "")
+                            + "PUBLISH FAILED: " + e.getMessage());
+                    payrollRunRepository.save(run);
+                }));
+            } catch (Exception resetEx) {
+                log.error("Could not return PayrollRun #{} to APPROVED after a failed publish: {}",
+                        runId, resetEx.getMessage());
+            }
+        }
+    }
+
+    private PayrollRunResponse executePublish(Long runId, String publisherEmpNo) {
+        PayrollRun run = payrollRunRepository.findById(runId)
+                .orElseThrow(() -> new ResourceNotFoundException("PayrollRun", "id", runId));
+
+        if (!"PUBLISHING".equals(run.getStatus())) {
+            throw new PayrollRunStateException(runId, run.getStatus(), "PUBLISHING");
         }
 
         AuthUser user = authUserRepository.findByUsername(publisherEmpNo)
@@ -848,10 +890,13 @@ public class PayrollRunService {
                 .status(run.getStatus())
                 .remarks(run.getRemarks())
                 .triggeredBy(run.getTriggeredBy() != null ? run.getTriggeredBy().getEmpNo() : null)
+                .triggeredByName(run.getTriggeredBy() != null ? run.getTriggeredBy().getEmpName() : null)
                 .triggeredAt(run.getTriggeredAt())
                 .approvedBy(run.getApprovedBy() != null ? run.getApprovedBy().getEmpNo() : null)
+                .approvedByName(run.getApprovedBy() != null ? run.getApprovedBy().getEmpName() : null)
                 .approvedAt(run.getApprovedAt())
                 .publishedBy(run.getPublishedBy() != null ? run.getPublishedBy().getEmpNo() : null)
+                .publishedByName(run.getPublishedBy() != null ? run.getPublishedBy().getEmpName() : null)
                 .publishedAt(run.getPublishedAt())
                 .revertedBy(run.getRevertedBy() != null ? run.getRevertedBy().getEmpNo() : null)
                 .revertedAt(run.getRevertedAt())
