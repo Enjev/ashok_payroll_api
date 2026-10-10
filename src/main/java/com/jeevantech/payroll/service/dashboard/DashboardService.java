@@ -1496,14 +1496,7 @@ public class DashboardService {
         // 5. Query attendance for target date
         List<EmpAttendDailySummary> summaries = attendDailySummaryRepository.findAllByDateRangeLight(date, date);
 
-        // Only APPROVED overtime counts, converted to manpower by the shift's net hours.
-        Map<String, Integer> approvedOtMinsByEmp = new HashMap<>();
-        for (Object[] row : empOvertimeRepository.sumApprovedOvertimeMinutesByDate(date)) {
-            approvedOtMinsByEmp.put((String) row[0], ((Number) row[1]).intValue());
-        }
-
         class DeptAcc {
-            double otManpower = 0.0;
             double presentManpower = 0.0;
             int presentCount = 0;
             double presentHours = 0.0;
@@ -1570,18 +1563,6 @@ public class DashboardService {
                 acc.leaveCount++;
             }
 
-            // Overtime
-            Integer otM = (s.getEmployee() != null) ? approvedOtMinsByEmp.get(s.getEmployee().getEmpNo()) : null;
-            if (otM != null && otM > 0) {
-                acc.otMinutes += otM;
-                acc.otCount++;
-                MasterShift otShift = s.getShift();
-                int netShiftMins = (otShift != null && otShift.getWorkDurationMins() != null ? otShift.getWorkDurationMins() : 0)
-                        - (otShift != null && otShift.getBreakDurationMins() != null ? otShift.getBreakDurationMins() : 0);
-                if (netShiftMins > 0) {
-                    acc.otManpower += otM / (double) netShiftMins;
-                }
-            }
         }
 
         // 6. Build department rows matching table in Image
@@ -1612,10 +1593,10 @@ public class DashboardService {
             int otMins = (acc != null) ? acc.otMinutes : 0;
             int otCnt = (acc != null) ? acc.otCount : 0;
             double otHrs = Math.round((otMins / 60.0) * 10.0) / 10.0;
-            double otVal = (acc != null) ? Math.round(acc.otManpower * 10.0) / 10.0 : 0.0;
+            double otVal = 0.0; // overtime is not part of this table
 
-            // Total = head count present + approved overtime manpower.
-            double totActual = Math.round((presVal + otVal) * 10.0) / 10.0;
+            // Total actual manpower = Present + Week Off + Leave.
+            double totActual = Math.round((presVal + wOff + lve) * 10.0) / 10.0;
             double reqVal = Math.round(deptRequiredMap.getOrDefault(deptId, 0.0) * 10.0) / 10.0;
             double diff = Math.round((totActual - reqVal) * 10.0) / 10.0;
 
