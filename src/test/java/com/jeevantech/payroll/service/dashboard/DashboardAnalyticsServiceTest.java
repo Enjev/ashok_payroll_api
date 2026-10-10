@@ -69,6 +69,9 @@ class DashboardAnalyticsServiceTest {
     @Mock
     private EmpExitDetailRepository empExitDetailRepository;
 
+    @Mock
+    private com.jeevantech.payroll.repository.tams.EmpOvertimeRepository empOvertimeRepository;
+
     @InjectMocks
     private DashboardService dashboardService;
 
@@ -205,7 +208,17 @@ class DashboardAnalyticsServiceTest {
 
         List<com.jeevantech.payroll.entity.tams.EmpAttendDailySummary> rows = new ArrayList<>();
         // 5 present with long hours (hours must not change the head count)
-        for (int i = 0; i < 5; i++) rows.add(summary(div, dept, "PRESENT", null, "9.5"));
+        for (int i = 0; i < 4; i++) rows.add(summary(div, dept, "PRESENT", null, "9.5"));
+        // 5th present has 4 approved OT hours on a 480-minute net shift -> 0.5 manpower
+        var otRow = summary(div, dept, "PRESENT", null, "9.5");
+        otRow.getEmployee().setEmpNo("OT1");
+        com.jeevantech.payroll.entity.master.MasterShift shift = new com.jeevantech.payroll.entity.master.MasterShift();
+        shift.setWorkDurationMins(510);
+        shift.setBreakDurationMins(30);
+        otRow.setShift(shift);
+        rows.add(otRow);
+        when(empOvertimeRepository.sumApprovedOvertimeMinutesByDate(date))
+                .thenReturn(java.util.Collections.singletonList(new Object[]{"OT1", 240}));
         rows.add(summary(div, dept, "HALF_DAY", null, "4"));
         rows.add(summary(div, dept, "WEEK_OFF", null, "0"));
         rows.add(summary(div, dept, "WEEK_OFF", null, "0"));
@@ -221,9 +234,9 @@ class DashboardAnalyticsServiceTest {
         assertEquals(6.5, row.getPresent(), 0.001);   // 5 + 0.5 + 1
         assertEquals(3, row.getWeekOff());            // 2 week off + 1 who worked on week off
         assertEquals(1, row.getLeave());              // absent is not leave
-        assertEquals(6.5, row.getTotal(), 0.001);     // total is present only
+        assertEquals(7.0, row.getTotal(), 0.001);     // present 6.5 + approved OT 0.5
         assertEquals(7.0, row.getRequired(), 0.001);  // 4 + 2 + 1
-        assertEquals(-0.5, row.getDifference(), 0.001);
+        assertEquals(0.0, row.getDifference(), 0.001);
     }
 
     private com.jeevantech.payroll.entity.tams.EmpAttendDailySummary summary(
