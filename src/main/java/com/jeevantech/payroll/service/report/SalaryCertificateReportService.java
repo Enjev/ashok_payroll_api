@@ -2,14 +2,15 @@ package com.jeevantech.payroll.service.report;
 
 import com.jeevantech.payroll.dto.response.report.SalaryCertificateData;
 import com.jeevantech.payroll.entity.employee.*;
-import com.jeevantech.payroll.entity.master.BenefitsNorms;
 import com.jeevantech.payroll.entity.master.MasterCommonLookup;
 import com.jeevantech.payroll.entity.master.MasterCompany;
 import com.jeevantech.payroll.entity.salary.EmpSalaryAssignment;
 import com.jeevantech.payroll.entity.salary.SalaryAssignmentVariable;
 import com.jeevantech.payroll.exception.EmployeeNotFoundException;
 import com.jeevantech.payroll.repository.employee.*;
-import com.jeevantech.payroll.repository.master.BenefitsNormsRepository;
+import com.jeevantech.payroll.service.salary.engine.BenefitNormsResolver;
+import com.jeevantech.payroll.service.salary.engine.BenefitNormsSnapshot;
+import com.jeevantech.payroll.service.salary.engine.StatutoryCalculator;
 import com.jeevantech.payroll.repository.master.MasterCommonLookupRepository;
 import com.jeevantech.payroll.repository.master.MasterCompanyRepository;
 import com.jeevantech.payroll.repository.salary.EmpSalaryAssignmentRepository;
@@ -74,7 +75,7 @@ public class SalaryCertificateReportService {
     private final EmpBenefitDetailRepository empBenefitDetailRepository;
     private final EmpSalaryAssignmentRepository empSalaryAssignmentRepository;
     private final MasterCompanyRepository masterCompanyRepository;
-    private final BenefitsNormsRepository benefitsNormsRepository;
+    private final BenefitNormsResolver benefitNormsResolver;
     private final MasterCommonLookupRepository lookupRepository;
     private final SpringTemplateEngine templateEngine;
     private final ReportRenderer reportRenderer;
@@ -259,26 +260,25 @@ public class SalaryCertificateReportService {
         boolean isEsiEligible = benefit != null && Boolean.TRUE.equals(benefit.getIsEsi());
         boolean isPfEligible = benefit != null && Boolean.TRUE.equals(benefit.getIsPf());
 
-        BigDecimal esiRate = benefitsNormsRepository.findEffectiveFor("ESI", java.time.LocalDate.now()).stream().findFirst()
-                .map(BenefitsNorms::getEmployeeContribution)
-                .orElse(new BigDecimal("0.75"));
-
-        BigDecimal pfRate = benefitsNormsRepository.findEffectiveFor("PF", java.time.LocalDate.now()).stream().findFirst()
-                .map(BenefitsNorms::getEmployeeContribution)
-                .orElse(new BigDecimal("12.00"));
+        // Rates, ceilings, minimum limits and rounding all come from Payroll Settings > Benefits Norms
+        // (master_benefits_norms), resolved for the certificate date through the same engine classes
+        // payroll uses, so the certificate can never disagree with the payslip.
+        LocalDate asOf = LocalDate.now();
+        BenefitNormsSnapshot esiNorms = isEsiEligible ? requireNorms(BenefitNormsResolver.ESI, asOf) : null;
+        BenefitNormsSnapshot pfNorms = isPfEligible ? requireNorms(BenefitNormsResolver.PF, asOf) : null;
 
         BigDecimal esiAmount = BigDecimal.ZERO.setScale(1, RoundingMode.HALF_UP);
-        if (isEsiEligible && esiBaseEarnings.compareTo(BigDecimal.ZERO) > 0) {
-            // ESI base is calculated from variables where esi flag is true
-            BigDecimal rawEsi = esiBaseEarnings.multiply(esiRate).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
-            esiAmount = rawEsi.setScale(0, RoundingMode.HALF_UP).setScale(1, RoundingMode.HALF_UP);
+        if (isEsiEligible && esiBaseEarnings.signum() > 0) {
+            // esiBaseEarnings is the full-month contracted ESI base, so it also drives the
+            // above-ceiling exemption.
+            esiAmount = StatutoryCalculator.esi(esiBaseEarnings, esiBaseEarnings, esiNorms, null, null, true)
+                    .getEmployeeEsi().setScale(1, RoundingMode.HALF_UP);
         }
 
         BigDecimal pfAmount = BigDecimal.ZERO.setScale(1, RoundingMode.HALF_UP);
-        if (isPfEligible && pfBaseEarnings.compareTo(BigDecimal.ZERO) > 0) {
-            // PF base is calculated from variables where pf flag is true
-            BigDecimal rawPf = pfBaseEarnings.multiply(pfRate).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
-            pfAmount = rawPf.setScale(1, RoundingMode.HALF_UP);
+        if (isPfEligible && pfBaseEarnings.signum() > 0) {
+            pfAmount = StatutoryCalculator.pf(pfBaseEarnings, pfNorms, null, null, true)
+                    .getEmployeePf().setScale(1, RoundingMode.HALF_UP);
         }
 
         // Build deduction lines: statutory deductions (ESI, PF) followed by variable deductions
@@ -347,7 +347,13 @@ public class SalaryCertificateReportService {
                 .build();
     }
 
-        private int getVariableSortOrder(SalaryAssignmentVariable v) {
+    private BenefitNormsSnapshot requireNorms(String benefitName, LocalDate asOf) {
+        return benefitNormsResolver.resolve(benefitName, asOf).orElseThrow(() -> new IllegalStateException(
+                "No active " + benefitName + " benefit norms effective on " + asOf
+                        + ". Configure it in Payroll Settings > Benefits Norms."));
+    }
+
+    private int getVariableSortOrder(SalaryAssignmentVariable v) {
         if (v.getVariable() != null && v.getVariable().getId() != null) {
             return v.getVariable().getId();
         }

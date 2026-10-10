@@ -465,6 +465,7 @@ public class SalaryAssignmentService {
                 .effectiveTo(a.getEffectiveTo())
                 .status(a.getStatus())
                 .approvedByEmpNo(a.getApprovedBy() != null ? a.getApprovedBy().getEmpNo() : null)
+                .approvedByName(a.getApprovedBy() != null ? a.getApprovedBy().getEmpName() : null)
                 .approvedAt(a.getApprovedAt())
                 .rejectionReason(a.getRejectionReason())
                 .isPercentageMode(a.getIsPercentageMode())
