@@ -246,7 +246,7 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
     @Query("""
             SELECT p.id, e.empNo, e.empName, COALESCE(jd.salaryCategory.categoryName, 'Unassigned'),
                    p.paidDays, p.holidayWorkedDays, p.lopDays, p.grossEarnings,
-                   p.pfEmployee, p.esiEmployee, p.netPay
+                   p.pfEmployee, p.esiEmployee, p.netPay, p.holidayDays
             FROM EmpPayslip p
               JOIN p.employee e
               LEFT JOIN e.jobDetail jd

@@ -65,7 +65,7 @@ public interface PayrollRunEntryRepository extends JpaRepository<PayrollRunEntry
     @Query("""
             SELECT en.id, e.empNo, e.empName, COALESCE(jd.salaryCategory.categoryName, 'Unassigned'),
                    en.paidDays, en.holidayWorkedDays, en.lopDays, en.grossEarnings,
-                   en.pfEmployee, en.esiEmployee, en.netPay
+                   en.pfEmployee, en.esiEmployee, en.netPay, en.holidayDays
             FROM PayrollRunEntry en
               JOIN en.payrollRun r
               JOIN en.employee e

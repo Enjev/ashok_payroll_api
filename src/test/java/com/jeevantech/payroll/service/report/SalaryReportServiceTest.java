@@ -35,7 +35,7 @@ class SalaryReportServiceTest {
     private static Object[] header(long id, String empNo, String paid, String gross, String pf,
                                    String esi, String net) {
         return new Object[]{id, empNo, "NAME " + empNo, "STAFF", d(paid), d("1"), d("0"),
-                d(gross), d(pf), d(esi), d(net)};
+                d(gross), d(pf), d(esi), d(net), d("2")};
     }
 
     private static Object[] line(long id, String type, String name, String amount) {

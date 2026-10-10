@@ -134,7 +134,7 @@ public class SalaryReportRenderService {
         sb.append('\n');
 
         sb.append(String.join(",", List.of("E.No", "Employee Name", "Category", "Days",
-                "Holiday Worked", "LOP", "Basic", "DA", "HRA", "Special Inc", "WA", "Gross Pay",
+                "Holiday Worked", "LOP", "Holiday", "Basic", "DA", "HRA", "Special Inc", "WA", "Gross Pay",
                 "Other Inc", "Dedn", "PF", "ESI", "Net Pay", "Status")
                 .stream().map(this::csvCell).toList())).append('\n');
 
@@ -149,7 +149,7 @@ public class SalaryReportRenderService {
     private String salaryReportCsvRow(SalaryReportResponse.Row w, String status) {
         return String.join(",", List.of(
                 csvCell(w.getEmpNo()), csvCell(w.getEmpName()), csvCell(w.getCategory()),
-                num(w.getDays()), num(w.getHolidayWorked()), num(w.getLop()),
+                num(w.getDays()), num(w.getHolidayWorked()), num(w.getLop()), num(w.getHoliday()),
                 num(w.getBasic()), num(w.getDa()), num(w.getHra()), num(w.getSpecialInc()),
                 num(w.getWa()), num(w.getGrossPay()), num(w.getOtherInc()), num(w.getDedn()),
                 num(w.getPf()), num(w.getEsi()), num(w.getNetPay()), csvCell(status)));

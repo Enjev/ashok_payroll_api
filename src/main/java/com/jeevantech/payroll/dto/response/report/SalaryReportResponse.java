@@ -39,6 +39,8 @@ public class SalaryReportResponse {
         private BigDecimal days;
         private BigDecimal holidayWorked;
         private BigDecimal lop;
+        /** Holidays in the month (paid), as recorded on the payslip. */
+        private BigDecimal holiday;
         private BigDecimal basic;
         private BigDecimal da;
         private BigDecimal hra;
