@@ -79,10 +79,10 @@ public class PayrollReportController {
 
     @GetMapping("/salary-abstract")
     @PreAuthorize("hasAuthority('SALARY_ABSTRACT:VIEW_ALL')")
-    @Operation(summary = "Salary abstract for a month, grouped by department / division / branch / category")
+    @Operation(summary = "Salary abstract for a month, grouped by division / designation / category")
     public ResponseEntity<ApiResponse<SalaryAbstractResponse>> salaryAbstract(
             @RequestParam String payMonth,
-            @RequestParam(defaultValue = "DEPARTMENT") String groupBy,
+            @RequestParam(defaultValue = "DIVISION") String groupBy,
             @RequestParam(required = false) Integer branchId,
             @RequestParam(required = false) Integer divisionId,
             @RequestParam(required = false) Integer designationId,
@@ -98,7 +98,7 @@ public class PayrollReportController {
     @Operation(summary = "Salary abstract as PDF")
     public ResponseEntity<byte[]> salaryAbstractPdf(
             @RequestParam String payMonth,
-            @RequestParam(defaultValue = "DEPARTMENT") String groupBy,
+            @RequestParam(defaultValue = "DIVISION") String groupBy,
             @RequestParam(required = false) Integer branchId,
             @RequestParam(required = false) Integer divisionId,
             @RequestParam(required = false) Integer designationId,
@@ -116,7 +116,7 @@ public class PayrollReportController {
     @Operation(summary = "Salary abstract as CSV")
     public ResponseEntity<byte[]> salaryAbstractCsv(
             @RequestParam String payMonth,
-            @RequestParam(defaultValue = "DEPARTMENT") String groupBy,
+            @RequestParam(defaultValue = "DIVISION") String groupBy,
             @RequestParam(required = false) Integer branchId,
             @RequestParam(required = false) Integer divisionId,
             @RequestParam(required = false) Integer designationId,
@@ -184,7 +184,7 @@ public class PayrollReportController {
         try {
             return SalaryAbstractService.GroupBy.valueOf(raw.trim().toUpperCase(Locale.ENGLISH));
         } catch (Exception e) {
-            throw new ValidationException("groupBy must be one of DEPARTMENT, DIVISION, BRANCH, "
+            throw new ValidationException("groupBy must be one of DIVISION, DESIGNATION, "
                                           + "CATEGORY — got '" + raw + "'.");
         }
     }

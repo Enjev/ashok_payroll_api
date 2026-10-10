@@ -1465,13 +1465,16 @@ public class DashboardService {
                     Integer deptId = r.getDepartment().getLookupId();
                     String deptName = r.getDepartment().getLookupValue();
                     deptIdToNameMap.putIfAbsent(deptId, deptName);
-                    double needed = (r.getManPowerNeeded() != null) ? r.getManPowerNeeded().doubleValue() : 0.0;
+                    // Required = man power needed + week-off man power + absentees (Required Man Power master).
+                    double needed = (r.getManPowerNeeded() != null ? r.getManPowerNeeded() : 0)
+                            + (r.getWeekoffManPower() != null ? r.getWeekoffManPower() : 0)
+                            + (r.getAbsentees() != null ? r.getAbsentees() : 0);
                     deptRequiredMap.put(deptId, deptRequiredMap.getOrDefault(deptId, 0.0) + needed);
                 }
             }
         }
 
-        List<MasterWorkGrade> activeGrades = masterWorkGradeRepository.findByIsActive(1);
+        List<MasterWorkGrade> activeGrades = masterWorkGradeRepository.findActiveWithDivisionAndDepartment();
         for (MasterWorkGrade g : activeGrades) {
             if (g.getDivisionId() != null && (effectiveDivisionId == null || g.getDivisionId().intValue() == effectiveDivisionId)) {
                 if (g.getDepartmentId() != null) {
@@ -1491,7 +1494,7 @@ public class DashboardService {
         }
 
         // 5. Query attendance for target date
-        List<EmpAttendDailySummary> summaries = attendDailySummaryRepository.findAllByDateRange(date, date);
+        List<EmpAttendDailySummary> summaries = attendDailySummaryRepository.findAllByDateRangeLight(date, date);
 
         class DeptAcc {
             double presentManpower = 0.0;
@@ -1539,38 +1542,27 @@ public class DashboardService {
             boolean isPresent = "PRESENT".equals(status);
             boolean isOnDuty = "ON_DUTY".equals(status) || (s.getOnDutyMins() != null && s.getOnDutyMins() > 0);
             boolean isHalfDay = "HALF_DAY".equals(status);
-            boolean isHolidayWork = "WORKED_ON_HOLIDAY".equals(actionType) || "WORKED_ON_WEEKOFF".equals(actionType)
-                    || ("HOLIDAY".equals(status) && workHrsVal > 0);
+            boolean isWeekOff = "WEEK_OFF".equals(status) || "WORKED_ON_WEEKOFF".equals(actionType);
+            boolean isLeave = "LEAVE".equals(status);
 
-            if (isHolidayWork) {
-                acc.presentHours += (workHrsVal > 0 ? workHrsVal : 8.0);
-                acc.presentManpower += (workHrsVal > 0 ? (workHrsVal / 8.0) : 1.0);
-                acc.presentCount++;
-            } else if (isOnDuty) {
-                double odHrs = (s.getOnDutyMins() != null && s.getOnDutyMins() > 0) ? (s.getOnDutyMins() / 60.0) : 8.0;
-                acc.presentHours += odHrs;
-                acc.presentManpower += (odHrs / 8.0);
+            // Present is a head count by status (a half day counts 0.5), never worked hours.
+            if (isPresent || isOnDuty) {
+                acc.presentManpower += 1.0;
+                acc.presentHours += workHrsVal;
                 acc.presentCount++;
             } else if (isHalfDay) {
-                acc.presentHours += (workHrsVal > 0 ? workHrsVal : 4.0);
                 acc.presentManpower += 0.5;
+                acc.presentHours += workHrsVal;
                 acc.presentCount++;
-            } else if (isPresent || workHrsVal > 0) {
-                acc.presentHours += (workHrsVal > 0 ? workHrsVal : 8.0);
-                acc.presentManpower += (workHrsVal > 0 ? (workHrsVal / 8.0) : 1.0);
-                acc.presentCount++;
-            } else if ("WEEK_OFF".equals(status)) {
+            }
+            // Week off and leave are counted on their own, independent of Present.
+            if (isWeekOff) {
                 acc.weekOffCount++;
-            } else if ("LEAVE".equals(status) || "ABSENT".equals(status)) {
+            }
+            if (isLeave) {
                 acc.leaveCount++;
             }
 
-            // Overtime
-            Integer otM = s.getOvertimeMins();
-            if (otM != null && otM > 0) {
-                acc.otMinutes += otM;
-                acc.otCount++;
-            }
         }
 
         // 6. Build department rows matching table in Image
@@ -1601,9 +1593,10 @@ public class DashboardService {
             int otMins = (acc != null) ? acc.otMinutes : 0;
             int otCnt = (acc != null) ? acc.otCount : 0;
             double otHrs = Math.round((otMins / 60.0) * 10.0) / 10.0;
-            double otVal = Math.round((otHrs / 8.0) * 10.0) / 10.0;
+            double otVal = 0.0; // overtime is not part of this table
 
-            double totActual = Math.round((presVal + otVal) * 10.0) / 10.0;
+            // Total actual manpower = Present + Week Off + Leave.
+            double totActual = Math.round((presVal + wOff + lve) * 10.0) / 10.0;
             double reqVal = Math.round(deptRequiredMap.getOrDefault(deptId, 0.0) * 10.0) / 10.0;
             double diff = Math.round((totActual - reqVal) * 10.0) / 10.0;
 
