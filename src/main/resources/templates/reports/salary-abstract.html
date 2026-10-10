@@ -1,10 +1,11 @@
 <!DOCTYPE html>
 <!--
-  Salary abstract — the month's wage bill grouped by department / division / branch / category.
+  Salary abstract — the month's wage bill grouped by division / designation / salary category.
 
-  Landscape A4, because the column count is driven by however many pay components the company has
-  configured. Component columns are rendered from a list supplied by the service rather than being
-  named here, so a newly configured allowance shows up without a template change.
+  Landscape A4. The columns are fixed and in the business's own order:
+    Basic, DA, HRA, WA, SI -> Gross Salary
+    Attendance Incentive, PF, ESI, Mess, Bus, Advance, Other Incentive, Other Dedn -> Net Paid
+    ESI (employer), PF (employer) -> Cost To Company
 -->
 <html xmlns:th="http://www.thymeleaf.org">
 <head>
@@ -30,8 +31,8 @@
     td.t { text-align: left; }         /* text */
     tr.total td { font-weight: bold; }
 
-    /* A thicker rule where employee-side columns end and employer cost begins, so the two are not
-       misread as one running total. */
+    /* A thicker rule where the employee-side columns end and the employer cost begins, so the two
+       are not misread as one running total. */
     .sep-l { border-left: 1.2pt solid #000; }
 
     .warn {
@@ -42,7 +43,7 @@
       font-weight: bold;
     }
 
-    .foot { margin-top: 10pt; font-size: 7pt; }
+    .foot { margin-top: 10pt; font-size: 7pt; line-height: 1.5; }
   </style>
 </head>
 <body>
@@ -50,87 +51,96 @@
 <h1 th:text="${a.companyName}">ASHOK TEXTILE MILLS (P) LTD</h1>
 <h2>
   Salary Abstract —
-  <span th:text="${#strings.capitalize(#strings.toLowerCase(a.groupBy))}">Department</span>-Wise
-  for the month of <span th:text="${a.payMonthLabel}">August-2026</span>
+  <span th:text="${#strings.capitalize(#strings.toLowerCase(a.groupBy))}">Division</span>-Wise
+  for the month of <span th:text="${a.payMonthLabel}">September-2026</span>
 </h2>
 
-<!-- Shown only when payslip headers and payslip lines disagree. A report that silently presents two
-     different grosses as one number is worse than a report that admits the discrepancy. -->
+<!-- Shown only when the salary and incentive columns do not add up to the payslip gross. A report
+     that silently presents a number that does not reconcile is worse than one that admits it. -->
 <div class="warn" th:if="${a.hasLineTotalMismatch}">
-  NOTE: in at least one group the sum of payslip component lines does not equal the payslip gross.
-  Both figures are shown below (Gross, and Earnings-from-lines) so the difference is visible.
+  NOTE: in at least one group the salary and incentive columns do not add up to the payslip gross.
+  Check the payslips behind that group.
 </div>
 
 <table>
   <thead>
   <tr>
-    <th rowspan="2" style="width:2.5%">S.No.</th>
-    <th rowspan="2" style="width:11%">Name</th>
-    <th rowspan="2" style="width:4%">No. of Persons</th>
-    <th th:if="${!#lists.isEmpty(a.earningColumns)}"
-        th:attr="colspan=${#lists.size(a.earningColumns)}">Earnings</th>
-    <th rowspan="2">Gross Salary</th>
-    <th th:if="${!#lists.isEmpty(a.deductionColumns)}"
-        th:attr="colspan=${#lists.size(a.deductionColumns)}">Deductions</th>
-    <th rowspan="2">Total Dedn.</th>
-    <th rowspan="2">Net Paid</th>
-    <th class="sep-l" colspan="4">Employer Contribution (not deducted from employee)</th>
-    <th rowspan="2" class="sep-l">Cost To Company</th>
-  </tr>
-  <tr>
-    <th th:each="c : ${a.earningColumns}" th:text="${c}">Basic</th>
-    <th th:each="c : ${a.deductionColumns}" th:text="${c}">PF</th>
-    <th class="sep-l">PF</th>
-    <th>ESI</th>
-    <th>EDLI</th>
-    <th>PF Admin</th>
+    <th style="width:2.5%">S.No.</th>
+    <th style="width:10%" th:text="${#strings.capitalize(#strings.toLowerCase(a.groupBy))}">Division</th>
+    <th style="width:4%">No. of Persons</th>
+    <th>Basic</th>
+    <th>DA</th>
+    <th>HRA</th>
+    <th>WA</th>
+    <th>SI</th>
+    <th>Gross Salary</th>
+    <th>Attend. Incentive</th>
+    <th>PF<br/>(Employee Cont.)</th>
+    <th>ESI<br/>(Employee Cont.)</th>
+    <th>Mess</th>
+    <th>Bus</th>
+    <th>Advance</th>
+    <th>Other Incentive</th>
+    <th>Other Dedn.</th>
+    <th>Net Paid</th>
+    <th class="sep-l">ESI<br/>(Employer Cont.)</th>
+    <th>PF (Employer Cont. + EPS)</th>
+    <th>Cost To Company</th>
   </tr>
   </thead>
   <tbody>
-  <tr th:each="row, it : ${a.rows}">
-    <td class="n" th:text="${it.count}">1</td>
-    <td class="t" th:text="${row.groupName}">SPINNING</td>
-    <td class="n" th:text="${row.employeeCount}">343</td>
-    <td class="n" th:each="c : ${a.earningColumns}"
-        th:text="${#numbers.formatDecimal(row.earnings.get(c), 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n" th:text="${#numbers.formatDecimal(row.gross, 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n" th:each="c : ${a.deductionColumns}"
-        th:text="${#numbers.formatDecimal(row.deductions.get(c), 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n" th:text="${#numbers.formatDecimal(row.totalDeductions, 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n" th:text="${#numbers.formatDecimal(row.netPaid, 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n sep-l" th:text="${#numbers.formatDecimal(row.pfEmployer, 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n" th:text="${#numbers.formatDecimal(row.esiEmployer, 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n" th:text="${#numbers.formatDecimal(row.pfEdli, 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n" th:text="${#numbers.formatDecimal(row.pfAdmin, 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n sep-l" th:text="${#numbers.formatDecimal(row.costToCompany, 1, 'COMMA', 0, 'POINT')}">0</td>
+  <tr th:each="r, st : ${a.rows}">
+    <td class="n" th:text="${st.count}">1</td>
+    <td class="t" th:text="${r.groupName}">MADE UPS</td>
+    <td class="n" th:text="${r.employeeCount}">96</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.basic, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.da, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.hra, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.wa, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.si, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.grossSalary, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.attendanceIncentive, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.pfEmployee, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.esiEmployee, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.mess, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.bus, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.advance, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.otherIncentive, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.otherDedn, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.netPaid, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n sep-l" th:text="${#numbers.formatDecimal(r.esiEmployer, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.pfEmployer, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.costToCompany, 1, 'COMMA', 0, 'POINT')}">0</td>
   </tr>
-
-  <tr class="total" th:with="row=${a.grandTotal}">
-    <td></td>
-    <td class="t">Total</td>
-    <td class="n" th:text="${row.employeeCount}">604</td>
-    <td class="n" th:each="c : ${a.earningColumns}"
-        th:text="${#numbers.formatDecimal(row.earnings.get(c), 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n" th:text="${#numbers.formatDecimal(row.gross, 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n" th:each="c : ${a.deductionColumns}"
-        th:text="${#numbers.formatDecimal(row.deductions.get(c), 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n" th:text="${#numbers.formatDecimal(row.totalDeductions, 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n" th:text="${#numbers.formatDecimal(row.netPaid, 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n sep-l" th:text="${#numbers.formatDecimal(row.pfEmployer, 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n" th:text="${#numbers.formatDecimal(row.esiEmployer, 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n" th:text="${#numbers.formatDecimal(row.pfEdli, 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n" th:text="${#numbers.formatDecimal(row.pfAdmin, 1, 'COMMA', 0, 'POINT')}">0</td>
-    <td class="n sep-l" th:text="${#numbers.formatDecimal(row.costToCompany, 1, 'COMMA', 0, 'POINT')}">0</td>
+  <tr class="total" th:with="r=${a.grandTotal}">
+    <td colspan="2" class="t">Total</td>
+    <td class="n" th:text="${r.employeeCount}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.basic, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.da, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.hra, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.wa, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.si, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.grossSalary, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.attendanceIncentive, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.pfEmployee, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.esiEmployee, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.mess, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.bus, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.advance, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.otherIncentive, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.otherDedn, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.netPaid, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n sep-l" th:text="${#numbers.formatDecimal(r.esiEmployer, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.pfEmployer, 1, 'COMMA', 0, 'POINT')}">0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(r.costToCompany, 1, 'COMMA', 0, 'POINT')}">0</td>
   </tr>
   </tbody>
 </table>
 
 <div class="foot">
-  Cost to Company = Gross Salary + Employer PF + Employer ESI. The Employer PF column already
-  includes EDLI and PF admin charges, so the EDLI and PF Admin columns are a breakdown of it and are
-  NOT added again. Employee PF and ESI are already contained within Gross Salary.
-  Figures are summed from published payslip snapshots for
-  <span th:text="${a.payMonthLabel}">August-2026</span>.
+  <div><b>Gross Salary</b> = Basic + DA + HRA + WA + SI. Incentives are shown after it.</div>
+  <div><b>PF (Employer Cont. + EPS)</b> is the 12% employer share (EPF 3.67% + EPS 8.33%); EDLI and PF admin are not included.</div>
+  <div><b>Cost To Company</b> = Gross Salary + Attendance Incentive + Other Incentive + PF (Employer) + ESI (Employer).</div>
 </div>
 
 </body>

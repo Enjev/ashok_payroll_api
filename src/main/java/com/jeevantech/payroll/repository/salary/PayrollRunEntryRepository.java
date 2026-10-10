@@ -59,5 +59,57 @@ public interface PayrollRunEntryRepository extends JpaRepository<PayrollRunEntry
                    "LEFT JOIN emp_master m ON e.emp_no = m.emp_no " +
                    "GROUP BY e.run_id", nativeQuery = true)
     List<Object[]> findRunBranchAndCategorySummary();
-}
 
+    // ── Salary report: draft rows from runs that are not published yet ───────────────────────────
+
+    @Query("""
+            SELECT en.id, e.empNo, e.empName, COALESCE(jd.salaryCategory.categoryName, 'Unassigned'),
+                   en.paidDays, en.holidayWorkedDays, en.lopDays, en.grossEarnings,
+                   en.pfEmployee, en.esiEmployee, en.netPay
+            FROM PayrollRunEntry en
+              JOIN en.payrollRun r
+              JOIN en.employee e
+              LEFT JOIN e.jobDetail jd
+            WHERE r.payMonth = :payMonth AND r.isActive = true
+              AND r.status IN ('DRAFT', 'COMPUTED', 'APPROVED', 'PUBLISHING')
+              AND en.isActive = true
+              AND (:branchId IS NULL OR jd.branch.branchId = :branchId)
+              AND (:divisionId IS NULL OR jd.division.lookupId = :divisionId)
+              AND (:departmentId IS NULL OR jd.department.lookupId = :departmentId)
+              AND (:designationId IS NULL OR jd.designation.lookupId = :designationId)
+              AND (:salaryCategoryId IS NULL OR jd.salaryCategory.id = :salaryCategoryId)
+              AND (:search = '' OR LOWER(e.empNo) LIKE :search OR LOWER(e.empName) LIKE :search)
+            ORDER BY e.empNo
+            """)
+    List<Object[]> salaryReportDraftHeaders(@Param("payMonth") String payMonth,
+            @Param("branchId") Integer branchId,
+            @Param("divisionId") Integer divisionId,
+            @Param("departmentId") Integer departmentId,
+            @Param("designationId") Integer designationId,
+            @Param("salaryCategoryId") Integer salaryCategoryId,
+            @Param("search") String search);
+
+    /** Component lines for the same entries: (entryId, lineType, variableName, amount). */
+    @Query("""
+            SELECT en.id, l.lineType, l.variableName, l.amount
+            FROM PayrollRunEntryLine l
+              JOIN l.payrollRunEntry en JOIN en.payrollRun r JOIN en.employee e
+              LEFT JOIN e.jobDetail jd
+            WHERE r.payMonth = :payMonth AND r.isActive = true
+              AND r.status IN ('DRAFT', 'COMPUTED', 'APPROVED', 'PUBLISHING')
+              AND en.isActive = true
+              AND (:branchId IS NULL OR jd.branch.branchId = :branchId)
+              AND (:divisionId IS NULL OR jd.division.lookupId = :divisionId)
+              AND (:departmentId IS NULL OR jd.department.lookupId = :departmentId)
+              AND (:designationId IS NULL OR jd.designation.lookupId = :designationId)
+              AND (:salaryCategoryId IS NULL OR jd.salaryCategory.id = :salaryCategoryId)
+              AND (:search = '' OR LOWER(e.empNo) LIKE :search OR LOWER(e.empName) LIKE :search)
+            """)
+    List<Object[]> salaryReportDraftLines(@Param("payMonth") String payMonth,
+            @Param("branchId") Integer branchId,
+            @Param("divisionId") Integer divisionId,
+            @Param("departmentId") Integer departmentId,
+            @Param("designationId") Integer designationId,
+            @Param("salaryCategoryId") Integer salaryCategoryId,
+            @Param("search") String search);
+}

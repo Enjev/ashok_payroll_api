@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.service.report;
 
+import com.jeevantech.payroll.dto.response.report.SalaryReportResponse;
 import com.jeevantech.payroll.dto.response.salary.SalaryAbstractResponse;
 import com.jeevantech.payroll.dto.response.tams.AttendanceRegisterResponse;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +32,7 @@ import java.util.List;
 public class SalaryReportRenderService {
 
     private static final String ABSTRACT_TEMPLATE = "reports/salary-abstract";
+    private static final String SALARY_REPORT_TEMPLATE = "reports/salary-report";
     private static final String REGISTER_TEMPLATE = "reports/attendance-register";
     private static final String REGISTER_DETAILED_TEMPLATE = "reports/attendance-register-detailed";
 
@@ -48,11 +50,7 @@ public class SalaryReportRenderService {
     }
 
     /**
-     * The abstract as CSV, with the same column order as the PDF.
-     *
-     * <p>Component columns are emitted from the data's own column list, so a company that configures
-     * a new allowance gets a new CSV column without a code change — and, importantly, the CSV and
-     * the PDF cannot drift apart, because both read the same list.</p>
+     * The abstract as CSV, with the same fixed columns and order as the PDF.
      */
     public String abstractCsv(SalaryAbstractResponse a) {
         StringBuilder sb = new StringBuilder();
@@ -61,44 +59,100 @@ public class SalaryReportRenderService {
         sb.append(csvCell("Salary Abstract - " + a.getGroupBy() + "-wise for " + a.getPayMonthLabel()))
           .append('\n').append('\n');
 
-        List<String> head = new java.util.ArrayList<>(List.of("S.No.", "Name", "No. of Persons"));
-        head.addAll(a.getEarningColumns());
-        head.add("Gross Salary");
-        head.addAll(a.getDeductionColumns());
-        head.addAll(List.of("Total Deductions", "Net Paid",
-                "Employer PF", "Employer ESI", "EDLI", "PF Admin", "Cost To Company"));
-        sb.append(String.join(",", head.stream().map(this::csvCell).toList())).append('\n');
+        sb.append(String.join(",", List.of(
+                "S.No.", groupHeader(a), "No. of Persons", "Basic", "DA", "HRA", "WA", "SI",
+                "Gross Salary", "Attendance Incentive", "PF (Employee Cont.)", "ESI (Employee Cont.)",
+                "Mess", "Bus", "Advance", "Other Incentive", "Other Dedn", "Net Paid",
+                "ESI (Employer Cont.)", "PF (Employer Cont. + EPS)", "Cost To Company")
+                .stream().map(this::csvCell).toList())).append('\n');
 
         int n = 1;
         for (SalaryAbstractResponse.Row r : a.getRows()) {
-            sb.append(abstractCsvRow(a, r, String.valueOf(n++))).append('\n');
+            sb.append(abstractCsvRow(r, String.valueOf(n++))).append('\n');
         }
-        sb.append(abstractCsvRow(a, a.getGrandTotal(), "")).append('\n');
+        sb.append(abstractCsvRow(a.getGrandTotal(), "")).append('\n');
 
         if (a.isHasLineTotalMismatch()) {
             sb.append('\n').append(csvCell(
-                    "NOTE: in at least one group the sum of payslip component lines does not equal "
-                    + "the payslip gross. Both figures are available via the API.")).append('\n');
+                    "NOTE: in at least one group the salary and incentive columns do not add up to "
+                    + "the payslip gross. Check the payslips behind that group.")).append('\n');
         }
         return sb.toString();
     }
 
-    private String abstractCsvRow(SalaryAbstractResponse a, SalaryAbstractResponse.Row r, String sno) {
+    /** "Division" / "Designation" / "Category", for the first column's heading. */
+    private String groupHeader(SalaryAbstractResponse a) {
+        String g = a.getGroupBy() == null ? "" : a.getGroupBy().toLowerCase(java.util.Locale.ENGLISH);
+        return g.isEmpty() ? "Name" : Character.toUpperCase(g.charAt(0)) + g.substring(1);
+    }
+
+    private String abstractCsvRow(SalaryAbstractResponse.Row r, String sno) {
         List<String> c = new java.util.ArrayList<>();
         c.add(csvCell(sno));
         c.add(csvCell(r.getGroupName()));
         c.add(String.valueOf(r.getEmployeeCount()));
-        a.getEarningColumns().forEach(k -> c.add(num(r.getEarnings().get(k))));
-        c.add(num(r.getGross()));
-        a.getDeductionColumns().forEach(k -> c.add(num(r.getDeductions().get(k))));
-        c.add(num(r.getTotalDeductions()));
+        c.add(num(r.getBasic()));
+        c.add(num(r.getDa()));
+        c.add(num(r.getHra()));
+        c.add(num(r.getWa()));
+        c.add(num(r.getSi()));
+        c.add(num(r.getGrossSalary()));
+        c.add(num(r.getAttendanceIncentive()));
+        c.add(num(r.getPfEmployee()));
+        c.add(num(r.getEsiEmployee()));
+        c.add(num(r.getMess()));
+        c.add(num(r.getBus()));
+        c.add(num(r.getAdvance()));
+        c.add(num(r.getOtherIncentive()));
+        c.add(num(r.getOtherDedn()));
         c.add(num(r.getNetPaid()));
-        c.add(num(r.getPfEmployer()));
         c.add(num(r.getEsiEmployer()));
-        c.add(num(r.getPfEdli()));
-        c.add(num(r.getPfAdmin()));
+        c.add(num(r.getPfEmployer()));
         c.add(num(r.getCostToCompany()));
         return String.join(",", c);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════════════════════
+    //  Salary report (per employee)
+    // ═══════════════════════════════════════════════════════════════════════════════════════════
+
+    public byte[] salaryReportPdf(SalaryReportResponse data) {
+        Context ctx = new Context();
+        ctx.setVariable("r", data);
+        return reportRenderer.renderToPdf(templateEngine.process(SALARY_REPORT_TEMPLATE, ctx), List.of());
+    }
+
+    /** Same columns as the PDF, plus a Status column so draft (sample) rows are never mistaken for payslips. */
+    public String salaryReportCsv(SalaryReportResponse r) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(csvCell(r.getCompanyName())).append('\n');
+        sb.append(csvCell("Salary Report for the month of " + r.getPayMonthLabel())).append('\n');
+        if (r.isHasDraft()) {
+            sb.append(csvCell("SAMPLE - includes figures from payroll runs that are not published yet"))
+              .append('\n');
+        }
+        sb.append('\n');
+
+        sb.append(String.join(",", List.of("E.No", "Employee Name", "Category", "Days",
+                "Holiday Worked", "LOP", "Basic", "DA", "HRA", "Special Inc", "WA", "Gross Pay",
+                "Other Inc", "Dedn", "PF", "ESI", "Net Pay", "Status")
+                .stream().map(this::csvCell).toList())).append('\n');
+
+        for (SalaryReportResponse.Row row : r.getRows()) {
+            sb.append(salaryReportCsvRow(row,
+                    row.isDraft() ? "DRAFT" : "PUBLISHED")).append('\n');
+        }
+        sb.append(salaryReportCsvRow(r.getTotal(), "")).append('\n');
+        return sb.toString();
+    }
+
+    private String salaryReportCsvRow(SalaryReportResponse.Row w, String status) {
+        return String.join(",", List.of(
+                csvCell(w.getEmpNo()), csvCell(w.getEmpName()), csvCell(w.getCategory()),
+                num(w.getDays()), num(w.getHolidayWorked()), num(w.getLop()),
+                num(w.getBasic()), num(w.getDa()), num(w.getHra()), num(w.getSpecialInc()),
+                num(w.getWa()), num(w.getGrossPay()), num(w.getOtherInc()), num(w.getDedn()),
+                num(w.getPf()), num(w.getEsi()), num(w.getNetPay()), csvCell(status)));
     }
 
     // ═══════════════════════════════════════════════════════════════════════════════════════════
