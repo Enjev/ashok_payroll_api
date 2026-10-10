@@ -60,6 +60,7 @@ public class DashboardService {
     private final MasterShiftRepository shiftRepository;
     private final RequiredManPowerRepository requiredManPowerRepository;
     private final EmpAttendDailySummaryRepository attendDailySummaryRepository;
+    private final com.jeevantech.payroll.repository.tams.EmpOvertimeRepository empOvertimeRepository;
     private final EmpJobDetailRepository empJobDetailRepository;
     private final com.jeevantech.payroll.service.employee.TaskPerformanceService taskPerformanceService;
     private final EmpExitDetailRepository empExitDetailRepository;
@@ -692,28 +693,35 @@ public class DashboardService {
                 .distinct()
                 .collect(Collectors.toList());
 
-        Map<String, MasterWorkGrade> empActiveGradeMap = new HashMap<>();
+        // Resolve every grade this report touches (assigned and employees' active grades) in ONE
+        // query that also fetches division, department and capacities, so nothing below triggers a
+        // lazy load per assignment or per grade.
+        Map<String, Integer> empActiveGradeIds = new HashMap<>();
         if (!empNos.isEmpty()) {
-            List<EmpWorkGradeAssignment> gradeAssignments = gradeAssignmentRepository.findAllByEmployee_EmpNoInAndStatus(empNos, "ACTIVE");
-            for (EmpWorkGradeAssignment ga : gradeAssignments) {
+            for (EmpWorkGradeAssignment ga : gradeAssignmentRepository.findAllByEmployee_EmpNoInAndStatus(empNos, "ACTIVE")) {
                 if (ga.getEmployee() != null && ga.getWorkGrade() != null) {
-                    empActiveGradeMap.putIfAbsent(ga.getEmployee().getEmpNo(), ga.getWorkGrade());
+                    empActiveGradeIds.putIfAbsent(ga.getEmployee().getEmpNo(), ga.getWorkGrade().getWorkGradeId());
                 }
             }
         }
-
-        // Bulk load assigned working grades
-        List<Integer> assignedWorkGradeIds = assignments.stream()
+        Set<Integer> neededGradeIds = assignments.stream()
                 .map(EmpMachineAssignment::getWorkGradeId)
                 .filter(Objects::nonNull)
-                .distinct()
-                .collect(Collectors.toList());
-        Map<Integer, MasterWorkGrade> workGradeMap = new HashMap<>();
-        if (!assignedWorkGradeIds.isEmpty()) {
-            masterWorkGradeRepository.findAllById(assignedWorkGradeIds).forEach(wg -> workGradeMap.put(wg.getWorkGradeId(), wg));
-        }
+                .collect(Collectors.toCollection(HashSet::new));
+        neededGradeIds.addAll(empActiveGradeIds.values());
 
-        // Cache expected machine count for work grades
+        Map<Integer, MasterWorkGrade> workGradeMap = new HashMap<>();
+        if (!neededGradeIds.isEmpty()) {
+            masterWorkGradeRepository.findAllByIdWithCapacities(neededGradeIds)
+                    .forEach(wg -> workGradeMap.put(wg.getWorkGradeId(), wg));
+        }
+        Map<String, MasterWorkGrade> empActiveGradeMap = new HashMap<>();
+        empActiveGradeIds.forEach((emp, gid) -> {
+            MasterWorkGrade wg = workGradeMap.get(gid);
+            if (wg != null) empActiveGradeMap.put(emp, wg);
+        });
+
+        // Expected machine count per work grade
         Map<Integer, Integer> workGradeCapacityCountMap = new HashMap<>();
         for (MasterWorkGrade wg : workGradeMap.values()) {
             int count = 0;
@@ -723,17 +731,6 @@ public class DashboardService {
                         .sum();
             }
             workGradeCapacityCountMap.put(wg.getWorkGradeId(), count);
-        }
-        for (MasterWorkGrade wg : empActiveGradeMap.values()) {
-            if (!workGradeCapacityCountMap.containsKey(wg.getWorkGradeId())) {
-                int count = 0;
-                if (wg.getWorkCapacities() != null) {
-                    count = wg.getWorkCapacities().stream()
-                            .mapToInt(cap -> cap.getMachineCount() != null ? cap.getMachineCount() : 0)
-                            .sum();
-                }
-                workGradeCapacityCountMap.put(wg.getWorkGradeId(), count);
-            }
         }
 
         // 4. Data structures for grouping
@@ -762,7 +759,7 @@ public class DashboardService {
         }
 
         // Pre-populate departments for all active divisions from MasterWorkGrade
-        List<MasterWorkGrade> activeGrades = masterWorkGradeRepository.findByIsActive(1);
+        List<MasterWorkGrade> activeGrades = masterWorkGradeRepository.findActiveWithDivisionAndDepartment();
         for (MasterWorkGrade g : activeGrades) {
             if (g.getDivisionId() != null && g.getDepartmentId() != null) {
                 Integer divFk = g.getDivisionId().intValue();
@@ -814,9 +811,10 @@ public class DashboardService {
             if (jd != null && jd.getDivision() != null) {
                 currentDivId = jd.getDivision().getLookupId();
                 currentDivName = jd.getDivision().getLookupValue();
-            } else if (assignment.getWorkGrade() != null && assignment.getWorkGrade().getDivision() != null) {
-                currentDivId = assignment.getWorkGrade().getDivision().getLookupId();
-                currentDivName = assignment.getWorkGrade().getDivision().getLookupValue();
+            } else if (assignment.getWorkGradeId() != null && workGradeMap.get(assignment.getWorkGradeId()) != null
+                    && workGradeMap.get(assignment.getWorkGradeId()).getDivision() != null) {
+                currentDivId = workGradeMap.get(assignment.getWorkGradeId()).getDivision().getLookupId();
+                currentDivName = workGradeMap.get(assignment.getWorkGradeId()).getDivision().getLookupValue();
             }
 
             // Determine department
@@ -825,9 +823,10 @@ public class DashboardService {
             if (jd != null && jd.getDepartment() != null) {
                 currentDeptId = jd.getDepartment().getLookupId();
                 currentDeptName = jd.getDepartment().getLookupValue();
-            } else if (assignment.getWorkGrade() != null && assignment.getWorkGrade().getDepartment() != null) {
-                currentDeptId = assignment.getWorkGrade().getDepartment().getLookupId();
-                currentDeptName = assignment.getWorkGrade().getDepartment().getLookupValue();
+            } else if (assignment.getWorkGradeId() != null && workGradeMap.get(assignment.getWorkGradeId()) != null
+                    && workGradeMap.get(assignment.getWorkGradeId()).getDepartment() != null) {
+                currentDeptId = workGradeMap.get(assignment.getWorkGradeId()).getDepartment().getLookupId();
+                currentDeptName = workGradeMap.get(assignment.getWorkGradeId()).getDepartment().getLookupValue();
             }
 
             // Requirement 3: Performance (Bad, Good, Better)
@@ -1012,7 +1011,7 @@ public class DashboardService {
                         .add(r.getDepartment().getLookupId());
             }
         }
-        List<MasterWorkGrade> activeGrades = masterWorkGradeRepository.findByIsActive(1);
+        List<MasterWorkGrade> activeGrades = masterWorkGradeRepository.findActiveWithDivisionAndDepartment();
         for (MasterWorkGrade g : activeGrades) {
             if (g.getDivisionId() != null && g.getDepartmentId() != null) {
                 divToDeptIdsMap.computeIfAbsent(g.getDivisionId().intValue(), k -> new HashSet<>())
@@ -1076,7 +1075,13 @@ public class DashboardService {
         activeShifts.sort(Comparator.comparing(MasterShift::getShiftId));
 
         // 5. Query attendance from emp_attend_daily_summary for target date
-        List<EmpAttendDailySummary> summaries = attendDailySummaryRepository.findAllByDateRange(date, date);
+        List<EmpAttendDailySummary> summaries = attendDailySummaryRepository.findAllByDateRangeLight(date, date);
+
+        // Only APPROVED overtime counts towards manpower; pending/rejected requests are ignored.
+        Map<String, Integer> approvedOtMinsByEmp = new HashMap<>();
+        for (Object[] row : empOvertimeRepository.sumApprovedOvertimeMinutesByDate(date)) {
+            approvedOtMinsByEmp.put((String) row[0], ((Number) row[1]).intValue());
+        }
 
         // 6. Gather candidate departments to process
         List<ShiftManpowerAnalyticsResponse.DepartmentFilterOption> candidateDepts = new ArrayList<>();
@@ -1108,6 +1113,7 @@ public class DashboardService {
 
         class ShiftAcc {
             double workHours = 0.0;
+            double presentHeads = 0.0;
             int presentCount = 0;
             int otMinutes = 0;
             int otCount = 0;
@@ -1165,18 +1171,20 @@ public class DashboardService {
                 boolean isHalfDay = "HALF_DAY".equalsIgnoreCase(status);
                 BigDecimal workHrs = s.getTotalWorkHours();
 
+                // Present manpower is a head count: one per person present, half for a half day.
                 if (workHrs != null && workHrs.doubleValue() > 0) {
                     acc.workHours += workHrs.doubleValue();
+                    acc.presentHeads += isHalfDay ? 0.5 : 1.0;
                     acc.presentCount++;
                 } else if (isPresent) {
-                    acc.workHours += 8.0;
+                    acc.presentHeads += 1.0;
                     acc.presentCount++;
                 } else if (isHalfDay) {
-                    acc.workHours += 4.0;
+                    acc.presentHeads += 0.5;
                     acc.presentCount++;
                 }
 
-                Integer otM = s.getOvertimeMins();
+                Integer otM = (s.getEmployee() != null) ? approvedOtMinsByEmp.get(s.getEmployee().getEmpNo()) : null;
                 if (otM != null && otM > 0) {
                     acc.otMinutes += otM;
                     acc.otCount++;
@@ -1201,12 +1209,17 @@ public class DashboardService {
                 ShiftAcc acc = deptShiftAccMap.get(sId);
                 double pWorkHours = (acc != null) ? acc.workHours : 0.0;
                 int pCount = (acc != null) ? acc.presentCount : 0;
-                double presentEmpDays = Math.round((pWorkHours / 8.0) * 10.0) / 10.0;
+                double presentEmpDays = (acc != null) ? Math.round(acc.presentHeads * 10.0) / 10.0 : 0.0;
 
                 int otMins = (acc != null) ? acc.otMinutes : 0;
                 int otCount = (acc != null) ? acc.otCount : 0;
                 double otHours = Math.round((otMins / 60.0) * 10.0) / 10.0;
-                double otEmpDays = Math.round((otHours / 8.0) * 10.0) / 10.0;
+                // OT manpower = approved OT hours / the shift's net working hours (work minus break).
+                int netShiftMins = (shift.getWorkDurationMins() != null ? shift.getWorkDurationMins() : 0)
+                        - (shift.getBreakDurationMins() != null ? shift.getBreakDurationMins() : 0);
+                double otEmpDays = netShiftMins > 0
+                        ? Math.round((otMins / (double) netShiftMins) * 10.0) / 10.0
+                        : 0.0;
 
                 double totalActual = Math.round((presentEmpDays + otEmpDays) * 10.0) / 10.0;
                 double diff = Math.round((totalActual - required) * 10.0) / 10.0;

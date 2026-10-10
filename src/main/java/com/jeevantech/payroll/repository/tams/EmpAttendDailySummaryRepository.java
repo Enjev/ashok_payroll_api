@@ -58,6 +58,17 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
             @Param("endDate") LocalDate endDate,
             @Param("statuses") List<String> statuses);
 
+    /**
+     * One day's summaries with only what headcount dashboards read (employee, division, department,
+     * branch, shift). Skips punches, fitness and benefit details that findAllByDateRange loads.
+     */
+    @EntityGraph(attributePaths = {"employee", "employee.jobDetail", "employee.jobDetail.division",
+            "employee.jobDetail.department", "employee.jobDetail.salaryCategory", "branch", "shift"})
+    @Query("SELECT s FROM EmpAttendDailySummary s WHERE s.attendDate BETWEEN :startDate AND :endDate")
+    List<EmpAttendDailySummary> findAllByDateRangeLight(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+
     @EntityGraph(attributePaths = {"employee", "employee.jobDetail", "employee.jobDetail.branch", "employee.jobDetail.division", "employee.jobDetail.department", "employee.jobDetail.designation", "employee.jobDetail.category", "employee.fitnessDetail", "employee.benefitDetail", "branch", "shift", "punches"})
     @Query("SELECT s FROM EmpAttendDailySummary s WHERE s.employee.empNo = :empNo AND " +
            "s.attendDate BETWEEN :startDate AND :endDate ORDER BY s.attendDate ASC")

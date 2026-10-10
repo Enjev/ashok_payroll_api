@@ -41,7 +41,7 @@ public interface PayrollRunRepository extends JpaRepository<PayrollRun, Long> {
      */
     @Query("SELECT e.employee.empNo, e.payrollRun.id, e.payrollRun.status FROM PayrollRunEntry e "
          + "WHERE e.payrollRun.payMonth = :payMonth AND e.payrollRun.isActive = true "
-         + "AND e.payrollRun.status IN ('DRAFT', 'COMPUTED', 'APPROVED', 'PUBLISHED') "
+         + "AND e.payrollRun.status IN ('DRAFT', 'COMPUTED', 'APPROVED', 'PUBLISHING', 'PUBLISHED') "
          + "AND e.employee.empNo IN :empNos")
     List<Object[]> findLiveRunMembership(@Param("payMonth") String payMonth,
                                          @Param("empNos") List<String> empNos);
@@ -52,7 +52,7 @@ public interface PayrollRunRepository extends JpaRepository<PayrollRun, Long> {
      */
     @Query("SELECT e.employee.empNo, e.payrollRun.id, e.payrollRun.status FROM PayrollRunEntry e "
          + "WHERE e.payrollRun.payMonth = :payMonth AND e.payrollRun.isActive = true "
-         + "AND e.payrollRun.status IN ('DRAFT', 'COMPUTED', 'APPROVED')")
+         + "AND e.payrollRun.status IN ('DRAFT', 'COMPUTED', 'APPROVED', 'PUBLISHING')")
     List<Object[]> findUnpublishedRunMembership(@Param("payMonth") String payMonth);
 
     /** Every attempt for a month and type, newest first ?" the run history. */
