@@ -126,6 +126,7 @@ public class SalaryReportService {
                     .days(dec(h[4]))
                     .holidayWorked(dec(h[5]))
                     .lop(dec(h[6]))
+                    .holiday(dec(h[11]))
                     .basic(a.slot(Slot.BASIC))
                     .da(a.slot(Slot.DA))
                     .hra(a.slot(Slot.HRA))
@@ -169,6 +170,7 @@ public class SalaryReportService {
         SalaryReportResponse.Row t = SalaryReportResponse.Row.builder()
                 .empName("Total")
                 .days(BigDecimal.ZERO).holidayWorked(BigDecimal.ZERO).lop(BigDecimal.ZERO)
+                .holiday(BigDecimal.ZERO)
                 .basic(BigDecimal.ZERO).da(BigDecimal.ZERO).hra(BigDecimal.ZERO)
                 .specialInc(BigDecimal.ZERO).wa(BigDecimal.ZERO).grossPay(BigDecimal.ZERO)
                 .otherInc(BigDecimal.ZERO).dedn(BigDecimal.ZERO).pf(BigDecimal.ZERO)
@@ -178,6 +180,7 @@ public class SalaryReportService {
             t.setDays(t.getDays().add(r.getDays()));
             t.setHolidayWorked(t.getHolidayWorked().add(r.getHolidayWorked()));
             t.setLop(t.getLop().add(r.getLop()));
+            t.setHoliday(t.getHoliday().add(r.getHoliday()));
             t.setBasic(t.getBasic().add(r.getBasic()));
             t.setDa(t.getDa().add(r.getDa()));
             t.setHra(t.getHra().add(r.getHra()));
