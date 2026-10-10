@@ -61,7 +61,15 @@ public interface EmpOvertimeRepository extends JpaRepository<EmpOvertime, Long> 
      * Anyone holding OVERTIME:APPROVE can act on an unassigned request.
      */
     @Query("SELECT o FROM EmpOvertime o " +
-           "LEFT JOIN FETCH o.employee " +
+           "LEFT JOIN FETCH o.employee e " +
+           "LEFT JOIN FETCH e.jobDetail jd " +
+           "LEFT JOIN FETCH jd.department " +
+           "LEFT JOIN FETCH jd.division " +
+           "LEFT JOIN FETCH jd.designation " +
+           "LEFT JOIN FETCH jd.salaryCategory " +
+           "LEFT JOIN FETCH jd.accommodation " +
+           "LEFT JOIN FETCH o.dailySummary ds " +
+           "LEFT JOIN FETCH ds.shift " +
            "LEFT JOIN FETCH o.branch " +
            "LEFT JOIN FETCH o.approver " +
            "WHERE (o.approver.empNo = :approverEmpNo OR o.approver IS NULL) AND " +
@@ -70,7 +78,15 @@ public interface EmpOvertimeRepository extends JpaRepository<EmpOvertime, Long> 
     List<EmpOvertime> findPendingByApprover(@Param("approverEmpNo") String approverEmpNo);
 
     @Query("SELECT o FROM EmpOvertime o " +
-           "LEFT JOIN FETCH o.employee " +
+           "LEFT JOIN FETCH o.employee e " +
+           "LEFT JOIN FETCH e.jobDetail jd " +
+           "LEFT JOIN FETCH jd.department " +
+           "LEFT JOIN FETCH jd.division " +
+           "LEFT JOIN FETCH jd.designation " +
+           "LEFT JOIN FETCH jd.salaryCategory " +
+           "LEFT JOIN FETCH jd.accommodation " +
+           "LEFT JOIN FETCH o.dailySummary ds " +
+           "LEFT JOIN FETCH ds.shift " +
            "LEFT JOIN FETCH o.branch " +
            "LEFT JOIN FETCH o.approver " +
            "WHERE o.approver.empNo = :approverEmpNo OR o.approver IS NULL " +
@@ -90,6 +106,11 @@ public interface EmpOvertimeRepository extends JpaRepository<EmpOvertime, Long> 
             @Param("empNo") String empNo,
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
+
+    /** Approved OT minutes per employee on one day; only APPROVED requests count. */
+    @Query("SELECT o.employee.empNo, SUM(o.otMinutes) FROM EmpOvertime o WHERE " +
+           "o.status = 'APPROVED' AND o.overtimeDate = :date GROUP BY o.employee.empNo")
+    List<Object[]> sumApprovedOvertimeMinutesByDate(@Param("date") LocalDate date);
 
     @Query("SELECT o.employee.empNo, SUM(o.otMinutes) FROM EmpOvertime o WHERE o.employee.empNo IN :empNos AND " +
            "o.status = 'APPROVED' AND o.overtimeDate BETWEEN :startDate AND :endDate GROUP BY o.employee.empNo")

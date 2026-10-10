@@ -31,6 +31,7 @@ public class SalaryAssignmentResponse {
     private LocalDate effectiveTo;
     private String status;
     private String approvedByEmpNo;
+    private String approvedByName;
     private LocalDateTime approvedAt;
     private String rejectionReason;
     private Boolean isPercentageMode;
