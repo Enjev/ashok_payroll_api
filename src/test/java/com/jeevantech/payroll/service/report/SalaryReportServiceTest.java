@@ -27,6 +27,7 @@ class SalaryReportServiceTest {
     @Mock EmpPayslipRepository payslipRepository;
     @Mock PayrollRunEntryRepository entryRepository;
     @Mock MasterCompanyRepository companyRepository;
+    @Mock com.jeevantech.payroll.repository.salary.EmpSalaryAssignmentRepository assignmentRepository;
     @InjectMocks SalaryReportService service;
 
     private static BigDecimal d(String v) { return new BigDecimal(v); }
@@ -101,5 +102,37 @@ class SalaryReportServiceTest {
         assertEquals("200", r.getRows().get(1).getEmpNo());
         assertTrue(r.isHasDraft());
         assertEquals(0, d("3000").compareTo(r.getTotal().getGrossPay()));
+    }
+
+    @Test
+    void wagesComeFromTheAssignmentInForceAndAreDailyForWorkers() {
+        stubPublished(
+                List.<Object[]>of(header(1, "100", "26", "15600", "0", "0", "15600")),
+                List.<Object[]>of());
+        when(entryRepository.salaryReportDraftHeaders(anyString(), any(), any(), any(), any(), any(),
+                anyString())).thenReturn(List.of());
+
+        var emp = com.jeevantech.payroll.entity.employee.EmpMaster.builder().empNo("100").build();
+        var worker = new com.jeevantech.payroll.entity.master.MasterSalaryCategory();
+        worker.setCategoryName("Worker");
+        var assignment = new com.jeevantech.payroll.entity.salary.EmpSalaryAssignment();
+        assignment.setEmployee(emp);
+        assignment.setSalaryCategory(worker);
+        var earning = new com.jeevantech.payroll.entity.salary.SalaryAssignmentVariable();
+        earning.setCalculatedAmount(d("600"));
+        var deduction = new com.jeevantech.payroll.entity.salary.SalaryAssignmentVariable();
+        var deductionVar = new com.jeevantech.payroll.entity.master.MasterVariable();
+        deductionVar.setType(2);
+        deduction.setVariable(deductionVar);
+        deduction.setCalculatedAmount(d("50"));
+        assignment.setVariables(List.of(earning, deduction));
+        when(assignmentRepository.findActiveOverlappingPeriod(any(), anyString(), any(), any()))
+                .thenReturn(List.of(assignment));
+
+        SalaryReportResponse r = service.build("2026-09", null, null, null, null, null, null);
+
+        SalaryReportResponse.Row row = r.getRows().get(0);
+        assertEquals(0, d("600").compareTo(row.getWages()));   // deduction variable is not a wage
+        assertEquals("day", row.getWageBasis());
     }
 }

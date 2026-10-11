@@ -36,6 +36,13 @@ public class SalaryReportResponse {
         private String empNo;
         private String empName;
         private String category;
+        /**
+         * Contracted wage from the salary assignment in force for the pay month: the per-day rate for
+         * workers, the monthly salary for staff. Null when the employee has no assignment.
+         */
+        private BigDecimal wages;
+        /** "day" or "month" - what {@link #wages} is per. */
+        private String wageBasis;
         private BigDecimal days;
         private BigDecimal holidayWorked;
         private BigDecimal lop;
