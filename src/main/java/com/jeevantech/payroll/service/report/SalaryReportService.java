@@ -3,7 +3,9 @@ package com.jeevantech.payroll.service.report;
 import com.jeevantech.payroll.dto.response.report.SalaryReportResponse;
 import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.master.MasterCompanyRepository;
+import com.jeevantech.payroll.entity.salary.EmpSalaryAssignment;
 import com.jeevantech.payroll.repository.salary.EmpPayslipRepository;
+import com.jeevantech.payroll.repository.salary.EmpSalaryAssignmentRepository;
 import com.jeevantech.payroll.repository.salary.PayrollRunEntryRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -45,6 +47,7 @@ public class SalaryReportService {
     private final EmpPayslipRepository payslipRepository;
     private final PayrollRunEntryRepository entryRepository;
     private final MasterCompanyRepository companyRepository;
+    private final EmpSalaryAssignmentRepository assignmentRepository;
 
     private static final DateTimeFormatter MONTH_LABEL =
             DateTimeFormatter.ofPattern("MMMM-yyyy", Locale.ENGLISH);
@@ -93,6 +96,7 @@ public class SalaryReportService {
         }
 
         rows.sort((a, b) -> a.getEmpNo().compareToIgnoreCase(b.getEmpNo()));
+        attachWages(rows, ym);
 
         String companyName = companyRepository.findAll().stream()
                 .findFirst().map(c -> c.getCompanyName()).orElse("");
@@ -105,6 +109,35 @@ public class SalaryReportService {
                 .rows(rows)
                 .total(total(rows))
                 .build();
+    }
+
+    /**
+     * Fills each row's contracted wage from the ACTIVE salary assignment in force for the month
+     * (the latest one when an increment starts mid-month): the sum of its earning components, which is
+     * a per-day rate for workers and a monthly figure for staff. One query for all employees.
+     */
+    private void attachWages(List<SalaryReportResponse.Row> rows, YearMonth ym) {
+        if (rows.isEmpty()) return;
+        List<String> empNos = rows.stream().map(SalaryReportResponse.Row::getEmpNo).distinct().toList();
+        Map<String, EmpSalaryAssignment> latest = new HashMap<>();
+        // Oldest first, so the last one put for an employee is the assignment in force at month end.
+        for (EmpSalaryAssignment a : assignmentRepository.findActiveOverlappingPeriod(
+                empNos, "ACTIVE", ym.atDay(1), ym.atEndOfMonth())) {
+            latest.put(a.getEmployee().getEmpNo(), a);
+        }
+        for (SalaryReportResponse.Row r : rows) {
+            EmpSalaryAssignment a = latest.get(r.getEmpNo());
+            if (a == null || a.getVariables() == null) continue;
+            BigDecimal wage = BigDecimal.ZERO;
+            for (var v : a.getVariables()) {
+                boolean deduction = v.getVariable() != null && Integer.valueOf(2).equals(v.getVariable().getType());
+                if (!deduction && v.getCalculatedAmount() != null) wage = wage.add(v.getCalculatedAmount());
+            }
+            String categoryName = a.getSalaryCategory() != null ? a.getSalaryCategory().getCategoryName() : r.getCategory();
+            boolean worker = categoryName != null && categoryName.toLowerCase(Locale.ENGLISH).contains("worker");
+            r.setWages(wage);
+            r.setWageBasis(worker ? "day" : "month");
+        }
     }
 
     /** Stitches header rows and component lines (both keyed by the header's first column). */

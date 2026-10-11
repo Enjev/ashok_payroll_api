@@ -159,12 +159,11 @@
  *   <li><b>Never clamp the proration factor to 1.0.</b> See STEP 4.</li>
  * </ol>
  *
- * <h2>Known deferred item</h2>
- * <p>{@code TODO(R12)}: ESI's {@code minimum_limit} (₹2,600 in the reference data) is deliberately
- * NOT applied. Its semantics are undefined — it could be a floor on the contributory base, an
- * eligibility floor, or an employee-share exemption with the employer still contributing. The
- * business asked us to defer it. It only bites when the earned ESI base falls below ₹2,600, which a
- * daily worker with a short month can reach. See {@link StatutoryCalculator} for the exact site.</p>
+ * <h2>Minimum and ceiling tiers (resolved R12)</h2>
+ * <p>The minimum and ceiling limits select a tier whose Employee % and Employer % come from the
+ * Benefits Norms master ({@link BenefitNormsSnapshot}). Below the ESI minimum (₹2,600 in the
+ * reference data) the employer bears both shares; above the ceiling the master's above-ceiling
+ * rates and base apply. See {@link StatutoryCalculator}.</p>
  *
  * @see com.jeevantech.payroll.service.salary.engine.SalaryFormula
  * @see com.jeevantech.payroll.service.salary.SalaryCalculationService

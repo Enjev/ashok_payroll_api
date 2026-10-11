@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.service.salary.engine;
 
+import com.jeevantech.payroll.entity.master.AboveCeilingBase;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -23,14 +24,15 @@ import java.util.List;
  * both produced plausible-looking but materially wrong figures — a 47% under-deduction of employee
  * PF on the golden example.</p>
  *
- * <p><b>2. The ceiling is a flat cap on the earned base — not an eligibility test.</b>
- * {@code base = min(base, ceiling)}. Every employee has PF and ESI calculated; the ceiling only
- * limits how much of the base is contributory. The cap is applied after proration and is itself
- * <em>not</em> prorated. See {@link BenefitNormsSnapshot} for the compliance note on ESI.</p>
+ * <p><b>2. Who pays what is read from the Benefits Norms master, per tier.</b>
+ * A wage below the minimum limit, within the limits, or above the ceiling limit each carries its own
+ * Employee % and Employer %; above the ceiling the master also says whether the rates apply to the
+ * ceiling amount or to the actual wage. See {@link BenefitNormsSnapshot}. Nothing about the tiers is
+ * hardcoded here: PF and ESI differ only in their master rows.</p>
  *
  * <p><b>3. PF and ESI round differently, and EPF is a residual.</b>
  * PF uses {@code ROUND_HALF_UP} to whole rupees; ESI always rounds <em>up</em>, even for one paise.
- * The employer's 3.67% EPF share is computed as {@code 12% − 8.33%}, not as its own percentage —
+ * The employer's EPF share is computed as total employer share (12%) {@code − 8.33%} EPS, not as its own percentage —
  * at a base of exactly 15,000 the residual gives 550 where a direct 3.67% would give 551, and only
  * the residual keeps EPF + EPS equal to the 12% actually remitted.</p>
  */
@@ -39,7 +41,6 @@ public final class StatutoryCalculator {
     private StatutoryCalculator() { }
 
     private static final BigDecimal HUNDRED = new BigDecimal("100");
-    private static final BigDecimal TWELVE  = new BigDecimal("12");
 
     // ─────────────────────────────────────────────────────────────────────────
     //  STEP 6 — bases
@@ -78,19 +79,11 @@ public final class StatutoryCalculator {
     }
 
     /**
-     * Apply the ceiling as a flat cap: {@code min(base, ceiling)}.
+     * Apply the ceiling as a flat cap: {@code min(base, ceiling)}. Used for the ceiling-based
+     * above-ceiling tier and as the ESI base when no full-month contracted pay is available.
      *
-     * <p>Not prorated, and not an eligibility test. Business example: a daily worker whose monthly
-     * ESI base accumulates to about ₹22,000 contributes on ₹21,000.</p>
-     *
-     * <p><b>TODO(R12):</b> {@code norms.minimumLimit()} is deliberately <b>not</b> applied here.
-     * ESI carries a minimum of ₹2,600 in the reference data and its semantics are undefined — it
-     * could be a floor on the contributory base ({@code clamp(base, 2600, 21000)}), an eligibility
-     * floor (no ESI below it), or an employee-share exemption with the employer still paying 3.25%.
-     * The business asked us to defer it and revisit later. It only bites when the earned ESI base
-     * falls below ₹2,600, which a daily worker with a short month can reach — e.g. 5 days at ₹475/day
-     * of ESI-flagged components is ₹2,375. PF's minimum is 0, so PF is unaffected either way.
-     * When this is answered, the change belongs exactly here.</p>
+     * <p>Not prorated. Business example: a daily worker whose monthly ESI base accumulates to about
+     * ₹22,000 contributes on ₹21,000.</p>
      */
     public static BigDecimal applyCeiling(BigDecimal base, BenefitNormsSnapshot norms) {
         if (norms == null || !norms.hasCeiling()) {
@@ -100,38 +93,87 @@ public final class StatutoryCalculator {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    //  Tiers — which base and which rates apply to a wage
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /** The contributory base and the Employee % / total Employer % that apply to one wage. */
+    private record Tier(BigDecimal base, BigDecimal employeePct, BigDecimal employerPct,
+                        boolean capApplied, boolean exempt) { }
+
+    private static Tier flat(BigDecimal base) {
+        return new Tier(base, BigDecimal.ZERO, BigDecimal.ZERO, false, false);
+    }
+
+    /**
+     * PF tier for an <b>uncapped</b> base: above the ceiling, below a positive minimum, or within.
+     * The above-ceiling tier uses the master's rates on the ceiling or on the actual wage.
+     */
+    private static Tier pfTier(BigDecimal uncapped, BenefitNormsSnapshot norms) {
+        if (norms == null) return flat(uncapped);
+        if (norms.hasCeiling() && uncapped.compareTo(norms.ceilingLimit()) > 0) {
+            BigDecimal base = norms.aboveCeilingBase() == AboveCeilingBase.CEILING
+                    ? norms.ceilingLimit() : uncapped;
+            return new Tier(base, norms.aboveCeilingEmployee(), norms.aboveCeilingEmployer(),
+                    base.compareTo(uncapped) < 0, false);
+        }
+        if (norms.minimumLimit().signum() > 0 && uncapped.compareTo(norms.minimumLimit()) < 0) {
+            return new Tier(uncapped, norms.belowMinEmployee(), norms.belowMinEmployer(), false, false);
+        }
+        return new Tier(uncapped, norms.employeeContribution(), norms.withinEmployerTotal(), false, false);
+    }
+
+    /**
+     * ESI tier. The above-ceiling tier is chosen by the full-month contracted pay (null means it
+     * cannot apply, and the ceiling is then only a cap on the base). When the above-ceiling rates are
+     * both zero nobody pays, so the base is reported as zero and the tier is marked exempt.
+     */
+    private static Tier esiTier(BigDecimal uncapped, BigDecimal contractedMonthlyBase,
+                                BenefitNormsSnapshot norms) {
+        if (norms == null) return flat(uncapped);
+        if (aboveEsiCeiling(contractedMonthlyBase, norms)) {
+            boolean exempt = norms.aboveCeilingEmployee().signum() == 0
+                    && norms.aboveCeilingEmployer().signum() == 0;
+            BigDecimal base = exempt ? BigDecimal.ZERO
+                    : norms.aboveCeilingBase() == AboveCeilingBase.CEILING
+                        ? norms.ceilingLimit().min(uncapped) : uncapped;
+            return new Tier(base, norms.aboveCeilingEmployee(), norms.aboveCeilingEmployer(),
+                    !exempt && base.compareTo(uncapped) < 0, exempt);
+        }
+        BigDecimal base = applyCeiling(uncapped, norms);
+        boolean cap = base.compareTo(uncapped) < 0;
+        if (norms.minimumLimit().signum() > 0 && base.compareTo(norms.minimumLimit()) < 0) {
+            return new Tier(base, norms.belowMinEmployee(), norms.belowMinEmployer(), cap, false);
+        }
+        return new Tier(base, norms.employeeContribution(), norms.withinEmployerTotal(), cap, false);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     //  STEP 7 — employee deductions
     // ─────────────────────────────────────────────────────────────────────────
 
     /**
-     * Employee PF: {@code ROUND_HALF_UP(base × employeeContribution%, 0 rupees)}.
-     *
-     * <p>The only gate is {@code eligible} ({@code emp_benefit_detail.is_pf}). There is no
-     * salary-threshold test, and PF's {@code minimumLimit} is 0 in the reference data so the old
-     * "basic must reach the minimum" branch was dead logic and has been removed.</p>
+     * Employee PF: {@code ROUND_HALF_UP(base × employee%, 0 rupees)} at the tier the base falls in.
+     * The only gate is {@code eligible} ({@code emp_benefit_detail.is_pf}).
      */
     public static BigDecimal employeePf(BigDecimal pfBase, BenefitNormsSnapshot pfNorms, boolean eligible) {
         if (!eligible || pfNorms == null) return BigDecimal.ZERO;
-        return RoundingPolicy.pf(percentOf(pfBase, pfNorms.employeeContribution()));
+        Tier t = pfTier(pfBase, pfNorms);
+        return RoundingPolicy.pf(percentOf(t.base(), t.employeePct()));
     }
 
     /**
-     * Employee ESI: {@code CEILING(base × employeeContribution%, 0 rupees)}.
+     * Employee ESI: {@code CEILING(base × employee%, 0 rupees)} at the tier the base falls in.
      *
      * <p>Rounds <b>up</b>, even for one paise. On the golden STAFF example the raw figure is
      * 145.681451… which becomes <b>146</b>; {@code HALF_UP} would give 145 and under-report.</p>
      *
-     * <p><b>Option B (Minimum Limit Floor):</b> When the earned ESI base is below the statutory
-     * minimum limit (₹2,600 in reference data), ESI is not deducted (returns 0).</p>
+     * <p>Below the minimum limit the master's below-minimum rates apply (the employer bears both
+     * shares in the reference data, so the employee pays nothing).</p>
      */
     public static BigDecimal employeeEsi(BigDecimal esiBase, BenefitNormsSnapshot esiNorms, boolean eligible) {
         if (!eligible || esiNorms == null) return BigDecimal.ZERO;
-        if (esiNorms.minimumLimit() != null && esiNorms.minimumLimit().signum() > 0) {
-            if (esiBase.compareTo(esiNorms.minimumLimit()) < 0) {
-                return BigDecimal.ZERO;
-            }
-        }
-        return RoundingPolicy.esi(percentOf(esiBase, esiNorms.employeeContribution()));
+        Tier t = esiTier(esiBase, null, esiNorms);
+        return RoundingPolicy.esi(percentOf(t.base(), t.employeePct()));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -142,12 +184,12 @@ public final class StatutoryCalculator {
      * The employer's PF cost, decomposed. Never deducted from the employee.
      *
      * <pre>
-     *   total12 = ROUND_HALF_UP(base * 12%)
-     *   eps     = ROUND_HALF_UP(base * employerEps%)      typically 8.33%
-     *   epf     = total12 - eps                            <-- RESIDUAL, not a percentage
-     *   edli    = base * edli%                             company cost
-     *   admin   = base * (epfAdmin% + edliAdmin%)          company cost
-     *   cost    = total12 + edli + admin                   typically 13.00% of base
+     *   total12 = ROUND_HALF_UP(base * employer%)           tier's total employer share, 12% by default
+     *   eps     = ROUND_HALF_UP(base * employerEps%)        typically 8.33%, never above total12
+     *   epf     = total12 - eps                              <-- RESIDUAL, not a percentage
+     *   edli    = base * edli%                               company cost
+     *   admin   = base * (epfAdmin% + edliAdmin%)            company cost
+     *   cost    = total12 + edli + admin                     typically 13.00% of base
      * </pre>
      *
      * <p>At a base of exactly 15,000 with the reference percentages:
@@ -157,18 +199,25 @@ public final class StatutoryCalculator {
      * class of bug entirely.</p>
      */
     public static EmployerPf employerPf(BigDecimal pfBase, BenefitNormsSnapshot pfNorms, boolean eligible) {
-        if (!eligible || pfNorms == null) {
-            return EmployerPf.builder()
-                    .total12(BigDecimal.ZERO).eps(BigDecimal.ZERO).epf(BigDecimal.ZERO)
-                    .edli(BigDecimal.ZERO).admin(BigDecimal.ZERO).totalCost(BigDecimal.ZERO)
-                    .build();
-        }
-        BigDecimal total12 = RoundingPolicy.pf(percentOf(pfBase, TWELVE));
-        BigDecimal eps     = RoundingPolicy.pf(percentOf(pfBase, pfNorms.employerEps()));
+        if (!eligible || pfNorms == null) return zeroEmployerPf();
+        Tier t = pfTier(pfBase, pfNorms);
+        return employerPfAt(t, pfNorms);
+    }
+
+    private static EmployerPf zeroEmployerPf() {
+        return EmployerPf.builder()
+                .total12(BigDecimal.ZERO).eps(BigDecimal.ZERO).epf(BigDecimal.ZERO)
+                .edli(BigDecimal.ZERO).admin(BigDecimal.ZERO).totalCost(BigDecimal.ZERO)
+                .build();
+    }
+
+    private static EmployerPf employerPfAt(Tier t, BenefitNormsSnapshot pfNorms) {
+        BigDecimal total12 = RoundingPolicy.pf(percentOf(t.base(), t.employerPct()));
+        BigDecimal eps     = RoundingPolicy.pf(percentOf(t.base(), pfNorms.employerEps())).min(total12);
         BigDecimal epf     = total12.subtract(eps);   // RESIDUAL — see javadoc
-        BigDecimal edli    = RoundingPolicy.money(percentOf(pfBase, pfNorms.edli()));
+        BigDecimal edli    = RoundingPolicy.money(percentOf(t.base(), pfNorms.edli()));
         BigDecimal admin   = RoundingPolicy.money(
-                percentOf(pfBase, pfNorms.epfAdmin().add(pfNorms.edliAdmin())));
+                percentOf(t.base(), pfNorms.epfAdmin().add(pfNorms.edliAdmin())));
 
         return EmployerPf.builder()
                 .total12(total12)
@@ -181,21 +230,17 @@ public final class StatutoryCalculator {
     }
 
     /**
-     * Employer ESI: {@code CEILING(base × employerContribution%, 0 rupees)} — 3.25% typically.
+     * Employer ESI: {@code CEILING(base × employer%, 0 rupees)} at the tier the base falls in —
+     * 3.25% within the limits. Below the minimum limit the master's below-minimum employer rate
+     * applies (employee + employer share in the reference data).
      *
-     * <p><b>ESI has no EPS, admin or EDLI components</b>: all four of those fields are zero on the
-     * ESI norms row. Never route ESI through the PF five-field summation, or the employer cost comes
-     * out as 3.25% of something plus zero four times — which happens to be right today and would
-     * silently break the moment someone typed a value into an ESI field that does not apply.</p>
+     * <p><b>ESI has no EPS, admin or EDLI components</b>: never route ESI through the PF
+     * five-field summation.</p>
      */
     public static BigDecimal employerEsi(BigDecimal esiBase, BenefitNormsSnapshot esiNorms, boolean eligible) {
         if (!eligible || esiNorms == null) return BigDecimal.ZERO;
-        if (esiNorms.minimumLimit() != null && esiNorms.minimumLimit().signum() > 0) {
-            if (esiBase.compareTo(esiNorms.minimumLimit()) < 0) {
-                return BigDecimal.ZERO;
-            }
-        }
-        return RoundingPolicy.esi(percentOf(esiBase, esiNorms.employerContribution()));
+        Tier t = esiTier(esiBase, null, esiNorms);
+        return RoundingPolicy.esi(percentOf(t.base(), t.employerPct()));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -218,16 +263,15 @@ public final class StatutoryCalculator {
     }
 
     /**
-     * PF for the month. With no mid-month change this is exactly {@link #applyCeiling},
-     * {@link #employeePf} and {@link #employerPf} under {@code norms}, so months without a
-     * change are unaffected.
+     * PF for the month. With no mid-month change the base falls in one tier (below minimum, within,
+     * above ceiling) and that tier's rates apply, so months without a change are unaffected.
      *
      * <p>When {@code nextNorms} takes effect part-way through the month, PF is worked out for the
-     * full month under each set of norms (each with its own ceiling and percentages) and the two are
+     * full month under each set of norms (each with its own tiers and percentages) and the two are
      * combined by calendar days: {@code (1 − w) × old + w × new}, where {@code w} is the share of the
      * month on or after the effective date. The blend is done on unrounded figures and rounded once
      * per line, in the same way as the normal path, and EPF stays the residual
-     * {@code total12 − eps} so EPF + EPS equals the 12% remitted.</p>
+     * {@code total12 − eps} so EPF + EPS equals the employer share remitted.</p>
      *
      * @param nextWeight share of the month (0..1) on or after {@code nextNorms}' effective date
      */
@@ -239,44 +283,46 @@ public final class StatutoryCalculator {
         boolean split = norms != null && nextNorms != null && nextWeight != null
                 && nextWeight.signum() > 0 && nextWeight.compareTo(BigDecimal.ONE) < 0;
         if (!split) {
-            BigDecimal base = applyCeiling(pfBaseUncapped, norms);
+            Tier t = pfTier(pfBaseUncapped, norms);
             return PfOutcome.builder()
-                    .base(base)
-                    .capApplied(base.compareTo(pfBaseUncapped) < 0)
-                    .employeePf(employeePf(base, norms, eligible))
-                    .employerPf(employerPf(base, norms, eligible))
+                    .base(t.base())
+                    .capApplied(t.capApplied())
+                    .employeePf(eligible && norms != null
+                            ? RoundingPolicy.pf(percentOf(t.base(), t.employeePct())) : BigDecimal.ZERO)
+                    .employerPf(eligible && norms != null ? employerPfAt(t, norms) : zeroEmployerPf())
                     .split(false)
                     .build();
         }
 
         final BigDecimal wNew = nextWeight;
         final BigDecimal wOld = BigDecimal.ONE.subtract(wNew);
-        final BigDecimal baseOld = applyCeiling(pfBaseUncapped, norms);
-        final BigDecimal baseNew = applyCeiling(pfBaseUncapped, nextNorms);
-        final BigDecimal base = blend(wOld, baseOld, wNew, baseNew);
-        final boolean capApplied = baseOld.compareTo(pfBaseUncapped) < 0 || baseNew.compareTo(pfBaseUncapped) < 0;
+        final Tier tOld = pfTier(pfBaseUncapped, norms);
+        final Tier tNew = pfTier(pfBaseUncapped, nextNorms);
+        final BigDecimal base = blend(wOld, tOld.base(), wNew, tNew.base());
+        final boolean capApplied = tOld.capApplied() || tNew.capApplied();
 
         if (!eligible) {
             return PfOutcome.builder()
                     .base(base).capApplied(capApplied)
                     .employeePf(BigDecimal.ZERO)
-                    .employerPf(employerPf(base, norms, false))
+                    .employerPf(zeroEmployerPf())
                     .split(true)
                     .build();
         }
 
-        BigDecimal employeeRaw = blend(wOld, percentOf(baseOld, norms.employeeContribution()),
-                                       wNew, percentOf(baseNew, nextNorms.employeeContribution()));
-        BigDecimal total12Raw  = blend(wOld, percentOf(baseOld, TWELVE), wNew, percentOf(baseNew, TWELVE));
-        BigDecimal epsRaw      = blend(wOld, percentOf(baseOld, norms.employerEps()),
-                                       wNew, percentOf(baseNew, nextNorms.employerEps()));
-        BigDecimal edliRaw     = blend(wOld, percentOf(baseOld, norms.edli()),
-                                       wNew, percentOf(baseNew, nextNorms.edli()));
-        BigDecimal adminRaw    = blend(wOld, percentOf(baseOld, norms.epfAdmin().add(norms.edliAdmin())),
-                                       wNew, percentOf(baseNew, nextNorms.epfAdmin().add(nextNorms.edliAdmin())));
+        BigDecimal employeeRaw = blend(wOld, percentOf(tOld.base(), tOld.employeePct()),
+                                       wNew, percentOf(tNew.base(), tNew.employeePct()));
+        BigDecimal total12Raw  = blend(wOld, percentOf(tOld.base(), tOld.employerPct()),
+                                       wNew, percentOf(tNew.base(), tNew.employerPct()));
+        BigDecimal epsRaw      = blend(wOld, percentOf(tOld.base(), norms.employerEps()).min(percentOf(tOld.base(), tOld.employerPct())),
+                                       wNew, percentOf(tNew.base(), nextNorms.employerEps()).min(percentOf(tNew.base(), tNew.employerPct())));
+        BigDecimal edliRaw     = blend(wOld, percentOf(tOld.base(), norms.edli()),
+                                       wNew, percentOf(tNew.base(), nextNorms.edli()));
+        BigDecimal adminRaw    = blend(wOld, percentOf(tOld.base(), norms.epfAdmin().add(norms.edliAdmin())),
+                                       wNew, percentOf(tNew.base(), nextNorms.epfAdmin().add(nextNorms.edliAdmin())));
 
         BigDecimal total12 = RoundingPolicy.pf(total12Raw);
-        BigDecimal eps     = RoundingPolicy.pf(epsRaw);
+        BigDecimal eps     = RoundingPolicy.pf(epsRaw).min(total12);
         BigDecimal edli    = RoundingPolicy.money(edliRaw);
         BigDecimal admin   = RoundingPolicy.money(adminRaw);
 
@@ -307,18 +353,17 @@ public final class StatutoryCalculator {
         private final BigDecimal employerEsi;
         /** True when the month straddled an ESI norms change and the figures are a day-weighted blend. */
         private final boolean split;
-        /** True when full-month ESI-eligible pay exceeds the ceiling, so no ESI is due (non-split path). */
+        /** True when full-month ESI-eligible pay exceeds the ceiling and the above-ceiling rates are 0 / 0, so no ESI is due (non-split path). */
         private final boolean exemptAboveCeiling;
     }
 
     /**
-     * ESI for the month. With no mid-month change this is exactly {@link #applyCeiling},
-     * {@link #employeeEsi} and {@link #employerEsi} under {@code norms}.
+     * ESI for the month. With no mid-month change this applies the tier the wage falls in.
      *
      * <p>When {@code nextNorms} takes effect part-way through the month, the amount payable under
-     * each set of norms is worked out (including each one's ceiling and its minimum limit below which
-     * no ESI is due) and the two unrounded amounts are blended by calendar days, then rounded up once,
-     * the same way ESI is rounded on the normal path.</p>
+     * each set of norms is worked out (each with its own tiers) and the two unrounded amounts are
+     * blended by calendar days, then rounded up once, the same way ESI is rounded on the normal
+     * path.</p>
      */
     public static EsiOutcome esi(BigDecimal esiBaseUncapped,
                                  BenefitNormsSnapshot norms,
@@ -329,9 +374,8 @@ public final class StatutoryCalculator {
     }
 
     /**
-     * True when the employee's full-month ESI-eligible pay is above the norms' ceiling. Above the
-     * ceiling the employee is outside ESI altogether: no employee share and no employer share.
-     * A null pay or a norms set without a ceiling never exempts.
+     * True when the employee's full-month ESI-eligible pay is above the norms' ceiling, which selects
+     * the above-ceiling tier. A null pay or a norms set without a ceiling never selects it.
      */
     public static boolean aboveEsiCeiling(BigDecimal contractedMonthlyBase, BenefitNormsSnapshot norms) {
         return contractedMonthlyBase != null && norms != null && norms.ceilingLimit() != null
@@ -340,12 +384,12 @@ public final class StatutoryCalculator {
     }
 
     /**
-     * ESI for the month, with the above-ceiling exemption.
+     * ESI for the month, with the above-ceiling tier.
      *
      * @param contractedMonthlyBase the FULL-MONTH contracted ESI-eligible pay (daily rate x 26 for a
      *        daily worker), deliberately independent of attendance. When it exceeds a norms set's
-     *        ceiling that set yields no ESI at all. Null disables the exemption (the ceiling is then
-     *        only a cap on the base).
+     *        ceiling that set's above-ceiling rates apply. Null disables the tier (the ceiling is
+     *        then only a cap on the base).
      */
     public static EsiOutcome esi(BigDecimal esiBaseUncapped,
                                  BigDecimal contractedMonthlyBase,
@@ -356,59 +400,40 @@ public final class StatutoryCalculator {
         boolean split = norms != null && nextNorms != null && nextWeight != null
                 && nextWeight.signum() > 0 && nextWeight.compareTo(BigDecimal.ONE) < 0;
         if (!split) {
-            if (aboveEsiCeiling(contractedMonthlyBase, norms)) {
-                return EsiOutcome.builder()
-                        .base(BigDecimal.ZERO)
-                        .capApplied(false)
-                        .employeeEsi(BigDecimal.ZERO)
-                        .employerEsi(BigDecimal.ZERO)
-                        .split(false)
-                        .exemptAboveCeiling(true)
-                        .build();
-            }
-            BigDecimal base = applyCeiling(esiBaseUncapped, norms);
+            Tier t = esiTier(esiBaseUncapped, contractedMonthlyBase, norms);
             return EsiOutcome.builder()
-                    .base(base)
-                    .capApplied(base.compareTo(esiBaseUncapped) < 0)
-                    .employeeEsi(employeeEsi(base, norms, eligible))
-                    .employerEsi(employerEsi(base, norms, eligible))
+                    .base(t.base())
+                    .capApplied(t.capApplied())
+                    .employeeEsi(eligible && norms != null
+                            ? RoundingPolicy.esi(percentOf(t.base(), t.employeePct())) : BigDecimal.ZERO)
+                    .employerEsi(eligible && norms != null
+                            ? RoundingPolicy.esi(percentOf(t.base(), t.employerPct())) : BigDecimal.ZERO)
                     .split(false)
+                    .exemptAboveCeiling(t.exempt())
                     .build();
         }
 
         final BigDecimal wNew = nextWeight;
         final BigDecimal wOld = BigDecimal.ONE.subtract(wNew);
-        final boolean exemptOld = aboveEsiCeiling(contractedMonthlyBase, norms);
-        final boolean exemptNew = aboveEsiCeiling(contractedMonthlyBase, nextNorms);
-        final BigDecimal baseOld = exemptOld ? BigDecimal.ZERO : applyCeiling(esiBaseUncapped, norms);
-        final BigDecimal baseNew = exemptNew ? BigDecimal.ZERO : applyCeiling(esiBaseUncapped, nextNorms);
-        final BigDecimal base = blend(wOld, baseOld, wNew, baseNew);
-        final boolean capApplied = (!exemptOld && baseOld.compareTo(esiBaseUncapped) < 0)
-                || (!exemptNew && baseNew.compareTo(esiBaseUncapped) < 0);
+        final Tier tOld = esiTier(esiBaseUncapped, contractedMonthlyBase, norms);
+        final Tier tNew = esiTier(esiBaseUncapped, contractedMonthlyBase, nextNorms);
+        final BigDecimal base = blend(wOld, tOld.base(), wNew, tNew.base());
+        final boolean capApplied = tOld.capApplied() || tNew.capApplied();
 
         if (!eligible) {
             return EsiOutcome.builder().base(base).capApplied(capApplied)
                     .employeeEsi(BigDecimal.ZERO).employerEsi(BigDecimal.ZERO).split(true).build();
         }
-        BigDecimal empRaw = blend(wOld, exemptOld ? BigDecimal.ZERO : esiRaw(baseOld, norms, norms.employeeContribution()),
-                                  wNew, exemptNew ? BigDecimal.ZERO : esiRaw(baseNew, nextNorms, nextNorms.employeeContribution()));
-        BigDecimal erRaw  = blend(wOld, exemptOld ? BigDecimal.ZERO : esiRaw(baseOld, norms, norms.employerContribution()),
-                                  wNew, exemptNew ? BigDecimal.ZERO : esiRaw(baseNew, nextNorms, nextNorms.employerContribution()));
+        BigDecimal empRaw = blend(wOld, percentOf(tOld.base(), tOld.employeePct()),
+                                  wNew, percentOf(tNew.base(), tNew.employeePct()));
+        BigDecimal erRaw  = blend(wOld, percentOf(tOld.base(), tOld.employerPct()),
+                                  wNew, percentOf(tNew.base(), tNew.employerPct()));
         return EsiOutcome.builder()
                 .base(base).capApplied(capApplied)
                 .employeeEsi(RoundingPolicy.esi(empRaw))
                 .employerEsi(RoundingPolicy.esi(erRaw))
                 .split(true)
                 .build();
-    }
-
-    /** ESI amount before rounding under one set of norms: zero below the norms' minimum limit. */
-    private static BigDecimal esiRaw(BigDecimal base, BenefitNormsSnapshot norms, BigDecimal percent) {
-        if (norms.minimumLimit() != null && norms.minimumLimit().signum() > 0
-                && base.compareTo(norms.minimumLimit()) < 0) {
-            return BigDecimal.ZERO;
-        }
-        return percentOf(base, percent);
     }
 
     /** {@code wA × a + wB × b} at full intermediate precision. */

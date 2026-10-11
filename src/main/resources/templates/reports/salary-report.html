@@ -71,6 +71,7 @@
     <th style="width:4.5%">E.No</th>
     <th style="width:14%">Employee Name</th>
     <th style="width:6%">Category</th>
+    <th>Wages</th>
     <th>Days</th>
     <th>Holiday Worked</th>
     <th>LOP</th>
@@ -93,6 +94,7 @@
     <td class="t" th:text="${w.empNo}">10382</td>
     <td class="t"><span th:text="${w.empName}">NAME</span><span th:if="${w.draft}"> *</span></td>
     <td class="t" th:text="${w.category}">STAFF</td>
+    <td class="n"><span th:if="${w.wages != null}" th:text="${#numbers.formatDecimal(w.wages, 1, 'COMMA', 2, 'POINT')} + ' /' + ${w.wageBasis}">600.00 /day</span></td>
     <td class="n" th:text="${#numbers.formatDecimal(w.days, 1, 'COMMA', 1, 'POINT')}">26.0</td>
     <td class="n" th:text="${#numbers.formatDecimal(w.holidayWorked, 1, 'COMMA', 1, 'POINT')}">0.0</td>
     <td class="n" th:text="${#numbers.formatDecimal(w.lop, 1, 'COMMA', 1, 'POINT')}">0.0</td>
@@ -110,7 +112,7 @@
     <td class="n" th:text="${#numbers.formatDecimal(w.netPay, 1, 'COMMA', 2, 'POINT')}">0.00</td>
   </tr>
   <tr class="total" th:with="w=${r.total}">
-    <td colspan="3" class="t">Total</td>
+    <td colspan="4" class="t">Total</td>
     <td class="n" th:text="${#numbers.formatDecimal(w.days, 1, 'COMMA', 1, 'POINT')}">0.0</td>
     <td class="n" th:text="${#numbers.formatDecimal(w.holidayWorked, 1, 'COMMA', 1, 'POINT')}">0.0</td>
     <td class="n" th:text="${#numbers.formatDecimal(w.lop, 1, 'COMMA', 1, 'POINT')}">0.0</td>

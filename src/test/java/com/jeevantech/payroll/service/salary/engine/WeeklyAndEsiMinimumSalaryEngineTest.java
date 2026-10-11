@@ -243,7 +243,7 @@ class WeeklyAndEsiMinimumSalaryEngineTest {
     // 4. ESI MINIMUM LIMIT (Option B) & CEILING VERIFICATION
     // ─────────────────────────────────────────────────────────────────────────
     @Test
-    @DisplayName("ESI Minimum Limit: Base ₹2,400 < ₹2,600 floor -> Employee & Employer ESI are ₹0 (Exempt)")
+    @DisplayName("ESI Minimum Limit: Base ₹2,400 < ₹2,600 floor -> employer bears both shares (employee ₹0, employer 4%)")
     void testEsiBelowMinimumFloorExempt() {
         // Daily rate ₹400, worked 6 days -> Gross ₹2400, ESI Base = ₹2400
         AttendanceDays days = AttendanceDays.reconcile(
@@ -262,7 +262,8 @@ class WeeklyAndEsiMinimumSalaryEngineTest {
 
         assertEquals(new BigDecimal("2400.00"), RoundingPolicy.money(res.getEsiBase()));
         assertEquals(BigDecimal.ZERO, res.getEsiEmployee(), "Employee ESI must be 0 below ₹2,600");
-        assertEquals(BigDecimal.ZERO, res.getEsiEmployer(), "Employer ESI must be 0 below ₹2,600");
+        // The employer bears both shares: (0.75% + 3.25%) of 2,400 = 96
+        assertEquals(new BigDecimal("96"), res.getEsiEmployer(), "Employer ESI must be 4% below ₹2,600");
         assertTrue(res.getNotes().stream().anyMatch(n -> n.contains("below statutory minimum limit 2600")));
     }
 
