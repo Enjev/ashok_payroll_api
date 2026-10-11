@@ -84,7 +84,9 @@ public class RecruitmentAlertResponse {
         private Double difference;
 
         // Status & Alert
-        private boolean isAlert;
+        // Boxed on purpose: Lombok turns a primitive `isAlert` into isAlert()/JSON "alert", so the
+        // client's `isAlert` was always undefined and shortages showed as "0 (Met)".
+        private Boolean isAlert;
         private String status; // "SHORTAGE", "EXCESS", "MET"
         private String statusLabel; // e.g. "-2 Shortage", "+1.5 Excess", "0 Met"
     }
