@@ -5,6 +5,7 @@ import com.jeevantech.payroll.dto.response.master.BenefitsNormsResponse;
 import com.jeevantech.payroll.entity.master.BenefitsNorms;
 import com.jeevantech.payroll.exception.DuplicateResourceException;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.master.BenefitsNormsRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -52,6 +53,11 @@ public class BenefitsNormsService {
      */
     @Transactional
     public BenefitsNormsResponse createOrUpdateBenefitsNorms(BenefitsNormsRequest request) {
+        if (request.getCeilingLimit().signum() > 0
+                && request.getCeilingLimit().compareTo(request.getMinimumLimit()) < 0) {
+            throw new ValidationException("Ceiling limit must be greater than or equal to the minimum limit.");
+        }
+
         BenefitsNorms benefitsNorms;
         String requestedName = request.getBenefitName() == null ? null : request.getBenefitName().trim();
 
@@ -87,6 +93,11 @@ public class BenefitsNormsService {
         benefitsNorms.setEpfAdmin(request.getEpfAdmin());
         benefitsNorms.setEdli(request.getEdli());
         benefitsNorms.setEdliAdmin(request.getEdliAdmin());
+        benefitsNorms.setBelowMinEmployee(request.getBelowMinEmployee());
+        benefitsNorms.setBelowMinEmployer(request.getBelowMinEmployer());
+        benefitsNorms.setAboveCeilingEmployee(request.getAboveCeilingEmployee());
+        benefitsNorms.setAboveCeilingEmployer(request.getAboveCeilingEmployer());
+        benefitsNorms.setAboveCeilingBase(request.getAboveCeilingBase());
         benefitsNorms.setEffectiveFrom(request.getEffectiveFrom());
         benefitsNorms.setStatus(1); // Always set as active
 
@@ -233,6 +244,11 @@ public class BenefitsNormsService {
                 .epfAdmin(entity.getEpfAdmin())
                 .edli(entity.getEdli())
                 .edliAdmin(entity.getEdliAdmin())
+                .belowMinEmployee(entity.getBelowMinEmployee())
+                .belowMinEmployer(entity.getBelowMinEmployer())
+                .aboveCeilingEmployee(entity.getAboveCeilingEmployee())
+                .aboveCeilingEmployer(entity.getAboveCeilingEmployer())
+                .aboveCeilingBase(entity.getAboveCeilingBase())
                 .effectiveFrom(entity.getEffectiveFrom())
                 .effectiveTo(entity.getEffectiveTo())
                 .status(entity.getStatus())

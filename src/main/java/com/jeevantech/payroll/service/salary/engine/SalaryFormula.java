@@ -147,8 +147,11 @@ public final class SalaryFormula {
         } else if (!esiOutcome.isSplit() && in.getEsiNorms() != null && in.getEsiNorms().minimumLimit() != null
                 && in.getEsiNorms().minimumLimit().signum() > 0
                 && esiBase.compareTo(in.getEsiNorms().minimumLimit()) < 0) {
-            notes.add("No ESI deducted — earned base " + RoundingPolicy.money(esiBase)
-                    + " is below statutory minimum limit " + in.getEsiNorms().minimumLimit() + ".");
+            notes.add("Earned ESI base " + RoundingPolicy.money(esiBase)
+                    + " is below statutory minimum limit " + in.getEsiNorms().minimumLimit()
+                    + ": ESI is charged at the below-minimum rates (employee "
+                    + in.getEsiNorms().belowMinEmployee().stripTrailingZeros().toPlainString() + "%, employer "
+                    + in.getEsiNorms().belowMinEmployer().stripTrailingZeros().toPlainString() + "%).");
         }
 
         // ── STEP 7 — employee deductions (whole rupees, two rounding modes) ──

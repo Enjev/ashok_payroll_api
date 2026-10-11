@@ -113,6 +113,27 @@ public class BenefitsNorms extends BaseAuditEntity {
     @Column(name = "edli_admin", nullable = false, precision = 5, scale = 2)
     private BigDecimal edliAdmin;
 
+    /** Employee % when the wage is below the minimum limit (ESI: 0, the employer bears it). */
+    @Column(name = "below_min_employee_pct", nullable = false, precision = 5, scale = 2)
+    private BigDecimal belowMinEmployee;
+
+    /** Total employer % when the wage is below the minimum limit (ESI: employee + employer share). */
+    @Column(name = "below_min_employer_pct", nullable = false, precision = 5, scale = 2)
+    private BigDecimal belowMinEmployer;
+
+    /** Employee % when the wage is above the ceiling limit. */
+    @Column(name = "above_ceiling_employee_pct", nullable = false, precision = 5, scale = 2)
+    private BigDecimal aboveCeilingEmployee;
+
+    /** Total employer % when the wage is above the ceiling limit. */
+    @Column(name = "above_ceiling_employer_pct", nullable = false, precision = 5, scale = 2)
+    private BigDecimal aboveCeilingEmployer;
+
+    /** Wage the above-ceiling rates apply to: the ceiling amount or the actual wage. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "above_ceiling_base", nullable = false, length = 10)
+    private AboveCeilingBase aboveCeilingBase;
+
     /**
      * Date from which these norms become effective
      * Used for payroll calculations on/after this date
