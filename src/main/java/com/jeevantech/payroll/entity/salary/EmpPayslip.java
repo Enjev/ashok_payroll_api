@@ -13,8 +13,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "emp_payslip",
-       uniqueConstraints = @UniqueConstraint(name = "uq_payslip_emp_month", columnNames = {"emp_no", "pay_month"}))
+// One ACTIVE payslip per (emp_no, pay_month) is enforced by the partial unique index
+// uq_payslip_emp_month_active (V2_076). Do not declare a full UNIQUE (emp_no, pay_month) here: it
+// would stop a recalled run's retained (inactive) payslip from coexisting with its replacement.
+@Table(name = "emp_payslip")
 @Audited(targetAuditMode = RelationTargetAuditMode.NOT_AUDITED)
 @Getter
 @Setter
