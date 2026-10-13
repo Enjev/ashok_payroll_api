@@ -860,7 +860,9 @@ public class SalaryCalculationService {
                 .payrollRun(run)
                 .employee(emp)
                 // ── legacy columns, kept populated so existing reports keep working ──
-                .workingDays(r.getDenominatorDays())
+                // Daily wages have no proration denominator (0); show the period's calendar days instead
+                // so the payslip's "Total Working Days" is not blank. denominatorDays below stays 0.
+                .workingDays(r.getDenominatorDays() > 0 ? r.getDenominatorDays() : d.calendarDaysInPeriod())
                 .lopDays(RoundingPolicy.money(d.absent()))
                 .paidDays(RoundingPolicy.money(r.getPaidWeight()))
                 // ── headline figures ──

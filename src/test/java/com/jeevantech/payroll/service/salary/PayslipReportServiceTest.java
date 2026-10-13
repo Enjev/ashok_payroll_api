@@ -122,25 +122,30 @@ class PayslipReportServiceTest {
     // ── 2. Total Scale Calculation Tests ─────────────────────────────────────────
 
     @Test
-    @DisplayName("scaleTotal: calculates grossEarnings / paidDays to 2 decimal places with trailing zeros")
-    void scaleTotal_CalculatesCorrectly_UsingPaidWeightOrPaidDays() {
-        // Using paidWeight: 3000 / 20 = 150.00
-        assertEquals("150.00", service.scaleTotal(slip));
+    @DisplayName("scaleTotal: sums the per-day scale of salary components only, not incentives")
+    void scaleTotal_SumsSalaryComponentsOnly() {
+        slip.setLines(List.of(
+                EmpPayslipLine.builder().variableName("Basic").lineType("EARNING").amount(new BigDecimal("1000.00")).build(),
+                EmpPayslipLine.builder().variableName("HRA").lineType("EARNING").amount(new BigDecimal("500.00")).build(),
+                EmpPayslipLine.builder().variableName("Attendance Incentive").lineType("EARNING").amount(new BigDecimal("400.00")).build()));
+        // 1000/20 + 500/20 = 75.00; the incentive adds nothing
+        assertEquals("75.00", service.scaleTotal(slip));
 
-        // Falls back to paidDays when paidWeight is null
+        // Falls back to paidDays when paidWeight is null: 1500/25 = 60.00
         slip.setPaidWeight(null);
         slip.setPaidDays(new BigDecimal("25.00"));
-        slip.setGrossEarnings(new BigDecimal("2500.00"));
-        assertEquals("100.00", service.scaleTotal(slip));
+        assertEquals("60.00", service.scaleTotal(slip));
     }
 
     @Test
-    @DisplayName("scaleTotal: returns empty string when gross or paid days is zero or null")
+    @DisplayName("scaleTotal: returns empty string when there are no salary components or paid days is zero")
     void scaleTotal_ReturnsEmptyString_WhenZeroOrNull() {
-        slip.setGrossEarnings(BigDecimal.ZERO);
+        slip.setLines(List.of(
+                EmpPayslipLine.builder().variableName("Attendance Incentive").lineType("EARNING").amount(new BigDecimal("400.00")).build()));
         assertEquals("", service.scaleTotal(slip));
 
-        slip.setGrossEarnings(new BigDecimal("3000.00"));
+        slip.setLines(List.of(
+                EmpPayslipLine.builder().variableName("Basic").lineType("EARNING").amount(new BigDecimal("1000.00")).build()));
         slip.setPaidWeight(BigDecimal.ZERO);
         slip.setPaidDays(null);
         assertEquals("", service.scaleTotal(slip));
@@ -152,10 +157,10 @@ class PayslipReportServiceTest {
     @DisplayName("buildEarnings: extracts all EARNING lines dynamically and formats scale to 2 decimals")
     void buildEarnings_ExtractsLinesDynamically_MatchingUiComponents() {
         List<EmpPayslipLine> lines = List.of(
-                EmpPayslipLine.builder().variableName("Basic Salary").lineType("EARNING").amount(new BigDecimal("1000.00")).build(),
-                EmpPayslipLine.builder().variableName("House Rent Allowance").lineType("EARNING").amount(new BigDecimal("500.00")).build(),
-                EmpPayslipLine.builder().variableName("Special Allowance").lineType("EARNING").amount(new BigDecimal("350.50")).build(),
-                EmpPayslipLine.builder().variableName("Overtime Allowance").lineType("EARNING").amount(new BigDecimal("149.50")).build(),
+                EmpPayslipLine.builder().variableName("Basic").lineType("EARNING").amount(new BigDecimal("1000.00")).build(),
+                EmpPayslipLine.builder().variableName("HRA").lineType("EARNING").amount(new BigDecimal("500.00")).build(),
+                EmpPayslipLine.builder().variableName("SI").lineType("EARNING").amount(new BigDecimal("350.50")).build(),
+                EmpPayslipLine.builder().variableName("Attendance Incentive").lineType("EARNING").amount(new BigDecimal("149.50")).build(),
                 EmpPayslipLine.builder().variableName("PF").lineType("DEDUCTION").amount(new BigDecimal("180.00")).build(),
                 EmpPayslipLine.builder().variableName("Zero Earning").lineType("EARNING").amount(BigDecimal.ZERO).build()
         );
@@ -166,23 +171,23 @@ class PayslipReportServiceTest {
         assertEquals(4, earnings.size(), "Should only include positive EARNING lines");
 
         // Line 1: Basic Salary (1000 / 20 = 50.00)
-        assertEquals("Basic Salary", earnings.get(0).getParticulars());
+        assertEquals("Basic", earnings.get(0).getParticulars());
         assertEquals("50.00", earnings.get(0).getScale());
         assertEquals("1000.0", earnings.get(0).getAmount());
 
         // Line 2: House Rent Allowance (500 / 20 = 25.00)
-        assertEquals("House Rent Allowance", earnings.get(1).getParticulars());
+        assertEquals("HRA", earnings.get(1).getParticulars());
         assertEquals("25.00", earnings.get(1).getScale());
         assertEquals("500.0", earnings.get(1).getAmount());
 
         // Line 3: Special Allowance (350.50 / 20 = 17.53)
-        assertEquals("Special Allowance", earnings.get(2).getParticulars());
+        assertEquals("SI", earnings.get(2).getParticulars());
         assertEquals("17.53", earnings.get(2).getScale());
         assertEquals("350.5", earnings.get(2).getAmount());
 
-        // Line 4: Overtime Allowance (149.50 / 20 = 7.48)
-        assertEquals("Overtime Allowance", earnings.get(3).getParticulars());
-        assertEquals("7.48", earnings.get(3).getScale());
+        // Line 4: Attendance Incentive has no scale
+        assertEquals("Attendance Incentive", earnings.get(3).getParticulars());
+        assertEquals("", earnings.get(3).getScale());
         assertEquals("149.5", earnings.get(3).getAmount());
     }
 
@@ -247,7 +252,7 @@ class PayslipReportServiceTest {
         assertEquals("1", data.getNationalHolidayDays());
 
         // Totals formatting
-        assertEquals("150.00", data.getTotalScale());
+        assertEquals("100.00", data.getTotalScale()); // Basic 2000 / 20 days
         assertEquals("3000", data.getTotalEarnings());
         assertEquals("500", data.getTotalDeductions());
         assertEquals("2500", data.getNetPay());
@@ -277,7 +282,7 @@ class PayslipReportServiceTest {
         PayslipReportData capturedData = (PayslipReportData) contextCaptor.getValue().getVariable("p");
         assertNotNull(capturedData);
         assertEquals("10063", capturedData.getEmployeeCode());
-        assertEquals("150.00", capturedData.getTotalScale());
+        assertEquals("", capturedData.getTotalScale(), "No salary components, so no scale total");
     }
 
     @Test

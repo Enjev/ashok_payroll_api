@@ -157,6 +157,7 @@ public class PayslipReportService {
                 // Present days on the slip is the PAID figure, which is what the employee is owed —
                 // and for a worked holiday that is 2.0 for the day, so it can exceed the day count.
                 .presentDays(num(slip.getPaidWeight() != null ? slip.getPaidWeight() : slip.getPaidDays()))
+                .holidayWorkedDays(num(slip.getHolidayWorkedDays()))
                 .nationalHolidayDays(num(slip.getHolidayDays()))
                 // EL availed/balance come from the leave module, which is not wired to payroll yet.
                 // TODO(B10): populate from EmpLeaveBalance once leave is connected.
@@ -192,7 +193,10 @@ public class PayslipReportService {
         for (EmpPayslipLine l : slip.getLines()) {
             if (("EARNING".equalsIgnoreCase(l.getLineType()) || "ALLOWANCE".equalsIgnoreCase(l.getLineType())) && nz(l.getAmount()).signum() > 0) {
                 String name = l.getVariableName() == null ? "Earning" : l.getVariableName().trim();
-                out.add(line(name, scale(l.getAmount(), paidDays), l.getAmount()));
+                // Scale is the per-day rate of a salary component only; incentives and the
+                // attendance reward have no contracted rate, so they print blank.
+                String scale = isSalaryComponent(name) ? scale(l.getAmount(), paidDays) : "";
+                out.add(line(name, scale, l.getAmount()));
             }
         }
         return out;
@@ -233,11 +237,31 @@ public class PayslipReportService {
         return earned.divide(paidDays, 2, RoundingMode.HALF_UP).toPlainString();
     }
 
+    /** Sum of the per-day scale of the salary components only (incentives carry no scale). */
     String scaleTotal(EmpPayslip slip) {
         BigDecimal paidDays = slip.getPaidWeight() != null ? slip.getPaidWeight() : slip.getPaidDays();
-        BigDecimal gross = nz(slip.getGrossEarnings());
-        if (paidDays == null || paidDays.signum() <= 0 || gross.signum() <= 0) return "";
-        return gross.divide(paidDays, 2, RoundingMode.HALF_UP).toPlainString();
+        BigDecimal total = BigDecimal.ZERO;
+        boolean any = false;
+        for (EmpPayslipLine l : slip.getLines()) {
+            boolean earning = "EARNING".equalsIgnoreCase(l.getLineType()) || "ALLOWANCE".equalsIgnoreCase(l.getLineType());
+            if (!earning || nz(l.getAmount()).signum() <= 0 || !isSalaryComponent(l.getVariableName())) continue;
+            String sc = scale(l.getAmount(), paidDays);
+            if (sc.isEmpty()) continue;
+            total = total.add(new BigDecimal(sc));
+            any = true;
+        }
+        return any ? total.toPlainString() : "";
+    }
+
+    /** Salary components, by normalised name — the only earnings that have a per-day scale. */
+    private static final java.util.Set<String> SALARY_COMPONENTS = java.util.Set.of(
+            "basic", "basicpay", "da", "dearnessallowance", "hra", "houserentallowance",
+            "wa", "washingallowance", "washallowance",
+            "si", "specialinc", "specialincentive", "specialincentives");
+
+    private static boolean isSalaryComponent(String name) {
+        return name != null && SALARY_COMPONENTS.contains(
+                name.toLowerCase(java.util.Locale.ENGLISH).replaceAll("[^a-z]", ""));
     }
 
     private BigDecimal earningsTotal(EmpPayslip slip, String... names) {
