@@ -187,7 +187,7 @@ public class PayslipReportService {
      * daily worker earned/paid-days IS the rate.</p>
      */
     List<PayslipReportData.Line> buildEarnings(EmpPayslip slip) {
-        BigDecimal paidDays = slip.getPaidWeight() != null ? slip.getPaidWeight() : slip.getPaidDays();
+        BigDecimal paidDays = scaleDivisor(slip);
         List<PayslipReportData.Line> out = new ArrayList<>();
 
         for (EmpPayslipLine l : slip.getLines()) {
@@ -237,9 +237,23 @@ public class PayslipReportService {
         return earned.divide(paidDays, 2, RoundingMode.HALF_UP).toPlainString();
     }
 
-    /** Sum of the per-day scale of the salary components only (incentives carry no scale). */
+    /**
+     * What an earned amount is divided by to get its Scale. A DAILY worker's scale is the per-day
+     * rate (earned / paid days). A MONTHLY employee's scale is the full monthly amount, so the
+     * earned figure is un-prorated: earned / (paid / denominator).
+     */
+    BigDecimal scaleDivisor(EmpPayslip slip) {
+        BigDecimal paid = slip.getPaidWeight() != null ? slip.getPaidWeight() : slip.getPaidDays();
+        if ("MONTHLY".equalsIgnoreCase(slip.getSalaryType()) && paid != null && paid.signum() > 0
+                && slip.getDenominatorDays() != null && slip.getDenominatorDays() > 0) {
+            return paid.divide(BigDecimal.valueOf(slip.getDenominatorDays()), 10, RoundingMode.HALF_UP);
+        }
+        return paid;
+    }
+
+    /** Sum of the scale of the salary components only (incentives carry no scale). */
     String scaleTotal(EmpPayslip slip) {
-        BigDecimal paidDays = slip.getPaidWeight() != null ? slip.getPaidWeight() : slip.getPaidDays();
+        BigDecimal paidDays = scaleDivisor(slip);
         BigDecimal total = BigDecimal.ZERO;
         boolean any = false;
         for (EmpPayslipLine l : slip.getLines()) {

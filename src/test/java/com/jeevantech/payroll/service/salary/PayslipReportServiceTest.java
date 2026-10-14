@@ -138,6 +138,22 @@ class PayslipReportServiceTest {
     }
 
     @Test
+    @DisplayName("scale: MONTHLY employees show the full monthly amount, not the per-day rate")
+    void scale_Monthly_ShowsUnproratedMonthlyAmount() {
+        slip.setSalaryType("MONTHLY");
+        slip.setPaidWeight(new BigDecimal("29.00"));
+        slip.setDenominatorDays(30);
+        slip.setLines(List.of(
+                EmpPayslipLine.builder().variableName("Basic").lineType("EARNING").amount(new BigDecimal("8796.67")).build(),
+                EmpPayslipLine.builder().variableName("DA").lineType("EARNING").amount(new BigDecimal("7540.00")).build()));
+
+        List<PayslipReportData.Line> earnings = service.buildEarnings(slip);
+        assertEquals("9100.00", earnings.get(0).getScale());
+        assertEquals("7800.00", earnings.get(1).getScale());
+        assertEquals("16900.00", service.scaleTotal(slip));
+    }
+
+    @Test
     @DisplayName("scaleTotal: returns empty string when there are no salary components or paid days is zero")
     void scaleTotal_ReturnsEmptyString_WhenZeroOrNull() {
         slip.setLines(List.of(
