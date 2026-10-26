@@ -329,6 +329,24 @@ jobs:
               # to read it back matters more here than hiding it.
               "APP_SECURITY_TWO_FACTOR_ENABLED": "${{ vars.APP_SECURITY_TWO_FACTOR_ENABLED }}",
           }
+          # Production logs, traces and metrics go to SigNoz (https://signoz.enjev.com). The agent
+          # jar is baked into the image (see Dockerfile); JAVA_TOOL_OPTIONS is what switches it on,
+          # so staging, which never receives these, runs without it. The endpoint is the SigNoz
+          # collector's name on the shared coolify network. The MDC keys are the ones LoggingUtils
+          # sets; capturing them makes correlationId/userId searchable log attributes in SigNoz.
+          if "${{ needs.setup.outputs.env_tag }}" == "production":
+              envs.update({
+                  "JAVA_TOOL_OPTIONS":            "-javaagent:/otel/opentelemetry-javaagent.jar",
+                  "OTEL_SERVICE_NAME":            "ashok-payroll-api",
+                  "OTEL_RESOURCE_ATTRIBUTES":     "deployment.environment=production,service.namespace=ashok-payroll",
+                  "OTEL_EXPORTER_OTLP_ENDPOINT":  "http://otel-collector-p1l7kombuesplzezt755b901:4317",
+                  "OTEL_EXPORTER_OTLP_PROTOCOL":  "grpc",
+                  "OTEL_TRACES_EXPORTER":         "otlp",
+                  "OTEL_METRICS_EXPORTER":        "otlp",
+                  "OTEL_LOGS_EXPORTER":           "otlp",
+                  "OTEL_INSTRUMENTATION_LOGBACK_APPENDER_EXPERIMENTAL_MDC_ATTRIBUTES_INCLUDED": "correlationId,userId,employeeNo,requestPath,clientIP",
+                  "OTEL_INSTRUMENTATION_LOGBACK_APPENDER_EXPERIMENTAL_LOG_ATTRIBUTES": "true",
+              })
           payload = {"data": [{"key": k, "value": v, "is_preview": False} for k, v in envs.items()]}
           print(json.dumps(payload))
           PYEOF
