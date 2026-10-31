@@ -39,6 +39,9 @@ import java.math.BigDecimal;
  * @param paidLeave           L — approved paid leave (EL / CL); paid 1x
  * @param absent              A — absent / LOP; paid 0x. <b>Derived</b>, see above.
  * @param calendarDaysInPeriod number of calendar days in the employee's active window (STEP 0)
+ * @param calendarDaysInMonth  length of the pay month (28-31). The divisor for
+ *                            {@link CalculationType#ACTUAL_MONTH_DAYS}: a mid-month joiner or leaver is
+ *                            paid for the days they were on the rolls out of the WHOLE month.
  */
 public record AttendanceDays(
         BigDecimal worked,
@@ -47,8 +50,15 @@ public record AttendanceDays(
         BigDecimal holidayWorked,
         BigDecimal paidLeave,
         BigDecimal absent,
-        int calendarDaysInPeriod
+        int calendarDaysInPeriod,
+        int calendarDaysInMonth
 ) {
+
+    /** Month length defaults to the window, i.e. a full-month employee. */
+    public AttendanceDays(BigDecimal worked, BigDecimal weekOff, BigDecimal holiday, BigDecimal holidayWorked,
+                          BigDecimal paidLeave, BigDecimal absent, int calendarDaysInPeriod) {
+        this(worked, weekOff, holiday, holidayWorked, paidLeave, absent, calendarDaysInPeriod, calendarDaysInPeriod);
+    }
 
     /**
      * Build the buckets and derive {@code absent} as the residual.
@@ -62,6 +72,17 @@ public record AttendanceDays(
                                            BigDecimal holidayWorked,
                                            BigDecimal paidLeave,
                                            int calendarDaysInPeriod) {
+        return reconcile(worked, weekOff, holiday, holidayWorked, paidLeave, calendarDaysInPeriod, calendarDaysInPeriod);
+    }
+
+    /** As above, with the pay month's length for the proration divisor (see {@code calendarDaysInMonth}). */
+    public static AttendanceDays reconcile(BigDecimal worked,
+                                           BigDecimal weekOff,
+                                           BigDecimal holiday,
+                                           BigDecimal holidayWorked,
+                                           BigDecimal paidLeave,
+                                           int calendarDaysInPeriod,
+                                           int calendarDaysInMonth) {
         BigDecimal w  = nz(worked);
         BigDecimal o  = nz(weekOff);
         BigDecimal h  = nz(holiday);
@@ -79,7 +100,7 @@ public record AttendanceDays(
                     + ", holidayWorked=" + hd + ", paidLeave=" + l + "). "
                     + "This is a data fault — refusing to compute salary on inconsistent days.");
         }
-        return new AttendanceDays(w, o, h, hd, l, residual, calendarDaysInPeriod);
+        return new AttendanceDays(w, o, h, hd, l, residual, calendarDaysInPeriod, calendarDaysInMonth);
     }
 
     /**

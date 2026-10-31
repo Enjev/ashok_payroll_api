@@ -20,7 +20,7 @@ public interface PayrollRunRepository extends JpaRepository<PayrollRun, Long> {
      *
      *             <p>This was a hard defect: after one revert plus one rerun there were two rows for
      *             the month, so the NEXT attempt failed permanently ?" a month could be rerun exactly
-     *             once. Use {@link #findActiveByPayMonthAndRunType} to find the live run, or
+     *             once. Use {@link #findLiveRunMembership} to find the live runs, or
      *             {@link #findAttempts} for the history.</p>
      */
     @Deprecated
@@ -35,17 +35,25 @@ public interface PayrollRunRepository extends JpaRepository<PayrollRun, Long> {
     boolean existsActiveEntryForEmployee(@Param("payMonth") String payMonth, @Param("empNo") String empNo);
 
     /**
-     * The single ACTIVE run for a month and type, if there is one.
-     *
-     * <p>At most one can exist ?" the partial unique index {@code uq_payroll_run_active_month}
-     * guarantees it at the database level, so this can safely return {@link Optional}. Reverted,
-     * discarded and superseded attempts are excluded, which is what allows a month to be rerun
-     * without limit.</p>
+     * Employees of the given list that already sit in a live run for the month, with the run they
+     * are in. A month may have several active runs (batches); what must not happen is the same
+     * employee being in two of them. Each row is {@code [empNo, runId, status]}.
      */
-    @Query("SELECT r FROM PayrollRun r "
-         + "WHERE r.payMonth = :payMonth AND r.runType = :runType AND r.isActive = true")
-    Optional<PayrollRun> findActiveByPayMonthAndRunType(@Param("payMonth") String payMonth,
-                                                        @Param("runType") String runType);
+    @Query("SELECT e.employee.empNo, e.payrollRun.id, e.payrollRun.status FROM PayrollRunEntry e "
+         + "WHERE e.payrollRun.payMonth = :payMonth AND e.payrollRun.isActive = true "
+         + "AND e.payrollRun.status IN ('DRAFT', 'COMPUTED', 'APPROVED', 'PUBLISHING', 'PUBLISHED') "
+         + "AND e.employee.empNo IN :empNos")
+    List<Object[]> findLiveRunMembership(@Param("payMonth") String payMonth,
+                                         @Param("empNos") List<String> empNos);
+
+    /**
+     * Employees sitting in a run that has not been published yet (draft, computed, approved), as
+     * {@code [empNo, runId, status]}. They have no payslip, so they are "in a run", not "processed".
+     */
+    @Query("SELECT e.employee.empNo, e.payrollRun.id, e.payrollRun.status FROM PayrollRunEntry e "
+         + "WHERE e.payrollRun.payMonth = :payMonth AND e.payrollRun.isActive = true "
+         + "AND e.payrollRun.status IN ('DRAFT', 'COMPUTED', 'APPROVED', 'PUBLISHING')")
+    List<Object[]> findUnpublishedRunMembership(@Param("payMonth") String payMonth);
 
     /** Every attempt for a month and type, newest first ?" the run history. */
     @Query("SELECT r FROM PayrollRun r "

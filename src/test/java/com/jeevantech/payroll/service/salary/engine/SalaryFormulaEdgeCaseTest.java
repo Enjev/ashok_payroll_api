@@ -272,17 +272,28 @@ class SalaryFormulaEdgeCaseTest {
     }
 
     @Test
-    @DisplayName("a mid-month joiner is a normal case, not an error — the window shortens")
+    @DisplayName("a mid-month joiner is a normal case, not an error — paid for the days on the rolls out of the WHOLE month")
     void midMonthJoiner() {
-        // Joined on the 25th: 7 calendar days on the rolls, 6 worked + 1 week-off.
-        AttendanceDays days = AttendanceDays.reconcile(bd("6"), bd("1"), bd("0"), bd("0"), bd("0"), 7);
+        // Joined on the 25th of a 31-day month: 7 calendar days on the rolls, 6 worked + 1 week-off.
+        AttendanceDays days = AttendanceDays.reconcile(bd("6"), bd("1"), bd("0"), bd("0"), bd("0"), 7, 31);
         SalaryComputationResult r = SalaryFormula.compute(base().empNo("JOINER").days(days).build());
 
-        assertEquals(7, r.getDenominatorDays(), "D is the ACTIVE WINDOW, not the whole month");
+        assertEquals(31, r.getDenominatorDays(), "D is the length of the pay month, not the active window");
         assertEquals(0, r.getPaidWeight().compareTo(bd("7")));
-        assertEquals(0, r.getProrationFactor().compareTo(BigDecimal.ONE),
-                "a joiner present for every day of their window earns their full window");
-        assertEquals("20000.00", r.grossForDisplay().toPlainString());
+        assertEquals("4516.13", r.grossForDisplay().toPlainString(), "20,000 x 7/31");
+        assertEquals(0, r.getDays().absent().compareTo(BigDecimal.ZERO),
+                "absence is still derived from the window, so a joiner has no absent days before joining");
+    }
+
+    @Test
+    @DisplayName("joined 22 Sep (9 days on the rolls of a 30-day month), 8 worked + 1 week-off, earns 9/30")
+    void septemberJoinerEarnsNineThirtieths() {
+        AttendanceDays days = AttendanceDays.reconcile(bd("8"), bd("1"), bd("0"), bd("0"), bd("0"), 9, 30);
+        SalaryComputationResult r = SalaryFormula.compute(base().empNo("13341").days(days).build());
+
+        assertEquals(30, r.getDenominatorDays());
+        assertEquals(0, r.getProrationFactor().compareTo(bd("0.3")));
+        assertEquals("6000.00", r.grossForDisplay().toPlainString(), "20,000 x 9/30");
     }
 
     @Test

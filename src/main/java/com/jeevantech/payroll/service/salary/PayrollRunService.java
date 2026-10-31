@@ -51,9 +51,9 @@ import java.util.stream.Collectors;
  *
  * <h2>The attempt model — nothing is ever deleted</h2>
  * <p>A month may be run many times. Each run is an <b>attempt</b>, and exactly one attempt per
- * {@code (payMonth, runType)} is ACTIVE at a time — enforced by the partial unique index
- * {@code uq_payroll_run_active_month}, so the database itself refuses two live records rather than
- * trusting this code. Recalling a published run <b>deactivates</b> its payslips instead of deleting
+ * {@code (payMonth, runType)} may be ACTIVE at a time (payroll is run in batches), but an employee
+ * may be in only one live run — checked in {@code createRun}, with {@code uq_payslip_emp_month_active}
+ * as the database backstop. Recalling a published run <b>deactivates</b> its payslips instead of deleting
  * them, so the figures people were actually paid stay inspectable and an attempt-to-attempt
  * comparison remains possible.</p>
  *
@@ -89,6 +89,7 @@ public class PayrollRunService {
     private final EmpPayslipRepository payslipRepository;
     private final PayrollRunAuditRepository auditRepository;
     private final SalaryLoanService loanService;
+    private final org.springframework.transaction.support.TransactionTemplate transactionTemplate;
 
     /**
      * How long after publishing a run may still be recalled without a privileged override.
@@ -103,18 +104,18 @@ public class PayrollRunService {
     // ─────────────────────────────────────────────────────────────────────────
     @Transactional
     public PayrollRunResponse createRun(PayrollRunRequest request, String currentUserEmpNo) {
-        // Only ONE active run per (pay_month, run_type) may exist. Note this queries the ACTIVE run
-        // specifically: the old version used findByPayMonthAndRunType, which returns Optional on a
-        // non-unique key and threw IncorrectResultSizeDataAccessException (HTTP 500) as soon as a
-        // month had more than one attempt — so a month could be rerun exactly once, ever.
-        Optional<PayrollRun> active = payrollRunRepository.findActiveByPayMonthAndRunType(
-                request.getPayMonth(), request.getRunType());
-        if (active.isPresent()) {
+        // A month is processed in batches: several runs may be active at once, but an employee may
+        // be in only one of them. Reject the request if any selected employee is already in a live run.
+        List<Object[]> clashes = payrollRunRepository.findLiveRunMembership(
+                request.getPayMonth(), request.getEmpIds());
+        if (!clashes.isEmpty()) {
+            String sample = clashes.stream().limit(5)
+                    .map(c -> c[0] + " (run #" + c[1] + ", " + c[2] + ")")
+                    .collect(java.util.stream.Collectors.joining(", "));
             throw new DuplicateResourceException(
-                    "An active payroll run for month '" + request.getPayMonth()
-                    + "' and type '" + request.getRunType()
-                    + "' already exists with status: " + active.get().getStatus()
-                    + ". Complete it, or recall/discard it before starting a new attempt.");
+                    clashes.size() + " selected employee(s) are already in an active payroll run for "
+                    + request.getPayMonth() + ": " + sample + (clashes.size() > 5 ? ", ..." : "")
+                    + ". Deselect them, or discard/recall that run first.");
         }
 
         // A rerun is a NEW attempt. Nothing from previous attempts is deleted.
@@ -399,13 +400,54 @@ public class PayrollRunService {
     // ─────────────────────────────────────────────────────────────────────────
     // Publish run (with duplicate-payslip guard)
     // ─────────────────────────────────────────────────────────────────────────
+    /**
+     * Step 1 of publishing, synchronous and quick: claim the run by moving APPROVED → PUBLISHING.
+     * Committed before the controller starts {@link #publishRunAsync}, so a second click or a second
+     * user is rejected here by the state check instead of publishing the same run twice.
+     */
     @Transactional
-    public PayrollRunResponse publishRun(Long runId, String publisherEmpNo) {
+    public PayrollRunResponse startPublish(Long runId) {
         PayrollRun run = payrollRunRepository.findById(runId)
                 .orElseThrow(() -> new ResourceNotFoundException("PayrollRun", "id", runId));
 
         if (!"APPROVED".equals(run.getStatus())) {
             throw new PayrollRunStateException(runId, run.getStatus(), "APPROVED");
+        }
+        run.setStatus("PUBLISHING");
+        return mapToRunResponse(payrollRunRepository.save(run));
+    }
+
+    /**
+     * Step 2: generate the payslips in the background. Ends in PUBLISHED, or back in APPROVED with
+     * the reason appended to the remarks so the run can be published again — it is never left in
+     * PUBLISHING, which the UI would poll forever.
+     */
+    @Async("payrollRunExecutor")
+    public void publishRunAsync(Long runId, String publisherEmpNo) {
+        try {
+            transactionTemplate.executeWithoutResult(tx -> executePublish(runId, publisherEmpNo));
+        } catch (Exception e) {
+            log.error("PayrollRun #{} publish failed: {}", runId, e.getMessage(), e);
+            try {
+                transactionTemplate.executeWithoutResult(tx -> payrollRunRepository.findById(runId).ifPresent(run -> {
+                    run.setStatus("APPROVED");
+                    run.setRemarks((run.getRemarks() != null ? run.getRemarks() + "\n" : "")
+                            + "PUBLISH FAILED: " + e.getMessage());
+                    payrollRunRepository.save(run);
+                }));
+            } catch (Exception resetEx) {
+                log.error("Could not return PayrollRun #{} to APPROVED after a failed publish: {}",
+                        runId, resetEx.getMessage());
+            }
+        }
+    }
+
+    private PayrollRunResponse executePublish(Long runId, String publisherEmpNo) {
+        PayrollRun run = payrollRunRepository.findById(runId)
+                .orElseThrow(() -> new ResourceNotFoundException("PayrollRun", "id", runId));
+
+        if (!"PUBLISHING".equals(run.getStatus())) {
+            throw new PayrollRunStateException(runId, run.getStatus(), "PUBLISHING");
         }
 
         AuthUser user = authUserRepository.findByUsername(publisherEmpNo)
@@ -848,10 +890,13 @@ public class PayrollRunService {
                 .status(run.getStatus())
                 .remarks(run.getRemarks())
                 .triggeredBy(run.getTriggeredBy() != null ? run.getTriggeredBy().getEmpNo() : null)
+                .triggeredByName(run.getTriggeredBy() != null ? run.getTriggeredBy().getEmpName() : null)
                 .triggeredAt(run.getTriggeredAt())
                 .approvedBy(run.getApprovedBy() != null ? run.getApprovedBy().getEmpNo() : null)
+                .approvedByName(run.getApprovedBy() != null ? run.getApprovedBy().getEmpName() : null)
                 .approvedAt(run.getApprovedAt())
                 .publishedBy(run.getPublishedBy() != null ? run.getPublishedBy().getEmpNo() : null)
+                .publishedByName(run.getPublishedBy() != null ? run.getPublishedBy().getEmpName() : null)
                 .publishedAt(run.getPublishedAt())
                 .revertedBy(run.getRevertedBy() != null ? run.getRevertedBy().getEmpNo() : null)
                 .revertedAt(run.getRevertedAt())
@@ -872,5 +917,14 @@ public class PayrollRunService {
                 .stream()
                 .map(p -> p.getEmployee().getEmpNo())
                 .toList();
+    }
+
+    /** empNo to {runId, status} for employees in an unpublished run, so the UI can lock and label them. */
+    public java.util.Map<String, java.util.Map<String, Object>> getEmployeesInOpenRuns(String payMonth) {
+        java.util.Map<String, java.util.Map<String, Object>> result = new java.util.LinkedHashMap<>();
+        for (Object[] row : payrollRunRepository.findUnpublishedRunMembership(payMonth)) {
+            result.put((String) row[0], java.util.Map.of("runId", row[1], "status", row[2]));
+        }
+        return result;
     }
 }

@@ -49,6 +49,8 @@ public class PayslipReportData {
     // ── attendance row ───────────────────────────────────────────────────────
     /** Present days, as paid. */
     private final String presentDays;
+    /** Holiday worked days (HW). */
+    private final String holidayWorkedDays;
     /** National / festival holiday days. */
     private final String nationalHolidayDays;
     private final String elAvailed;

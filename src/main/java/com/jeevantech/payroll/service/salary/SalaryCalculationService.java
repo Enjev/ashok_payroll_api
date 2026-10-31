@@ -733,6 +733,8 @@ public class SalaryCalculationService {
                                                  LocalDate periodEnd,
                                                  int calendarDaysInPeriod) {
         EmpAttendMonthlySummary monthly = ctx.monthlyAttendanceByEmp.get(empNo);
+        // The divisor is the whole pay month, not the joiner's/leaver's shorter active window.
+        final int calendarDaysInMonth = java.time.YearMonth.from(periodStart).lengthOfMonth();
 
         if (monthly != null) {
             // ── Production path: one map lookup, no iteration ──
@@ -749,7 +751,8 @@ public class SalaryCalculationService {
                     bd(monthly.getHolidayDays()),
                     bd(monthly.getHolidayWorkedDays()),
                     nz(monthly.getLeaveDays()),
-                    calendarDaysInPeriod);
+                    calendarDaysInPeriod,
+                    calendarDaysInMonth);
         }
 
         // ── Preview path: re-aggregate from daily records ──
@@ -783,7 +786,8 @@ public class SalaryCalculationService {
                 default -> log.debug("resolveAttendanceDays: unknown status '{}' for emp={} on {}", st, empNo, d);
             }
         }
-        return AttendanceDays.reconcile(worked, weekOff, holiday, holidayWorked, paidLeave, calendarDaysInPeriod);
+        return AttendanceDays.reconcile(worked, weekOff, holiday, holidayWorked, paidLeave,
+                calendarDaysInPeriod, calendarDaysInMonth);
     }
 
     /**
@@ -856,7 +860,9 @@ public class SalaryCalculationService {
                 .payrollRun(run)
                 .employee(emp)
                 // ── legacy columns, kept populated so existing reports keep working ──
-                .workingDays(r.getDenominatorDays())
+                // Daily wages have no proration denominator (0); show the period's calendar days instead
+                // so the payslip's "Total Working Days" is not blank. denominatorDays below stays 0.
+                .workingDays(r.getDenominatorDays() > 0 ? r.getDenominatorDays() : d.calendarDaysInPeriod())
                 .lopDays(RoundingPolicy.money(d.absent()))
                 .paidDays(RoundingPolicy.money(r.getPaidWeight()))
                 // ── headline figures ──

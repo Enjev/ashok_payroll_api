@@ -1,6 +1,7 @@
 package com.jeevantech.payroll.dto.response.master;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.jeevantech.payroll.entity.master.AboveCeilingBase;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -43,6 +44,16 @@ public class BenefitsNormsResponse {
     private BigDecimal edli;
 
     private BigDecimal edliAdmin;
+
+    private BigDecimal belowMinEmployee;
+
+    private BigDecimal belowMinEmployer;
+
+    private BigDecimal aboveCeilingEmployee;
+
+    private BigDecimal aboveCeilingEmployer;
+
+    private AboveCeilingBase aboveCeilingBase;
 
     @JsonFormat(pattern = "yyyy-MM-dd")
     private LocalDate effectiveFrom;

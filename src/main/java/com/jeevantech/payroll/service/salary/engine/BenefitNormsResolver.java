@@ -77,6 +77,11 @@ public class BenefitNormsResolver {
                 n.getEpfAdmin(),
                 n.getEdli(),
                 n.getEdliAdmin(),
-                n.getEffectiveFrom());
+                n.getEffectiveFrom(),
+                n.getBelowMinEmployee(),
+                n.getBelowMinEmployer(),
+                n.getAboveCeilingEmployee(),
+                n.getAboveCeilingEmployer(),
+                n.getAboveCeilingBase());
     }
 }

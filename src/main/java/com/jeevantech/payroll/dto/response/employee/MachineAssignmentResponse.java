@@ -52,6 +52,7 @@ public class MachineAssignmentResponse {
     private String efficiencyText;
     private String workHours;
     private String performance;
+    private String remarks;
 
     // Filter fields
     private Integer branchId;

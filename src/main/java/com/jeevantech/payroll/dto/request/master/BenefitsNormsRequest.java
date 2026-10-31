@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.dto.request.master;
 
+import com.jeevantech.payroll.entity.master.AboveCeilingBase;
 import jakarta.validation.constraints.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -15,7 +16,8 @@ import java.time.LocalDate;
  * Validation Rules:
  * - benefitName: Required, 1-100 characters
  * - minimumLimit: Required, >= 0
- * - ceilingLimit: Required, > minimumLimit
+ * - ceilingLimit: Required, >= minimumLimit when a ceiling is set (checked in the service)
+ * - belowMin* / aboveCeiling* rates: Required, 0-100 percentage; aboveCeilingBase: CEILING or ACTUAL
  * - Contribution fields: Required, 0-100 percentage
  * - effectiveFrom: Required, not null date
  */
@@ -72,6 +74,29 @@ public class BenefitsNormsRequest {
     @DecimalMin(value = "0", message = "EDLI Admin must be >= 0")
     @DecimalMax(value = "100", message = "EDLI Admin must be <= 100")
     private BigDecimal edliAdmin;
+
+    @NotNull(message = "Below-minimum employee % is required")
+    @DecimalMin(value = "0", message = "Below-minimum employee % must be >= 0")
+    @DecimalMax(value = "100", message = "Below-minimum employee % must be <= 100")
+    private BigDecimal belowMinEmployee;
+
+    @NotNull(message = "Below-minimum employer % is required")
+    @DecimalMin(value = "0", message = "Below-minimum employer % must be >= 0")
+    @DecimalMax(value = "100", message = "Below-minimum employer % must be <= 100")
+    private BigDecimal belowMinEmployer;
+
+    @NotNull(message = "Above-ceiling employee % is required")
+    @DecimalMin(value = "0", message = "Above-ceiling employee % must be >= 0")
+    @DecimalMax(value = "100", message = "Above-ceiling employee % must be <= 100")
+    private BigDecimal aboveCeilingEmployee;
+
+    @NotNull(message = "Above-ceiling employer % is required")
+    @DecimalMin(value = "0", message = "Above-ceiling employer % must be >= 0")
+    @DecimalMax(value = "100", message = "Above-ceiling employer % must be <= 100")
+    private BigDecimal aboveCeilingEmployer;
+
+    @NotNull(message = "Above-ceiling base is required")
+    private AboveCeilingBase aboveCeilingBase;
 
     @NotNull(message = "Effective from date is required")
     // Any date is accepted, including a past one: HR records a rate change (for example a PF

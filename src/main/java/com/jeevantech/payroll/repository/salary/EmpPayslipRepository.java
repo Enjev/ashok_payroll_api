@@ -81,43 +81,12 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
     //   1. Statutory / total columns, which live on emp_payslip itself.
     //   2. Component columns (Basic, DA, HRA, WA, incentives, ...), which live on emp_payslip_line
     //      and so need their own grouping by variable name.
-    // The service stitches them together. This cannot be one query with fixed columns, because the
-    // component set is CONFIGURATION (master_variable rows), not schema.
+    // The service stitches them together and buckets the lines into the abstract's fixed columns.
     //
     // The grouping dimension is selected by the service from a closed enum and passed here as a
     // resolved key, so no user-supplied text ever reaches JPQL.
 
-    /** Header totals grouped by department. */
-    @Query("""
-            SELECT COALESCE(jd.department.lookupValue, 'Unassigned'),
-                   COUNT(p),
-                   COALESCE(SUM(p.grossEarnings), 0),
-                   COALESCE(SUM(p.totalDeductions), 0),
-                   COALESCE(SUM(p.netPay), 0),
-                   COALESCE(SUM(p.pfEmployee), 0),
-                   COALESCE(SUM(p.esiEmployee), 0),
-                   COALESCE(SUM(p.pfEmployer), 0),
-                   COALESCE(SUM(p.esiEmployer), 0),
-                   COALESCE(SUM(p.pfEdli), 0),
-                   COALESCE(SUM(p.pfAdmin), 0)
-            FROM EmpPayslip p
-              JOIN p.employee e
-              LEFT JOIN e.jobDetail jd
-            WHERE p.payMonth = :payMonth AND p.isActive = true
-              AND (:branchId IS NULL OR jd.branch.branchId = :branchId)
-              AND (:divisionId IS NULL OR jd.division.lookupId = :divisionId)
-              AND (:designationId IS NULL OR jd.designation.lookupId = :designationId)
-              AND (:salaryCategoryId IS NULL OR jd.salaryCategory.id = :salaryCategoryId)
-            GROUP BY COALESCE(jd.department.lookupValue, 'Unassigned')
-            ORDER BY COALESCE(jd.department.lookupValue, 'Unassigned')
-            """)
-    List<Object[]> abstractHeaderByDepartment(@Param("payMonth") String payMonth,
-            @Param("branchId") Integer branchId,
-            @Param("divisionId") Integer divisionId,
-            @Param("designationId") Integer designationId,
-            @Param("salaryCategoryId") Integer salaryCategoryId);
-
-    /** Header totals grouped by division — the grouping the business's own abstract uses. */
+    /** Header totals the grouping the business's own abstract uses. */
     @Query("""
             SELECT COALESCE(jd.division.lookupValue, 'Unassigned'),
                    COUNT(p),
@@ -129,7 +98,9 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
                    COALESCE(SUM(p.pfEmployer), 0),
                    COALESCE(SUM(p.esiEmployer), 0),
                    COALESCE(SUM(p.pfEdli), 0),
-                   COALESCE(SUM(p.pfAdmin), 0)
+                   COALESCE(SUM(p.pfAdmin), 0),
+                   COALESCE(SUM(p.pfEpf), 0),
+                   COALESCE(SUM(p.pfEps), 0)
             FROM EmpPayslip p
               JOIN p.employee e
               LEFT JOIN e.jobDetail jd
@@ -147,9 +118,9 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
             @Param("designationId") Integer designationId,
             @Param("salaryCategoryId") Integer salaryCategoryId);
 
-    /** Header totals grouped by branch. */
+    /** Header totals grouped by designation. */
     @Query("""
-            SELECT COALESCE(jd.branch.branchName, 'Unassigned'),
+            SELECT COALESCE(jd.designation.lookupValue, 'Unassigned'),
                    COUNT(p),
                    COALESCE(SUM(p.grossEarnings), 0),
                    COALESCE(SUM(p.totalDeductions), 0),
@@ -159,7 +130,9 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
                    COALESCE(SUM(p.pfEmployer), 0),
                    COALESCE(SUM(p.esiEmployer), 0),
                    COALESCE(SUM(p.pfEdli), 0),
-                   COALESCE(SUM(p.pfAdmin), 0)
+                   COALESCE(SUM(p.pfAdmin), 0),
+                   COALESCE(SUM(p.pfEpf), 0),
+                   COALESCE(SUM(p.pfEps), 0)
             FROM EmpPayslip p
               JOIN p.employee e
               LEFT JOIN e.jobDetail jd
@@ -168,10 +141,10 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
               AND (:divisionId IS NULL OR jd.division.lookupId = :divisionId)
               AND (:designationId IS NULL OR jd.designation.lookupId = :designationId)
               AND (:salaryCategoryId IS NULL OR jd.salaryCategory.id = :salaryCategoryId)
-            GROUP BY COALESCE(jd.branch.branchName, 'Unassigned')
-            ORDER BY COALESCE(jd.branch.branchName, 'Unassigned')
+            GROUP BY COALESCE(jd.designation.lookupValue, 'Unassigned')
+            ORDER BY COALESCE(jd.designation.lookupValue, 'Unassigned')
             """)
-    List<Object[]> abstractHeaderByBranch(@Param("payMonth") String payMonth,
+    List<Object[]> abstractHeaderByDesignation(@Param("payMonth") String payMonth,
             @Param("branchId") Integer branchId,
             @Param("divisionId") Integer divisionId,
             @Param("designationId") Integer designationId,
@@ -189,7 +162,9 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
                    COALESCE(SUM(p.pfEmployer), 0),
                    COALESCE(SUM(p.esiEmployer), 0),
                    COALESCE(SUM(p.pfEdli), 0),
-                   COALESCE(SUM(p.pfAdmin), 0)
+                   COALESCE(SUM(p.pfAdmin), 0),
+                   COALESCE(SUM(p.pfEpf), 0),
+                   COALESCE(SUM(p.pfEps), 0)
             FROM EmpPayslip p
               JOIN p.employee e
               LEFT JOIN e.jobDetail jd
@@ -207,25 +182,7 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
             @Param("designationId") Integer designationId,
             @Param("salaryCategoryId") Integer salaryCategoryId);
 
-    /** Component sums per group, for each of the four grouping dimensions. */
-    @Query("""
-            SELECT COALESCE(jd.department.lookupValue, 'Unassigned'), l.lineType, l.variableName,
-                   COALESCE(SUM(l.amount), 0)
-            FROM EmpPayslipLine l
-              JOIN l.payslip p JOIN p.employee e LEFT JOIN e.jobDetail jd
-            WHERE p.payMonth = :payMonth AND p.isActive = true
-              AND (:branchId IS NULL OR jd.branch.branchId = :branchId)
-              AND (:divisionId IS NULL OR jd.division.lookupId = :divisionId)
-              AND (:designationId IS NULL OR jd.designation.lookupId = :designationId)
-              AND (:salaryCategoryId IS NULL OR jd.salaryCategory.id = :salaryCategoryId)
-            GROUP BY COALESCE(jd.department.lookupValue, 'Unassigned'), l.lineType, l.variableName
-            """)
-    List<Object[]> abstractLinesByDepartment(@Param("payMonth") String payMonth,
-            @Param("branchId") Integer branchId,
-            @Param("divisionId") Integer divisionId,
-            @Param("designationId") Integer designationId,
-            @Param("salaryCategoryId") Integer salaryCategoryId);
-
+    /** Component sums per group, for each of the three grouping dimensions. */
     @Query("""
             SELECT COALESCE(jd.division.lookupValue, 'Unassigned'), l.lineType, l.variableName,
                    COALESCE(SUM(l.amount), 0)
@@ -245,7 +202,7 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
             @Param("salaryCategoryId") Integer salaryCategoryId);
 
     @Query("""
-            SELECT COALESCE(jd.branch.branchName, 'Unassigned'), l.lineType, l.variableName,
+            SELECT COALESCE(jd.designation.lookupValue, 'Unassigned'), l.lineType, l.variableName,
                    COALESCE(SUM(l.amount), 0)
             FROM EmpPayslipLine l
               JOIN l.payslip p JOIN p.employee e LEFT JOIN e.jobDetail jd
@@ -254,9 +211,9 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
               AND (:divisionId IS NULL OR jd.division.lookupId = :divisionId)
               AND (:designationId IS NULL OR jd.designation.lookupId = :designationId)
               AND (:salaryCategoryId IS NULL OR jd.salaryCategory.id = :salaryCategoryId)
-            GROUP BY COALESCE(jd.branch.branchName, 'Unassigned'), l.lineType, l.variableName
+            GROUP BY COALESCE(jd.designation.lookupValue, 'Unassigned'), l.lineType, l.variableName
             """)
-    List<Object[]> abstractLinesByBranch(@Param("payMonth") String payMonth,
+    List<Object[]> abstractLinesByDesignation(@Param("payMonth") String payMonth,
             @Param("branchId") Integer branchId,
             @Param("divisionId") Integer divisionId,
             @Param("designationId") Integer designationId,
@@ -280,4 +237,54 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
             @Param("designationId") Integer designationId,
             @Param("salaryCategoryId") Integer salaryCategoryId);
 
+    // ── Salary report (one row per employee) ─────────────────────────────────────────────────────
+
+    /**
+     * Per-employee payslip headers for the Salary Report. {@code search} is a lower-cased fragment
+     * wrapped in % (or "" for no search) so the query never binds a typed NULL into LIKE.
+     */
+    @Query("""
+            SELECT p.id, e.empNo, e.empName, COALESCE(jd.salaryCategory.categoryName, 'Unassigned'),
+                   p.paidDays, p.holidayWorkedDays, p.lopDays, p.grossEarnings,
+                   p.pfEmployee, p.esiEmployee, p.netPay, p.holidayDays
+            FROM EmpPayslip p
+              JOIN p.employee e
+              LEFT JOIN e.jobDetail jd
+            WHERE p.payMonth = :payMonth AND p.isActive = true
+              AND (:branchId IS NULL OR jd.branch.branchId = :branchId)
+              AND (:divisionId IS NULL OR jd.division.lookupId = :divisionId)
+              AND (:departmentId IS NULL OR jd.department.lookupId = :departmentId)
+              AND (:designationId IS NULL OR jd.designation.lookupId = :designationId)
+              AND (:salaryCategoryId IS NULL OR jd.salaryCategory.id = :salaryCategoryId)
+              AND (:search = '' OR LOWER(e.empNo) LIKE :search OR LOWER(e.empName) LIKE :search)
+            ORDER BY e.empNo
+            """)
+    List<Object[]> salaryReportHeaders(@Param("payMonth") String payMonth,
+            @Param("branchId") Integer branchId,
+            @Param("divisionId") Integer divisionId,
+            @Param("departmentId") Integer departmentId,
+            @Param("designationId") Integer designationId,
+            @Param("salaryCategoryId") Integer salaryCategoryId,
+            @Param("search") String search);
+
+    /** Component lines for the same payslips: (payslipId, lineType, variableName, amount). */
+    @Query("""
+            SELECT p.id, l.lineType, l.variableName, l.amount
+            FROM EmpPayslipLine l
+              JOIN l.payslip p JOIN p.employee e LEFT JOIN e.jobDetail jd
+            WHERE p.payMonth = :payMonth AND p.isActive = true
+              AND (:branchId IS NULL OR jd.branch.branchId = :branchId)
+              AND (:divisionId IS NULL OR jd.division.lookupId = :divisionId)
+              AND (:departmentId IS NULL OR jd.department.lookupId = :departmentId)
+              AND (:designationId IS NULL OR jd.designation.lookupId = :designationId)
+              AND (:salaryCategoryId IS NULL OR jd.salaryCategory.id = :salaryCategoryId)
+              AND (:search = '' OR LOWER(e.empNo) LIKE :search OR LOWER(e.empName) LIKE :search)
+            """)
+    List<Object[]> salaryReportLines(@Param("payMonth") String payMonth,
+            @Param("branchId") Integer branchId,
+            @Param("divisionId") Integer divisionId,
+            @Param("departmentId") Integer departmentId,
+            @Param("designationId") Integer designationId,
+            @Param("salaryCategoryId") Integer salaryCategoryId,
+            @Param("search") String search);
 }

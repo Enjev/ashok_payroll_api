@@ -18,7 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import com.jeevantech.payroll.service.salary.engine.BenefitNormsResolver;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.apache.pdfbox.Loader;
@@ -72,7 +72,6 @@ class SalaryCertificateReportServiceTest {
     @Mock
     private ReportRenderer reportRenderer;
 
-    @InjectMocks
     private SalaryCertificateReportService salaryCertificateReportService;
 
     private EmpMaster marriedFemaleWorker;
@@ -82,6 +81,10 @@ class SalaryCertificateReportServiceTest {
 
     @BeforeEach
     void setUp() {
+        salaryCertificateReportService = new SalaryCertificateReportService(
+                empMasterRepository, empJobDetailRepository, empContactDetailRepository,
+                empBenefitDetailRepository, empSalaryAssignmentRepository, masterCompanyRepository,
+                new BenefitNormsResolver(benefitsNormsRepository), lookupRepository, templateEngine, reportRenderer);
         marriedFemaleWorker = EmpMaster.builder()
                 .empNo("10063")
                 .empName("VALARMATHI.K")
@@ -164,11 +167,11 @@ class SalaryCertificateReportServiceTest {
         assertEquals("405", data.getTotalScale());
         assertEquals("10,530.0", data.getTotalEarnings());
         // ESI base: (262 Basic+DA + 101 HRA) * 26 = 9,438.0 * 0.75% = 70.785 -> 71.0 (WA 42 is excluded from ESI)
-        // PF base: 262 * 26 = 6,812.0 * 12% = 817.44 -> 817.4
+        // PF base: 262 * 26 = 6,812.0 * 12% = 817.44 -> 817.0
         assertEquals("71.0", data.getDeductionLines().get(0).getAmount());
-        assertEquals("817.4", data.getDeductionLines().get(1).getAmount());
-        assertEquals("888.4", data.getTotalDeductions());
-        assertEquals("9,641.6", data.getNetPaid());
+        assertEquals("817.0", data.getDeductionLines().get(1).getAmount());
+        assertEquals("888.0", data.getTotalDeductions());
+        assertEquals("9,642.0", data.getNetPaid());
         assertEquals("Authorized Signatory", data.getSignatoryTitle());
         assertEquals("Ashok Textile Mills (P) Ltd", data.getCompanyName());
     }
@@ -327,18 +330,18 @@ class SalaryCertificateReportServiceTest {
         assertEquals("585.0", data.getEarningsLines().get(4).getAmount());
 
         // Deduction lines verification:
-        // PF Base: (157.5 + 135.0) * 26 = 7,605.0. PF @ 12% = 912.6
-        // ESI Base: (157.5 + 135.0 + 112.5 + 22.5) * 26 = 11,115.0 (excluding WA = 585.0). ESI @ 0.75% = 83.3625 -> 83.0
+        // PF Base: (157.5 + 135.0) * 26 = 7,605.0. PF @ 12% = 912.6 -> 913.0
+        // ESI Base: (157.5 + 135.0 + 112.5 + 22.5) * 26 = 11,115.0 (excluding WA = 585.0). ESI @ 0.75% = 83.3625 -> 84.0 (ESI rounds up)
         assertEquals(2, data.getDeductionLines().size());
         assertEquals("ESI", data.getDeductionLines().get(0).getParticulars());
-        assertEquals("83.0", data.getDeductionLines().get(0).getAmount());
+        assertEquals("84.0", data.getDeductionLines().get(0).getAmount());
 
         assertEquals("PF", data.getDeductionLines().get(1).getParticulars());
-        assertEquals("912.6", data.getDeductionLines().get(1).getAmount());
+        assertEquals("913.0", data.getDeductionLines().get(1).getAmount());
 
         // Totals
-        assertEquals("995.6", data.getTotalDeductions());
-        assertEquals("10,704.4", data.getNetPaid());
+        assertEquals("997.0", data.getTotalDeductions());
+        assertEquals("10,703.0", data.getNetPaid());
     }
 
     @Test
@@ -383,8 +386,6 @@ class SalaryCertificateReportServiceTest {
         when(masterCompanyRepository.findByIsActiveTrue()).thenReturn(List.of(
                 MasterCompany.builder().companyName("Ashok Textile Mills (P) Ltd").build()
         ));
-        when(benefitsNormsRepository.findEffectiveFor(org.mockito.ArgumentMatchers.eq("ESI"), org.mockito.ArgumentMatchers.any(java.time.LocalDate.class))).thenReturn(java.util.List.of());
-        when(benefitsNormsRepository.findEffectiveFor(org.mockito.ArgumentMatchers.eq("PF"), org.mockito.ArgumentMatchers.any(java.time.LocalDate.class))).thenReturn(java.util.List.of());
         when(empContactDetailRepository.findFirstByEmployee_EmpNoOrderByIsPrimaryDesc("10064"))
                 .thenReturn(Optional.empty());
 

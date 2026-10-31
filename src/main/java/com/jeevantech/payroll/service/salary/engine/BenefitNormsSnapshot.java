@@ -1,5 +1,7 @@
 package com.jeevantech.payroll.service.salary.engine;
 
+import com.jeevantech.payroll.entity.master.AboveCeilingBase;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
@@ -28,34 +30,39 @@ import java.time.LocalDate;
  *       {@code effectiveFrom} on or before the pay month.</li>
  * </ol>
  *
- * <h2>The ceiling is a flat cap on the base</h2>
- * <p>Confirmed by the business, with a worked example: a daily worker whose monthly ESI base
- * accumulates to about ₹22,000 contributes on ₹21,000. So:</p>
+ * <h2>Three tiers, all configured in the master</h2>
+ * <p>The wage falls into one of three tiers and each carries its own Employee % and Employer %:</p>
  * <ul>
- *   <li>There is <b>no eligibility test</b>. Every employee has PF and ESI calculated; the ceiling
- *       only limits how much of the base is contributory.</li>
- *   <li>The cap is applied <b>after</b> proration, to the earned base.</li>
- *   <li>The cap is <b>not prorated</b> — "the max the employee can get".</li>
+ *   <li><b>Below the minimum limit</b> - {@code belowMin*}. ESI: the employer bears both shares
+ *       (employee 0, employer = employee + employer %).</li>
+ *   <li><b>Within the limits</b> - {@code employeeContribution} and
+ *       {@code employerContribution + employerEps}.</li>
+ *   <li><b>Above the ceiling limit</b> - {@code aboveCeiling*}, applied to the ceiling amount or to
+ *       the actual wage as {@code aboveCeilingBase} says. PF: the same rates on the ceiling. ESI:
+ *       0 / 0, so nobody pays.</li>
  * </ul>
- * <p><b>Compliance note, recorded deliberately:</b> under the ESI Act the ₹21,000 figure is an
- * <em>eligibility threshold</em> — an employee above it leaves ESI coverage for the contribution
- * period rather than contributing on a capped base. PF's ₹15,000 genuinely is a base cap, so PF here
- * is standard. The base-cap treatment of ESI was raised twice and reaffirmed twice with a worked
- * example, so it is implemented as specified. This note exists so the choice is traceable if ESIC
- * ever queries a filing.</p>
+ * <p>"Employer %" is always the <em>total</em> employer share (PF: EPF + EPS). EPS stays
+ * {@code employerEps} of the base and EPF is the residual.</p>
+ *
+ * <p>Any tier field left null falls back to the defaults above, so a snapshot built from the ten
+ * basic fields behaves like the reference data.</p>
  *
  * @param benefitName          "PF" or "ESI"
- * @param minimumLimit         PF: 0 (unused). ESI: 2,600 — <b>currently NOT applied, see TODO(R12)</b>
- * @param ceilingLimit         flat cap on the earned contributory base
- * @param employeeContribution % deducted from the employee (PF 12, ESI 0.75)
- * @param employerContribution % the employer pays. For PF this is the EPF share (3.67) and is
- *                             normally <em>derived as a residual</em>, not used directly — see
- *                             {@link StatutoryCalculator}. For ESI it is the whole employer cost (3.25).
+ * @param minimumLimit         wage below this uses the below-minimum rates (0 disables the tier)
+ * @param ceilingLimit         wage above this uses the above-ceiling rates (0 disables the tier)
+ * @param employeeContribution % deducted from the employee within the limits (PF 12, ESI 0.75)
+ * @param employerContribution % the employer pays within the limits. PF: the EPF share (3.67);
+ *                             ESI: the whole employer cost (3.25).
  * @param employerEps          PF only: 8.33. Zero for ESI.
  * @param epfAdmin             PF only: 0.5. Company cost, never deducted.
  * @param edli                 PF only: 0.5. Company cost, never deducted.
  * @param edliAdmin            PF only: 0 in the reference data. Company cost, never deducted.
  * @param effectiveFrom        the date this row became applicable
+ * @param belowMinEmployee     employee % below the minimum limit
+ * @param belowMinEmployer     total employer % below the minimum limit
+ * @param aboveCeilingEmployee employee % above the ceiling limit
+ * @param aboveCeilingEmployer total employer % above the ceiling limit
+ * @param aboveCeilingBase     wage the above-ceiling rates apply to
  */
 public record BenefitNormsSnapshot(
         String benefitName,
@@ -67,7 +74,12 @@ public record BenefitNormsSnapshot(
         BigDecimal epfAdmin,
         BigDecimal edli,
         BigDecimal edliAdmin,
-        LocalDate effectiveFrom
+        LocalDate effectiveFrom,
+        BigDecimal belowMinEmployee,
+        BigDecimal belowMinEmployer,
+        BigDecimal aboveCeilingEmployee,
+        BigDecimal aboveCeilingEmployer,
+        AboveCeilingBase aboveCeilingBase
 ) {
     public BenefitNormsSnapshot {
         minimumLimit         = nz(minimumLimit);
@@ -78,6 +90,28 @@ public record BenefitNormsSnapshot(
         epfAdmin             = nz(epfAdmin);
         edli                 = nz(edli);
         edliAdmin            = nz(edliAdmin);
+
+        final boolean esi = "ESI".equalsIgnoreCase(benefitName);
+        final BigDecimal withinEmployer = employerContribution.add(employerEps);
+        if (belowMinEmployee == null) belowMinEmployee = BigDecimal.ZERO;
+        if (belowMinEmployer == null) belowMinEmployer = employeeContribution.add(withinEmployer);
+        if (aboveCeilingEmployee == null) aboveCeilingEmployee = esi ? BigDecimal.ZERO : employeeContribution;
+        if (aboveCeilingEmployer == null) aboveCeilingEmployer = esi ? BigDecimal.ZERO : withinEmployer;
+        if (aboveCeilingBase == null) aboveCeilingBase = esi ? AboveCeilingBase.ACTUAL : AboveCeilingBase.CEILING;
+    }
+
+    /** The reference-data shape: tier fields derived from the basic ten. */
+    public BenefitNormsSnapshot(String benefitName, BigDecimal minimumLimit, BigDecimal ceilingLimit,
+                                BigDecimal employeeContribution, BigDecimal employerContribution,
+                                BigDecimal employerEps, BigDecimal epfAdmin, BigDecimal edli,
+                                BigDecimal edliAdmin, LocalDate effectiveFrom) {
+        this(benefitName, minimumLimit, ceilingLimit, employeeContribution, employerContribution,
+             employerEps, epfAdmin, edli, edliAdmin, effectiveFrom, null, null, null, null, null);
+    }
+
+    /** Total employer % within the limits: PF is EPF + EPS, ESI is just the employer share. */
+    public BigDecimal withinEmployerTotal() {
+        return employerContribution.add(employerEps);
     }
 
     /** True when a positive ceiling is configured and therefore caps the base. */

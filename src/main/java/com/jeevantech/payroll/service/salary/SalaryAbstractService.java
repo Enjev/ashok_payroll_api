@@ -13,9 +13,7 @@ import java.math.BigDecimal;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,31 +23,23 @@ import java.util.TreeMap;
 /**
  * <h1>Builds the salary abstract: the month's wage bill, grouped</h1>
  *
- * <p>Reads PUBLISHED payslip snapshots and aggregates them. It performs no salary arithmetic
- * whatsoever — every number here is a SUM of numbers the salary engine already computed and the
- * payroll run already froze. That separation is the point: the abstract can never disagree with the
- * payslips, because it has no independent opinion about what anyone should be paid.</p>
+ * <p>Reads PUBLISHED payslip snapshots and aggregates them. It performs no salary arithmetic beyond
+ * adding the numbers the salary engine already computed and the payroll run already froze, so the
+ * abstract cannot disagree with the payslips.</p>
  *
  * <h2>How it works</h2>
  *
  * <ol>
- *   <li>One aggregate query for the payslip-header columns (counts, gross, deductions, net, and the
- *       statutory columns) grouped by the requested dimension.</li>
- *   <li>One aggregate query for the component columns, which live on {@code emp_payslip_line} and
- *       so must be grouped by variable name as well.</li>
- *   <li>Stitch the two by group name, and sum a grand total.</li>
+ *   <li>One aggregate query for the payslip-header columns (counts, net, statutory) grouped by the
+ *       requested dimension (division, designation or salary category).</li>
+ *   <li>One aggregate query for the component lines, grouped by variable name as well.</li>
+ *   <li>Each line is bucketed into one of the abstract's FIXED columns by name; anything unrecognised
+ *       falls into Other Incentive (earnings) or Other Dedn (deductions), so no paid amount is ever
+ *       dropped from the report.</li>
  * </ol>
  *
- * <p>Both are GROUP BY queries executed in the database. Nothing is loaded per employee, so the
- * cost is flat in the number of GROUPS rather than the number of employees — the report costs the
- * same for 5,000 employees as for 50.</p>
- *
- * <h2>Column ordering</h2>
- *
- * <p>Component columns are configuration, so their order is not fixed in code. The well-known
- * statutory-form components are listed first in the order the business's own abstract uses, and
- * anything else the company has configured follows alphabetically. A newly configured allowance
- * therefore APPEARS in the report automatically instead of being silently dropped.</p>
+ * <p>Both queries run GROUP BY in the database, so the cost is flat in the number of groups, not
+ * employees.</p>
  */
 @Slf4j
 @Service
@@ -59,21 +49,46 @@ public class SalaryAbstractService {
     private final EmpPayslipRepository payslipRepository;
     private final MasterCompanyRepository companyRepository;
 
-    /** Grouping dimensions. A closed set — the value never reaches JPQL as text. */
-    public enum GroupBy { DEPARTMENT, DIVISION, BRANCH, CATEGORY }
+    /** Grouping dimensions. A closed set; the value never reaches JPQL as text. */
+    public enum GroupBy { DIVISION, DESIGNATION, CATEGORY }
+
+    private enum Bucket {
+        BASIC, DA, HRA, WA, SI, ATTENDANCE_INCENTIVE, OTHER_INCENTIVE,
+        MESS, BUS, ADVANCE, OTHER_DEDN
+    }
+
+    /** Earning lines that are salary components or the attendance incentive, by normalised name. */
+    private static final Map<String, Bucket> EARNING_BUCKETS = Map.ofEntries(
+            Map.entry("basic", Bucket.BASIC), Map.entry("basicpay", Bucket.BASIC),
+            Map.entry("da", Bucket.DA), Map.entry("dearnessallowance", Bucket.DA),
+            Map.entry("hra", Bucket.HRA), Map.entry("houserentallowance", Bucket.HRA),
+            Map.entry("wa", Bucket.WA), Map.entry("washingallowance", Bucket.WA),
+            Map.entry("washallowance", Bucket.WA),
+            Map.entry("si", Bucket.SI), Map.entry("specialinc", Bucket.SI),
+            Map.entry("specialincentive", Bucket.SI), Map.entry("specialincentives", Bucket.SI),
+            Map.entry("attendanceincentive", Bucket.ATTENDANCE_INCENTIVE));
 
     /**
-     * Components that appear on the statutory abstract, in the order the business uses them.
-     * Matching is case-insensitive and ignores punctuation so "Basic", "BASIC" and "Basic Pay" all
-     * land in the same slot.
+     * Deduction lines with their own column. "Food" and "Travel" are the engine's automatic mess and
+     * bus deductions; it already treats them as the same concept (a manual Mess/Bus row suppresses the
+     * automatic one), so they share the column.
      */
-    private static final List<String> PREFERRED_ORDER = List.of(
-            "basic", "da", "dearnessallowance", "hra", "houserentallowance",
-            "wa", "washingallowance", "incentive", "performanceincentive",
-            "productionincentive", "attendanceincentive", "otherallowance");
+    private static final Map<String, Bucket> DEDUCTION_BUCKETS = Map.ofEntries(
+            Map.entry("mess", Bucket.MESS), Map.entry("messfee", Bucket.MESS),
+            Map.entry("food", Bucket.MESS), Map.entry("fooddeduction", Bucket.MESS),
+            Map.entry("bus", Bucket.BUS), Map.entry("busfee", Bucket.BUS),
+            Map.entry("travel", Bucket.BUS), Map.entry("traveldeduction", Bucket.BUS),
+            Map.entry("advance", Bucket.ADVANCE));
+
+    /** PF and ESI deductions have their own columns, from the payslip header. */
+    private static final Set<String> STATUTORY_DEDUCTIONS = Set.of(
+            "pf", "epf", "providentfund", "esi", "employeestateinsurance");
 
     private static final DateTimeFormatter MONTH_LABEL =
             DateTimeFormatter.ofPattern("MMMM-yyyy", Locale.ENGLISH);
+
+    /** Per-employee tolerance for component-vs-gross drift: 5 paise. */
+    private static final BigDecimal PAISE_PER_EMPLOYEE = new BigDecimal("0.05");
 
     @Transactional(readOnly = true)
     public SalaryAbstractResponse build(String payMonth, GroupBy groupBy) {
@@ -89,84 +104,74 @@ public class SalaryAbstractService {
                                         Integer divisionId, Integer designationId,
                                         Integer salaryCategoryId) {
         YearMonth ym = parseMonth(payMonth);
-        GroupBy dim = groupBy == null ? GroupBy.DEPARTMENT : groupBy;
+        GroupBy dim = groupBy == null ? GroupBy.DIVISION : groupBy;
 
         List<Object[]> headers = switch (dim) {
-            case DEPARTMENT -> payslipRepository.abstractHeaderByDepartment(payMonth, branchId, divisionId, designationId, salaryCategoryId);
-            case DIVISION   -> payslipRepository.abstractHeaderByDivision(payMonth, branchId, divisionId, designationId, salaryCategoryId);
-            case BRANCH     -> payslipRepository.abstractHeaderByBranch(payMonth, branchId, divisionId, designationId, salaryCategoryId);
-            case CATEGORY   -> payslipRepository.abstractHeaderByCategory(payMonth, branchId, divisionId, designationId, salaryCategoryId);
+            case DIVISION    -> payslipRepository.abstractHeaderByDivision(payMonth, branchId, divisionId, designationId, salaryCategoryId);
+            case DESIGNATION -> payslipRepository.abstractHeaderByDesignation(payMonth, branchId, divisionId, designationId, salaryCategoryId);
+            case CATEGORY    -> payslipRepository.abstractHeaderByCategory(payMonth, branchId, divisionId, designationId, salaryCategoryId);
         };
         List<Object[]> lines = switch (dim) {
-            case DEPARTMENT -> payslipRepository.abstractLinesByDepartment(payMonth, branchId, divisionId, designationId, salaryCategoryId);
-            case DIVISION   -> payslipRepository.abstractLinesByDivision(payMonth, branchId, divisionId, designationId, salaryCategoryId);
-            case BRANCH     -> payslipRepository.abstractLinesByBranch(payMonth, branchId, divisionId, designationId, salaryCategoryId);
-            case CATEGORY   -> payslipRepository.abstractLinesByCategory(payMonth, branchId, divisionId, designationId, salaryCategoryId);
+            case DIVISION    -> payslipRepository.abstractLinesByDivision(payMonth, branchId, divisionId, designationId, salaryCategoryId);
+            case DESIGNATION -> payslipRepository.abstractLinesByDesignation(payMonth, branchId, divisionId, designationId, salaryCategoryId);
+            case CATEGORY    -> payslipRepository.abstractLinesByCategory(payMonth, branchId, divisionId, designationId, salaryCategoryId);
         };
 
-        // group -> component -> amount, split by line type.
-        Map<String, Map<String, BigDecimal>> earnByGroup = new TreeMap<>();
-        Map<String, Map<String, BigDecimal>> dedByGroup  = new TreeMap<>();
-        Set<String> earnCols = new LinkedHashSet<>();
-        Set<String> dedCols  = new LinkedHashSet<>();
-
+        // group -> bucket -> amount
+        Map<String, Map<Bucket, BigDecimal>> byGroup = new TreeMap<>();
         for (Object[] r : lines) {
             String group    = str(r[0]);
             String lineType = str(r[1]);
-            String variable = str(r[2]);
+            String key      = normalise(str(r[2]));
             BigDecimal amt  = dec(r[3]);
-            boolean earning = "EARNING".equalsIgnoreCase(lineType) || "ALLOWANCE".equalsIgnoreCase(lineType);
-            (earning ? earnByGroup : dedByGroup)
-                    .computeIfAbsent(group, k -> new LinkedHashMap<>())
-                    .merge(variable, amt, BigDecimal::add);
-            (earning ? earnCols : dedCols).add(variable);
-        }
+            boolean earning = "EARNING".equalsIgnoreCase(lineType)
+                    || "ALLOWANCE".equalsIgnoreCase(lineType)
+                    || "INCENTIVE".equalsIgnoreCase(lineType);
 
-        List<String> earningColumns   = order(earnCols);
-        List<String> deductionColumns = order(dedCols);
+            Bucket bucket;
+            if (earning) {
+                bucket = EARNING_BUCKETS.getOrDefault(key, Bucket.OTHER_INCENTIVE);
+            } else if (STATUTORY_DEDUCTIONS.contains(key)) {
+                continue;
+            } else {
+                bucket = DEDUCTION_BUCKETS.getOrDefault(key, Bucket.OTHER_DEDN);
+            }
+            byGroup.computeIfAbsent(group, k -> new HashMap<>()).merge(bucket, amt, BigDecimal::add);
+        }
 
         List<SalaryAbstractResponse.Row> rows = new ArrayList<>();
         for (Object[] h : headers) {
             String group = str(h[0]);
+            Map<Bucket, BigDecimal> b = byGroup.getOrDefault(group, Map.of());
+
+            BigDecimal pfEmployer = employerPf(dec(h[11]), dec(h[12]), dec(h[7]), dec(h[9]), dec(h[10]));
+
             SalaryAbstractResponse.Row row = SalaryAbstractResponse.Row.builder()
                     .groupName(group)
                     .employeeCount(((Number) h[1]).longValue())
-                    .gross(dec(h[2]))
-                    .totalDeductions(dec(h[3]))
+                    .payslipGross(dec(h[2]))
                     .netPaid(dec(h[4]))
                     .pfEmployee(dec(h[5]))
                     .esiEmployee(dec(h[6]))
-                    .pfEmployer(dec(h[7]))
                     .esiEmployer(dec(h[8]))
-                    .pfEdli(dec(h[9]))
-                    .pfAdmin(dec(h[10]))
-                    .earnings(fill(earningColumns, earnByGroup.get(group)))
-                    .deductions(fill(deductionColumns, dedByGroup.get(group)))
+                    .pfEmployer(pfEmployer)
+                    .basic(get(b, Bucket.BASIC))
+                    .da(get(b, Bucket.DA))
+                    .hra(get(b, Bucket.HRA))
+                    .wa(get(b, Bucket.WA))
+                    .si(get(b, Bucket.SI))
+                    .attendanceIncentive(get(b, Bucket.ATTENDANCE_INCENTIVE))
+                    .otherIncentive(get(b, Bucket.OTHER_INCENTIVE))
+                    .mess(get(b, Bucket.MESS))
+                    .bus(get(b, Bucket.BUS))
+                    .advance(get(b, Bucket.ADVANCE))
+                    .otherDedn(get(b, Bucket.OTHER_DEDN))
                     .build();
-
-            row.setEarningsLineTotal(sum(row.getEarnings().values()));
-
-            // Cost to company = gross + employer PF cost + employer ESI. Nothing else.
-            //
-            // DO NOT add pfEdli and pfAdmin here. The emp_payslip.pf_employer column does NOT hold
-            // the bare statutory 12% — SalaryCalculationService persists the engine's
-            // pfEmployerCost, which is ALREADY total12 + EDLI + admin (13.00% with the reference
-            // percentages). Adding EDLI and admin again double-counts them.
-            //
-            // This was a live defect. For employee 10063 / Aug 2026 it reported a cost of 9,334.16
-            // against a true 9,280.08 — overstated by 54.08, exactly twice the 27.04 EDLI plus
-            // 27.04 admin. The two columns are still exposed on the row for reporting, but they are
-            // a BREAKDOWN of pfEmployer, not additions to it.
-            //
-            // The engine agrees: SalaryComputationResult.ctcForMonth is
-            // totalEarnings + pfEmployerCost + esiEmployer, with no separate EDLI/admin term.
-            row.setCostToCompany(row.getGross()
-                    .add(row.getPfEmployer())
-                    .add(row.getEsiEmployer()));
+            finish(row);
             rows.add(row);
         }
 
-        SalaryAbstractResponse.Row total = grandTotal(rows, earningColumns, deductionColumns);
+        SalaryAbstractResponse.Row total = grandTotal(rows);
 
         boolean mismatch = rows.stream().anyMatch(this::exceedsRoundingDrift);
         if (mismatch) {
@@ -183,8 +188,6 @@ public class SalaryAbstractService {
                 .payMonthLabel(ym.format(MONTH_LABEL))
                 .groupBy(dim.name())
                 .companyName(companyName)
-                .earningColumns(earningColumns)
-                .deductionColumns(deductionColumns)
                 .rows(rows)
                 .grandTotal(total)
                 .hasLineTotalMismatch(mismatch)
@@ -192,97 +195,93 @@ public class SalaryAbstractService {
     }
 
     /**
-     * Is a row's line-sum vs gross gap bigger than storage rounding can account for?
+     * The employer's PF share the abstract shows: the bare 12% (EPF + EPS).
      *
-     * <p>Each component is stored rounded to 2dp while gross was computed from unrounded values, so
-     * summing components drifts by up to half a paise per component per employee. A few paise on a
-     * group of 300 employees is arithmetic; a few hundred rupees is a missing line. The allowance
-     * scales with headcount for exactly that reason — a fixed epsilon would either cry wolf on large
-     * groups or miss a real gap on small ones.</p>
+     * <p>{@code emp_payslip.pf_employer} is NOT that figure. It stores the engine's employer COST,
+     * which is 12% + EDLI + admin (about 13%). EPF and EPS are persisted separately and add up to
+     * exactly the 12%. Payslips written before those columns existed have both at zero; for those the
+     * 12% is recovered as {@code pf_employer - edli - admin}.</p>
+     */
+    private BigDecimal employerPf(BigDecimal epf, BigDecimal eps, BigDecimal pfEmployerCost,
+                                  BigDecimal edli, BigDecimal admin) {
+        BigDecimal split = epf.add(eps);
+        if (split.signum() != 0) return split;
+        BigDecimal fallback = pfEmployerCost.subtract(edli).subtract(admin);
+        return fallback.signum() < 0 ? BigDecimal.ZERO : fallback;
+    }
+
+    /** Derives Gross Salary and Cost To Company from the row's own columns. */
+    private void finish(SalaryAbstractResponse.Row r) {
+        r.setGrossSalary(r.getBasic().add(r.getDa()).add(r.getHra()).add(r.getWa()).add(r.getSi()));
+        // Cost to company = gross salary + every incentive + employer PF (12%) + employer ESI.
+        // Employee PF/ESI are not added (already inside gross). EDLI and admin are not part of this
+        // report's cost, by the business's definition.
+        r.setCostToCompany(r.getGrossSalary()
+                .add(r.getAttendanceIncentive())
+                .add(r.getOtherIncentive())
+                .add(r.getPfEmployer())
+                .add(r.getEsiEmployer()));
+    }
+
+    /**
+     * Is a row's payslip gross vs the sum of its earning columns bigger than storage rounding can
+     * account for? The allowance scales with headcount: a fixed epsilon would either cry wolf on
+     * large groups or miss a real gap on small ones.
      */
     private boolean exceedsRoundingDrift(SalaryAbstractResponse.Row r) {
-        BigDecimal gap = r.getGross().subtract(r.getEarningsLineTotal()).abs();
+        BigDecimal earned = r.getGrossSalary().add(r.getAttendanceIncentive()).add(r.getOtherIncentive());
+        BigDecimal gap = r.getPayslipGross().subtract(earned).abs();
         BigDecimal allowance = PAISE_PER_EMPLOYEE
                 .multiply(BigDecimal.valueOf(Math.max(1, r.getEmployeeCount())));
         return gap.compareTo(allowance) > 0;
     }
 
-    /**
-     * Per-employee tolerance for component-vs-gross drift: 5 paise. Comfortably above the ~2.5
-     * paise that rounding a handful of components to 2dp can produce, and far below any real error.
-     */
-    private static final BigDecimal PAISE_PER_EMPLOYEE = new BigDecimal("0.05");
-
     // ── helpers ───────────────────────────────────────────────────────────────────────────────────
 
-    private SalaryAbstractResponse.Row grandTotal(List<SalaryAbstractResponse.Row> rows,
-                                                  List<String> earnCols, List<String> dedCols) {
-        Map<String, BigDecimal> earn = new LinkedHashMap<>();
-        Map<String, BigDecimal> ded  = new LinkedHashMap<>();
-        earnCols.forEach(c -> earn.put(c, BigDecimal.ZERO));
-        dedCols.forEach(c -> ded.put(c, BigDecimal.ZERO));
-
+    private SalaryAbstractResponse.Row grandTotal(List<SalaryAbstractResponse.Row> rows) {
         SalaryAbstractResponse.Row t = SalaryAbstractResponse.Row.builder()
                 .groupName("Total")
                 .employeeCount(0)
-                .earnings(earn).deductions(ded)
-                .gross(BigDecimal.ZERO).earningsLineTotal(BigDecimal.ZERO)
-                .totalDeductions(BigDecimal.ZERO).netPaid(BigDecimal.ZERO)
+                .payslipGross(BigDecimal.ZERO).netPaid(BigDecimal.ZERO)
                 .pfEmployee(BigDecimal.ZERO).esiEmployee(BigDecimal.ZERO)
-                .pfEmployer(BigDecimal.ZERO).esiEmployer(BigDecimal.ZERO)
-                .pfEdli(BigDecimal.ZERO).pfAdmin(BigDecimal.ZERO)
-                .costToCompany(BigDecimal.ZERO)
+                .esiEmployer(BigDecimal.ZERO).pfEmployer(BigDecimal.ZERO)
+                .basic(BigDecimal.ZERO).da(BigDecimal.ZERO).hra(BigDecimal.ZERO)
+                .wa(BigDecimal.ZERO).si(BigDecimal.ZERO)
+                .attendanceIncentive(BigDecimal.ZERO).otherIncentive(BigDecimal.ZERO)
+                .mess(BigDecimal.ZERO).bus(BigDecimal.ZERO).advance(BigDecimal.ZERO)
+                .otherDedn(BigDecimal.ZERO)
                 .build();
 
         for (SalaryAbstractResponse.Row r : rows) {
             t.setEmployeeCount(t.getEmployeeCount() + r.getEmployeeCount());
-            t.setGross(t.getGross().add(r.getGross()));
-            t.setEarningsLineTotal(t.getEarningsLineTotal().add(r.getEarningsLineTotal()));
-            t.setTotalDeductions(t.getTotalDeductions().add(r.getTotalDeductions()));
+            t.setPayslipGross(t.getPayslipGross().add(r.getPayslipGross()));
             t.setNetPaid(t.getNetPaid().add(r.getNetPaid()));
             t.setPfEmployee(t.getPfEmployee().add(r.getPfEmployee()));
             t.setEsiEmployee(t.getEsiEmployee().add(r.getEsiEmployee()));
-            t.setPfEmployer(t.getPfEmployer().add(r.getPfEmployer()));
             t.setEsiEmployer(t.getEsiEmployer().add(r.getEsiEmployer()));
-            t.setPfEdli(t.getPfEdli().add(r.getPfEdli()));
-            t.setPfAdmin(t.getPfAdmin().add(r.getPfAdmin()));
-            t.setCostToCompany(t.getCostToCompany().add(r.getCostToCompany()));
-            r.getEarnings().forEach((k, v) -> t.getEarnings().merge(k, v, BigDecimal::add));
-            r.getDeductions().forEach((k, v) -> t.getDeductions().merge(k, v, BigDecimal::add));
+            t.setPfEmployer(t.getPfEmployer().add(r.getPfEmployer()));
+            t.setBasic(t.getBasic().add(r.getBasic()));
+            t.setDa(t.getDa().add(r.getDa()));
+            t.setHra(t.getHra().add(r.getHra()));
+            t.setWa(t.getWa().add(r.getWa()));
+            t.setSi(t.getSi().add(r.getSi()));
+            t.setAttendanceIncentive(t.getAttendanceIncentive().add(r.getAttendanceIncentive()));
+            t.setOtherIncentive(t.getOtherIncentive().add(r.getOtherIncentive()));
+            t.setMess(t.getMess().add(r.getMess()));
+            t.setBus(t.getBus().add(r.getBus()));
+            t.setAdvance(t.getAdvance().add(r.getAdvance()));
+            t.setOtherDedn(t.getOtherDedn().add(r.getOtherDedn()));
         }
+        finish(t);
         return t;
     }
 
-    /** Every column present for every row, so the renderer never has to handle a missing key. */
-    private Map<String, BigDecimal> fill(List<String> columns, Map<String, BigDecimal> actual) {
-        Map<String, BigDecimal> out = new LinkedHashMap<>();
-        for (String c : columns) {
-            out.put(c, actual == null ? BigDecimal.ZERO
-                                      : actual.getOrDefault(c, BigDecimal.ZERO));
-        }
-        return out;
-    }
-
-    /** Statutory-form components first in business order, then anything else alphabetically. */
-    private List<String> order(Set<String> cols) {
-        return cols.stream()
-                .sorted(Comparator
-                        .comparingInt((String c) -> {
-                            int i = PREFERRED_ORDER.indexOf(normalise(c));
-                            return i < 0 ? Integer.MAX_VALUE : i;
-                        })
-                        .thenComparing(Comparator.naturalOrder()))
-                .toList();
+    private BigDecimal get(Map<Bucket, BigDecimal> m, Bucket b) {
+        return m.getOrDefault(b, BigDecimal.ZERO);
     }
 
     private String normalise(String s) {
         return s == null ? "" : s.toLowerCase(Locale.ENGLISH).replaceAll("[^a-z]", "");
-    }
-
-    private BigDecimal sum(Iterable<BigDecimal> vals) {
-        BigDecimal t = BigDecimal.ZERO;
-        for (BigDecimal v : vals) t = t.add(v == null ? BigDecimal.ZERO : v);
-        return t;
     }
 
     private YearMonth parseMonth(String payMonth) {

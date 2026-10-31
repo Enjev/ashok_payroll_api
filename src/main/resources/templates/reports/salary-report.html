@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<!--
+  Salary report — one row per employee for a month. Landscape A4.
+  When any row comes from a payroll run that is not published yet, the page carries a diagonal
+  SAMPLE watermark so it can never be mistaken for the final payslip figures.
+-->
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8"/>
+  <title th:text="'Salary Report - ' + ${r.payMonthLabel}">Salary Report</title>
+  <style>
+    @page { size: A4 landscape; margin: 10mm; }
+
+    body {
+      font-family: "Liberation Sans", Arial, Helvetica, sans-serif;
+      font-size: 7.5pt;
+      color: #000;
+      margin: 0;
+    }
+
+    h1 { font-size: 12pt; margin: 0 0 2pt 0; }
+    h2 { font-size: 9pt; margin: 0 0 8pt 0; font-weight: bold; }
+
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 0.6pt solid #000; padding: 2.5pt 3pt; }
+    th { font-weight: bold; text-align: center; vertical-align: middle; }
+    thead { display: table-header-group; }
+    tr { page-break-inside: avoid; }
+    td.n { text-align: right; }
+    td.t { text-align: left; }
+    tr.total td { font-weight: bold; }
+
+    .watermark {
+      position: fixed;
+      top: 38%;
+      left: 0;
+      width: 100%;
+      text-align: center;
+      font-size: 64pt;
+      font-weight: bold;
+      color: rgba(200, 0, 0, 0.14);
+      transform: rotate(-25deg);
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .warn {
+      border: 1pt solid #000;
+      padding: 4pt 6pt;
+      margin-bottom: 6pt;
+      font-size: 8pt;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+
+<div class="watermark" th:if="${r.hasDraft}">SAMPLE &ndash; NOT PUBLISHED</div>
+
+<h1 th:text="${r.companyName}">ASHOK TEXTILE MILLS (P) LTD</h1>
+<h2>Salary Report for the month of <span th:text="${r.payMonthLabel}">August-2026</span></h2>
+
+<div class="warn" th:if="${r.hasDraft}">
+  SAMPLE: rows marked * come from a payroll run that has not been published. Figures can change
+  until the run is published.
+</div>
+
+<table>
+  <thead>
+  <tr>
+    <th style="width:4.5%">E.No</th>
+    <th style="width:14%">Employee Name</th>
+    <th style="width:6%">Category</th>
+    <th>Wages</th>
+    <th>Days</th>
+    <th>Holiday Worked</th>
+    <th>LOP</th>
+    <th>Holiday</th>
+    <th>Basic</th>
+    <th>DA</th>
+    <th>HRA</th>
+    <th>Special Inc</th>
+    <th>WA</th>
+    <th>Gross Pay</th>
+    <th>Other Inc</th>
+    <th>Dedn</th>
+    <th>PF</th>
+    <th>ESI</th>
+    <th>Net Pay</th>
+  </tr>
+  </thead>
+  <tbody>
+  <tr th:each="w : ${r.rows}">
+    <td class="t" th:text="${w.empNo}">10382</td>
+    <td class="t"><span th:text="${w.empName}">NAME</span><span th:if="${w.draft}"> *</span></td>
+    <td class="t" th:text="${w.category}">STAFF</td>
+    <td class="n"><span th:if="${w.wages != null}" th:text="${#numbers.formatDecimal(w.wages, 1, 'COMMA', 2, 'POINT')} + ' /' + ${w.wageBasis}">600.00 /day</span></td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.days, 1, 'COMMA', 1, 'POINT')}">26.0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.holidayWorked, 1, 'COMMA', 1, 'POINT')}">0.0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.lop, 1, 'COMMA', 1, 'POINT')}">0.0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.holiday, 1, 'COMMA', 1, 'POINT')}">0.0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.basic, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.da, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.hra, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.specialInc, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.wa, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.grossPay, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.otherInc, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.dedn, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.pf, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.esi, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.netPay, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+  </tr>
+  <tr class="total" th:with="w=${r.total}">
+    <td colspan="4" class="t">Total</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.days, 1, 'COMMA', 1, 'POINT')}">0.0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.holidayWorked, 1, 'COMMA', 1, 'POINT')}">0.0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.lop, 1, 'COMMA', 1, 'POINT')}">0.0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.holiday, 1, 'COMMA', 1, 'POINT')}">0.0</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.basic, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.da, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.hra, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.specialInc, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.wa, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.grossPay, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.otherInc, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.dedn, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.pf, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.esi, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+    <td class="n" th:text="${#numbers.formatDecimal(w.netPay, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+  </tr>
+  </tbody>
+</table>
+
+</body>
+</html>

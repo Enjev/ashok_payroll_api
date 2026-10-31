@@ -184,4 +184,88 @@ class DashboardAnalyticsServiceTest {
         assertTrue(resp.getCards().containsKey("continuous_leave_3"));
         assertTrue(resp.getCards().containsKey("continuous_absent_10"));
     }
+
+    @Test
+    @DisplayName("Recruitment alert counts heads, week off and leave on their own; total is their sum; required sums the master")
+    void testRecruitmentAlert_HeadCountRules() {
+        LocalDate date = LocalDate.of(2026, 10, 9);
+        com.jeevantech.payroll.entity.master.MasterCommonLookup div = com.jeevantech.payroll.entity.master.MasterCommonLookup.builder().lookupId(32).lookupValue("Made Ups").build();
+        com.jeevantech.payroll.entity.master.MasterCommonLookup dept = com.jeevantech.payroll.entity.master.MasterCommonLookup.builder().lookupId(7).lookupValue("Checking").build();
+        when(branchRepository.findAll()).thenReturn(List.of());
+        when(lookupRepository.findByCategoryCodeAndIsActive("DIV", true)).thenReturn(List.of(div));
+
+        com.jeevantech.payroll.entity.master.RequiredManPower req = new com.jeevantech.payroll.entity.master.RequiredManPower();
+        req.setDivision(div);
+        req.setDepartment(dept);
+        req.setManPowerNeeded(4);
+        req.setWeekoffManPower(2);
+        req.setAbsentees(1);
+        when(requiredManPowerRepository.findAllActiveWithDetails()).thenReturn(List.of(req));
+        when(masterWorkGradeRepository.findActiveWithDivisionAndDepartment()).thenReturn(List.of());
+
+        List<com.jeevantech.payroll.entity.tams.EmpAttendDailySummary> rows = new ArrayList<>();
+        // 5 present with long hours (hours must not change the head count)
+        for (int i = 0; i < 5; i++) rows.add(summary(div, dept, "PRESENT", null, "9.5"));
+        rows.add(summary(div, dept, "HALF_DAY", null, "4"));
+        rows.add(summary(div, dept, "WEEK_OFF", null, "0"));
+        rows.add(summary(div, dept, "WEEK_OFF", null, "0"));
+        rows.add(summary(div, dept, "PRESENT", "WORKED_ON_WEEKOFF", "8"));
+        rows.add(summary(div, dept, "LEAVE", null, "0"));
+        rows.add(summary(div, dept, "ABSENT", null, "0"));
+        when(attendDailySummaryRepository.findAllByDateRangeLight(date, date)).thenReturn(rows);
+
+        var resp = dashboardService.getRecruitmentAlertAnalytics(date, null, 32);
+
+        assertEquals(1, resp.getDepartmentRows().size());
+        var row = resp.getDepartmentRows().get(0);
+        assertEquals(6.5, row.getPresent(), 0.001);   // 5 + 0.5 + 1
+        assertEquals(3, row.getWeekOff());            // 2 week off + 1 who worked on week off
+        assertEquals(1, row.getLeave());              // absent is not leave
+        assertEquals(10.5, row.getTotal(), 0.001);    // present 6.5 + week off 3 + leave 1
+        assertEquals(7.0, row.getRequired(), 0.001);  // 4 + 2 + 1
+        assertEquals(3.5, row.getDifference(), 0.001);
+    }
+
+    @Test
+    @DisplayName("Recruitment alert flags a shortage when total manpower is below required (34 vs 35)")
+    void testRecruitmentAlert_ShortageIsFlagged() {
+        LocalDate date = LocalDate.of(2026, 10, 9);
+        com.jeevantech.payroll.entity.master.MasterCommonLookup div = com.jeevantech.payroll.entity.master.MasterCommonLookup.builder().lookupId(32).lookupValue("Spinning").build();
+        com.jeevantech.payroll.entity.master.MasterCommonLookup dept = com.jeevantech.payroll.entity.master.MasterCommonLookup.builder().lookupId(9).lookupValue("Maintenance M/C").build();
+        when(branchRepository.findAll()).thenReturn(List.of());
+        when(lookupRepository.findByCategoryCodeAndIsActive("DIV", true)).thenReturn(List.of(div));
+        com.jeevantech.payroll.entity.master.RequiredManPower req = new com.jeevantech.payroll.entity.master.RequiredManPower();
+        req.setDivision(div);
+        req.setDepartment(dept);
+        req.setManPowerNeeded(35);
+        when(requiredManPowerRepository.findAllActiveWithDetails()).thenReturn(List.of(req));
+        when(masterWorkGradeRepository.findActiveWithDivisionAndDepartment()).thenReturn(List.of());
+
+        List<com.jeevantech.payroll.entity.tams.EmpAttendDailySummary> rows = new ArrayList<>();
+        for (int i = 0; i < 33; i++) rows.add(summary(div, dept, "PRESENT", null, "8"));
+        rows.add(summary(div, dept, "WEEK_OFF", null, "0"));
+        when(attendDailySummaryRepository.findAllByDateRangeLight(date, date)).thenReturn(rows);
+
+        var resp = dashboardService.getRecruitmentAlertAnalytics(date, null, 32);
+        var row = resp.getDepartmentRows().get(0);
+
+        assertEquals(34.0, row.getTotal(), 0.001);
+        assertEquals(35.0, row.getRequired(), 0.001);
+        assertEquals(-1.0, row.getDifference(), 0.001);
+        assertEquals("SHORTAGE", row.getStatus());
+        assertTrue(row.getIsAlert(), "the JSON property the client reads (isAlert) must be set");
+        assertTrue(resp.isHasRecruitmentAlert());
+    }
+
+    private com.jeevantech.payroll.entity.tams.EmpAttendDailySummary summary(
+            com.jeevantech.payroll.entity.master.MasterCommonLookup div,
+            com.jeevantech.payroll.entity.master.MasterCommonLookup dept,
+            String status, String actionType, String hours) {
+        com.jeevantech.payroll.entity.employee.EmpMaster emp = com.jeevantech.payroll.entity.employee.EmpMaster.builder().empNo("E" + System.nanoTime()).build();
+        com.jeevantech.payroll.entity.employee.EmpJobDetail jd = com.jeevantech.payroll.entity.employee.EmpJobDetail.builder().division(div).department(dept).build();
+        emp.setJobDetail(jd);
+        return com.jeevantech.payroll.entity.tams.EmpAttendDailySummary.builder()
+                .employee(emp).status(status).actionType(actionType)
+                .totalWorkHours(new java.math.BigDecimal(hours)).build();
+    }
 }

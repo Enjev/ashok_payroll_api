@@ -98,11 +98,12 @@ public class PayrollRunController {
             Authentication authentication) {
 
         String currentUser = authentication != null ? authentication.getName() : "SYSTEM";
-        PayrollRunResponse runResponse = payrollRunService.publishRun(id, currentUser);
-        
-        return ResponseEntity.ok(ApiResponse.<PayrollRunResponse>builder()
+        PayrollRunResponse runResponse = payrollRunService.startPublish(id);
+        payrollRunService.publishRunAsync(id, currentUser);
+
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(ApiResponse.<PayrollRunResponse>builder()
                 .status("success")
-                .message("Payroll run published and payslips generated successfully")
+                .message("Publishing started in background")
                 .data(runResponse)
                 .build());
     }

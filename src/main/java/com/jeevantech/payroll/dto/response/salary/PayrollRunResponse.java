@@ -16,12 +16,15 @@ public class PayrollRunResponse {
     private String remarks;
     
     private String triggeredBy;
+    private String triggeredByName;
     private LocalDateTime triggeredAt;
-    
+
     private String approvedBy;
+    private String approvedByName;
     private LocalDateTime approvedAt;
-    
+
     private String publishedBy;
+    private String publishedByName;
     private LocalDateTime publishedAt;
     
     private String revertedBy;

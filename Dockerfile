@@ -36,6 +36,16 @@ RUN apk add --no-cache wget curl tzdata setpriv libcap && \
     echo "Asia/Kolkata" > /etc/timezone && \
     apk del tzdata
 
+# OpenTelemetry Java agent: ships logs, traces and metrics to SigNoz (https://signoz.enjev.com).
+# Inert until JAVA_TOOL_OPTIONS loads it; deploy.yml sets that, plus the OTEL_* settings, for
+# production only. Pinned by checksum so a re-published release cannot change what runs.
+ARG OTEL_AGENT_VERSION=2.32.0
+ARG OTEL_AGENT_SHA256=f787eb6c7f3d18e69a431e108a15278d25ee37f83d68b678f621e063f3988f82
+RUN mkdir -p /otel && \
+    wget -q -O /otel/opentelemetry-javaagent.jar \
+      "https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v${OTEL_AGENT_VERSION}/opentelemetry-javaagent.jar" && \
+    echo "${OTEL_AGENT_SHA256}  /otel/opentelemetry-javaagent.jar" | sha256sum -c -
+
 # Create a non-root user for security
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
