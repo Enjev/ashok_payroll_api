@@ -478,12 +478,32 @@ public class AttendanceDecideService {
     public List<AttendanceDecideResponse> getHistoryRecords(
             LocalDate startDate, LocalDate endDate, String search,
             Integer branchId, Integer divisionId, Integer departmentId, Integer designationId, Integer categoryId) {
+        return getHistoryRecords(startDate, endDate, search, branchId, divisionId, departmentId, designationId,
+                categoryId, false);
+    }
+
+    /**
+     * @param otOnly keep only days that can belong on the overtime approvals screen: an OT request
+     *               exists, the flag is OT above threshold, or the original OT is an hour or more
+     */
+    @Transactional(readOnly = true)
+    public List<AttendanceDecideResponse> getHistoryRecords(
+            LocalDate startDate, LocalDate endDate, String search,
+            Integer branchId, Integer divisionId, Integer departmentId, Integer designationId, Integer categoryId,
+            boolean otOnly) {
 
         // All filters pushed to DB
         String searchTrimmed = (search != null && !search.trim().isEmpty()) ? search.trim() : null;
         List<EmpAttendDecideStaging> rows = stagingRepository
                 .findAllByFilters(startDate, endDate, branchId, divisionId, departmentId, designationId, categoryId, searchTrimmed);
         java.util.Map<String, EmpOvertime> otRequests = loadOtRequests(startDate, endDate);
+        if (otOnly) {
+            rows = rows.stream()
+                    .filter(r -> otRequests.containsKey(r.getEmployee().getEmpNo() + "|" + r.getAttendDate())
+                            || "OT_ABOVE_THRESHOLD".equals(r.getFlagType())
+                            || (r.getOriginalOtMins() != null && r.getOriginalOtMins() >= 60))
+                    .collect(Collectors.toList());
+        }
         java.util.Map<String, OvertimeEligibilityPolicy.Category> categories = loadCategories(rows);
         return rows.stream()
                 .map(r -> toResponse(r, otRequests, categories))

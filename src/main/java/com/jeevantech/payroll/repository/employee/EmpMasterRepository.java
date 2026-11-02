@@ -393,6 +393,7 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "LOWER(e.firstName) = LOWER(:firstName) " +
                         "AND LOWER(e.lastName) = LOWER(:lastName) " +
                         "AND e.dob = :dob " +
+                        "AND (e.status = 'ACTIVE' OR e.status IS NULL) " +
                         "AND ((:middleName IS NULL AND e.middleName IS NULL) OR (:middleName IS NOT NULL AND e.middleName = :middleName)) "
                         +
                         "AND (:excludeEmpNo IS NULL OR e.empNo <> :excludeEmpNo)")

@@ -11,7 +11,8 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAttendDecideStaging, Long> {
+public interface EmpAttendDecideStagingRepository
+        extends JpaRepository<EmpAttendDecideStaging, Long>, EmpAttendDecideStagingRepositoryCustom {
 
     // Every query here also fetches the employee's fitness and benefit details. They are inverse
     // one-to-ones, which Hibernate cannot make lazy without bytecode enhancement, so left out of
@@ -51,33 +52,6 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
     // ── Find by summary + flag (for upsert logic) ──
     Optional<EmpAttendDecideStaging> findByDailySummarySummaryIdAndFlagType(Long summaryId, String flagType);
 
-    // ── Pending records by date range (with optional filters) ──
-    @Query("SELECT d FROM EmpAttendDecideStaging d " +
-           "LEFT JOIN FETCH d.employee e " +
-           "LEFT JOIN FETCH e.jobDetail j " +
-           "LEFT JOIN FETCH e.fitnessDetail " +
-           "LEFT JOIN FETCH e.benefitDetail " +
-           "LEFT JOIN FETCH d.branch b " +
-           "LEFT JOIN FETCH d.dailySummary s " +
-           "WHERE d.decision IN ('PENDING', 'EDITED') " +
-           "AND d.attendDate BETWEEN :startDate AND :endDate " +
-           "AND (:branchId IS NULL OR b.branchId = :branchId) " +
-           "AND (:divisionId IS NULL OR (j IS NOT NULL AND j.division IS NOT NULL AND j.division.lookupId = :divisionId)) " +
-           "AND (:departmentId IS NULL OR (j IS NOT NULL AND j.department IS NOT NULL AND j.department.lookupId = :departmentId)) " +
-           "AND (:designationId IS NULL OR (j IS NOT NULL AND j.designation IS NOT NULL AND j.designation.lookupId = :designationId)) " +
-           "AND (:categoryId IS NULL OR (j IS NOT NULL AND ((j.salaryCategory IS NOT NULL AND j.salaryCategory.id = :categoryId) OR (j.category IS NOT NULL AND j.category.lookupId = :categoryId)))) " +
-           "AND (:search IS NULL OR :search = '' OR LOWER(e.empNo) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(d.empName) LIKE LOWER(CONCAT('%', :search, '%'))) " +
-           "ORDER BY d.attendDate ASC, e.empNo ASC")
-    List<EmpAttendDecideStaging> findPendingByFilters(
-            @Param("startDate") LocalDate startDate,
-            @Param("endDate") LocalDate endDate,
-            @Param("branchId") Integer branchId,
-            @Param("divisionId") Integer divisionId,
-            @Param("departmentId") Integer departmentId,
-            @Param("designationId") Integer designationId,
-            @Param("categoryId") Integer categoryId,
-            @Param("search") String search);
-
     // ── Pending records by date range ──
     @Query("SELECT d FROM EmpAttendDecideStaging d " +
            "LEFT JOIN FETCH d.employee e " +
@@ -109,59 +83,6 @@ public interface EmpAttendDecideStagingRepository extends JpaRepository<EmpAtten
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate,
             @Param("branchId") Integer branchId);
-
-    // ── All records (any decision) with optional filters for history ──
-    @Query("SELECT d FROM EmpAttendDecideStaging d " +
-           "LEFT JOIN FETCH d.employee e " +
-           "LEFT JOIN FETCH e.jobDetail j " +
-           "LEFT JOIN FETCH e.fitnessDetail " +
-           "LEFT JOIN FETCH e.benefitDetail " +
-           "LEFT JOIN FETCH d.branch b " +
-           "LEFT JOIN FETCH d.dailySummary s " +
-           "WHERE d.attendDate BETWEEN :startDate AND :endDate " +
-           "AND (:branchId IS NULL OR b.branchId = :branchId) " +
-           "AND (:divisionId IS NULL OR (j IS NOT NULL AND j.division IS NOT NULL AND j.division.lookupId = :divisionId)) " +
-           "AND (:departmentId IS NULL OR (j IS NOT NULL AND j.department IS NOT NULL AND j.department.lookupId = :departmentId)) " +
-           "AND (:designationId IS NULL OR (j IS NOT NULL AND j.designation IS NOT NULL AND j.designation.lookupId = :designationId)) " +
-           "AND (:categoryId IS NULL OR (j IS NOT NULL AND ((j.salaryCategory IS NOT NULL AND j.salaryCategory.id = :categoryId) OR (j.category IS NOT NULL AND j.category.lookupId = :categoryId)))) " +
-           "AND (:search IS NULL OR :search = '' OR LOWER(e.empNo) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(d.empName) LIKE LOWER(CONCAT('%', :search, '%'))) " +
-           "ORDER BY d.attendDate DESC, e.empNo ASC")
-    List<EmpAttendDecideStaging> findAllByFilters(
-            @Param("startDate") LocalDate startDate,
-            @Param("endDate") LocalDate endDate,
-            @Param("branchId") Integer branchId,
-            @Param("divisionId") Integer divisionId,
-            @Param("departmentId") Integer departmentId,
-            @Param("designationId") Integer designationId,
-            @Param("categoryId") Integer categoryId,
-            @Param("search") String search);
-
-    /**
-     * The distinct employee-days behind the history list, newest first — tiny rows, so the whole
-     * key list is cheap to read and a page of it can be cut in memory. The history screen groups a
-     * day's flags into one row, so it pages by day, not by flag.
-     */
-    @Query("SELECT DISTINCT d.attendDate, e.empNo FROM EmpAttendDecideStaging d " +
-           "JOIN d.employee e " +
-           "LEFT JOIN e.jobDetail j " +
-           "LEFT JOIN d.branch b " +
-           "WHERE d.attendDate BETWEEN :startDate AND :endDate " +
-           "AND (:branchId IS NULL OR b.branchId = :branchId) " +
-           "AND (:divisionId IS NULL OR (j IS NOT NULL AND j.division IS NOT NULL AND j.division.lookupId = :divisionId)) " +
-           "AND (:departmentId IS NULL OR (j IS NOT NULL AND j.department IS NOT NULL AND j.department.lookupId = :departmentId)) " +
-           "AND (:designationId IS NULL OR (j IS NOT NULL AND j.designation IS NOT NULL AND j.designation.lookupId = :designationId)) " +
-           "AND (:categoryId IS NULL OR (j IS NOT NULL AND ((j.salaryCategory IS NOT NULL AND j.salaryCategory.id = :categoryId) OR (j.category IS NOT NULL AND j.category.lookupId = :categoryId)))) " +
-           "AND (:search IS NULL OR :search = '' OR LOWER(e.empNo) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(d.empName) LIKE LOWER(CONCAT('%', :search, '%'))) " +
-           "ORDER BY d.attendDate DESC, e.empNo ASC")
-    List<Object[]> findHistoryDayKeys(
-            @Param("startDate") LocalDate startDate,
-            @Param("endDate") LocalDate endDate,
-            @Param("branchId") Integer branchId,
-            @Param("divisionId") Integer divisionId,
-            @Param("departmentId") Integer departmentId,
-            @Param("designationId") Integer designationId,
-            @Param("categoryId") Integer categoryId,
-            @Param("search") String search);
 
     /** Every flag row on the given days for the given employees (a superset of the exact pairs). */
     @Query("SELECT d FROM EmpAttendDecideStaging d " +
