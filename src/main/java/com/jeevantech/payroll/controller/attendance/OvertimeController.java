@@ -5,6 +5,7 @@ import com.jeevantech.payroll.dto.request.tams.OvertimeReportFilterRequest;
 import com.jeevantech.payroll.dto.request.tams.OvertimeRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.tams.ApproverInfoResponse;
+import com.jeevantech.payroll.dto.response.tams.OvertimeDayContextResponse;
 import com.jeevantech.payroll.dto.response.tams.OvertimeReportExportResponse;
 import com.jeevantech.payroll.dto.response.tams.OvertimeReportSummaryResponse;
 import com.jeevantech.payroll.dto.response.tams.OvertimeResponse;
@@ -22,6 +23,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -44,6 +46,16 @@ public class OvertimeController {
         OvertimeResponse overtime = overtimeService.createOvertimeRequest(request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Overtime request created successfully", overtime));
+    }
+
+    @GetMapping("/day-context")
+    @PreAuthorize("hasAuthority('OVERTIME:APPLY')")
+    @Operation(summary = "Day context for manual OT",
+            description = "Shift, punches, eligibility and existing overtime for an employee-day, to pre-fill a manual overtime entry")
+    public ResponseEntity<ApiResponse<OvertimeDayContextResponse>> getDayContext(
+            @Parameter(description = "Employee Number") @RequestParam("empNo") String empNo,
+            @Parameter(description = "Overtime date") @RequestParam("date") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return ResponseEntity.ok(ApiResponse.success(overtimeService.getDayContext(empNo, date)));
     }
 
     @PutMapping("/{overtimeId}/approve")
@@ -90,8 +102,11 @@ public class OvertimeController {
     @PreAuthorize("hasAuthority('OVERTIME:APPROVE')")
     @Operation(summary = "Get pending approvals", description = "Get pending overtime approvals for an approver")
     public ResponseEntity<ApiResponse<List<OvertimeResponse>>> getPendingApprovals(
-            @Parameter(description = "Approver Employee Number") @PathVariable("approverEmpNo") String approverEmpNo) {
-        List<OvertimeResponse> pending = overtimeService.getPendingApprovals(approverEmpNo);
+            @Parameter(description = "Approver Employee Number") @PathVariable("approverEmpNo") String approverEmpNo,
+            Authentication authentication) {
+        List<OvertimeResponse> pending = canViewAllOvertime(authentication)
+                ? overtimeService.getAllPendingApprovals()
+                : overtimeService.getPendingApprovals(approverEmpNo);
         return ResponseEntity.ok(ApiResponse.success(pending));
     }
 
@@ -99,9 +114,18 @@ public class OvertimeController {
     @PreAuthorize("hasAuthority('OVERTIME:APPROVE')")
     @Operation(summary = "Get all approvals", description = "Get all overtime approvals for an approver (history)")
     public ResponseEntity<ApiResponse<List<OvertimeResponse>>> getAllApprovals(
-            @Parameter(description = "Approver Employee Number") @PathVariable("approverEmpNo") String approverEmpNo) {
-        List<OvertimeResponse> approvals = overtimeService.getAllApprovals(approverEmpNo);
+            @Parameter(description = "Approver Employee Number") @PathVariable("approverEmpNo") String approverEmpNo,
+            Authentication authentication) {
+        List<OvertimeResponse> approvals = canViewAllOvertime(authentication)
+                ? overtimeService.getAllApprovalHistory()
+                : overtimeService.getAllApprovals(approverEmpNo);
         return ResponseEntity.ok(ApiResponse.success(approvals));
+    }
+
+    /** Holders of OVERTIME:VIEW_ALL see every request, not only the ones assigned to them. */
+    private static boolean canViewAllOvertime(Authentication authentication) {
+        return authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> "OVERTIME:VIEW_ALL".equals(a.getAuthority()));
     }
 
     @GetMapping("/report")

@@ -91,6 +91,50 @@ public interface EmpOvertimeRepository extends JpaRepository<EmpOvertime, Long>,
            "ORDER BY o.overtimeDate DESC")
     List<EmpOvertime> findAllByApprover(@Param("approverEmpNo") String approverEmpNo);
 
+    /** Minutes of approved employee- or manually-raised overtime on one day. Correction overtime is excluded: it is gated separately. */
+    @Query("SELECT COALESCE(SUM(o.otMinutes), 0) FROM EmpOvertime o " +
+           "WHERE o.employee.empNo = :empNo AND o.overtimeDate = :overtimeDate " +
+           "AND o.status = 'APPROVED' AND o.source = 'EMPLOYEE_REQUEST'")
+    Long sumApprovedManualMinutes(@Param("empNo") String empNo, @Param("overtimeDate") LocalDate overtimeDate);
+
+    /**
+     * Every pending request whoever it is assigned to, for someone who can see all overtime. The
+     * assigned-approver queue above hides a request from anyone but its manager, yet approving one
+     * is not limited to its manager, so an administrator could not find what they were able to act on.
+     */
+    @Query("SELECT o FROM EmpOvertime o " +
+           "LEFT JOIN FETCH o.employee e " +
+           "LEFT JOIN FETCH e.jobDetail jd " +
+           "LEFT JOIN FETCH jd.department " +
+           "LEFT JOIN FETCH jd.division " +
+           "LEFT JOIN FETCH jd.designation " +
+           "LEFT JOIN FETCH jd.salaryCategory " +
+           "LEFT JOIN FETCH jd.accommodation " +
+           "LEFT JOIN FETCH o.dailySummary ds " +
+           "LEFT JOIN FETCH ds.shift " +
+           "LEFT JOIN FETCH o.branch " +
+           "LEFT JOIN FETCH o.approver " +
+           "WHERE o.status = 'PENDING' " +
+           "ORDER BY o.overtimeDate DESC")
+    List<EmpOvertime> findAllPending();
+
+    /** Every request from a date on, whoever it is assigned to — the history for someone who can see all overtime. */
+    @Query("SELECT o FROM EmpOvertime o " +
+           "LEFT JOIN FETCH o.employee e " +
+           "LEFT JOIN FETCH e.jobDetail jd " +
+           "LEFT JOIN FETCH jd.department " +
+           "LEFT JOIN FETCH jd.division " +
+           "LEFT JOIN FETCH jd.designation " +
+           "LEFT JOIN FETCH jd.salaryCategory " +
+           "LEFT JOIN FETCH jd.accommodation " +
+           "LEFT JOIN FETCH o.dailySummary ds " +
+           "LEFT JOIN FETCH ds.shift " +
+           "LEFT JOIN FETCH o.branch " +
+           "LEFT JOIN FETCH o.approver " +
+           "WHERE o.overtimeDate >= :since " +
+           "ORDER BY o.overtimeDate DESC")
+    List<EmpOvertime> findAllSince(@Param("since") LocalDate since);
+
     @Query("SELECT o FROM EmpOvertime o " +
            "LEFT JOIN FETCH o.employee " +
            "LEFT JOIN FETCH o.branch " +
