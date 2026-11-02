@@ -450,6 +450,14 @@ public class AttendanceService {
         EmpAttendDailySummary summary = punch.getDailySummary();
         summary.getPunches().remove(punch);
 
+        // updateDailySummary skips manually overridden days, so the deletion would leave the old
+        // status, times and hours untouched. Removing a raw punch hands the day back to the engine.
+        if (Boolean.TRUE.equals(summary.getIsManualOverride())) {
+            log.info("Clearing manual override on emp={} date={} after punch {} was deleted",
+                    summary.getEmployee().getEmpNo(), summary.getAttendDate(), punchId);
+            summary.setIsManualOverride(false);
+        }
+
         updateDailySummary(summary);
         summary = dailySummaryRepository.save(summary);
 
@@ -1786,8 +1794,10 @@ public class AttendanceService {
 
     @Transactional(readOnly = true)
     public List<AttendanceSummaryResponse> getMonthlyAttendance(String empNo, Integer year, Integer month) {
+        // No isReadyForRegister gate: the calendar is where HR deletes punches. Hiding a day that
+        // needs action (e.g. after one punch of a pair is deleted) or today's day would strand the
+        // remaining punches with no menu to remove them.
         return dailySummaryRepository.findByEmployeeAndMonth(empNo, year, month).stream()
-                .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
     }

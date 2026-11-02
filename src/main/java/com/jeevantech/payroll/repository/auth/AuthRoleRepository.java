@@ -16,6 +16,8 @@ public interface AuthRoleRepository extends JpaRepository<AuthRole, Integer> {
 
     Optional<AuthRole> findByRoleCode(String roleCode);
 
+    Optional<AuthRole> findByRoleCodeIgnoreCase(String roleCode);
+
     List<AuthRole> findByIsActive(Boolean isActive);
 
     @Query("SELECT r FROM AuthRole r LEFT JOIN FETCH r.permissions WHERE r.roleId = :roleId")
