@@ -114,7 +114,9 @@ public class AttendanceDecideController {
             @Parameter(description = "Designation ID filter") @RequestParam(required = false) Integer designationId,
             @Parameter(description = "Category ID filter") @RequestParam(required = false) Integer categoryId,
             @Parameter(description = "1-based page of employee-days; omit for the full list") @RequestParam(required = false) Integer page,
-            @Parameter(description = "Employee-days per page (max 100)") @RequestParam(required = false, defaultValue = "20") int size) {
+            @Parameter(description = "Employee-days per page (max 100)") @RequestParam(required = false, defaultValue = "20") int size,
+            @Parameter(description = "Only days that can belong on the overtime approvals screen (unpaged list only)")
+            @RequestParam(required = false, defaultValue = "false") boolean otOnly) {
 
         if (page != null) {
             var paged = decideService.getHistoryPage(startDate, endDate, search, branchId, divisionId,
@@ -125,7 +127,7 @@ public class AttendanceDecideController {
         }
 
         List<AttendanceDecideResponse> records = correctionSessionService.withSessions(decideService.getHistoryRecords(
-                startDate, endDate, search, branchId, divisionId, departmentId, designationId, categoryId));
+                startDate, endDate, search, branchId, divisionId, departmentId, designationId, categoryId, otOnly));
         return ResponseEntity.ok(ApiResponse.success(
                 "Fetched " + records.size() + " historical record(s)", records));
     }

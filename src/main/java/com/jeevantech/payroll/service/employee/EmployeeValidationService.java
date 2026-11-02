@@ -181,7 +181,7 @@ public class EmployeeValidationService {
 
         if (isDuplicate) {
             log.warn("Duplicate email detected for employee {}: {}", empNo, email);
-            throw new DuplicateResourceException("Employee", "email", email);
+            throw new DuplicateResourceException("Another employee already uses the email '" + email + "'.");
         }
     }
 
@@ -203,7 +203,7 @@ public class EmployeeValidationService {
 
         if (isDuplicate) {
             log.warn("Duplicate mobile detected for employee {}: {}", empNo, mobile);
-            throw new DuplicateResourceException("Employee", "mobile", mobile);
+            throw new DuplicateResourceException("Another employee already uses the mobile number '" + mobile + "'.");
         }
     }
 

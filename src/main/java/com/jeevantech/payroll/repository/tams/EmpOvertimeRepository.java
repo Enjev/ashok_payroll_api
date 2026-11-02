@@ -1,8 +1,6 @@
 package com.jeevantech.payroll.repository.tams;
 
 import com.jeevantech.payroll.entity.tams.EmpOvertime;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,7 +10,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 @Repository
-public interface EmpOvertimeRepository extends JpaRepository<EmpOvertime, Long> {
+public interface EmpOvertimeRepository extends JpaRepository<EmpOvertime, Long>, EmpOvertimeRepositoryCustom {
 
     @Query("SELECT o FROM EmpOvertime o " +
            "LEFT JOIN FETCH o.employee " +
@@ -93,6 +91,50 @@ public interface EmpOvertimeRepository extends JpaRepository<EmpOvertime, Long> 
            "ORDER BY o.overtimeDate DESC")
     List<EmpOvertime> findAllByApprover(@Param("approverEmpNo") String approverEmpNo);
 
+    /** Minutes of approved employee- or manually-raised overtime on one day. Correction overtime is excluded: it is gated separately. */
+    @Query("SELECT COALESCE(SUM(o.otMinutes), 0) FROM EmpOvertime o " +
+           "WHERE o.employee.empNo = :empNo AND o.overtimeDate = :overtimeDate " +
+           "AND o.status = 'APPROVED' AND o.source = 'EMPLOYEE_REQUEST'")
+    Long sumApprovedManualMinutes(@Param("empNo") String empNo, @Param("overtimeDate") LocalDate overtimeDate);
+
+    /**
+     * Every pending request whoever it is assigned to, for someone who can see all overtime. The
+     * assigned-approver queue above hides a request from anyone but its manager, yet approving one
+     * is not limited to its manager, so an administrator could not find what they were able to act on.
+     */
+    @Query("SELECT o FROM EmpOvertime o " +
+           "LEFT JOIN FETCH o.employee e " +
+           "LEFT JOIN FETCH e.jobDetail jd " +
+           "LEFT JOIN FETCH jd.department " +
+           "LEFT JOIN FETCH jd.division " +
+           "LEFT JOIN FETCH jd.designation " +
+           "LEFT JOIN FETCH jd.salaryCategory " +
+           "LEFT JOIN FETCH jd.accommodation " +
+           "LEFT JOIN FETCH o.dailySummary ds " +
+           "LEFT JOIN FETCH ds.shift " +
+           "LEFT JOIN FETCH o.branch " +
+           "LEFT JOIN FETCH o.approver " +
+           "WHERE o.status = 'PENDING' " +
+           "ORDER BY o.overtimeDate DESC")
+    List<EmpOvertime> findAllPending();
+
+    /** Every request from a date on, whoever it is assigned to — the history for someone who can see all overtime. */
+    @Query("SELECT o FROM EmpOvertime o " +
+           "LEFT JOIN FETCH o.employee e " +
+           "LEFT JOIN FETCH e.jobDetail jd " +
+           "LEFT JOIN FETCH jd.department " +
+           "LEFT JOIN FETCH jd.division " +
+           "LEFT JOIN FETCH jd.designation " +
+           "LEFT JOIN FETCH jd.salaryCategory " +
+           "LEFT JOIN FETCH jd.accommodation " +
+           "LEFT JOIN FETCH o.dailySummary ds " +
+           "LEFT JOIN FETCH ds.shift " +
+           "LEFT JOIN FETCH o.branch " +
+           "LEFT JOIN FETCH o.approver " +
+           "WHERE o.overtimeDate >= :since " +
+           "ORDER BY o.overtimeDate DESC")
+    List<EmpOvertime> findAllSince(@Param("since") LocalDate since);
+
     @Query("SELECT o FROM EmpOvertime o " +
            "LEFT JOIN FETCH o.employee " +
            "LEFT JOIN FETCH o.branch " +
@@ -144,81 +186,6 @@ public interface EmpOvertimeRepository extends JpaRepository<EmpOvertime, Long> 
            "WHERE o.source = 'ATTENDANCE_CORRECTION' " +
            "AND o.overtimeDate BETWEEN :startDate AND :endDate")
     List<EmpOvertime> findCorrectionRequestsInRange(
-            @Param("startDate") LocalDate startDate,
-            @Param("endDate") LocalDate endDate);
-
-    /**
-     * Find overtime records with flexible filtering for reports
-     * Supports optional filters: search (empName/empNo), status, divisionId, departmentId, designationId, branchId, date range
-     */
-    @Query(value = "SELECT o FROM EmpOvertime o " +
-           "JOIN FETCH o.employee e " +
-           "JOIN FETCH o.branch b " +
-           "LEFT JOIN FETCH o.approver " +
-           "LEFT JOIN FETCH e.jobDetail jd " +
-           "LEFT JOIN FETCH jd.department dept " +
-           "LEFT JOIN FETCH jd.division divn " +
-           "LEFT JOIN FETCH jd.designation desig " +
-           "WHERE (:search IS NULL OR :search = '' OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :search, '%')) OR e.empNo LIKE CONCAT('%', :search, '%')) " +
-           "AND (:status IS NULL OR :status = '' OR o.status = :status) " +
-           "AND (:divisionId IS NULL OR (jd IS NOT NULL AND jd.division IS NOT NULL AND jd.division.lookupId = :divisionId)) " +
-           "AND (:departmentId IS NULL OR (jd IS NOT NULL AND jd.department IS NOT NULL AND jd.department.lookupId = :departmentId)) " +
-           "AND (:designationId IS NULL OR (jd IS NOT NULL AND jd.designation IS NOT NULL AND jd.designation.lookupId = :designationId)) " +
-           "AND (:branchId IS NULL OR b.branchId = :branchId) " +
-           "AND (CAST(:startDate AS date) IS NULL OR o.overtimeDate >= :startDate) " +
-           "AND (CAST(:endDate AS date) IS NULL OR o.overtimeDate <= :endDate) " +
-           "ORDER BY o.overtimeDate ASC, divn.lookupValue ASC, dept.lookupValue ASC, e.empNo ASC, o.overtimeId ASC",
-           countQuery = "SELECT count(o) FROM EmpOvertime o " +
-           "LEFT JOIN o.employee e " +
-           "LEFT JOIN o.branch b " +
-           "LEFT JOIN e.jobDetail jd " +
-           "LEFT JOIN jd.department dept " +
-           "LEFT JOIN jd.division divn " +
-           "LEFT JOIN jd.designation desig " +
-           "WHERE (:search IS NULL OR :search = '' OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :search, '%')) OR e.empNo LIKE CONCAT('%', :search, '%')) " +
-           "AND (:status IS NULL OR :status = '' OR o.status = :status) " +
-           "AND (:divisionId IS NULL OR (jd IS NOT NULL AND jd.division IS NOT NULL AND jd.division.lookupId = :divisionId)) " +
-           "AND (:departmentId IS NULL OR (jd IS NOT NULL AND jd.department IS NOT NULL AND jd.department.lookupId = :departmentId)) " +
-           "AND (:designationId IS NULL OR (jd IS NOT NULL AND jd.designation IS NOT NULL AND jd.designation.lookupId = :designationId)) " +
-           "AND (:branchId IS NULL OR b.branchId = :branchId) " +
-           "AND (CAST(:startDate AS date) IS NULL OR o.overtimeDate >= :startDate) " +
-           "AND (CAST(:endDate AS date) IS NULL OR o.overtimeDate <= :endDate)")
-    Page<EmpOvertime> findByFilters(
-            @Param("search") String search,
-            @Param("status") String status,
-            @Param("divisionId") Integer divisionId,
-            @Param("departmentId") Integer departmentId,
-            @Param("designationId") Integer designationId,
-            @Param("branchId") Integer branchId,
-            @Param("startDate") LocalDate startDate,
-            @Param("endDate") LocalDate endDate,
-            Pageable pageable);
-
-    /**
-     * Server-side totals for the overtime report: one row per status with the record count and the
-     * summed OT minutes, for exactly the same filters as {@link #findByFilters}.
-     * Row layout: [status (String), count (Long), sum of otMinutes (Long)].
-     */
-    @Query("SELECT o.status, COUNT(o), COALESCE(SUM(o.otMinutes), 0) FROM EmpOvertime o " +
-           "LEFT JOIN o.employee e " +
-           "LEFT JOIN o.branch b " +
-           "LEFT JOIN e.jobDetail jd " +
-           "WHERE (:search IS NULL OR :search = '' OR LOWER(e.empName) LIKE LOWER(CONCAT('%', :search, '%')) OR e.empNo LIKE CONCAT('%', :search, '%')) " +
-           "AND (:status IS NULL OR :status = '' OR o.status = :status) " +
-           "AND (:divisionId IS NULL OR (jd IS NOT NULL AND jd.division IS NOT NULL AND jd.division.lookupId = :divisionId)) " +
-           "AND (:departmentId IS NULL OR (jd IS NOT NULL AND jd.department IS NOT NULL AND jd.department.lookupId = :departmentId)) " +
-           "AND (:designationId IS NULL OR (jd IS NOT NULL AND jd.designation IS NOT NULL AND jd.designation.lookupId = :designationId)) " +
-           "AND (:branchId IS NULL OR b.branchId = :branchId) " +
-           "AND (CAST(:startDate AS date) IS NULL OR o.overtimeDate >= :startDate) " +
-           "AND (CAST(:endDate AS date) IS NULL OR o.overtimeDate <= :endDate) " +
-           "GROUP BY o.status")
-    List<Object[]> summarizeByFilters(
-            @Param("search") String search,
-            @Param("status") String status,
-            @Param("divisionId") Integer divisionId,
-            @Param("departmentId") Integer departmentId,
-            @Param("designationId") Integer designationId,
-            @Param("branchId") Integer branchId,
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
 }

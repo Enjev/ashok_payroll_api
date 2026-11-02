@@ -6,8 +6,10 @@ import com.jeevantech.payroll.dto.request.tams.OvertimeRequest;
 import com.jeevantech.payroll.dto.response.tams.ApproverInfoResponse;
 import com.jeevantech.payroll.dto.response.tams.OvertimeReportExportResponse;
 import com.jeevantech.payroll.dto.response.tams.OvertimeReportSummaryResponse;
+import com.jeevantech.payroll.dto.response.tams.OvertimeDayContextResponse;
 import com.jeevantech.payroll.dto.response.tams.OvertimeResponse;
 import com.jeevantech.payroll.entity.auth.AuthUser;
+import com.jeevantech.payroll.entity.master.MasterShift;
 import com.jeevantech.payroll.entity.employee.EmpJobDetail;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.master.MasterBranch;
@@ -120,6 +122,8 @@ public class OvertimeService {
                         throw new ValidationException("OT duration must be between 1 minute and 24 hours");
                 }
 
+                assertNoOverlap(request.getEmpNo(), request.getOvertimeDate(),
+                                request.getOtStartTime(), request.getOtEndTime());
 
                 // Resolve OT Rate Multiplier
                 BigDecimal otRateMultiplier = request.getOtRateMultiplier();
@@ -183,6 +187,7 @@ public class OvertimeService {
                 // reads emp_attend_daily_summary.overtime_mins, and the correction deliberately
                 // left it at zero when it raised the request.
                 applyCorrectionOtToSummary(overtime, overtime.getOtMinutes());
+                adjustManualOtOnSummary(overtime, overtime.getOtMinutes() != null ? overtime.getOtMinutes() : 0);
 
                 return mapToOvertimeResponse(overtime);
         }
@@ -225,6 +230,76 @@ public class OvertimeService {
                                 .collect(Collectors.toList());
         }
 
+        /** Overtime that still counts for a day: anything not rejected or withdrawn. */
+        private List<EmpOvertime> liveOvertimeOn(String empNo, LocalDate date) {
+                return overtimeRepository.findByEmployeeAndDateRange(empNo, date, date).stream()
+                                .filter(o -> !"REJECTED".equals(o.getStatus()) && !"WITHDRAWN".equals(o.getStatus()))
+                                .collect(Collectors.toList());
+        }
+
+        /** Minutes after midnight at which a window ends; a window that wraps past midnight ends the next day. */
+        private static int[] windowMins(java.time.LocalTime start, java.time.LocalTime end) {
+                int s = start.toSecondOfDay() / 60;
+                int e = end.toSecondOfDay() / 60;
+                if (e <= s) e += 24 * 60;
+                return new int[] { s, e };
+        }
+
+        /** A second request over hours already claimed on the day would pay them twice. */
+        private void assertNoOverlap(String empNo, LocalDate date, java.time.LocalTime start, java.time.LocalTime end) {
+                int[] mine = windowMins(start, end);
+                for (EmpOvertime o : liveOvertimeOn(empNo, date)) {
+                        if (o.getOtStartTime() == null || o.getOtEndTime() == null) continue;
+                        int[] other = windowMins(o.getOtStartTime(), o.getOtEndTime());
+                        if (mine[0] < other[1] && other[0] < mine[1]) {
+                                throw new ValidationException(String.format(
+                                                "Overtime %s - %s already exists for %s on %s (%s). Withdraw or reject it first, or choose a time outside it.",
+                                                o.getOtStartTime(), o.getOtEndTime(), empNo, date, o.getStatus()));
+                        }
+                }
+        }
+
+        /** What the manual overtime form needs for an employee-day: shift, punches, eligibility, what is already booked. */
+        @Transactional(readOnly = true)
+        public OvertimeDayContextResponse getDayContext(String empNo, LocalDate date) {
+                empMasterRepository.findById(empNo)
+                                .orElseThrow(() -> new ResourceNotFoundException("Employee", "empNo", empNo));
+
+                EmpAttendDailySummary day = dailySummaryRepository
+                                .findByEmployeeEmpNoAndAttendDate(empNo, date).orElse(null);
+                String dayStatus = day != null ? day.getStatus() : null;
+
+                MasterShift shift = day != null ? day.getShift() : null;
+                if (shift == null) {
+                        shift = shiftRosterRepository.findCurrentRosterByEmployee(empNo, date)
+                                        .map(r -> r.getShift()).orElse(null);
+                }
+
+                boolean eligible = overtimeEligibility == null
+                                || overtimeEligibility.earnsOvertime(empNo, date, dayStatus);
+
+                return OvertimeDayContextResponse.builder()
+                                .empNo(empNo)
+                                .date(date)
+                                .dayStatus(dayStatus)
+                                .shiftName(shift != null ? shift.getShiftName() : null)
+                                .shiftStart(shift != null ? shift.getStartTime() : null)
+                                .shiftEnd(shift != null ? shift.getEndTime() : null)
+                                .firstIn(day != null ? day.getFirstInTime() : null)
+                                .lastOut(day != null ? day.getLastOutTime() : null)
+                                .eligible(eligible)
+                                .notEligibleMessage(eligible ? null : overtimeEligibility.notApplicableMessage(empNo))
+                                .existing(liveOvertimeOn(empNo, date).stream()
+                                                .map(o -> OvertimeDayContextResponse.ExistingOvertime.builder()
+                                                                .startTime(o.getOtStartTime())
+                                                                .endTime(o.getOtEndTime())
+                                                                .minutes(o.getOtMinutes())
+                                                                .status(o.getStatus())
+                                                                .build())
+                                                .collect(Collectors.toList()))
+                                .build();
+        }
+
         @Transactional(readOnly = true)
         public List<OvertimeResponse> getOvertimeByDateRange(String empNo, LocalDate startDate, LocalDate endDate) {
                 return overtimeRepository.findByEmployeeAndDateRange(empNo, startDate, endDate).stream()
@@ -242,6 +317,25 @@ public class OvertimeService {
         @Transactional(readOnly = true)
         public List<OvertimeResponse> getAllApprovals(String approverEmpNo) {
                 return overtimeRepository.findAllByApprover(approverEmpNo).stream()
+                                .map(this::mapToOvertimeResponse)
+                                .collect(Collectors.toList());
+        }
+
+        /** Every pending request, for a caller who can see all overtime rather than only what is assigned to them. */
+        @Transactional(readOnly = true)
+        public List<OvertimeResponse> getAllPendingApprovals() {
+                return overtimeRepository.findAllPending().stream()
+                                .map(this::mapToOvertimeResponse)
+                                .collect(Collectors.toList());
+        }
+
+        /** How far back the all-overtime history reaches; older months are in the overtime report. */
+        private static final int ALL_HISTORY_DAYS = 400;
+
+        /** Every request of the last {@value #ALL_HISTORY_DAYS} days, for a caller who can see all overtime. */
+        @Transactional(readOnly = true)
+        public List<OvertimeResponse> getAllApprovalHistory() {
+                return overtimeRepository.findAllSince(LocalDate.now().minusDays(ALL_HISTORY_DAYS)).stream()
                                 .map(this::mapToOvertimeResponse)
                                 .collect(Collectors.toList());
         }
@@ -454,10 +548,47 @@ public class OvertimeService {
         }
 
         /**
+         * Minutes of approved employee- or manually-raised overtime for an employee-day. The day's
+         * {@code overtime_mins} is what the engine derived from the punches plus this, so a
+         * recompute that starts again from the punches must add it back.
+         */
+        @Transactional(readOnly = true)
+        public int getApprovedManualOtMins(String empNo, LocalDate otDate) {
+                Long mins = overtimeRepository.sumApprovedManualMinutes(empNo, otDate);
+                return mins != null ? mins.intValue() : 0;
+        }
+
+        /**
+         * Adds {@code deltaMins} (negative to take minutes off) to the daily summary for an
+         * employee- or manually-raised request, so approved manual overtime shows on the register
+         * and in the payout. Overlap with the punch-derived minutes is kept down by the overlap
+         * check when the request is raised.
+         */
+        private void adjustManualOtOnSummary(EmpOvertime overtime, int deltaMins) {
+                if (overtime == null || deltaMins == 0
+                                || !EmpOvertime.SOURCE_EMPLOYEE_REQUEST.equals(overtime.getSource())) {
+                        return;
+                }
+                String empNo = overtime.getEmployee().getEmpNo();
+                EmpAttendDailySummary summary = dailySummaryRepository
+                                .findByEmployeeEmpNoAndAttendDate(empNo, overtime.getOvertimeDate()).orElse(null);
+                if (summary == null) {
+                        log.warn("No daily summary for overtime {} (emp={} date={}) — overtime minutes not applied",
+                                        overtime.getOvertimeId(), empNo, overtime.getOvertimeDate());
+                        return;
+                }
+                int current = summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0;
+                summary.setOvertimeMins(Math.max(0, current + deltaMins));
+                dailySummaryRepository.save(summary);
+                log.info("Manual OT {} ({}): overtime_mins {} -> {} for emp={} date={}", overtime.getOvertimeId(),
+                                overtime.getStatus(), current, summary.getOvertimeMins(), empNo, overtime.getOvertimeDate());
+        }
+
+        /**
          * Writes {@code otMins} onto the daily summary behind a correction-sourced request.
-         * No-op for employee-raised requests: those have never fed the payout engine, and making
-         * them do so here would double-count against the minutes the attendance engine already
-         * derived from the same punches.
+         * No-op for employee-raised requests: those are added to the day by
+         * {@link #adjustManualOtOnSummary}, since writing an absolute value here would replace the
+         * minutes the attendance engine derived from the punches.
          */
         private void applyCorrectionOtToSummary(EmpOvertime overtime, int otMins) {
                 if (overtime == null || !EmpOvertime.SOURCE_ATTENDANCE_CORRECTION.equals(overtime.getSource())) {
@@ -783,6 +914,7 @@ public class OvertimeService {
 
         if ("APPROVED".equals(overtime.getStatus())) {
             applyCorrectionOtToSummary(overtime, 0);
+            adjustManualOtOnSummary(overtime, -(overtime.getOtMinutes() != null ? overtime.getOtMinutes() : 0));
         }
 
         overtimeRepository.delete(overtime);

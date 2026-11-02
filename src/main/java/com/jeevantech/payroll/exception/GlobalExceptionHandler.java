@@ -321,7 +321,11 @@ public class GlobalExceptionHandler {
                                         .field(fieldName)
                                         .message(errorMessage)
                                         .build());
-                        messages.add(fieldName + " " + errorMessage);
+                        // Custom messages are full sentences ("Employee number must be 4 to 10 digits");
+                        // only stock messages ("must not be null") need the field name for context.
+                        boolean isSentence = errorMessage != null && !errorMessage.isEmpty()
+                                        && Character.isUpperCase(errorMessage.charAt(0));
+                        messages.add(isSentence ? errorMessage : fieldName + " " + errorMessage);
                 });
 
                 String joinedMessage = messages.isEmpty() ? "Validation failed" : "Validation failed: " + String.join(", ", messages);

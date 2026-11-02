@@ -104,6 +104,7 @@ public class EmployeeService {
         }
 
         if (enable) {
+            empMasterRepository.findById(empNo).ifPresent(this::assertEditable);
             // Check if user exists
             Optional<AuthUser> existingUserOpt = authUserRepository.findByEmployee_EmpNo(empNo);
             if (existingUserOpt.isEmpty()) {
@@ -183,6 +184,9 @@ public class EmployeeService {
         // 1. If we are trying to UPDATE but it doesn't exist -> FAIL
         if (isExplicitUpdate && !exists) {
             throw new EmployeeNotFoundException(empNoToCheck, "emp_no");
+        }
+        if (isExplicitUpdate) {
+            empMasterRepository.findById(empNoToCheck).ifPresent(this::assertEditable);
         }
         // 2. If we are trying to CREATE but it ALREADY exists -> FAIL
         if (!isExplicitUpdate && exists) {
@@ -617,6 +621,7 @@ public class EmployeeService {
         log.info("Updating profile photo for employee: {}", empNo);
         EmpMaster emp = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + empNo));
+        assertEditable(emp);
         emp.setPhoto(photoUrl);
         empMasterRepository.save(emp);
     }
@@ -626,6 +631,7 @@ public class EmployeeService {
         log.info("Updating family photo for employee: {}", empNo);
         EmpMaster emp = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + empNo));
+        assertEditable(emp);
                 
         // NEW REQUIREMENT: familyPhoto requires at least one family member
         if (familyPhotoUrl != null && !familyPhotoUrl.isEmpty()) {
@@ -652,6 +658,16 @@ public class EmployeeService {
         };
     }
 
+    private static final String INACTIVE_LOCKED_MESSAGE =
+            "This employee is Inactive and can no longer be edited or activated again.";
+
+    /** An Inactive employee is read-only: no section can be edited. */
+    private void assertEditable(EmpMaster emp) {
+        if ("INACTIVE".equalsIgnoreCase(emp.getStatus())) {
+            throw new com.jeevantech.payroll.exception.ValidationException(INACTIVE_LOCKED_MESSAGE);
+        }
+    }
+
     @Transactional
     public void updateStatus(String empNo, String status) {
         log.info("Updating status for employee: {} to {}", empNo, status);
@@ -670,6 +686,10 @@ public class EmployeeService {
 
         if (currentStatus.equals(newStatus)) {
             return;
+        }
+
+        if ("INACTIVE".equals(currentStatus)) {
+            throw new com.jeevantech.payroll.exception.ValidationException(INACTIVE_LOCKED_MESSAGE);
         }
 
         if (("ACTIVE".equals(currentStatus) || "APPROVED".equals(currentStatus)) &&
@@ -699,6 +719,11 @@ public class EmployeeService {
 
         emp.setStatus(newStatus);
         empMasterRepository.save(emp);
+
+        if ("INACTIVE".equals(newStatus)) {
+            // Marking an employee Inactive revokes their login access.
+            updateUserAccess(empNo, false, null);
+        }
     }
 
     @Transactional
@@ -706,6 +731,7 @@ public class EmployeeService {
         log.info("Updating basic info for employee: {}", empNo);
         EmpMaster employee = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
+        assertEditable(employee);
 
         if (basicInfo.getFirstName() != null) employee.setFirstName(basicInfo.getFirstName());
         if (basicInfo.getMiddleName() != null) employee.setMiddleName(basicInfo.getMiddleName());
@@ -829,6 +855,7 @@ public class EmployeeService {
         log.info("Updating job info for employee: {}", empNo);
         EmpMaster employee = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
+        assertEditable(employee);
         jobService.saveJobDetail(employee, jobDetail);
         return buildEmployeeResponse(empMasterRepository.save(employee));
     }
@@ -838,6 +865,7 @@ public class EmployeeService {
         log.info("Updating benefit info for employee: {}", empNo);
         EmpMaster employee = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
+        assertEditable(employee);
         benefitService.saveBenefitDetail(employee, benefitDetail);
         return buildEmployeeResponse(empMasterRepository.save(employee));
     }
@@ -847,6 +875,7 @@ public class EmployeeService {
         log.info("Updating contact info for employee: {}", empNo);
         EmpMaster employee = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
+        assertEditable(employee);
         
         // Get old email before update (from primary contact)
         String oldEmail = null;
@@ -872,6 +901,7 @@ public class EmployeeService {
         log.info("Updating fitness info for employee: {}", empNo);
         EmpMaster employee = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
+        assertEditable(employee);
         fitnessService.saveFitnessDetail(employee, fitnessDetail);
         return buildEmployeeResponse(empMasterRepository.save(employee));
     }
@@ -881,6 +911,7 @@ public class EmployeeService {
         log.info("Updating bank info for employee: {}", empNo);
         EmpMaster employee = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
+        assertEditable(employee);
         bankService.saveBankDetails(employee, bankDetails);
         return buildEmployeeResponse(empMasterRepository.save(employee));
     }
@@ -890,6 +921,7 @@ public class EmployeeService {
         log.info("Updating KYC info for employee: {}", empNo);
         EmpMaster employee = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
+        assertEditable(employee);
         kycService.saveKycDetails(employee, kycDetails);
         return buildEmployeeResponse(empMasterRepository.save(employee));
     }
@@ -899,6 +931,7 @@ public class EmployeeService {
         log.info("Updating education info for employee: {}", empNo);
         EmpMaster employee = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
+        assertEditable(employee);
         educationService.saveEducationDetails(employee, educationDetails);
         return buildEmployeeResponse(empMasterRepository.save(employee));
     }
@@ -908,6 +941,7 @@ public class EmployeeService {
         log.info("Updating experience info for employee: {}", empNo);
         EmpMaster employee = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
+        assertEditable(employee);
         experienceService.saveExperienceDetails(employee, experienceDetails);
         return buildEmployeeResponse(empMasterRepository.save(employee));
     }
@@ -917,6 +951,7 @@ public class EmployeeService {
         log.info("Updating family info for employee: {}", empNo);
         EmpMaster employee = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new EmployeeNotFoundException(empNo, "emp_no"));
+        assertEditable(employee);
         familyService.saveFamilyDetails(employee, familyDetails);
         return buildEmployeeResponse(empMasterRepository.save(employee));
     }
@@ -1078,6 +1113,11 @@ public class EmployeeService {
             }
         }
 
+        // Recommendation
+        if (request.getRecommendationId() != null) {
+            employee.setRecommendationId(request.getRecommendationId());
+        }
+
         // Handle Roles
         handleEmployeeRoles(employee, request.getRoleIds());
     }
@@ -1168,6 +1208,11 @@ public class EmployeeService {
             }
         }
 
+        // Handle recommendation
+        if (request.getRecommendationId() != null) {
+            employee.setRecommendationId(request.getRecommendationId());
+        }
+
         // Handle Roles
         handleEmployeeRoles(employee, request.getRoleIds());
 
@@ -1241,7 +1286,7 @@ public class EmployeeService {
      */
     private void createUserAccountForEmployee(EmpMaster employee, boolean isUpdate, List<Integer> roleIds, String password) {
         // Resolve roleIds: prioritize employee.getRoles(), fallback to request roleIds,
-        // then default to EMPLOYEE
+        // then default to WORKER
         List<Integer> resolvedRoleIds = new ArrayList<>();
         if (employee.getRoles() != null && !employee.getRoles().isEmpty()) {
             resolvedRoleIds = employee.getRoles().stream()
@@ -1252,11 +1297,11 @@ public class EmployeeService {
         }
 
         if (resolvedRoleIds.isEmpty()) {
-            log.info("No roles found for employee {}. Defaulting to EMPLOYEE role.", employee.getEmpNo());
-            resolvedRoleIds = roleRepository.findByRoleCode("EMPLOYEE")
+            log.info("No roles found for employee {}. Defaulting to WORKER role.", employee.getEmpNo());
+            resolvedRoleIds = roleRepository.findByRoleCodeIgnoreCase("WORKER")
                     .map(role -> List.of(role.getRoleId()))
                     .orElseGet(() -> {
-                        log.warn("EMPLOYEE role not found in database. User will be created with no roles.");
+                        log.warn("WORKER role not found in database. User will be created with no roles.");
                         return List.of();
                     });
         }
@@ -1302,7 +1347,8 @@ public class EmployeeService {
         // STRICT VALIDATION: Check if username already exists
         if (authUserRepository.existsByUsername(emailId)) {
             log.error("Cannot create user account: Email {} is already in use by another user", emailId);
-            throw new DuplicateResourceException("User", "username", emailId);
+            throw new DuplicateResourceException("The email '" + emailId
+                    + "' is already used as a login username. Use a different email or turn off login access.");
         }
 
         // Use email as username directly
@@ -1376,7 +1422,8 @@ public class EmployeeService {
         if (existingUser.isPresent() && !existingUser.get().getUserId().equals(authUser.getUserId())) {
             log.error("Cannot sync email for employee {}: Email {} is already in use by another user", 
                     employee.getEmpNo(), newEmail);
-            throw new DuplicateResourceException("User", "username", newEmail);
+            throw new DuplicateResourceException("The email '" + newEmail
+                    + "' is already used as a login username by another user.");
         }
 
         // Update the username
