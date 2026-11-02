@@ -88,6 +88,7 @@ public class AttendanceService {
     // From its cutover date only salary categories marked "Overtime applicable" earn overtime on a
     // working day. See OvertimeEligibilityPolicy.
     private final OvertimeEligibilityPolicy overtimeEligibility;
+    private final com.jeevantech.payroll.repository.tams.EmpOvertimeRepository overtimeRepository;
 
     // Lazy injection to avoid circular dependency (AttendanceDecideService → dailySummaryRepo)
     @org.springframework.context.annotation.Lazy
@@ -1068,7 +1069,36 @@ public class AttendanceService {
         return gap;
     }
 
+    /**
+     * Re-derives the day from its punches, then adds back the overtime a manual or employee request
+     * has had approved for it. The derivation starts from zero, so without this step a recompute
+     * would drop minutes that were approved and are being paid. A manually overridden day keeps the
+     * value it was approved with, so it is left alone.
+     */
     private void updateDailySummary(EmpAttendDailySummary summary) {
+        boolean locked = Boolean.TRUE.equals(summary.getIsManualOverride());
+        computeDailySummary(summary);
+        if (!locked) {
+            addApprovedManualOvertime(summary);
+        }
+    }
+
+    private void addApprovedManualOvertime(EmpAttendDailySummary summary) {
+        if (overtimeRepository == null || summary.getEmployee() == null || summary.getAttendDate() == null) return;
+
+        String empNo = summary.getEmployee().getEmpNo();
+        Long approved = overtimeRepository.sumApprovedManualMinutes(empNo, summary.getAttendDate());
+        if (approved == null || approved <= 0) return;
+        if (overtimeEligibility != null
+                && !overtimeEligibility.earnsOvertime(empNo, summary.getAttendDate(), summary.getStatus())) {
+            return;
+        }
+
+        int current = summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0;
+        summary.setOvertimeMins(current + approved.intValue());
+    }
+
+    private void computeDailySummary(EmpAttendDailySummary summary) {
         if (Boolean.TRUE.equals(summary.getIsManualOverride())) {
             // Bypass automatic status and hours recalculation for manually overridden records
             return;

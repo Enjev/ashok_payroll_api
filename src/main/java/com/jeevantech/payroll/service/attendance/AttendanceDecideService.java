@@ -792,7 +792,7 @@ public class AttendanceDecideService {
                 // is the raw punch figure, and putting it on the register would bypass the gate.
                 overtimeService.cancelCorrectionOvertime(record.getEmployee().getEmpNo(), record.getAttendDate(),
                         "Attendance correction " + decideId + " reverted to pending");
-                managed.setOvertimeMins(0);
+                managed.setOvertimeMins(approvedManualOt(managed));
 
                 dailySummaryRepository.save(managed);
             }
@@ -879,7 +879,7 @@ public class AttendanceDecideService {
         if (decidedOt > 0) {
             overtimeService.raiseFromAttendanceCorrection(record, decidedOt);
             // Anything already sitting on the register for this day is pre-gate and unapproved.
-            managed.setOvertimeMins(0);
+            managed.setOvertimeMins(approvedManualOt(managed));
             log.info("Correction approved with {} OT mins for emp={} date={} — raised for overtime approval, "
                             + "register held at 0 until approved", decidedOt, empNo, record.getAttendDate());
             return;
@@ -902,7 +902,7 @@ public class AttendanceDecideService {
         // it cannot be approved into pay behind the correction.
         overtimeService.cancelCorrectionOvertime(empNo, record.getAttendDate(),
                 "OT removed by attendance correction " + record.getDecideId());
-        managed.setOvertimeMins(0);
+        managed.setOvertimeMins(approvedManualOt(managed));
     }
 
     /**
@@ -954,7 +954,7 @@ public class AttendanceDecideService {
         if (approvedOt.isEmpty()) return;
 
         int current = summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0;
-        int held = approvedOt.getAsInt();
+        int held = approvedOt.getAsInt() + approvedManualOt(summary);
         if (current != held) {
             summary.setOvertimeMins(held);
             log.info("Approved day with no overtime request: overtime_mins {} -> {} held for emp={} date={}",
@@ -976,6 +976,16 @@ public class AttendanceDecideService {
                     current, summary.getEmployee().getEmpNo(), summary.getAttendDate());
         }
         return true;
+    }
+
+    /**
+     * Overtime a manual or employee request has had approved for this day. It is not the
+     * correction's to hold or reset, so every place that sets the day back to what a correction
+     * approved has to keep it.
+     */
+    private int approvedManualOt(EmpAttendDailySummary summary) {
+        if (summary.getEmployee() == null || summary.getAttendDate() == null) return 0;
+        return overtimeService.getApprovedManualOtMins(summary.getEmployee().getEmpNo(), summary.getAttendDate());
     }
 
     private boolean earnsOvertime(EmpAttendDailySummary summary) {
@@ -1002,9 +1012,9 @@ public class AttendanceDecideService {
             return;
         }
 
-        int gated = "APPROVED".equals(otStatus)
+        int gated = ("APPROVED".equals(otStatus)
                 ? overtimeService.getApprovedCorrectionOtMins(empNo, summary.getAttendDate())
-                : 0;
+                : 0) + approvedManualOt(summary);
 
         int current = summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0;
         if (current != gated) {
@@ -1031,7 +1041,7 @@ public class AttendanceDecideService {
         if (ownsDayOt(record)) {
             overtimeService.cancelCorrectionOvertime(record.getEmployee().getEmpNo(), record.getAttendDate(),
                     "Attendance correction " + record.getDecideId() + " rejected");
-            managed.setOvertimeMins(0);
+            managed.setOvertimeMins(approvedManualOt(managed));
         } else {
             enforceOtGate(managed);
         }
