@@ -174,6 +174,13 @@ public class AttendanceDecideService {
     }
 
     private void reapplyApprovedEdits(EmpAttendDailySummary summary, List<EmpAttendDecideStaging> existingRecords) {
+        // A manual entry is the latest word on the day, and a manually overridden day is never
+        // recomputed, so there is nothing here for an older decision to restore. Re-stamping it put
+        // back the status and in-time HR had approved before the entry, turning an approved
+        // Holiday Worked back into Holiday.
+        if (Boolean.TRUE.equals(summary.getIsManualOverride())) {
+            return;
+        }
         for (EmpAttendDecideStaging record : existingRecords) {
             if ("APPROVED".equals(record.getDecision())) {
                 if (record.getDecidedInTime() != null) summary.setFirstInTime(record.getDecidedInTime());
@@ -568,6 +575,7 @@ public class AttendanceDecideService {
 
         // Capture BEFORE changing decision — this flag is passed to applyDecisionToSummary
         boolean wasEdited = "EDITED".equals(record.getDecision());
+        assertNotAnomaly(wasEdited ? record.getDecidedStatus() : record.getOriginalStatus());
 
         record.setDecision("APPROVED");
         record.setDecidedBy(currentUser());
@@ -598,6 +606,14 @@ public class AttendanceDecideService {
         return toResponse(record);
     }
 
+    /** ANOMALY means "unresolved"; a decision must settle the day as something else. */
+    private static void assertNotAnomaly(String status) {
+        if ("ANOMALY".equalsIgnoreCase(status)) {
+            throw new ValidationException(
+                    "Status is still ANOMALY. Choose the day's status (from the punch in and out) before saving.");
+        }
+    }
+
     /**
      * EDIT — admin overrides punch times, OT, and/or status, then applies to daily summary.
      */
@@ -622,6 +638,7 @@ public class AttendanceDecideService {
             }
             decidedSt = requested;
         }
+        assertNotAnomaly(decidedSt);
         if (decidedOt != null && decidedOt > 0 && overtimeEligibility != null
                 && !overtimeEligibility.earnsOvertime(record.getEmployee().getEmpNo(), record.getAttendDate(), decidedSt)) {
             decidedOt = 0;

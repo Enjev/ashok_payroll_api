@@ -9,6 +9,8 @@ import com.jeevantech.payroll.dto.response.tams.OvertimeDayContextResponse;
 import com.jeevantech.payroll.dto.response.tams.OvertimeReportExportResponse;
 import com.jeevantech.payroll.dto.response.tams.OvertimeReportSummaryResponse;
 import com.jeevantech.payroll.dto.response.tams.OvertimeResponse;
+import com.jeevantech.payroll.dto.response.tams.OvertimeApprovalRowResponse;
+import com.jeevantech.payroll.service.attendance.OvertimeApprovalQueueService;
 import com.jeevantech.payroll.service.attendance.OvertimeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -37,6 +39,7 @@ import java.util.List;
 public class OvertimeController {
 
     private final OvertimeService overtimeService;
+    private final OvertimeApprovalQueueService approvalQueueService;
 
     @PostMapping
     @PreAuthorize("hasAuthority('OVERTIME:APPLY')")
@@ -120,6 +123,61 @@ public class OvertimeController {
                 ? overtimeService.getAllApprovalHistory()
                 : overtimeService.getAllApprovals(approverEmpNo);
         return ResponseEntity.ok(ApiResponse.success(approvals));
+    }
+
+    @GetMapping("/approval-queue/pending")
+    @PreAuthorize("hasAuthority('OVERTIME:APPROVE')")
+    @Operation(summary = "Overtime approvals: pending tab",
+            description = "Overtime requests awaiting approval and attendance corrections that carry overtime, "
+                    + "merged to one row per employee-day and already filtered")
+    public ResponseEntity<ApiResponse<List<OvertimeApprovalRowResponse>>> getPendingQueue(
+            @RequestParam("approverEmpNo") String approverEmpNo,
+            @RequestParam("startDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam("endDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer divisionId,
+            @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer categoryId,
+            @RequestParam(required = false) String gender,
+            @RequestParam(required = false) Integer accommodationId,
+            Authentication authentication) {
+        var filter = new OvertimeApprovalQueueService.Filter(startDate, endDate, search, branchId, divisionId,
+                departmentId, designationId, categoryId, gender, accommodationId);
+        return ResponseEntity.ok(ApiResponse.success(
+                approvalQueueService.pending(filter, queueViewer(approverEmpNo, authentication))));
+    }
+
+    @GetMapping("/approval-queue/history")
+    @PreAuthorize("hasAuthority('OVERTIME:APPROVE')")
+    @Operation(summary = "Overtime approvals: history tab",
+            description = "Overtime requests and decided attendance corrections with overtime, merged to one row "
+                    + "per employee-day and already filtered")
+    public ResponseEntity<ApiResponse<List<OvertimeApprovalRowResponse>>> getHistoryQueue(
+            @RequestParam("approverEmpNo") String approverEmpNo,
+            @RequestParam("startDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam("endDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer divisionId,
+            @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer categoryId,
+            @RequestParam(required = false) String gender,
+            @RequestParam(required = false) Integer accommodationId,
+            Authentication authentication) {
+        var filter = new OvertimeApprovalQueueService.Filter(startDate, endDate, search, branchId, divisionId,
+                departmentId, designationId, categoryId, gender, accommodationId);
+        return ResponseEntity.ok(ApiResponse.success(
+                approvalQueueService.history(filter, queueViewer(approverEmpNo, authentication))));
+    }
+
+    /** Corrections are shown only to those who could already open Attendance Correction. */
+    private static OvertimeApprovalQueueService.Viewer queueViewer(String approverEmpNo, Authentication authentication) {
+        boolean corrections = authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> "ATTENDANCE_CORRECTION:VIEW_ALL".equals(a.getAuthority()));
+        return new OvertimeApprovalQueueService.Viewer(approverEmpNo, canViewAllOvertime(authentication), corrections);
     }
 
     /** Holders of OVERTIME:VIEW_ALL see every request, not only the ones assigned to them. */

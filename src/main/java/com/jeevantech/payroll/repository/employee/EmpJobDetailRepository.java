@@ -29,6 +29,14 @@ public interface EmpJobDetailRepository extends JpaRepository<EmpJobDetail, Inte
            "WHERE j.employee.empNo IN :empNos")
     List<EmpJobDetail> findWithOrgUnitsByEmpNos(@Param("empNos") Collection<String> empNos);
 
+    /** Department and designation names for a batch of employees, fetched in one query. */
+    @Query("SELECT j FROM EmpJobDetail j " +
+           "JOIN FETCH j.employee " +
+           "LEFT JOIN FETCH j.department " +
+           "LEFT JOIN FETCH j.designation " +
+           "WHERE j.employee.empNo IN :empNos")
+    List<EmpJobDetail> findWithDepartmentAndDesignationByEmpNos(@Param("empNos") Collection<String> empNos);
+
     @Query("SELECT j FROM EmpJobDetail j JOIN j.reportingManagers rm WHERE rm.manager.empNo = :managerEmpNo AND (j.employee.status = 'ACTIVE' OR j.employee.status IS NULL)")
     List<EmpJobDetail> findByReportsTo(@Param("managerEmpNo") String managerEmpNo);
 
