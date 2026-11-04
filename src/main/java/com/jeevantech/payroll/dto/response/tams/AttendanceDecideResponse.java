@@ -141,6 +141,18 @@ public class AttendanceDecideResponse {
     @Schema(description = "The shift's break minutes, deducted once from the worked minutes", example = "60")
     private Integer breakMins;
 
+    @Schema(description = "The day's shift start, shown to the reviewer for reference", example = "09:00:00")
+    private java.time.LocalTime shiftStartTime;
+
+    @Schema(description = "The day's shift end, shown to the reviewer for reference", example = "18:00:00")
+    private java.time.LocalTime shiftEndTime;
+
+    @Schema(description = "Employee's department, for the reviewer", example = "Production")
+    private String departmentName;
+
+    @Schema(description = "Employee's designation, for the reviewer", example = "Operator")
+    private String designationName;
+
     @Data
     @Builder
     @NoArgsConstructor

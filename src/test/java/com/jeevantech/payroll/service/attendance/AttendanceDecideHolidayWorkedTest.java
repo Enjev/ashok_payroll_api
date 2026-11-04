@@ -33,11 +33,12 @@ class AttendanceDecideHolidayWorkedTest {
     private static final LocalDate DAY = LocalDate.of(2026, 8, 15);
 
     private AttendanceDecideService service;
+    private EmpAttendDecideStagingRepository stagingRepository;
     private List<EmpAttendDecideStaging> saved;
 
     @BeforeEach
     void setUp() {
-        EmpAttendDecideStagingRepository stagingRepository = mock(EmpAttendDecideStagingRepository.class);
+        stagingRepository = mock(EmpAttendDecideStagingRepository.class);
         service = new AttendanceDecideService(stagingRepository, mock(EmpAttendDailySummaryRepository.class),
                 mock(OvertimeService.class), mock(EmpOvertimeRepository.class),
                 mock(MonthlyAttendanceConsolidationService.class),
@@ -81,6 +82,26 @@ class AttendanceDecideHolidayWorkedTest {
     void lateInOnlyRaisesLateIn() {
         service.syncStagingForSummary(day("HOLIDAY_WORKED", true, false));
         assertThat(flags()).containsExactly("LATE_IN");
+    }
+
+    @Test
+    @DisplayName("an older approved decision does not overwrite a manually entered day")
+    void staleDecisionDoesNotOverwriteManualEntry() {
+        EmpAttendDecideStaging oldDecision = EmpAttendDecideStaging.builder()
+                .flagType("HOLIDAY_PUNCH").decision("APPROVED")
+                .decidedStatus("HOLIDAY").decidedInTime(LocalTime.of(18, 33))
+                .build();
+        when(stagingRepository.findByDailySummarySummaryId(any())).thenReturn(new ArrayList<>(List.of(oldDecision)));
+
+        EmpAttendDailySummary manual = day("HOLIDAY_WORKED", false, false);
+        manual.setIsManualOverride(true);
+        manual.setFirstInTime(LocalTime.of(8, 45));
+        manual.setLastOutTime(LocalTime.of(17, 45));
+
+        service.syncStagingForSummary(manual);
+
+        assertThat(manual.getStatus()).isEqualTo("HOLIDAY_WORKED");
+        assertThat(manual.getFirstInTime()).isEqualTo(LocalTime.of(8, 45));
     }
 
     @Test

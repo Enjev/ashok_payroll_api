@@ -10,6 +10,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Data
@@ -49,4 +50,9 @@ public class PunchRequest {
     @Schema(description = "Punch source: MANUAL, FACE, DEVICE, or ESSL. Defaults to MANUAL.", example = "ESSL",
             allowableValues = {"MANUAL", "FACE", "DEVICE", "ESSL"})
     private String punchSource;
+
+    @Schema(description = "Attendance day the punch belongs to. Set by manual entry and punch overwrite, where "
+            + "the operator names the day; when null the day is worked out from the punch time and shifts.",
+            hidden = true)
+    private LocalDate attendDate;
 }

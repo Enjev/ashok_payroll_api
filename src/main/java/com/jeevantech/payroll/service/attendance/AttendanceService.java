@@ -249,7 +249,12 @@ public class AttendanceService {
                     request.getEmpNo(), punchTime, request.getPunchDirection(),
                     request.getDeviceId(), punchDirectionResolver.deviceTypeFor(request.getDeviceId()), resolvedDirection);
         }
-        LocalDate punchDate = attendanceDayResolver.resolve(request.getEmpNo(), punchTime, resolvedDirection);
+        // An operator-entered punch names its own day. Working it out from shift windows is right for
+        // a device tap, but it could file a typed 08:45 under a neighbouring day, leaving the day the
+        // operator chose with no punches to show or delete.
+        LocalDate punchDate = request.getAttendDate() != null
+                ? request.getAttendDate()
+                : attendanceDayResolver.resolve(request.getEmpNo(), punchTime, resolvedDirection);
 
         // Get or create daily summary
         EmpAttendDailySummary summary = dailySummaryRepository
@@ -360,6 +365,7 @@ public class AttendanceService {
                     .punchTime(request.getAttendDate().atTime(request.getInTime()))
                     .punchLocation(request.getRemarks())
                     .punchSource("MANUAL")
+                    .attendDate(request.getAttendDate())
                     .build());
         }
         
@@ -376,6 +382,7 @@ public class AttendanceService {
                     .punchTime(out)
                     .punchLocation(request.getRemarks())
                     .punchSource("MANUAL")
+                    .attendDate(request.getAttendDate())
                     .build());
         }
 
@@ -836,6 +843,7 @@ public class AttendanceService {
                     .punchLocation(request.getRemarks())
                     .punchSource("MANUAL")
                     .shiftId(request.getShiftId())
+                    .attendDate(request.getAttendDate())
                     .build());
         } catch (Exception ex) {
             // A duplicate or out-of-window punch must not lose the operator's entry; the override
