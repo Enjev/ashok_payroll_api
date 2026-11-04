@@ -1,7 +1,9 @@
 package com.jeevantech.payroll.service.attendance;
 
 import com.jeevantech.payroll.dto.response.tams.AttendanceDecideResponse;
+import com.jeevantech.payroll.entity.employee.EmpJobDetail;
 import com.jeevantech.payroll.entity.master.MasterShift;
+import com.jeevantech.payroll.repository.employee.EmpJobDetailRepository;
 import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import com.jeevantech.payroll.entity.tams.EmpAttendRawPunch;
 import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
@@ -41,10 +43,13 @@ public class CorrectionSessionService {
     private final EmpAttendRawPunchRepository punchRepository;
     private final EmpAttendDailySummaryRepository dailySummaryRepository;
     private final PunchDirectionResolver punchDirectionResolver;
+    private final EmpJobDetailRepository jobDetailRepository;
 
     @Transactional(readOnly = true)
     public List<AttendanceDecideResponse> withSessions(List<AttendanceDecideResponse> records) {
         if (records == null || records.isEmpty()) return records;
+
+        addDepartmentAndDesignation(records);
 
         Set<Long> summaryIds = new LinkedHashSet<>();
         records.stream().map(AttendanceDecideResponse::getSummaryId).filter(Objects::nonNull)
@@ -69,6 +74,36 @@ public class CorrectionSessionService {
         return records;
     }
 
+    /** One query per batch: lets the reviewer see who they are looking at without opening a profile. */
+    private void addDepartmentAndDesignation(List<AttendanceDecideResponse> records) {
+        Set<String> empNos = new LinkedHashSet<>();
+        records.stream().map(AttendanceDecideResponse::getEmpNo).filter(Objects::nonNull).forEach(empNos::add);
+        if (empNos.isEmpty()) return;
+        Map<String, EmpJobDetail> jobOf = new HashMap<>();
+        for (List<String> batch : batchesOf(empNos)) {
+            for (EmpJobDetail j : jobDetailRepository.findWithDepartmentAndDesignationByEmpNos(batch)) {
+                jobOf.put(j.getEmployee().getEmpNo(), j);
+            }
+        }
+        for (AttendanceDecideResponse r : records) {
+            EmpJobDetail j = jobOf.get(r.getEmpNo());
+            if (j == null) continue;
+            r.setDepartmentName(j.getDepartment() != null ? j.getDepartment().getLookupValue() : null);
+            r.setDesignationName(j.getDesignation() != null ? j.getDesignation().getLookupValue() : null);
+        }
+    }
+
+    private static List<List<String>> batchesOf(Set<String> ids) {
+        List<List<String>> out = new ArrayList<>();
+        List<String> current = new ArrayList<>(BATCH);
+        for (String id : ids) {
+            current.add(id);
+            if (current.size() == BATCH) { out.add(current); current = new ArrayList<>(BATCH); }
+        }
+        if (!current.isEmpty()) out.add(current);
+        return out;
+    }
+
     static void describe(AttendanceDecideResponse r, WorkSessions.Day day, EmpAttendDailySummary summary) {
         List<AttendanceDecideResponse.WorkSessionView> views = new ArrayList<>(day.sessions().size());
         for (WorkSessions.Session s : day.sessions()) {
@@ -86,6 +121,8 @@ public class CorrectionSessionService {
             MasterShift shift = summary.getShift();
             r.setExpectedWorkMins(ShiftInferenceService.expectedWorkMins(shift));
             r.setBreakMins(shift != null && shift.getBreakDurationMins() != null ? shift.getBreakDurationMins() : 0);
+            r.setShiftStartTime(shift != null ? shift.getStartTime() : null);
+            r.setShiftEndTime(shift != null ? shift.getEndTime() : null);
         }
     }
 
