@@ -46,6 +46,14 @@ public class PerformanceDashboardService {
         Map<String, com.jeevantech.payroll.entity.employee.EmpMaster> people = new HashMap<>();
         for (var e : empMasterRepository.findAllByEmpNoInWithJobDetail(empNos)) people.put(e.getEmpNo(), e);
 
+        // A task team has no shift of its own; use the shift the person was marked on that day.
+        Map<String, String> shiftByEmpDay = new HashMap<>();
+        for (EmpAttendDailySummary s : attendSummaryRepository.findByEmployeeInAndDateRange(empNos, startDate, endDate)) {
+            if (s.getShift() != null && s.getEmployee() != null) {
+                shiftByEmpDay.putIfAbsent(s.getEmployee().getEmpNo() + "_" + s.getAttendDate(), s.getShift().getShiftName());
+            }
+        }
+
         List<com.jeevantech.payroll.dto.response.employee.TaskPerformanceRow> rows = new java.util.ArrayList<>();
         for (var o : outcomes) {
             var emp = people.get(o.empNo());
@@ -59,6 +67,9 @@ public class PerformanceDashboardService {
                     .empName(emp != null ? emp.getEmpName() : null)
                     .divisionName(jd != null && jd.getDivision() != null ? jd.getDivision().getLookupValue() : null)
                     .departmentName(jd != null && jd.getDepartment() != null ? jd.getDepartment().getLookupValue() : null)
+                    .categoryName(jd != null && jd.getSalaryCategory() != null ? jd.getSalaryCategory().getCategoryName() : null)
+                    .shiftName(shiftByEmpDay.get(o.empNo() + "_" + o.date()))
+                    .remarks(o.remarks())
                     .taskNames(o.taskNames())
                     .estimatedHours(o.estimatedHours())
                     .workedHours(o.workedHours())
