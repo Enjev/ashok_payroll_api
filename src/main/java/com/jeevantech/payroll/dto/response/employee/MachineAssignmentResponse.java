@@ -22,6 +22,7 @@ public class MachineAssignmentResponse {
     private String displayJobDesc;
     private String displayEfficiency;
     private String categoryName;
+    private Integer categoryId;
     private Integer workGradeId;
     private String workGradeName;
     

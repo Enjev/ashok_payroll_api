@@ -1,6 +1,7 @@
 package com.jeevantech.payroll.controller.employee;
 
 import com.jeevantech.payroll.config.PaginationConfig;
+import com.jeevantech.payroll.dto.response.employee.WorkValidationGroupedResponse;
 import com.jeevantech.payroll.dto.response.employee.WorkValidationResponse;
 import com.jeevantech.payroll.service.employee.WorkValidationService;
 import lombok.RequiredArgsConstructor;
@@ -58,6 +59,28 @@ public class WorkValidationController {
         return ResponseEntity.ok(ApiResponse.success("Work validation report retrieved successfully", data));
     }
     
+    /** The report grouped Division > Department > Shift with totals at every level; same filters, not paged. */
+    @GetMapping("/grouped")
+    @PreAuthorize("hasAuthority('REPORT_WORK_VALIDATION:VIEW_ALL')")
+    public ResponseEntity<ApiResponse<WorkValidationGroupedResponse>> getWorkValidationReportGrouped(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false, defaultValue = "false") boolean includeAbsent,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer divisionId,
+            @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer shiftId,
+            @RequestParam(required = false) String categoryName,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String attendanceStatus,
+            @RequestParam(required = false) String searchTerm) {
+
+        return ResponseEntity.ok(ApiResponse.success("Work validation report retrieved successfully",
+                workValidationService.getWorkValidationReportGrouped(
+                        startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId,
+                        categoryName, status, attendanceStatus, searchTerm)));
+    }
+
     @GetMapping("/data/all")
     @PreAuthorize("hasAnyAuthority('REPORT_WORK_VALIDATION:EXPORT', 'REPORT_WORK_VALIDATION:VIEW_ALL')")
     public ResponseEntity<ApiResponse<List<WorkValidationResponse>>> getWorkValidationReportAll(

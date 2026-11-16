@@ -16,6 +16,10 @@ public class TaskPerformanceRow {
     private String divisionName;
     private String departmentName;
     private String categoryName;
+    private Integer categoryId;
+    private Integer branchId;
+    private String designationName;
+    private Integer shiftId;
     private String shiftName;
     /** What the supervisor wrote when completing the task team in Work Management. */
     private String remarks;
