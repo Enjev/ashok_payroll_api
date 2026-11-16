@@ -17,8 +17,6 @@ public class EmpAttendDecideStagingRepositoryCustomImpl implements EmpAttendDeci
     private static final String ENTITY_SELECT = "SELECT d FROM EmpAttendDecideStaging d " +
             "LEFT JOIN FETCH d.employee e " +
             "LEFT JOIN FETCH e.jobDetail j " +
-            "LEFT JOIN FETCH e.fitnessDetail " +
-            "LEFT JOIN FETCH e.benefitDetail " +
             "LEFT JOIN FETCH d.branch b " +
             "LEFT JOIN FETCH d.dailySummary s ";
 

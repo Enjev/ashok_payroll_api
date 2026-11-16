@@ -60,6 +60,7 @@ public class PayslipReportService {
 
     private final EmpPayslipRepository payslipRepository;
     private final EmpMasterRepository empMasterRepository;
+    private final com.jeevantech.payroll.repository.employee.EmpBenefitDetailRepository benefitDetailRepository;
     private final MasterCompanyRepository companyRepository;
     private final SpringTemplateEngine templateEngine;
     private final ReportRenderer reportRenderer;
@@ -120,6 +121,7 @@ public class PayslipReportService {
         EmpMaster emp = slip.getEmployee();
         // Re-read with the graph so the identity lookups below do not each cost a lazy load.
         EmpMaster full = empMasterRepository.findByEmpNoWithJobDetail(emp.getEmpNo()).orElse(emp);
+        EmpBenefitDetail benefitRow = benefitDetailRepository.findByEmployee_EmpNo(emp.getEmpNo()).orElse(null);
 
         String companyName = companyRepository.findAll().stream()
                 .findFirst()
@@ -149,9 +151,9 @@ public class PayslipReportService {
 
                 .pan(kyc(full, "PAN"))
                 .aadharNo(kyc(full, "AADHAR"))
-                .uanNo(benefit(full, EmpBenefitDetail::getUanNo))
-                .pfNo(benefit(full, EmpBenefitDetail::getPfNo))
-                .esiNo(benefit(full, EmpBenefitDetail::getEsiNo))
+                .uanNo(benefit(benefitRow, EmpBenefitDetail::getUanNo))
+                .pfNo(benefit(benefitRow, EmpBenefitDetail::getPfNo))
+                .esiNo(benefit(benefitRow, EmpBenefitDetail::getEsiNo))
                 .bankAccountNo(salaryAccountNo(full))
 
                 // Present days on the slip is the PAID figure, which is what the employee is owed —
@@ -339,8 +341,7 @@ public class PayslipReportService {
                 .orElse("");
     }
 
-    private String benefit(EmpMaster e, java.util.function.Function<EmpBenefitDetail, String> get) {
-        EmpBenefitDetail b = e.getBenefitDetail();
+    private String benefit(EmpBenefitDetail b, java.util.function.Function<EmpBenefitDetail, String> get) {
         if (b == null) return "";
         String v = get.apply(b);
         return v == null ? "" : v;

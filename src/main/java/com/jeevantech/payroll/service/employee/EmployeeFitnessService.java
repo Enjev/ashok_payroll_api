@@ -34,16 +34,11 @@ public class EmployeeFitnessService {
             return;
         }
 
-        // First try to get from employee object
-        EmpFitnessDetail fitness = employee.getFitnessDetail();
-        
-        // If not found on employee, check database (for updates of existing employees)
-        if (fitness == null) {
-            fitness = fitnessDetailRepository.findByEmployee_EmpNo(employee.getEmpNo())
-                    .orElse(null);
-        }
-        
-        // If still not found, create new
+        // Existing row for this employee, if any (updates of existing employees)
+        EmpFitnessDetail fitness = fitnessDetailRepository.findByEmployee_EmpNo(employee.getEmpNo())
+                .orElse(null);
+
+        // If not found, create new
         if (fitness == null) {
             fitness = EmpFitnessDetail.builder().employee(employee).build();
         }
@@ -88,7 +83,7 @@ public class EmployeeFitnessService {
                     .ifPresent(fitness::setHandicapCategory);
         }
 
-        employee.setFitnessDetail(fitness);
+        fitnessDetailRepository.save(fitness);
     }
 
     /**
@@ -100,16 +95,26 @@ public class EmployeeFitnessService {
             return;
         }
 
-        EmpFitnessDetail fitness = employee.getFitnessDetail();
-        if (fitness == null) {
-            fitness = EmpFitnessDetail.builder().employee(employee).build();
-        }
+        EmpFitnessDetail fitness = fitnessDetailRepository.findByEmployee_EmpNo(employee.getEmpNo())
+                .orElseGet(() -> EmpFitnessDetail.builder().employee(employee).build());
 
         lookupRepository.findByCategoryCodeAndLookupValue("BLOOD", bloodGroup)
                 .ifPresent(fitness::setBloodGroup);
         fitness.setPhysicalChallenge(false);
 
-        employee.setFitnessDetail(fitness);
+        fitnessDetailRepository.save(fitness);
+    }
+
+    /** Removes the employee's fitness row; the cascade from EmpMaster that used to do this is gone. */
+    @Transactional
+    public void deleteFor(String empNo) {
+        fitnessDetailRepository.deleteByEmployee_EmpNo(empNo);
+    }
+
+    /** The employee's fitness row, or null. Read here because EmpMaster no longer carries it. */
+    @Transactional(readOnly = true)
+    public EmpFitnessDetail findFor(String empNo) {
+        return fitnessDetailRepository.findByEmployee_EmpNo(empNo).orElse(null);
     }
 
     /**

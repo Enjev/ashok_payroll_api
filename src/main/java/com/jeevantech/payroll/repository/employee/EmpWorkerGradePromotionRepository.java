@@ -23,16 +23,7 @@ public interface EmpWorkerGradePromotionRepository extends JpaRepository<EmpWork
         "employee.jobDetail.department", 
         "employee.jobDetail.division", 
         "currentGrade", 
-        "proposedGrade",
-        // Fetched even though this screen never reads them.
-        //
-        // EmpMaster.fitnessDetail and benefitDetail are inverse-side @OneToOne. Hibernate cannot
-        // honour LAZY on those without bytecode enhancement — it must run a SELECT just to learn
-        // whether the row exists — so it was issuing two extra queries PER employee, 18 for a page
-        // of ten. Both are to-one, so join-fetching them here costs two LEFT JOINs and cannot
-        // multiply rows or disturb the SQL pagination above.
-        "employee.fitnessDetail",
-        "employee.benefitDetail"
+        "proposedGrade"
         // The two additional-grade @ManyToMany collections are deliberately NOT fetched here.
         //
         // Join-fetching a collection together with a Pageable forces Hibernate to give up on SQL
@@ -56,16 +47,7 @@ public interface EmpWorkerGradePromotionRepository extends JpaRepository<EmpWork
         "employee.jobDetail.department", 
         "employee.jobDetail.division", 
         "currentGrade", 
-        "proposedGrade",
-        // Fetched even though this screen never reads them.
-        //
-        // EmpMaster.fitnessDetail and benefitDetail are inverse-side @OneToOne. Hibernate cannot
-        // honour LAZY on those without bytecode enhancement — it must run a SELECT just to learn
-        // whether the row exists — so it was issuing two extra queries PER employee, 18 for a page
-        // of ten. Both are to-one, so join-fetching them here costs two LEFT JOINs and cannot
-        // multiply rows or disturb the SQL pagination above.
-        "employee.fitnessDetail",
-        "employee.benefitDetail"
+        "proposedGrade"
         // The two additional-grade @ManyToMany collections are deliberately NOT fetched here.
         //
         // Join-fetching a collection together with a Pageable forces Hibernate to give up on SQL
