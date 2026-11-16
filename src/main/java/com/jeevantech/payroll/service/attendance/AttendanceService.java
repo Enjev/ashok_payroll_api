@@ -1850,7 +1850,11 @@ public class AttendanceService {
 
     @Transactional(readOnly = true)
     public List<AttendanceSummaryResponse> getAllEmployeeAttendanceByDateRange(LocalDate startDate, LocalDate endDate) {
-        return dailySummaryRepository.findAllByDateRange(startDate, endDate).stream()
+        LocalDate lastReady = lastRegisterDate(endDate);
+        if (startDate.isAfter(lastReady)) {
+            return List.of();
+        }
+        return dailySummaryRepository.findAllByDateRange(startDate, lastReady).stream()
                 .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
@@ -1892,7 +1896,11 @@ public class AttendanceService {
     public List<AttendanceSummaryResponse> getAllEmployeeAttendanceByDateRange(
             LocalDate startDate, LocalDate endDate,
             Integer departmentId, Integer designationId, Integer categoryId, Integer branchId, Integer divisionId) {
-        return dailySummaryRepository.findAllByDateRange(startDate, endDate).stream()
+        LocalDate lastReady = lastRegisterDate(endDate);
+        if (startDate.isAfter(lastReady)) {
+            return List.of();
+        }
+        return dailySummaryRepository.findAllByDateRange(startDate, lastReady).stream()
                 .filter(summary -> matchesAttendanceFilters(summary, departmentId, designationId, categoryId, branchId, divisionId))
                 .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
@@ -1964,6 +1972,15 @@ public class AttendanceService {
     }
 
     // ==================== Helper Methods ====================
+
+    /**
+     * The register only shows finalised days (see {@link #isReadyForRegister}), so there is no point
+     * reading today or later from the database just to throw those rows away.
+     */
+    private LocalDate lastRegisterDate(LocalDate requestedEnd) {
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        return requestedEnd.isAfter(yesterday) ? yesterday : requestedEnd;
+    }
 
     private boolean isReadyForRegister(EmpAttendDailySummary summary) {
         // Do not return records that still require HR action (unresolved anomalies)
