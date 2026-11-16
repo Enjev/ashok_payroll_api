@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.service.employee;
 
+import com.jeevantech.payroll.dto.response.employee.WorkValidationGroupedResponse;
 import com.jeevantech.payroll.dto.response.employee.WorkValidationResponse;
 import com.jeevantech.payroll.entity.employee.EmpJobDetail;
 import com.jeevantech.payroll.entity.employee.EmpMachineAssignment;
@@ -319,6 +320,31 @@ public class WorkValidationService {
                 startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId,
                 categoryName, status, attendanceStatus, searchTerm, PageRequest.of(0, Integer.MAX_VALUE));
         return page.getContent();
+    }
+
+    /**
+     * The same report, filtered the same way, arranged Division > Department > Shift > employees with
+     * totals at every level. Not paged: the screen opens the groups it needs.
+     */
+    @Transactional(readOnly = true)
+    public WorkValidationGroupedResponse getWorkValidationReportGrouped(
+            LocalDate startDate,
+            LocalDate endDate,
+            boolean includeAbsent,
+            Integer branchId,
+            Integer divisionId,
+            Integer departmentId,
+            Integer shiftId,
+            String categoryName,
+            String status,
+            String attendanceStatus,
+            String searchTerm) {
+        if (endDate.isBefore(startDate)) {
+            throw new IllegalArgumentException("End date cannot be before the start date");
+        }
+        return WorkValidationGrouping.group(getWorkValidationReportAll(
+                startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId,
+                categoryName, status, attendanceStatus, searchTerm));
     }
 
     // ── Private Helpers ────────────────────────────────────────────────────────
