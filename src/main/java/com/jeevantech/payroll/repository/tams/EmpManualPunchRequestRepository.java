@@ -23,11 +23,7 @@ public interface EmpManualPunchRequestRepository extends JpaRepository<EmpManual
             "employee.jobDetail",
             "employee.jobDetail.branch",
             "employee.jobDetail.department",
-            "shift",
-            // Inverse-side @OneToOne on EmpMaster: without these Hibernate issues two extra
-            // SELECTs per employee (see EmpWorkerGradePromotionRepository).
-            "employee.fitnessDetail",
-            "employee.benefitDetail"
+            "shift"
     })
     Optional<EmpManualPunchRequest> findById(Long id);
 
@@ -48,9 +44,7 @@ public interface EmpManualPunchRequestRepository extends JpaRepository<EmpManual
             "employee.jobDetail",
             "employee.jobDetail.branch",
             "employee.jobDetail.department",
-            "shift",
-            "employee.fitnessDetail",
-            "employee.benefitDetail"
+            "shift"
     })
     @Query("SELECT r FROM EmpManualPunchRequest r " +
            "JOIN r.employee e " +

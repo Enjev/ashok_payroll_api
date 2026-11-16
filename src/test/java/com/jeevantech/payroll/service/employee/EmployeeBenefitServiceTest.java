@@ -19,6 +19,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @DisplayName("Employee benefits - food/travel/residence are derived")
@@ -26,6 +27,7 @@ class EmployeeBenefitServiceTest {
 
     private EmpTravelDeductionAssignmentRepository travel;
     private MasterFoodDeductionRepository food;
+    private EmpBenefitDetailRepository benefitRepo;
     private EmployeeBenefitService service;
     private EmpMaster employee;
     private final LocalDate today = LocalDate.of(2026, 10, 4);
@@ -34,7 +36,8 @@ class EmployeeBenefitServiceTest {
     void setUp() {
         travel = mock(EmpTravelDeductionAssignmentRepository.class);
         food = mock(MasterFoodDeductionRepository.class);
-        service = new EmployeeBenefitService(null, mock(EmpBenefitDetailRepository.class), travel, food);
+        benefitRepo = mock(EmpBenefitDetailRepository.class);
+        service = new EmployeeBenefitService(null, benefitRepo, travel, food);
         employee = new EmpMaster();
         employee.setEmpNo("E1");
         EmpJobDetail job = new EmpJobDetail();
@@ -81,7 +84,7 @@ class EmployeeBenefitServiceTest {
     @DisplayName("incoming isTravel/isFood/isResidence are ignored on save")
     void incomingFlagsIgnored() {
         EmpBenefitDetail existing = EmpBenefitDetail.builder().employee(employee).isTravel(false).isFood(false).isResidence(false).build();
-        employee.setBenefitDetail(existing);
+        when(benefitRepo.findByEmployee_EmpNo("E1")).thenReturn(java.util.Optional.of(existing));
         BenefitDetailDTO dto = new BenefitDetailDTO();
         dto.setIsTravel(true);
         dto.setIsFood(true);
@@ -90,5 +93,19 @@ class EmployeeBenefitServiceTest {
         assertThat(existing.getIsTravel()).isFalse();
         assertThat(existing.getIsFood()).isFalse();
         assertThat(existing.getIsResidence()).isFalse();
+        verify(benefitRepo).save(existing);
+    }
+
+    @Test
+    @DisplayName("an employee with no benefit row gets one created and saved through the repository")
+    void createsRowWhenMissing() {
+        when(benefitRepo.findByEmployee_EmpNo("E1")).thenReturn(java.util.Optional.empty());
+        BenefitDetailDTO dto = new BenefitDetailDTO();
+        dto.setPfNo("PF123");
+        service.saveBenefitDetail(employee, dto);
+        var saved = org.mockito.ArgumentCaptor.forClass(EmpBenefitDetail.class);
+        verify(benefitRepo).save(saved.capture());
+        assertThat(saved.getValue().getEmployee()).isSameAs(employee);
+        assertThat(saved.getValue().getPfNo()).isEqualTo("PF123");
     }
 }

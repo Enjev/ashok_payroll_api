@@ -66,6 +66,8 @@ public class PersonalFileDataService {
     private static final int VARIABLE_TYPE_DEDUCTION = 2;
 
     private final EmpMasterRepository empMasterRepository;
+    private final com.jeevantech.payroll.repository.employee.EmpBenefitDetailRepository benefitDetailRepository;
+    private final com.jeevantech.payroll.repository.employee.EmpFitnessDetailRepository fitnessDetailRepository;
     private final EmpSalaryAssignmentRepository salaryAssignmentRepository;
     private final MasterBranchRepository masterBranchRepository;
     private final BenefitsNormsRepository benefitsNormsRepository;
@@ -83,15 +85,18 @@ public class PersonalFileDataService {
         EmpMaster employee = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found: " + empNo));
 
-        PersonalFileReportData.Attachments attachments = attachments(employee);
+        EmpBenefitDetail benefitRow = benefitDetailRepository.findByEmployee_EmpNo(empNo).orElse(null);
+        EmpFitnessDetail fitnessRow = fitnessDetailRepository.findByEmployee_EmpNo(empNo).orElse(null);
+
+        PersonalFileReportData.Attachments attachments = attachments(employee, benefitRow);
         List<PersonalFileReportData.WageRow> wageRows = wageRows(empNo);
 
         return new PersonalFileReportData(
                 company(employee),
                 employee(employee),
                 job(employee, wageRows),
-                benefit(employee),
-                fitness(employee),
+                benefit(benefitRow),
+                fitness(fitnessRow),
                 education(employee),
                 address(employee),
                 contact(employee),
@@ -271,8 +276,7 @@ public class PersonalFileDataService {
 
     // ─────────────────────────── benefit / fitness / education ───────────────────────────
 
-    private PersonalFileReportData.Benefit benefit(EmpMaster employee) {
-        EmpBenefitDetail b = employee.getBenefitDetail();
+    private PersonalFileReportData.Benefit benefit(EmpBenefitDetail b) {
         if (b == null) {
             return new PersonalFileReportData.Benefit(false, null, null, false, null, null, null);
         }
@@ -287,8 +291,7 @@ public class PersonalFileDataService {
         );
     }
 
-    private PersonalFileReportData.Fitness fitness(EmpMaster employee) {
-        EmpFitnessDetail f = employee.getFitnessDetail();
+    private PersonalFileReportData.Fitness fitness(EmpFitnessDetail f) {
         if (f == null) {
             return new PersonalFileReportData.Fitness(null, null, null, null, null, false, null);
         }
@@ -513,9 +516,8 @@ public class PersonalFileDataService {
      * and PDFs get merged onto the rendered pack afterwards. A document that's absent or
      * unreadable becomes null, which the pack renders as a "not attached" placeholder page.
      */
-    private PersonalFileReportData.Attachments attachments(EmpMaster employee) {
+    private PersonalFileReportData.Attachments attachments(EmpMaster employee, EmpBenefitDetail benefit) {
         EmpKycDetail ageProof = ageProofKyc(employee);
-        EmpBenefitDetail benefit = employee.getBenefitDetail();
 
         return new PersonalFileReportData.Attachments(
                 ageProof != null ? load(ageProof.getAttachment(), ageProofLabel(ageProof, "front")) : null,

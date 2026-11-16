@@ -91,33 +91,16 @@ private String familyPhoto; // GCS URL
     @Column(name = "recommendation_id")
     private Integer recommendationId;
 
-    /**
-     * LAZY deliberately. JPA defaults {@code @OneToOne} to EAGER, which made every employee list or
-     * search issue an extra SELECT per row for a detail nothing on those screens reads. Fetch it
-     * explicitly where it is actually needed.
-     */
-    @NotAudited
-    @OneToOne(mappedBy = "employee", cascade = CascadeType.ALL, orphanRemoval = true,
-              fetch = FetchType.LAZY)
-    private EmpFitnessDetail fitnessDetail;
-
     @NotAudited
     @OneToOne(mappedBy = "employee", cascade = CascadeType.ALL, orphanRemoval = true)
     private EmpJobDetail jobDetail;
 
-    /**
-     * LAZY deliberately — same reason as {@link #fitnessDetail}.
-     *
-     * <p>The salary engine needs {@code is_pf} / {@code is_esi} from here for every employee in a
-     * payroll run, and fetches them with one bulk query
-     * ({@code EmpBenefitDetailRepository.findByEmployee_EmpNoIn}) rather than relying on this
-     * association. Keeping it EAGER cost an extra SELECT per row on every employee list in the app
-     * for no benefit.</p>
-     */
-    @NotAudited
-    @OneToOne(mappedBy = "employee", cascade = CascadeType.ALL, orphanRemoval = true,
-              fetch = FetchType.LAZY)
-    private EmpBenefitDetail benefitDetail;
+    // There is deliberately NO inverse-side association to EmpFitnessDetail / EmpBenefitDetail here.
+    // An inverse @OneToOne(mappedBy) cannot be lazy without bytecode enhancement, so Hibernate ran
+    // one SELECT per employee for each of them whenever an EmpMaster was loaded, even through a
+    // join from another entity. One monthly-summary request issued about 1,400 of those; across a
+    // week it came to 1.9 million per table. Read them through EmpFitnessDetailRepository /
+    // EmpBenefitDetailRepository (findByEmployee_EmpNo, or the bulk findByEmployee_EmpNoIn).
 
     // One-to-Many relationships (not audited - they have their own audit)
     @NotAudited

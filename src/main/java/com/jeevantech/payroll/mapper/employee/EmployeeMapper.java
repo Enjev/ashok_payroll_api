@@ -28,8 +28,8 @@ public interface EmployeeMapper {
     @Mapping(target = "religionId", source = "religionLookup.lookupId")
     @Mapping(target = "religion", source = "religionLookup.lookupValue")
     @Mapping(target = "jobDetail", source = "jobDetail")
-    @Mapping(target = "fitnessDetail", source = "fitnessDetail")
-    @Mapping(target = "benefitDetail", source = "benefitDetail")
+    @Mapping(target = "fitnessDetail", ignore = true) // EmpMaster no longer carries it; set by the service
+    @Mapping(target = "benefitDetail", ignore = true) // EmpMaster no longer carries it; set by the service
     @Mapping(target = "contactDetails", source = "contactDetails")
     @Mapping(target = "bankDetails", source = "bankDetails")
     @Mapping(target = "educationDetails", source = "educationDetails")
@@ -70,8 +70,6 @@ public interface EmployeeMapper {
     @Mapping(target = "motherTongue", ignore = true) // Resolved via lookup
     @Mapping(target = "religionLookup", ignore = true) // Resolved via lookup
     @Mapping(target = "jobDetail", ignore = true) // Handled separately
-    @Mapping(target = "fitnessDetail", ignore = true)
-    @Mapping(target = "benefitDetail", ignore = true)
     @Mapping(target = "contactDetails", ignore = true)
     @Mapping(target = "bankDetails", ignore = true)
     @Mapping(target = "educationDetails", ignore = true)

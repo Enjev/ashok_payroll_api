@@ -967,6 +967,9 @@ public class EmployeeService {
             throw new EmployeeNotFoundException(empNo, "emp_no");
         }
 
+        // The fitness and benefit rows used to be removed by a cascade from EmpMaster.
+        fitnessService.deleteFor(empNo);
+        benefitService.deleteFor(empNo);
         empMasterRepository.deleteById(empNo);
         log.info("Employee deleted successfully: {}", empNo);
     }
@@ -1437,7 +1440,6 @@ public class EmployeeService {
 
     private void initializeLazyCollections(EmpMaster employee) {
         org.hibernate.Hibernate.initialize(employee.getJobDetail());
-        org.hibernate.Hibernate.initialize(employee.getFitnessDetail());
         org.hibernate.Hibernate.initialize(employee.getContactDetails());
         org.hibernate.Hibernate.initialize(employee.getBankDetails());
 
@@ -1450,7 +1452,6 @@ public class EmployeeService {
             });
         }
 
-        org.hibernate.Hibernate.initialize(employee.getBenefitDetail());
         org.hibernate.Hibernate.initialize(employee.getEducationDetails());
         org.hibernate.Hibernate.initialize(employee.getExperienceDetails());
         org.hibernate.Hibernate.initialize(employee.getFamilyDetails());
@@ -1539,9 +1540,9 @@ public class EmployeeService {
         }
 
         // Delegate to specialized services for building responses
-        response.setFitnessDetail(fitnessService.buildFitnessResponse(employee.getFitnessDetail()));
+        response.setFitnessDetail(fitnessService.buildFitnessResponse(fitnessService.findFor(employee.getEmpNo())));
         response.setJobDetail(jobService.buildJobResponse(employee.getJobDetail()));
-        response.setBenefitDetail(benefitService.buildBenefitResponse(employee.getBenefitDetail()));
+        response.setBenefitDetail(benefitService.buildBenefitResponse(benefitService.findFor(employee.getEmpNo())));
 
         // Contact details
         if (employee.getContactDetails() != null && !employee.getContactDetails().isEmpty()) {
@@ -1751,8 +1752,8 @@ public class EmployeeService {
 
         // Fitness
         ViewEmployeeResponse.FitnessView fitness = null;
-        if (employee.getFitnessDetail() != null) {
-            EmpFitnessDetail fd = employee.getFitnessDetail();
+        EmpFitnessDetail fd = fitnessService.findFor(employee.getEmpNo());
+        if (fd != null) {
             fitness = ViewEmployeeResponse.FitnessView.builder()
                     .bloodGroup(fd.getBloodGroup() != null ? fd.getBloodGroup().getLookupValue() : null)
                     .height(fd.getHeight())
@@ -1866,27 +1867,27 @@ public class EmployeeService {
 
         // Benefits
         ViewEmployeeResponse.BenefitsView benefits = null;
-        if (employee.getBenefitDetail() != null) {
-            EmpBenefitDetail bd = employee.getBenefitDetail();
+        EmpBenefitDetail benefitRow = benefitService.findFor(employee.getEmpNo());
+        if (benefitRow != null) {
             EmployeeBenefitService.DerivedFlags derived = benefitService.deriveFlags(employee, java.time.LocalDate.now());
             benefits = ViewEmployeeResponse.BenefitsView.builder()
-                    .pf(Boolean.TRUE.equals(bd.getIsPf()) ? "Yes" : "No")
-                    .pfNo(bd.getPfNo())
-                    .uanNo(bd.getUanNo())
-                    .esi(Boolean.TRUE.equals(bd.getIsEsi()) ? "Yes" : "No")
-                    .pfEffectiveFrom(bd.getPfEffectiveFrom() != null ? bd.getPfEffectiveFrom().toString() : null)
-                    .pfEffectiveTo(bd.getPfEffectiveTo() != null ? bd.getPfEffectiveTo().toString() : null)
-                    .esiEffectiveFrom(bd.getEsiEffectiveFrom() != null ? bd.getEsiEffectiveFrom().toString() : null)
-                    .esiEffectiveTo(bd.getEsiEffectiveTo() != null ? bd.getEsiEffectiveTo().toString() : null)
-                    .esiNo(bd.getEsiNo())
-                    .uhIdNo(bd.getUhIdNo())
-                    .voluntaryPfPercent(bd.getVolPfPct() != null ? bd.getVolPfPct().doubleValue() : null)
+                    .pf(Boolean.TRUE.equals(benefitRow.getIsPf()) ? "Yes" : "No")
+                    .pfNo(benefitRow.getPfNo())
+                    .uanNo(benefitRow.getUanNo())
+                    .esi(Boolean.TRUE.equals(benefitRow.getIsEsi()) ? "Yes" : "No")
+                    .pfEffectiveFrom(benefitRow.getPfEffectiveFrom() != null ? benefitRow.getPfEffectiveFrom().toString() : null)
+                    .pfEffectiveTo(benefitRow.getPfEffectiveTo() != null ? benefitRow.getPfEffectiveTo().toString() : null)
+                    .esiEffectiveFrom(benefitRow.getEsiEffectiveFrom() != null ? benefitRow.getEsiEffectiveFrom().toString() : null)
+                    .esiEffectiveTo(benefitRow.getEsiEffectiveTo() != null ? benefitRow.getEsiEffectiveTo().toString() : null)
+                    .esiNo(benefitRow.getEsiNo())
+                    .uhIdNo(benefitRow.getUhIdNo())
+                    .voluntaryPfPercent(benefitRow.getVolPfPct() != null ? benefitRow.getVolPfPct().doubleValue() : null)
                     // Read only, derived from the real assignments (not the old stored columns)
                     .travel(derived.travel() ? "Yes" : "No")
                     .food(derived.food() ? "Yes" : "No")
                     .residence(derived.residence() ? "Yes" : "No")
-                    .epfForm2Doc(fileStorageService.toPresignedUrl(bd.getEpfForm2Doc()))
-                    .esicPehchanDoc(fileStorageService.toPresignedUrl(bd.getEsicPehchanDoc()))
+                    .epfForm2Doc(fileStorageService.toPresignedUrl(benefitRow.getEpfForm2Doc()))
+                    .esicPehchanDoc(fileStorageService.toPresignedUrl(benefitRow.getEsicPehchanDoc()))
                     .build();
         }
 
