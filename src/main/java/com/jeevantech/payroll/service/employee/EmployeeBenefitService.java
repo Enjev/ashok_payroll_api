@@ -58,16 +58,11 @@ public class EmployeeBenefitService {
             return;
         }
 
-        // First try to get from employee object
-        EmpBenefitDetail benefit = employee.getBenefitDetail();
-        
-        // If not found on employee, check database (for updates of existing employees)
-        if (benefit == null) {
-            benefit = benefitDetailRepository.findByEmployee_EmpNo(employee.getEmpNo())
-                    .orElse(null);
-        }
-        
-        // If still not found, create new
+        // Existing row for this employee, if any (updates of existing employees)
+        EmpBenefitDetail benefit = benefitDetailRepository.findByEmployee_EmpNo(employee.getEmpNo())
+                .orElse(null);
+
+        // If not found, create new
         if (benefit == null) {
             benefit = EmpBenefitDetail.builder().employee(employee).build();
         }
@@ -115,7 +110,7 @@ public class EmployeeBenefitService {
             benefit.setEsicPehchanDoc(dto.getEsicPehchanDoc().isBlank() ? null : dto.getEsicPehchanDoc());
         }
 
-        employee.setBenefitDetail(benefit);
+        benefitDetailRepository.save(benefit);
     }
 
     private static void requireOrdered(String benefit, java.time.LocalDate from, java.time.LocalDate to) {
@@ -123,6 +118,18 @@ public class EmployeeBenefitService {
             throw new com.jeevantech.payroll.exception.ValidationException(
                     benefit + " end date cannot be before its start date.");
         }
+    }
+
+    /** Removes the employee's benefit row; the cascade from EmpMaster that used to do this is gone. */
+    @Transactional
+    public void deleteFor(String empNo) {
+        benefitDetailRepository.deleteByEmployee_EmpNo(empNo);
+    }
+
+    /** The employee's benefit row, or null. Read here because EmpMaster no longer carries it. */
+    @Transactional(readOnly = true)
+    public EmpBenefitDetail findFor(String empNo) {
+        return benefitDetailRepository.findByEmployee_EmpNo(empNo).orElse(null);
     }
 
     /**

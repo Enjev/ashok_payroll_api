@@ -43,6 +43,9 @@ class PayslipReportServiceTest {
     private EmpMasterRepository empMasterRepository;
 
     @Mock
+    private com.jeevantech.payroll.repository.employee.EmpBenefitDetailRepository benefitDetailRepository;
+
+    @Mock
     private MasterCompanyRepository companyRepository;
 
     @Mock
@@ -251,12 +254,19 @@ class PayslipReportServiceTest {
     void buildData_PopulatesAllFieldsProperly() {
         when(empMasterRepository.findByEmpNoWithJobDetail("10063")).thenReturn(Optional.of(employee));
         when(companyRepository.findAll()).thenReturn(List.of(company));
+        // PF / UAN / ESI numbers now come from the benefit row, not from EmpMaster.
+        when(benefitDetailRepository.findByEmployee_EmpNo("10063")).thenReturn(Optional.of(
+                com.jeevantech.payroll.entity.employee.EmpBenefitDetail.builder()
+                        .pfNo("PF/1").uanNo("UAN1").esiNo("ESI1").build()));
 
         slip.setLines(List.of(
                 EmpPayslipLine.builder().variableName("Basic").lineType("EARNING").amount(new BigDecimal("2000.00")).build()
         ));
 
         PayslipReportData data = service.buildData(slip);
+        assertEquals("PF/1", data.getPfNo());
+        assertEquals("UAN1", data.getUanNo());
+        assertEquals("ESI1", data.getEsiNo());
 
         assertNotNull(data);
         assertEquals("Jeevan Technologies", data.getCompanyName());

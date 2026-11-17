@@ -27,21 +27,9 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "jobDetail.department",
                         "jobDetail.designation",
                         "jobDetail.branch",
-                        "fitnessDetail",
-                        "fitnessDetail.bloodGroup",
-                        "fitnessDetail.handicapCategory",
-                        "benefitDetail",
                         "nationality",
                         "motherTongue",
-                        "religionLookup",
-                        // These two are fetch-JOINED deliberately, even though they are marked LAZY
-                        // on the entity. An inverse @OneToOne(mappedBy = ...) CANNOT be proxied:
-                        // Hibernate has to run a query per row just to discover whether the row
-                        // exists, so "lazy" still costs one SELECT per employee. Measured on a
-                        // 5-employee page it was 7 queries each for these two alone. Joining them
-                        // here costs nothing extra and removes 2N round trips.
-                        "fitnessDetail",
-                        "benefitDetail"
+                        "religionLookup"
         })
         @Query("SELECT e FROM EmpMaster e WHERE e.empNo = :empNo")
         Optional<EmpMaster> findByIdWithAllDetails(@Param("empNo") String empNo);
@@ -154,10 +142,6 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
                         "jobDetail.division",
                         "jobDetail.salaryCategory",
                         "jobDetail.accommodation",
-                        // Inverse-side @OneToOne ignores FetchType.LAZY (no bytecode enhancement), so
-                        // Hibernate ran one SELECT per employee for each of these two.
-                        "fitnessDetail",
-                        "benefitDetail",
                         "nationality",
                         "motherTongue"
         })

@@ -46,6 +46,14 @@ public class PerformanceDashboardService {
         Map<String, com.jeevantech.payroll.entity.employee.EmpMaster> people = new HashMap<>();
         for (var e : empMasterRepository.findAllByEmpNoInWithJobDetail(empNos)) people.put(e.getEmpNo(), e);
 
+        // A task team has no shift of its own; use the shift the person was marked on that day.
+        Map<String, com.jeevantech.payroll.entity.master.MasterShift> shiftByEmpDay = new HashMap<>();
+        for (EmpAttendDailySummary s : attendSummaryRepository.findByEmployeeInAndDateRange(empNos, startDate, endDate)) {
+            if (s.getShift() != null && s.getEmployee() != null) {
+                shiftByEmpDay.putIfAbsent(s.getEmployee().getEmpNo() + "_" + s.getAttendDate(), s.getShift());
+            }
+        }
+
         List<com.jeevantech.payroll.dto.response.employee.TaskPerformanceRow> rows = new java.util.ArrayList<>();
         for (var o : outcomes) {
             var emp = people.get(o.empNo());
@@ -59,6 +67,13 @@ public class PerformanceDashboardService {
                     .empName(emp != null ? emp.getEmpName() : null)
                     .divisionName(jd != null && jd.getDivision() != null ? jd.getDivision().getLookupValue() : null)
                     .departmentName(jd != null && jd.getDepartment() != null ? jd.getDepartment().getLookupValue() : null)
+                    .categoryName(jd != null && jd.getSalaryCategory() != null ? jd.getSalaryCategory().getCategoryName() : null)
+                    .categoryId(jd != null && jd.getSalaryCategory() != null ? jd.getSalaryCategory().getId() : null)
+                    .branchId(jd != null && jd.getBranch() != null ? jd.getBranch().getBranchId() : null)
+                    .designationName(jd != null && jd.getDesignation() != null ? jd.getDesignation().getLookupValue() : null)
+                    .shiftId(shiftOf(shiftByEmpDay, o.empNo(), o.date()) != null ? shiftOf(shiftByEmpDay, o.empNo(), o.date()).getShiftId() : null)
+                    .shiftName(shiftOf(shiftByEmpDay, o.empNo(), o.date()) != null ? shiftOf(shiftByEmpDay, o.empNo(), o.date()).getShiftName() : null)
+                    .remarks(o.remarks())
                     .taskNames(o.taskNames())
                     .estimatedHours(o.estimatedHours())
                     .workedHours(o.workedHours())
@@ -77,6 +92,11 @@ public class PerformanceDashboardService {
                 .comparing(com.jeevantech.payroll.dto.response.employee.TaskPerformanceRow::getDate).reversed()
                 .thenComparing(com.jeevantech.payroll.dto.response.employee.TaskPerformanceRow::getEmpNo));
         return rows;
+    }
+
+    private static com.jeevantech.payroll.entity.master.MasterShift shiftOf(
+            Map<String, com.jeevantech.payroll.entity.master.MasterShift> byEmpDay, String empNo, LocalDate date) {
+        return byEmpDay.get(empNo + "_" + date);
     }
 
     @Transactional(readOnly = true)
@@ -266,6 +286,7 @@ public class PerformanceDashboardService {
         String division = "-";
         String department = "-";
         String categoryName = "-";
+        Integer categoryId = null;
         Integer branchId = null;
         String branchName = null;
         Integer designationId = null;
@@ -291,6 +312,7 @@ public class PerformanceDashboardService {
             }
             if (jd.getSalaryCategory() != null) {
                 categoryName = jd.getSalaryCategory().getCategoryName();
+                categoryId = jd.getSalaryCategory().getId();
             }
         }
         
@@ -301,6 +323,7 @@ public class PerformanceDashboardService {
                 .division(division)
                 .department(department)
                 .categoryName(categoryName)
+                .categoryId(categoryId)
                 .machineIds(assignment.getMachineIds())
                 .machineNo("-")
                 .shiftId(assignment.getShiftId())

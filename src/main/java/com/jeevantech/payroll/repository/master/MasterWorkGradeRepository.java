@@ -34,6 +34,11 @@ public interface MasterWorkGradeRepository extends JpaRepository<MasterWorkGrade
     @Query("SELECT DISTINCT w FROM MasterWorkGrade w WHERE w.workGradeId IN :ids")
     List<MasterWorkGrade> findAllByIdWithCapacities(@Param("ids") java.util.Collection<Integer> ids);
 
+    /** The given grades with division, department, capacities and job details in one query. */
+    @EntityGraph(attributePaths = {"division", "department", "workCapacities", "jobDetails"})
+    @Query("SELECT DISTINCT w FROM MasterWorkGrade w WHERE w.workGradeId IN :ids")
+    List<MasterWorkGrade> findAllByIdWithDetails(@Param("ids") java.util.Collection<Integer> ids);
+
     boolean existsByGradeIgnoreCase(String grade);
 
     boolean existsByGradeIgnoreCaseAndWorkGradeIdNot(String grade, Integer workGradeId);

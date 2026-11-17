@@ -34,7 +34,8 @@ public class TaskPerformanceService {
                                 String empNo, BigDecimal rating, BigDecimal efficiencyPercent, String band,
                                 String taskNames, BigDecimal estimatedHours, BigDecimal workedHours, BigDecimal overrunHours,
                                 BigDecimal teamRating,
-                                int teamSize, int expectedMin, int expectedMax, String headcountBand) {}
+                                int teamSize, int expectedMin, int expectedMax, String headcountBand,
+                                String remarks) {}
 
     @Transactional(readOnly = true)
     public List<MemberOutcome> memberOutcomes(LocalDate from, LocalDate to) {
@@ -79,7 +80,7 @@ public class TaskPerformanceService {
                         team.getDepartmentId(), member.getKey(), rating, efficiency,
                         TaskRatings.band(efficiency), taskNames, team.getEstimatedHours(), team.getWorkedHours(),
                         TaskRatings.overrunHours(team.getEstimatedHours(), team.getWorkedHours()),
-                        team.getTeamRating(), size, min, max, headcount));
+                        team.getTeamRating(), size, min, max, headcount, team.getRemarks()));
             }
         }
         return out;

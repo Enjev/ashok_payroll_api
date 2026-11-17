@@ -69,7 +69,7 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
 
-    @EntityGraph(attributePaths = {"employee", "employee.jobDetail", "employee.jobDetail.branch", "employee.jobDetail.division", "employee.jobDetail.department", "employee.jobDetail.designation", "employee.jobDetail.category", "employee.fitnessDetail", "employee.benefitDetail", "branch", "shift", "punches"})
+    @EntityGraph(attributePaths = {"employee", "employee.jobDetail", "employee.jobDetail.branch", "employee.jobDetail.division", "employee.jobDetail.department", "employee.jobDetail.designation", "employee.jobDetail.category", "branch", "shift", "punches"})
     @Query("SELECT s FROM EmpAttendDailySummary s WHERE s.employee.empNo = :empNo AND " +
            "s.attendDate BETWEEN :startDate AND :endDate ORDER BY s.attendDate ASC")
     List<EmpAttendDailySummary> findByEmployeeAndDateRange(
@@ -77,20 +77,29 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
 
-    @EntityGraph(attributePaths = {"employee", "employee.jobDetail", "employee.jobDetail.branch", "employee.jobDetail.division", "employee.jobDetail.department", "employee.jobDetail.designation", "employee.jobDetail.category", "employee.fitnessDetail", "employee.benefitDetail", "branch", "shift", "punches"})
+    /**
+     * Every employee's summaries in a range, to-one relations only.
+     *
+     * <p>{@code punches} is deliberately NOT in the graph. Join-fetching a collection next to eight
+     * to-one joins multiplied every summary row by its punch count, and over a month for the whole
+     * workforce that made this call take about 6 seconds at p95. Punches load lazily instead, in
+     * batches (hibernate.default_batch_fetch_size), so callers must read them inside their
+     * transaction.</p>
+     */
+    @EntityGraph(attributePaths = {"employee", "employee.jobDetail", "employee.jobDetail.branch", "employee.jobDetail.division", "employee.jobDetail.department", "employee.jobDetail.designation", "employee.jobDetail.category", "employee.jobDetail.salaryCategory", "branch", "shift"})
     @Query("SELECT s FROM EmpAttendDailySummary s WHERE s.attendDate BETWEEN :startDate AND :endDate ORDER BY s.employee.empNo ASC, s.attendDate ASC")
     List<EmpAttendDailySummary> findAllByDateRange(
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
 
-    @EntityGraph(attributePaths = {"employee", "employee.jobDetail", "employee.jobDetail.branch", "employee.jobDetail.division", "employee.jobDetail.department", "employee.jobDetail.designation", "employee.jobDetail.category", "employee.fitnessDetail", "employee.benefitDetail", "branch", "shift", "punches"})
+    @EntityGraph(attributePaths = {"employee", "employee.jobDetail", "employee.jobDetail.branch", "employee.jobDetail.division", "employee.jobDetail.department", "employee.jobDetail.designation", "employee.jobDetail.category", "branch", "shift", "punches"})
     @Query("SELECT s FROM EmpAttendDailySummary s WHERE s.employee.empNo IN :empNos AND s.attendDate BETWEEN :startDate AND :endDate ORDER BY s.employee.empNo ASC, s.attendDate ASC")
     List<EmpAttendDailySummary> findByEmployeeInAndDateRange(
             @Param("empNos") List<String> empNos,
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
 
-    @EntityGraph(attributePaths = {"employee", "employee.jobDetail", "employee.jobDetail.branch", "employee.jobDetail.division", "employee.jobDetail.department", "employee.jobDetail.designation", "employee.jobDetail.category", "employee.fitnessDetail", "employee.benefitDetail", "branch", "shift", "punches"})
+    @EntityGraph(attributePaths = {"employee", "employee.jobDetail", "employee.jobDetail.branch", "employee.jobDetail.division", "employee.jobDetail.department", "employee.jobDetail.designation", "employee.jobDetail.category", "branch", "shift", "punches"})
     @Query("SELECT s FROM EmpAttendDailySummary s WHERE s.branch.branchId = :branchId AND " +
            "s.attendDate = :date ORDER BY s.employee.empNo ASC")
     List<EmpAttendDailySummary> findByBranchAndDate(@Param("branchId") Integer branchId, @Param("date") LocalDate date);
