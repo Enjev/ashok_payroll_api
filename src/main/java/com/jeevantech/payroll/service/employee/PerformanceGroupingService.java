@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
 
 /**
  * The Performance Reports as a tree - Division > Department > Shift > employees by default, or a single
- * level (grade, machine, salary category, shift) when {@code groupBy} says so - with totals at every
+ * level (grade, machine, salary category) or Employee > Shift when {@code groupBy} says so - with totals at every
  * level. Filtering, grouping and ordering all happen here so the screen only has to draw what it is given.
  *
  * <p>Division and department are the ones shown on each row: for machine work that is where the
@@ -66,7 +66,8 @@ public class PerformanceGroupingService {
                 .filter(r -> isEmpty(f.getWorkLoads()) || containsIgnoreCase(f.getWorkLoads(), r.getMachineCompareStatus()))
                 .filter(r -> inEfficiencyRange(f, number(r.getEfficiencyText())))
                 .filter(r -> matchesSearch(f.getSearch(), r.getEmpNo(), r.getEmpName(), r.getMachineNo()))
-                .sorted(Comparator.comparing(MachineAssignmentResponse::getEmpNo, PerformanceGroupingService::empNoOrder))
+                .sorted(Comparator.comparing(MachineAssignmentResponse::getEmpNo, PerformanceGroupingService::empNoOrder)
+                        .thenComparing(MachineAssignmentResponse::getAttendDate, Comparator.nullsLast(Comparator.naturalOrder())))
                 .map(PerformanceEmployeeRow::from)
                 .collect(Collectors.toList());
 
@@ -78,7 +79,9 @@ public class PerformanceGroupingService {
             case GRADE -> List.of(new Level<>("GRADE", "G", r -> label(r.getGrade())));
             case MACHINE -> List.of(new Level<>("MACHINE", "M", r -> label(r.getMachineNo())));
             case CATEGORY -> List.of(new Level<>("CATEGORY", "C", r -> label(r.getCategoryName())));
-            case SHIFT -> List.of(new Level<>("SHIFT", "S", r -> label(r.getShiftName())));
+            case EMPLOYEE -> List.of(
+                    Level.employee(r -> r.getEmpNo(), r -> r.getEmpName()),
+                    new Level<>("SHIFT", "S", r -> label(r.getShiftName())));
         };
 
         return group(rows, levels,
@@ -117,7 +120,9 @@ public class PerformanceGroupingService {
                     new Level<>("DEPARTMENT", "P", r -> label(r.getDepartmentName())),
                     new Level<>("SHIFT", "S", r -> label(r.getShiftName())));
             case CATEGORY -> List.of(new Level<>("CATEGORY", "C", r -> label(r.getCategoryName())));
-            case SHIFT -> List.of(new Level<>("SHIFT", "S", r -> label(r.getShiftName())));
+            case EMPLOYEE -> List.of(
+                    Level.employee(r -> r.getEmpNo(), r -> r.getEmpName()),
+                    new Level<>("SHIFT", "S", r -> label(r.getShiftName())));
             case GRADE, MACHINE -> throw new IllegalArgumentException(
                     "Grade and machine grouping are only available for machine work");
         };
@@ -134,7 +139,18 @@ public class PerformanceGroupingService {
     // ── grouping ────────────────────────────────────────────────────────────────────────────────
 
     /** One level of the tree: its name, the short prefix used in group keys, and how a row is labelled. */
-    private record Level<T>(String name, String keyPrefix, Function<T, String> label) {}
+    private record Level<T>(String name, String keyPrefix, Function<T, String> label, Comparator<String> order) {
+        Level(String name, String keyPrefix, Function<T, String> label) {
+            this(name, keyPrefix, label, LABEL_ORDER);
+        }
+
+        /** "13363 - Name", ordered by employee number so 9 comes before 10. */
+        static <T> Level<T> employee(Function<T, String> empNo, Function<T, String> empName) {
+            return new Level<>("EMPLOYEE", "E",
+                    r -> PerformanceGroupingService.label(empNo.apply(r)) + " - " + PerformanceGroupingService.label(empName.apply(r)),
+                    (a, b) -> empNoOrder(a.split(" - ", 2)[0], b.split(" - ", 2)[0]));
+        }
+    }
 
     /** What the totals at every level are computed from. */
     private record Metrics<T>(Function<T, String> performance, Function<T, String> capacity,
@@ -158,7 +174,7 @@ public class PerformanceGroupingService {
         boolean innermost = depth == levels.size() - 1;
         List<PerformanceGroup<T>> groups = new ArrayList<>();
         Map<String, List<T>> byLabel = rows.stream()
-                .collect(Collectors.groupingBy(level.label(), () -> new TreeMap<>(LABEL_ORDER), Collectors.toList()));
+                .collect(Collectors.groupingBy(level.label(), () -> new TreeMap<>(level.order()), Collectors.toList()));
         byLabel.forEach((label, groupRows) -> {
             String key = parentKey + (depth == 0 ? "" : "/") + level.keyPrefix() + ":" + label;
             PerformanceGroup.PerformanceGroupBuilder<T> node = PerformanceGroup.<T>builder()
