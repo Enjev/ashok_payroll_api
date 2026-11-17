@@ -142,20 +142,24 @@ class PerformanceGroupingServiceTest {
     }
 
     @Test
-    @DisplayName("groupBy SHIFT gives one level: shifts, each holding its employees with totals")
-    void groupByShift() {
+    @DisplayName("groupBy EMPLOYEE gives Employee > Shift > rows, employees in number order")
+    void groupByEmployee() {
         PerformanceFilterRequest f = request();
-        f.setGroupBy(PerformanceGroupBy.SHIFT);
+        f.setGroupBy(PerformanceGroupBy.EMPLOYEE);
         PerformanceGroupedResponse<PerformanceEmployeeRow> out = service.machineWork(f);
 
         assertThat(out.getSummary().getTotal()).isEqualTo(6);
-        assertThat(out.getGroups()).extracting(PerformanceGroup::getLabel).containsExactly("Shift-1", "Shift-2");
-        PerformanceGroup<PerformanceEmployeeRow> shift1 = out.getGroups().get(0);
-        assertThat(shift1.getLevel()).isEqualTo("SHIFT");
-        assertThat(shift1.getChildren()).isNull();
-        assertThat(shift1.getStats().getTotal()).isEqualTo(5);
-        assertThat(shift1.getRows()).extracting(PerformanceEmployeeRow::getEmpNo)
-                .containsExactly("9", "10", "12", "13", "14");
+        // 9 before 10, not after.
+        assertThat(out.getGroups()).extracting(PerformanceGroup::getLabel)
+                .containsExactly("9 - Emp 9", "10 - Emp 10", "11 - Emp 11", "12 - Emp 12", "13 - Emp 13", "14 - Emp 14");
+        PerformanceGroup<PerformanceEmployeeRow> emp = out.getGroups().get(0);
+        assertThat(emp.getLevel()).isEqualTo("EMPLOYEE");
+        assertThat(emp.getRows()).isNull();
+        assertThat(emp.getStats().getTotal()).isEqualTo(1);
+        PerformanceGroup<PerformanceEmployeeRow> shift = emp.getChildren().get(0);
+        assertThat(shift.getLevel()).isEqualTo("SHIFT");
+        assertThat(shift.getLabel()).isEqualTo("Shift-1");
+        assertThat(shift.getRows()).extracting(PerformanceEmployeeRow::getEmpNo).containsExactly("9");
     }
 
     @Test

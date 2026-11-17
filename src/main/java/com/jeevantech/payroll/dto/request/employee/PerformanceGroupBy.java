@@ -10,6 +10,6 @@ public enum PerformanceGroupBy {
     MACHINE,
     /** Salary category > employees. */
     CATEGORY,
-    /** Shift > employees, with no division or department levels. */
-    SHIFT
+    /** Employee > shift > that employee's rows, with no division or department levels. */
+    EMPLOYEE
 }
