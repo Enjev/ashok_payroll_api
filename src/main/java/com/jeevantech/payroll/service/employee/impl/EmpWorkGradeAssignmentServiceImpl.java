@@ -6,6 +6,7 @@ import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment;
 import com.jeevantech.payroll.entity.master.MasterWorkGrade;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.mapper.employee.EmpWorkGradeAssignmentMapper;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.employee.EmpWorkGradeAssignmentRepository;
@@ -171,6 +172,10 @@ public class EmpWorkGradeAssignmentServiceImpl implements EmpWorkGradeAssignment
     }
 
     private void applyAdditionalFields(EmpWorkGradeAssignment entity, EmpWorkGradeAssignmentRequest request, MasterWorkGrade primaryWorkGrade) {
+        if ("Multiskill".equalsIgnoreCase(entity.getSkill())
+                && (request.getAdditionalWorkGradeIds() == null || request.getAdditionalWorkGradeIds().isEmpty())) {
+            throw new ValidationException("Multiskill needs at least two work grades. Select another grade or change the skill.");
+        }
         if (request.getAdditionalWorkGradeIds() != null && !request.getAdditionalWorkGradeIds().isEmpty()) {
             List<MasterWorkGrade> additionalWorkGrades = masterWorkGradeRepository.findAllById(request.getAdditionalWorkGradeIds());
             if (additionalWorkGrades.size() != request.getAdditionalWorkGradeIds().size()) {

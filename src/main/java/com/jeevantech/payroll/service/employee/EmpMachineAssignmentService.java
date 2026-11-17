@@ -32,6 +32,7 @@ import com.jeevantech.payroll.repository.master.MasterMachineRepository;
 import com.jeevantech.payroll.repository.master.MasterWorkGradeRepository;
 import com.jeevantech.payroll.repository.employee.EmpWorkGradeAssignmentRepository;
 import com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment;
+import com.jeevantech.payroll.entity.master.MasterWorkGrade;
 import java.util.Objects;
 
 @Service
@@ -94,25 +95,65 @@ public class EmpMachineAssignmentService {
                 .collect(Collectors.toList());
     }
 
+    private static MachineAssignmentResponse.GradeOption gradeOption(MasterWorkGrade grade,
+                                                                     Map<Integer, MasterWorkGrade> details) {
+        MasterWorkGrade g = details.getOrDefault(grade.getWorkGradeId(), grade);
+        List<com.jeevantech.payroll.entity.master.MasterWorkCapacity> capacities = g.getWorkCapacities() == null
+                ? List.of()
+                : g.getWorkCapacities().stream()
+                        .sorted(Comparator.comparing(c -> c.getCapacityName() == null ? "" : c.getCapacityName()))
+                        .collect(Collectors.toList());
+        List<com.jeevantech.payroll.entity.master.MasterJobDetail> jobs = g.getJobDetails() == null
+                ? List.of()
+                : g.getJobDetails().stream()
+                        .sorted(Comparator.comparing(j -> j.getJobDetailName() == null ? "" : j.getJobDetailName()))
+                        .collect(Collectors.toList());
+        return MachineAssignmentResponse.GradeOption.builder()
+                .id(g.getWorkGradeId())
+                .grade(g.getGrade())
+                .divisionId(g.getDivisionId())
+                .divisionName(g.getDivision() != null ? g.getDivision().getLookupValue() : null)
+                .departmentId(g.getDepartmentId())
+                .departmentName(g.getDepartment() != null ? g.getDepartment().getLookupValue() : null)
+                .workCapacityIds(capacities.stream().map(c -> c.getCapacityId()).collect(Collectors.toList()))
+                .workCapacityNames(capacities.stream().map(c -> c.getCapacityName()).collect(Collectors.toList()))
+                .jobDetailIds(jobs.stream().map(j -> j.getJobDetailId()).collect(Collectors.toList()))
+                .jobDetailNames(jobs.stream().map(j -> j.getJobDetailName()).collect(Collectors.toList()))
+                .build();
+    }
+
     private void populateAvailableGrades(List<MachineAssignmentResponse> responses) {
         if (responses.isEmpty()) return;
         List<String> empNos = responses.stream().map(MachineAssignmentResponse::getEmpNo).distinct().collect(Collectors.toList());
         List<EmpWorkGradeAssignment> grades = empWorkGradeAssignmentRepository.findAllByEmployee_EmpNoInAndStatus(empNos, "ACTIVE");
         Map<String, List<MachineAssignmentResponse.GradeOption>> gradesMap = new HashMap<>();
-        
+
+        // One query for the division / department / capacities / job details of every grade involved,
+        // instead of a lazy load per grade.
+        Set<Integer> gradeIds = new HashSet<>();
+        for (EmpWorkGradeAssignment ga : grades) {
+            if (ga.getWorkGrade() != null) gradeIds.add(ga.getWorkGrade().getWorkGradeId());
+            if (ga.getAdditionalWorkGrades() != null) {
+                ga.getAdditionalWorkGrades().forEach(ag -> { if (ag != null) gradeIds.add(ag.getWorkGradeId()); });
+            }
+        }
+        Map<Integer, MasterWorkGrade> gradeDetails = gradeIds.isEmpty() ? Map.of()
+                : masterWorkGradeRepository.findAllByIdWithDetails(gradeIds).stream()
+                        .collect(Collectors.toMap(MasterWorkGrade::getWorkGradeId, g -> g, (a, b) -> a));
+
         for (EmpWorkGradeAssignment ga : grades) {
             List<MachineAssignmentResponse.GradeOption> options = new ArrayList<>();
             if (ga.getWorkGrade() != null) {
-                options.add(new MachineAssignmentResponse.GradeOption(ga.getWorkGrade().getWorkGradeId(), ga.getWorkGrade().getGrade()));
+                options.add(gradeOption(ga.getWorkGrade(), gradeDetails));
             }
             if (ga.getAdditionalWorkGrades() != null) {
                 ga.getAdditionalWorkGrades().forEach(ag -> {
-                    if (ag != null) options.add(new MachineAssignmentResponse.GradeOption(ag.getWorkGradeId(), ag.getGrade()));
+                    if (ag != null) options.add(gradeOption(ag, gradeDetails));
                 });
             }
             gradesMap.put(ga.getEmployee().getEmpNo(), options);
         }
-        
+
         for (MachineAssignmentResponse r : responses) {
             r.setAvailableGrades(gradesMap.getOrDefault(r.getEmpNo(), Collections.emptyList()));
         }

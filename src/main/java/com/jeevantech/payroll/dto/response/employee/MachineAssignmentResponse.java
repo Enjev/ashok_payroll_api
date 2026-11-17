@@ -26,12 +26,26 @@ public class MachineAssignmentResponse {
     private Integer workGradeId;
     private String workGradeName;
     
+    /**
+     * A work grade the employee may work under, with the division, department, work capacities and
+     * job descriptions that go with it. The assign-machine dialog shows these as read-only text and
+     * offers only the machines of the grade's department.
+     */
     @Data
+    @Builder
     @AllArgsConstructor
     @NoArgsConstructor
     public static class GradeOption {
         private Integer id;
         private String grade;
+        private Long divisionId;
+        private String divisionName;
+        private Long departmentId;
+        private String departmentName;
+        private List<Integer> workCapacityIds;
+        private List<String> workCapacityNames;
+        private List<Integer> jobDetailIds;
+        private List<String> jobDetailNames;
     }
     private List<GradeOption> availableGrades;
     
