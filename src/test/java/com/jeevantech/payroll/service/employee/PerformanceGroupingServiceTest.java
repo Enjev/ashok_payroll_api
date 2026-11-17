@@ -1,6 +1,7 @@
 package com.jeevantech.payroll.service.employee;
 
 import com.jeevantech.payroll.dto.request.employee.PerformanceFilterRequest;
+import com.jeevantech.payroll.dto.request.employee.PerformanceGroupBy;
 import com.jeevantech.payroll.dto.response.employee.MachineAssignmentResponse;
 import com.jeevantech.payroll.dto.response.employee.PerformanceEmployeeRow;
 import com.jeevantech.payroll.dto.response.employee.PerformanceGroup;
@@ -138,6 +139,48 @@ class PerformanceGroupingServiceTest {
         PerformanceFilterRequest f = request();
         f.setSearch("m12");
         assertThat(service.machineWork(f).getSummary().getTotal()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("groupBy SHIFT gives one level: shifts, each holding its employees with totals")
+    void groupByShift() {
+        PerformanceFilterRequest f = request();
+        f.setGroupBy(PerformanceGroupBy.SHIFT);
+        PerformanceGroupedResponse<PerformanceEmployeeRow> out = service.machineWork(f);
+
+        assertThat(out.getSummary().getTotal()).isEqualTo(6);
+        assertThat(out.getGroups()).extracting(PerformanceGroup::getLabel).containsExactly("Shift-1", "Shift-2");
+        PerformanceGroup<PerformanceEmployeeRow> shift1 = out.getGroups().get(0);
+        assertThat(shift1.getLevel()).isEqualTo("SHIFT");
+        assertThat(shift1.getChildren()).isNull();
+        assertThat(shift1.getStats().getTotal()).isEqualTo(5);
+        assertThat(shift1.getRows()).extracting(PerformanceEmployeeRow::getEmpNo)
+                .containsExactly("9", "10", "12", "13", "14");
+    }
+
+    @Test
+    @DisplayName("groupBy MACHINE, CATEGORY and GRADE group by that single field")
+    void groupBySingleLevels() {
+        PerformanceFilterRequest f = request();
+        f.setGroupBy(PerformanceGroupBy.MACHINE);
+        assertThat(service.machineWork(f).getGroups()).hasSize(6)
+                .extracting(PerformanceGroup::getLevel).containsOnly("MACHINE");
+
+        // rows carry no category name in this fixture, so they all fall under Unassigned
+        f.setGroupBy(PerformanceGroupBy.CATEGORY);
+        assertThat(service.machineWork(f).getGroups()).extracting(PerformanceGroup::getLabel)
+                .containsExactly("Unassigned");
+
+        f.setGroupBy(PerformanceGroupBy.GRADE);
+        assertThat(service.machineWork(f).getGroups().get(0).getLevel()).isEqualTo("GRADE");
+    }
+
+    @Test
+    @DisplayName("grade and machine grouping are refused for task work")
+    void taskWorkRejectsGradeAndMachine() {
+        PerformanceFilterRequest f = request();
+        f.setGroupBy(PerformanceGroupBy.GRADE);
+        assertThatThrownBy(() -> service.taskWork(f)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
