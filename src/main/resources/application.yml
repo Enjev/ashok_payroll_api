@@ -1,6 +1,12 @@
 server:
   port: ${SERVER_PORT:8080}
   forward-headers-strategy: native
+  # Gzip the JSON the reports send (a month of performance rows is several MB of repetitive text).
+  # Only JSON, so Excel and PDF downloads are left alone, and only above 1 KB.
+  compression:
+    enabled: true
+    mime-types: application/json
+    min-response-size: 1KB
 
 spring:
   servlet:
