@@ -34,4 +34,7 @@ public class PerformanceFilterRequest {
 
     /** Matches employee number, name, and (machine work) machine or (task work) task name. */
     private String search;
+
+    /** How to group and order the result; defaults to Division > Department > Shift. */
+    private PerformanceGroupBy groupBy;
 }
