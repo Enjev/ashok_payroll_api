@@ -237,6 +237,7 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                 .grantDays(grant != null ? grant.getDays() : null)
                 .grantAmount(grant != null ? grant.getAmount() : null)
                 .grantStatus(grant != null ? grant.getStatus() : null)
+                .grantPaymentMode(grant != null ? grant.getPaymentMode() : null)
                 .build();
     }
 
@@ -495,6 +496,7 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
 
     private void grantOne(String empNo, ElGrantRequest req, String grantedBy) {
         String payMonth = req.getPayMonth();
+        boolean separate = EmpElEncashment.MODE_SEPARATE.equals(req.getPaymentMode());
         int idx = ElLedgerService.monthIndex(payMonth);
         EmpMaster emp = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + empNo));
@@ -508,9 +510,10 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
             throw new ValidationException("Not eligible yet: " + row.getClosingCumWorkedDays().toPlainString()
                     + " of " + ElLedgerService.ELIGIBILITY_DAYS + " worked days");
         }
-        if (payrollRunRepository.existsActiveEntryForEmployee(payMonth, empNo)) {
+        // Only a payslip grant has to beat the payroll run; a separate payment never goes through it.
+        if (!separate && payrollRunRepository.existsActiveEntryForEmployee(payMonth, empNo)) {
             throw new ValidationException("Already in a payroll run for " + payMonth
-                    + "; discard or revert that run first");
+                    + "; discard or revert that run first, or pay it as a separate payment");
         }
         if (encashmentRepository.findLive(empNo, payMonth).isPresent()) {
             throw new ValidationException("Already has an EL grant for " + payMonth + "; cancel it first");
@@ -535,6 +538,7 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                 .ratePerDay(rate)
                 .amount(days.multiply(rate).setScale(2, RoundingMode.HALF_UP))
                 .status(EmpElEncashment.PENDING)
+                .paymentMode(separate ? EmpElEncashment.MODE_SEPARATE : EmpElEncashment.MODE_PAYSLIP)
                 .remarks(req.getRemarks())
                 .grantedBy(grantedBy)
                 .build());
@@ -560,12 +564,15 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                 .orElseThrow(() -> new ResourceNotFoundException("EL grant not found with id: " + grantId));
         String empNo = g.getEmployee().getEmpNo();
         if (EmpElEncashment.PAID.equals(g.getStatus())) {
-            throw new ValidationException("This grant has been paid on a published payslip. Recall that payroll run first.");
+            throw new ValidationException(EmpElEncashment.MODE_SEPARATE.equals(g.getPaymentMode())
+                    ? "This grant has been paid through Payment Distribution. Delete that payment record first."
+                    : "This grant has been paid on a published payslip. Recall that payroll run first.");
         }
         if (!EmpElEncashment.PENDING.equals(g.getStatus())) {
             throw new ValidationException("This grant is already " + g.getStatus().toLowerCase() + ".");
         }
-        if (payrollRunRepository.existsActiveEntryForEmployee(g.getPayMonth(), empNo)) {
+        if (!EmpElEncashment.MODE_SEPARATE.equals(g.getPaymentMode())
+                && payrollRunRepository.existsActiveEntryForEmployee(g.getPayMonth(), empNo)) {
             throw new ValidationException("Employee is in a payroll run for " + g.getPayMonth()
                     + "; discard or revert that run before cancelling the grant.");
         }

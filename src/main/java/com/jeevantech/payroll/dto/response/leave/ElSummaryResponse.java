@@ -47,4 +47,5 @@ public class ElSummaryResponse {
     private BigDecimal grantDays;
     private BigDecimal grantAmount;
     private String grantStatus;
+    private String grantPaymentMode;
 }
