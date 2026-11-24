@@ -39,7 +39,7 @@ class PaymentDistributionServerAmountsTest {
         when(employees.getReferenceById(anyString())).thenReturn(new EmpMaster());
         when(repository.existsByEmployee_EmpNoAndEarningsTypeAndEarningPeriod(anyString(), anyString(), anyString()))
                 .thenReturn(false);
-        service = spy(new PaymentDistributionServiceImpl(null, repository, employees, null, null, null, null, null));
+        service = spy(new PaymentDistributionServiceImpl(null, repository, employees, null, null, null, null));
 
         PaymentDistributionItemDTO published = PaymentDistributionItemDTO.builder()
                 .empNo("E1").empName("Real Name").earningsType("SALARY").earningPeriod("2026-09")

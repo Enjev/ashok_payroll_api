@@ -161,10 +161,10 @@ public class PayslipReportService {
                 .presentDays(num(slip.getPaidWeight() != null ? slip.getPaidWeight() : slip.getPaidDays()))
                 .holidayWorkedDays(num(slip.getHolidayWorkedDays()))
                 .nationalHolidayDays(num(slip.getHolidayDays()))
-                // EL availed/balance come from the leave module, which is not wired to payroll yet.
-                // TODO(B10): populate from EmpLeaveBalance once leave is connected.
-                .elAvailed(num(slip.getPaidLeaveDays()))
-                .elBalance("0")
+                // Earned Leave comes from the EL ledger snapshot taken at publish, not the leave-balance
+                // module. Until the employee reaches 240 worked days there is no EL to show: "Nil".
+                .elAvailed(Boolean.TRUE.equals(slip.getElEligible()) ? num(slip.getElEncashedDays()) : "Nil")
+                .elBalance(Boolean.TRUE.equals(slip.getElEligible()) ? num(slip.getElBalanceDays()) : "Nil")
 
                 .earnings(earnings)
                 .deductions(deductions)

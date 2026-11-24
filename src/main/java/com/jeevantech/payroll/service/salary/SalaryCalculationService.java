@@ -131,6 +131,8 @@ public class SalaryCalculationService {
     private final BenefitNormsResolver benefitNormsResolver;
     private final com.jeevantech.payroll.repository.salary.EmpLoanRepaymentRepository loanRepaymentRepository;
     private final com.jeevantech.payroll.repository.tams.EmpAttendMonthlySummaryRepository monthlySummaryRepository;
+    private final com.jeevantech.payroll.repository.tams.EmpElEncashmentRepository elEncashmentRepository;
+    private final com.jeevantech.payroll.repository.tams.EmpElLedgerRepository elLedgerRepository;
 
     // Lazy to avoid a potential circular dependency via the ApplicationContext chain.
     @Lazy
@@ -180,6 +182,10 @@ public class SalaryCalculationService {
         public Map<String, List<EmpSalaryAssignment>> assignmentsByEmp = new HashMap<>();
         /** Loan instalments due this pay month (pending, active loans), by employee. */
         public Map<String, List<com.jeevantech.payroll.entity.salary.EmpLoanRepayment>> loanDueByEmp = new HashMap<>();
+        /** EL grants waiting to be paid on this pay month's payslip, by employee. */
+        public Map<String, com.jeevantech.payroll.entity.tams.EmpElEncashment> elGrantByEmp = new HashMap<>();
+        /** The EL ledger row for the pay month (balance and eligibility for the payslip), by employee. */
+        public Map<String, com.jeevantech.payroll.entity.tams.EmpElLedger> elLedgerByEmp = new HashMap<>();
         /** ESI norms that start part-way through the pay month, or null when none do. */
         public BenefitNormsSnapshot esiNormsNext;
         /** Share of the month (0..1) on or after {@link #esiNormsNext}'s effective date. */
@@ -326,6 +332,15 @@ public class SalaryCalculationService {
         // 5b. Loan instalments due this pay month (pending, on active loans).
         ctx.loanDueByEmp = loanRepaymentRepository.findDueForPayroll(empNos, payMonth).stream()
                 .collect(Collectors.groupingBy(r -> r.getLoan().getEmployee().getEmpNo()));
+
+        // 5c. Earned Leave: grants to pay out this month, and the month's ledger row for the payslip.
+        ctx.elGrantByEmp = elEncashmentRepository
+                .findByMonthStatusAndEmployees(payMonth, com.jeevantech.payroll.entity.tams.EmpElEncashment.PENDING, empNos)
+                .stream()
+                .collect(Collectors.toMap(g -> g.getEmployee().getEmpNo(), g -> g, (a, b) -> a));
+        ctx.elLedgerByEmp = elLedgerRepository
+                .findForMonth(empNos, yearMonth.getYear(), yearMonth.getMonthValue()).stream()
+                .collect(Collectors.toMap(l -> l.getEmployee().getEmpNo(), l -> l, (a, b) -> a));
 
         // 6. Ad-hoc incentives and deductions for the month.
         List<EmpAllowanceDeduction> deductions =
@@ -693,6 +708,8 @@ public class SalaryCalculationService {
                 .foodDeduction(foodDeduction)
                 .travelDeduction(travelDeduction)
                 .incentiveEsiApplicable(true)   // confirmed: ESI applies to the monthly incentive
+                .elEncashmentTotal(ctx.elGrantByEmp.containsKey(empNo)
+                        ? nz(ctx.elGrantByEmp.get(empNo).getAmount()) : BigDecimal.ZERO)
                 .otherDeductionTotal(otherDeductionTotal)
                 .pfNorms(ctx.pfNorms)
                 .pfNormsNext(ctx.pfNormsNext)
@@ -899,6 +916,13 @@ public class SalaryCalculationService {
                         : (ctx.pfNorms != null ? ctx.pfNorms.effectiveFrom() : null))
                 .esiNormsEffectiveFrom(ctx.esiNorms != null ? ctx.esiNorms.effectiveFrom() : null)
                 .computationNotes(r.getNotes().isEmpty() ? null : String.join("\n", r.getNotes()))
+                // ── Earned Leave, as the payslip shows it. Balance is after this month's grant. ──
+                .elEncashedDays(ctx.elGrantByEmp.containsKey(emp.getEmpNo())
+                        ? ctx.elGrantByEmp.get(emp.getEmpNo()).getDays() : BigDecimal.ZERO)
+                .elBalanceDays(ctx.elLedgerByEmp.containsKey(emp.getEmpNo())
+                        ? ctx.elLedgerByEmp.get(emp.getEmpNo()).getClosingBalance() : BigDecimal.ZERO)
+                .elEligible(ctx.elLedgerByEmp.containsKey(emp.getEmpNo())
+                        && Boolean.TRUE.equals(ctx.elLedgerByEmp.get(emp.getEmpNo()).getIsEligible()))
                 .status("COMPUTED")
                 .build();
 
@@ -918,6 +942,11 @@ public class SalaryCalculationService {
         // actually taken.
         if (r.getAttendanceReward() != null && r.getAttendanceReward().signum() > 0) {
             entry.getLines().add(line(entry, "Attendance Reward", r.getAttendanceReward(), "EARNING"));
+        }
+        if (r.getElEncashmentTotal() != null && r.getElEncashmentTotal().signum() > 0) {
+            entry.getLines().add(line(entry,
+                    "EL Encashment (" + ctx.elGrantByEmp.get(emp.getEmpNo()).getDays().stripTrailingZeros().toPlainString()
+                            + " days)", r.getElEncashmentTotal(), "EARNING"));
         }
         if (r.getFoodDeduction() != null && r.getFoodDeduction().signum() > 0) {
             entry.getLines().add(line(entry, "Food Deduction", r.getFoodDeduction(), "DEDUCTION"));

@@ -1,26 +1,29 @@
 package com.jeevantech.payroll.service.attendance.impl;
 
 import com.jeevantech.payroll.dto.request.leave.EarnedLeaveFilterRequest;
-import com.jeevantech.payroll.dto.request.leave.EarnedLeavePayoutRequest;
-import com.jeevantech.payroll.dto.request.leave.UpdateEarnedLeaveRequest;
+import com.jeevantech.payroll.dto.request.leave.ElGrantRequest;
+import com.jeevantech.payroll.dto.request.leave.ElOpeningRequest;
 import com.jeevantech.payroll.dto.response.PagedResponse;
-import com.jeevantech.payroll.dto.response.leave.EarnedLeaveHistoryResponse;
-import com.jeevantech.payroll.dto.response.leave.EarnedLeaveMonthDetailDTO;
-import com.jeevantech.payroll.dto.response.leave.EarnedLeaveSummaryResponse;
-import com.jeevantech.payroll.entity.employee.EmpContactDetail;
+import com.jeevantech.payroll.dto.response.leave.ElLedgerRowResponse;
+import com.jeevantech.payroll.dto.response.leave.ElOpeningImportResult;
+import com.jeevantech.payroll.dto.response.leave.ElSummaryResponse;
 import com.jeevantech.payroll.entity.employee.EmpJobDetail;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.salary.EmpSalaryAssignment;
-import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
-import com.jeevantech.payroll.entity.tams.EmpAttendMonthlySummary;
-import com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository;
-import com.jeevantech.payroll.entity.tams.EmpEarnedLeaveCalculation;
+import com.jeevantech.payroll.entity.tams.EmpElEncashment;
+import com.jeevantech.payroll.entity.tams.EmpElLedger;
+import com.jeevantech.payroll.entity.tams.EmpElOpening;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.salary.EmpSalaryAssignmentRepository;
-import com.jeevantech.payroll.repository.tams.EmpAttendMonthlySummaryRepository;
-import com.jeevantech.payroll.repository.tams.EmpEarnedLeaveCalculationRepository;
+import com.jeevantech.payroll.repository.salary.PayrollRunRepository;
+import com.jeevantech.payroll.repository.tams.EmpElEncashmentRepository;
+import com.jeevantech.payroll.repository.tams.EmpElLedgerRepository;
+import com.jeevantech.payroll.repository.tams.EmpElOpeningRepository;
 import com.jeevantech.payroll.service.attendance.EarnedLeaveService;
+import com.jeevantech.payroll.service.attendance.ElLedgerService;
+import com.jeevantech.payroll.util.EmployeeFilterPredicates;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
@@ -28,17 +31,26 @@ import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.Month;
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -47,63 +59,43 @@ import java.util.stream.Collectors;
 @Slf4j
 public class EarnedLeaveServiceImpl implements EarnedLeaveService {
 
-    private final EmpEarnedLeaveCalculationRepository calculationRepository;
-    private final EmpAttendMonthlySummaryRepository monthlySummaryRepository;
-    private final EmpMasterRepository empMasterRepository;
-    private final EmpSalaryAssignmentRepository salaryAssignmentRepository;
-    private final EmpAttendDailySummaryRepository dailySummaryRepository;
+    private static final BigDecimal ELIGIBILITY = BigDecimal.valueOf(ElLedgerService.ELIGIBILITY_DAYS);
 
-    private static final BigDecimal EL_FACTOR = BigDecimal.valueOf(20);
-    private static final BigDecimal ELIGIBLE_PRESENT_DAYS_THRESHOLD = BigDecimal.valueOf(19);
-    private static final BigDecimal WORKING_DAYS_THRESHOLD = BigDecimal.valueOf(240);
+    private final EmpMasterRepository empMasterRepository;
+    private final EmpElOpeningRepository openingRepository;
+    private final EmpElLedgerRepository ledgerRepository;
+    private final EmpElEncashmentRepository encashmentRepository;
+    private final EmpSalaryAssignmentRepository salaryAssignmentRepository;
+    private final PayrollRunRepository payrollRunRepository;
+    private final ElLedgerService elLedgerService;
+    private final TransactionTemplate tx;
+
+    // ══════════════════════════════════════════════════════════════════════
+    //  LIST
+    // ══════════════════════════════════════════════════════════════════════
 
     @Override
-    @Transactional
-    public PagedResponse<EarnedLeaveSummaryResponse> getPagedEarnedLeaves(EarnedLeaveFilterRequest request) {
-        Integer year = request.getYear();
-        if (year == null) {
-            year = java.time.LocalDate.now().getYear();
-        }
+    @Transactional(readOnly = true)
+    public PagedResponse<ElSummaryResponse> getPagedEarnedLeaves(EarnedLeaveFilterRequest request) {
+        String payMonth = request.getPayMonth() != null ? request.getPayMonth() : YearMonth.now().toString();
 
-        final Integer selectedYear = year;
-
-        // Auto-seed/calculate if no records exist for this year yet (Batch: ~150ms)
-        if (!calculationRepository.existsByCalculationYear(selectedYear)) {
-            try {
-                syncOrCalculateEarnedLeaves(selectedYear);
-            } catch (Exception e) {
-                log.warn("Auto-sync for EL year {} failed: {}", selectedYear, e.getMessage());
-            }
-        }
-
-        Pageable pageable = PageRequest.of(
-                Math.max(0, request.getPage()),
-                request.getSize() > 0 ? request.getSize() : 10,
-                Sort.by(Sort.Direction.ASC, "employee.empNo")
-        );
-
-        Specification<EmpEarnedLeaveCalculation> spec = (root, query, cb) -> {
+        Specification<EmpMaster> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
-            predicates.add(cb.equal(root.get("calculationYear"), selectedYear));
+            predicates.add(cb.equal(root.get("status"), "ACTIVE"));
 
-            Join<EmpEarnedLeaveCalculation, EmpMaster> empJoin = root.join("employee", JoinType.INNER);
-
-            if (request.getSearchTerm() != null && !request.getSearchTerm().trim().isEmpty()) {
+            if (request.getSearchTerm() != null && !request.getSearchTerm().isBlank()) {
                 String term = "%" + request.getSearchTerm().trim().toLowerCase() + "%";
-                Predicate empNoMatch = cb.like(cb.lower(empJoin.get("empNo")), term);
-                Predicate empNameMatch = cb.like(cb.lower(empJoin.get("empName")), term);
-                predicates.add(cb.or(empNoMatch, empNameMatch));
+                predicates.add(cb.or(cb.like(cb.lower(root.get("empNo")), term),
+                        cb.like(cb.lower(root.get("empName")), term)));
             }
+            EmployeeFilterPredicates.addGender(predicates, cb, root, request.getGender());
 
-            // Join jobDetail for branch, division, department, designation, category filters
             Integer catFilterId = request.getEffectiveCategoryId();
-            com.jeevantech.payroll.util.EmployeeFilterPredicates.addGender(predicates, cb, empJoin, request.getGender());
             if (request.getBranchId() != null || request.getDivisionId() != null
                     || request.getDepartmentId() != null || request.getDesignationId() != null
-                    || request.getAccommodationId() != null
-                    || catFilterId != null) {
-                Join<EmpMaster, EmpJobDetail> jobJoin = empJoin.join("jobDetail", JoinType.LEFT);
-                com.jeevantech.payroll.util.EmployeeFilterPredicates.addAccommodation(predicates, cb, jobJoin, request.getAccommodationId());
+                    || request.getAccommodationId() != null || catFilterId != null) {
+                Join<EmpMaster, EmpJobDetail> jobJoin = root.join("jobDetail", JoinType.LEFT);
+                EmployeeFilterPredicates.addAccommodation(predicates, cb, jobJoin, request.getAccommodationId());
                 if (request.getBranchId() != null) {
                     predicates.add(cb.equal(jobJoin.join("branch", JoinType.LEFT).get("branchId"), request.getBranchId()));
                 }
@@ -119,35 +111,41 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                 if (catFilterId != null) {
                     Subquery<String> saSubquery = query.subquery(String.class);
                     Root<EmpSalaryAssignment> saRoot = saSubquery.from(EmpSalaryAssignment.class);
-                    saSubquery.select(saRoot.get("employee").get("empNo"))
-                            .where(
-                                    cb.equal(saRoot.get("salaryCategory").get("id"), catFilterId),
-                                    cb.equal(saRoot.get("status"), "ACTIVE"),
-                                    cb.isNull(saRoot.get("effectiveTo"))
-                            );
+                    saSubquery.select(saRoot.get("employee").get("empNo")).where(
+                            cb.equal(saRoot.get("salaryCategory").get("id"), catFilterId),
+                            cb.equal(saRoot.get("status"), "ACTIVE"),
+                            cb.isNull(saRoot.get("effectiveTo")));
                     predicates.add(cb.or(
                             cb.equal(jobJoin.join("salaryCategory", JoinType.LEFT).get("id"), catFilterId),
-                            empJoin.get("empNo").in(saSubquery)
-                    ));
+                            root.get("empNo").in(saSubquery)));
                 }
             }
 
-            if ("ELIGIBLE".equalsIgnoreCase(request.getEligibilityStatus())) {
-                predicates.add(cb.greaterThanOrEqualTo(root.get("totalWorkingDays"), WORKING_DAYS_THRESHOLD));
-            } else if ("INELIGIBLE".equalsIgnoreCase(request.getEligibilityStatus())) {
-                predicates.add(cb.lessThan(root.get("totalWorkingDays"), WORKING_DAYS_THRESHOLD));
+            // Eligibility only ever moves one way, so "some ledger row is eligible, or the imported
+            // opening already was" is exactly "has reached 240 days".
+            String elig = request.getEligibilityStatus();
+            if ("ELIGIBLE".equalsIgnoreCase(elig) || "INELIGIBLE".equalsIgnoreCase(elig)) {
+                Subquery<Long> led = query.subquery(Long.class);
+                Root<EmpElLedger> lr = led.from(EmpElLedger.class);
+                led.select(lr.get("id")).where(cb.equal(lr.get("employee"), root), cb.isTrue(lr.get("isEligible")));
+                Subquery<Long> op = query.subquery(Long.class);
+                Root<EmpElOpening> or = op.from(EmpElOpening.class);
+                op.select(or.get("id")).where(cb.equal(or.get("employee"), root),
+                        cb.greaterThanOrEqualTo(or.get("openingWorkedDays"), ELIGIBILITY));
+                Predicate eligible = cb.or(cb.exists(led), cb.exists(op));
+                predicates.add("ELIGIBLE".equalsIgnoreCase(elig) ? eligible : cb.not(eligible));
             }
-
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
-        Page<EmpEarnedLeaveCalculation> page = calculationRepository.findAll(spec, pageable);
-        List<EarnedLeaveSummaryResponse> responseList = page.getContent().stream()
-                .map(this::mapToSummaryResponse)
-                .collect(Collectors.toList());
+        Page<EmpMaster> page = empMasterRepository.findAll(spec, PageRequest.of(
+                Math.max(0, request.getPage()),
+                request.getSize() > 0 ? request.getSize() : 10,
+                Sort.by(Sort.Direction.ASC, "empNo")));
 
-        return PagedResponse.<EarnedLeaveSummaryResponse>builder()
-                .content(responseList)
+        List<ElSummaryResponse> content = summarize(page.getContent(), payMonth);
+        return PagedResponse.<ElSummaryResponse>builder()
+                .content(content)
                 .page(page.getNumber())
                 .size(page.getSize())
                 .totalElements(page.getTotalElements())
@@ -159,178 +157,396 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                 .build();
     }
 
-    @Override
-    @Transactional
-    public int syncOrCalculateEarnedLeaves(Integer year) {
-        log.info("Starting optimized Earned Leave calculation sync for year {}", year);
-        List<EmpMaster> employees = empMasterRepository.findByStatus("ACTIVE");
-        if (employees == null || employees.isEmpty()) {
-            employees = empMasterRepository.findAll();
+    /** Builds summaries for a batch of employees with a fixed number of queries. */
+    private List<ElSummaryResponse> summarize(List<EmpMaster> employees, String payMonth) {
+        if (employees.isEmpty()) return List.of();
+        List<String> empNos = employees.stream().map(EmpMaster::getEmpNo).toList();
+
+        Map<String, EmpElOpening> openings = openingRepository.findByEmployee_EmpNoIn(empNos).stream()
+                .collect(Collectors.toMap(o -> o.getEmployee().getEmpNo(), o -> o));
+        Map<String, EmpElLedger> latest = new HashMap<>();
+        for (EmpElLedger l : ledgerRepository.findAllForEmployees(empNos)) {
+            latest.put(l.getEmployee().getEmpNo(), l);   // rows arrive oldest first, so the last one wins
         }
-        if (employees == null || employees.isEmpty()) {
-            return 0;
-        }
-
-        List<String> empNos = employees.stream().map(EmpMaster::getEmpNo).collect(Collectors.toList());
-
-        // 1. Batch load ALL monthly summaries for this entire year (Single Query!)
-        List<EmpAttendMonthlySummary> allSummaries = monthlySummaryRepository.findBySummaryYear(year);
-        Map<String, List<EmpAttendMonthlySummary>> summariesByEmp = allSummaries.stream()
-                .filter(s -> s.getEmployee() != null && s.getEmployee().getEmpNo() != null)
-                .collect(Collectors.groupingBy(s -> s.getEmployee().getEmpNo()));
-
-        // 2. Batch load existing calculations for this year (Single Query!)
-        Map<String, EmpEarnedLeaveCalculation> existingMap = calculationRepository.findByCalculationYear(year).stream()
-                .filter(c -> c.getEmployee() != null && c.getEmployee().getEmpNo() != null)
-                .collect(Collectors.toMap(c -> c.getEmployee().getEmpNo(), c -> c, (a, b) -> a));
-
-        // 3. Batch load previous year calculations for opening remaining days (Single Query!)
-        Map<String, BigDecimal> previousRemainingDaysMap = calculationRepository.findByCalculationYear(year - 1).stream()
-                .filter(c -> c.getEmployee() != null && c.getEmployee().getEmpNo() != null)
-                .collect(Collectors.toMap(c -> c.getEmployee().getEmpNo(), EmpEarnedLeaveCalculation::getRemainingDays, (a, b) -> a));
-
-        // 4. Batch load active salary assignments (Single Query!)
-        Map<String, EmpSalaryAssignment> salaryMap = salaryAssignmentRepository
-                .findByEmployee_EmpNoInAndStatusAndEffectiveToIsNull(empNos, "ACTIVE")
-                .stream()
-                .filter(s -> s.getEmployee() != null && s.getEmployee().getEmpNo() != null)
+        Map<String, EmpElEncashment> grants = encashmentRepository.findLiveForEmployees(empNos).stream()
+                .filter(g -> g.getPayMonth().equals(payMonth))
+                .collect(Collectors.toMap(g -> g.getEmployee().getEmpNo(), g -> g, (a, b) -> a));
+        Map<String, EmpSalaryAssignment> salary = salaryAssignmentRepository
+                .findByEmployee_EmpNoInAndStatusAndEffectiveToIsNull(empNos, "ACTIVE").stream()
+                .filter(s -> s.getEmployee() != null)
                 .collect(Collectors.toMap(s -> s.getEmployee().getEmpNo(), s -> s, (a, b) -> a));
 
-        List<EmpEarnedLeaveCalculation> toSave = new ArrayList<>();
+        return employees.stream()
+                .map(e -> toSummary(e, openings.get(e.getEmpNo()), latest.get(e.getEmpNo()),
+                        grants.get(e.getEmpNo()), salary.get(e.getEmpNo())))
+                .collect(Collectors.toList());
+    }
 
-        for (EmpMaster emp : employees) {
-            String empNo = emp.getEmpNo();
-            EmpEarnedLeaveCalculation existing = existingMap.get(empNo);
-
-            // If manually edited, preserve the manual figures unless it's a new record
-            if (existing != null && Boolean.TRUE.equals(existing.getIsManuallyEdited())) {
-                continue;
-            }
-
-            // In-memory aggregation across 12 months for this employee (Present, On Duty, Holiday, Working, Half Day)
-            List<EmpAttendMonthlySummary> empSummaries = summariesByEmp.getOrDefault(empNo, Collections.emptyList());
-
-            BigDecimal totalWorkingDays = BigDecimal.ZERO;
-            BigDecimal calendarWorkingDays = BigDecimal.ZERO;
-            int eligibleMonths = 0;
-
-            for (EmpAttendMonthlySummary s : empSummaries) {
-                BigDecimal monthWorkedDays = calculateMonthEligibleDays(s);
-                totalWorkingDays = totalWorkingDays.add(monthWorkedDays);
-
-                if (monthWorkedDays.compareTo(ELIGIBLE_PRESENT_DAYS_THRESHOLD) >= 0) {
-                    eligibleMonths++;
-                    calendarWorkingDays = calendarWorkingDays.add(monthWorkedDays);
-                }
-            }
-
-            // Opening remaining days from previous year (Days-Open)
-            BigDecimal openingRemaining = previousRemainingDaysMap.getOrDefault(empNo, BigDecimal.ZERO);
-            BigDecimal totalEligibleDays = totalWorkingDays.add(openingRemaining);
-
-            // EL Days = floor(Total Eligible Days / 20)
-            BigDecimal elDays = totalEligibleDays.divide(EL_FACTOR, 0, RoundingMode.FLOOR);
-
-            // Remaining Days = Total Eligible Days - (EL Days * 20)
-            BigDecimal remainingDays = totalEligibleDays.subtract(elDays.multiply(EL_FACTOR));
-
-            BigDecimal elTakenDays;
-            if (existing != null && Boolean.TRUE.equals(existing.getIsManuallyEdited()) && existing.getElTakenDays() != null) {
-                elTakenDays = existing.getElTakenDays();
-            } else {
-                elTakenDays = empSummaries.stream()
-                        .map(s -> s.getElDays() != null ? s.getElDays() : BigDecimal.ZERO)
-                        .reduce(BigDecimal.ZERO, BigDecimal::add);
-            }
-            BigDecimal elAvailableDays = elDays.subtract(elTakenDays);
-            if (elAvailableDays.compareTo(BigDecimal.ZERO) < 0) elAvailableDays = BigDecimal.ZERO;
-
-            BigDecimal elPaidDays = (existing != null && existing.getElPaidDays() != null) ? existing.getElPaidDays() : BigDecimal.ZERO;
-            BigDecimal elBalanceDays = elAvailableDays.subtract(elPaidDays);
-            if (elBalanceDays.compareTo(BigDecimal.ZERO) < 0) elBalanceDays = BigDecimal.ZERO;
-
-            // Salary Rate calculation
-            BigDecimal salaryRate = calculateSalaryRate(emp, salaryMap.get(empNo));
-            BigDecimal elPaidAmount = (existing != null && Boolean.TRUE.equals(existing.getIsPaid()) && existing.getElPaidAmount() != null)
-                    ? existing.getElPaidAmount()
-                    : BigDecimal.ZERO;
-
-            if (existing == null) {
-                existing = EmpEarnedLeaveCalculation.builder()
-                        .employee(emp)
-                        .calculationYear(year)
-                        .totalWorkingDays(totalWorkingDays)
-                        .calendarYearWorkingDays(calendarWorkingDays)
-                        .eligibleMonthsCount(eligibleMonths)
-                        .openingRemainingDays(openingRemaining)
-                        .totalEligibleDays(totalEligibleDays)
-                        .elDays(elDays)
-                        .remainingDays(remainingDays)
-                        .elTakenDays(elTakenDays)
-                        .elAvailableDays(elAvailableDays)
-                        .elPaidDays(elPaidDays)
-                        .elBalanceDays(elBalanceDays)
-                        .salaryRate(salaryRate)
-                        .elPaidAmount(BigDecimal.ZERO)
-                        .isPaid(false)
-                        .calculationDate(null)
-                        .isManuallyEdited(false)
-                        .build();
-            } else {
-                existing.setTotalWorkingDays(totalWorkingDays);
-                existing.setCalendarYearWorkingDays(calendarWorkingDays);
-                existing.setEligibleMonthsCount(eligibleMonths);
-                existing.setOpeningRemainingDays(openingRemaining);
-                existing.setTotalEligibleDays(totalEligibleDays);
-                existing.setElDays(elDays);
-                existing.setRemainingDays(remainingDays);
-                existing.setElAvailableDays(elAvailableDays);
-                existing.setElBalanceDays(elBalanceDays);
-                existing.setSalaryRate(salaryRate);
-                if (!Boolean.TRUE.equals(existing.getIsPaid())) {
-                    existing.setElPaidAmount(BigDecimal.ZERO);
-                }
-            }
-
-            toSave.add(existing);
+    private ElSummaryResponse toSummary(EmpMaster emp, EmpElOpening opening, EmpElLedger latest,
+                                        EmpElEncashment grant, EmpSalaryAssignment assignment) {
+        EmpJobDetail job = emp.getJobDetail();
+        String category = "-";
+        if (job != null) {
+            if (job.getSalaryCategory() != null) category = job.getSalaryCategory().getCategoryName();
+            else if (job.getCategory() != null) category = job.getCategory().getLookupValue();
         }
 
-        calculationRepository.saveAll(toSave);
-        log.info("Completed Earned Leave calculation sync for year {}. Processed {} employees in bulk.", year, toSave.size());
-        return toSave.size();
+        BigDecimal cum;
+        BigDecimal remaining;
+        BigDecimal balance;
+        boolean eligible;
+        if (latest != null) {
+            cum = latest.getClosingCumWorkedDays();
+            remaining = latest.getClosingRemainingDays();
+            balance = latest.getClosingBalance();
+            eligible = Boolean.TRUE.equals(latest.getIsEligible());
+        } else if (opening != null) {
+            cum = opening.getOpeningWorkedDays();
+            remaining = opening.getOpeningRemainingDays();
+            balance = opening.getOpeningElBalance();
+            eligible = cum.compareTo(ELIGIBILITY) >= 0;
+        } else {
+            cum = BigDecimal.ZERO;
+            remaining = BigDecimal.ZERO;
+            balance = BigDecimal.ZERO;
+            eligible = false;
+        }
+
+        return ElSummaryResponse.builder()
+                .empNo(emp.getEmpNo())
+                .empName(emp.getEmpName())
+                .department(job != null && job.getDepartment() != null ? job.getDepartment().getLookupValue() : "-")
+                .designation(job != null && job.getDesignation() != null ? job.getDesignation().getLookupValue() : "-")
+                .branch(job != null && job.getBranch() != null ? job.getBranch().getBranchName() : "-")
+                .category(category)
+                .dateOfJoining(job != null ? job.getDateOfJoining() : null)
+                .openingAsOfMonth(opening != null ? opening.getAsOfMonth() : null)
+                .openingWorkedDays(opening != null ? opening.getOpeningWorkedDays() : null)
+                .openingRemainingDays(opening != null ? opening.getOpeningRemainingDays() : null)
+                .openingElBalance(opening != null ? opening.getOpeningElBalance() : null)
+                .openingMissing(opening == null)
+                .latestLedgerMonth(latest != null ? ElLedgerService.payMonth(latest.getLedgerYear(), latest.getLedgerMonth()) : null)
+                .cumWorkedDays(cum)
+                .remainingDays(remaining)
+                .elBalance(balance)
+                .eligible(eligible)
+                .daysToEligible(eligible ? BigDecimal.ZERO : ELIGIBILITY.subtract(cum))
+                .salaryRate(calculateSalaryRate(emp, assignment))
+                .grantId(grant != null ? grant.getId() : null)
+                .grantPayMonth(grant != null ? grant.getPayMonth() : null)
+                .grantDays(grant != null ? grant.getDays() : null)
+                .grantAmount(grant != null ? grant.getAmount() : null)
+                .grantStatus(grant != null ? grant.getStatus() : null)
+                .build();
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    //  LEDGER (per employee)
+    // ══════════════════════════════════════════════════════════════════════
+
+    @Override
+    @Transactional(readOnly = true)
+    public ElLedgerRowResponse.History getLedger(String empNo, Integer year) {
+        EmpMaster emp = empMasterRepository.findById(empNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + empNo));
+        int y = year != null ? year : LocalDate.now().getYear();
+
+        List<ElLedgerRowResponse> months = ledgerRepository.findForEmployeeAndYear(empNo, y).stream()
+                .map(l -> ElLedgerRowResponse.builder()
+                        .year(l.getLedgerYear())
+                        .month(l.getLedgerMonth())
+                        .monthName(Month.of(l.getLedgerMonth()).name().substring(0, 3))
+                        .openingCumWorkedDays(l.getOpeningCumWorkedDays())
+                        .monthWorkedDays(l.getMonthWorkedDays())
+                        .closingCumWorkedDays(l.getClosingCumWorkedDays())
+                        .openingRemainingDays(l.getOpeningRemainingDays())
+                        .earnedElDays(l.getEarnedElDays())
+                        .closingRemainingDays(l.getClosingRemainingDays())
+                        .openingBalance(l.getOpeningBalance())
+                        .encashedDays(l.getEncashedDays())
+                        .closingBalance(l.getClosingBalance())
+                        .eligible(Boolean.TRUE.equals(l.getIsEligible()))
+                        .becameEligible(Boolean.TRUE.equals(l.getBecameEligible()))
+                        .build())
+                .toList();
+
+        return ElLedgerRowResponse.History.builder()
+                .summary(summarize(List.of(emp), YearMonth.now().toString()).get(0))
+                .months(months)
+                .build();
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    //  OPENING VALUES
+    // ══════════════════════════════════════════════════════════════════════
+
+    @Override
+    @Transactional
+    public ElSummaryResponse saveOpening(String empNo, ElOpeningRequest request) {
+        EmpMaster emp = empMasterRepository.findById(empNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + empNo));
+        validateOpening(request.getAsOfMonth(), request.getOpeningRemainingDays());
+
+        // A later cut-over than months already calculated here would orphan those months.
+        int asOfIdx = ElLedgerService.monthIndex(request.getAsOfMonth());
+        boolean conflicts = ledgerRepository.findAllForEmployee(empNo).stream().anyMatch(l -> l.monthIndex() <= asOfIdx);
+        if (conflicts) {
+            throw new ValidationException("EL has already been calculated for " + request.getAsOfMonth()
+                    + " or earlier. Revert those attendance months before moving the opening to this date.");
+        }
+
+        EmpElOpening opening = openingRepository.findByEmployee_EmpNo(empNo)
+                .orElseGet(() -> EmpElOpening.builder().employee(emp).build());
+        opening.setAsOfMonth(request.getAsOfMonth());
+        opening.setOpeningWorkedDays(request.getOpeningWorkedDays());
+        opening.setOpeningRemainingDays(request.getOpeningRemainingDays());
+        opening.setOpeningElBalance(request.getOpeningElBalance());
+        opening.setRemarks(request.getRemarks());
+        openingRepository.save(opening);
+
+        // Later months were built on the old opening; re-walk them. Throws (rolling this back) if a
+        // lower balance would leave a grant uncovered.
+        elLedgerService.rebuild(empNo);
+        return summarize(List.of(emp), YearMonth.now().toString()).get(0);
+    }
+
+    @Override
+    public ElOpeningImportResult importOpening(MultipartFile file) {
+        if (file == null || file.isEmpty()) throw new ValidationException("Upload an Excel file.");
+
+        List<String> errors = new ArrayList<>();
+        record Parsed(int rowNo, String empNo, String asOf, BigDecimal worked, BigDecimal remaining, BigDecimal balance) { }
+        List<Parsed> parsed = new ArrayList<>();
+
+        try (InputStream in = file.getInputStream(); Workbook wb = WorkbookFactory.create(in)) {
+            Sheet sheet = wb.getSheetAt(0);
+            DataFormatter fmt = new DataFormatter();
+            for (int r = 1; r <= sheet.getLastRowNum(); r++) {
+                Row row = sheet.getRow(r);
+                if (row == null) continue;
+                String empNo = fmt.formatCellValue(row.getCell(0)).trim();
+                if (empNo.isEmpty()) continue;
+                int rowNo = r + 1;
+                try {
+                    parsed.add(new Parsed(rowNo, empNo, readMonth(row.getCell(1), fmt),
+                            readDecimal(row.getCell(2), fmt, "OpeningWorkedDays"),
+                            readDecimal(row.getCell(3), fmt, "RemainingDays"),
+                            readDecimal(row.getCell(4), fmt, "OpeningELBalance")));
+                } catch (ValidationException e) {
+                    errors.add("Row " + rowNo + " (" + empNo + "): " + e.getMessage());
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            if (e instanceof ValidationException) throw (ValidationException) e;
+            throw new ValidationException("Could not read the Excel file: " + e.getMessage());
+        }
+
+        List<String> empNos = parsed.stream().map(Parsed::empNo).distinct().toList();
+        Map<String, EmpMaster> employees = empMasterRepository.findAllById(empNos).stream()
+                .collect(Collectors.toMap(EmpMaster::getEmpNo, e -> e));
+        Set<String> withLedger = ledgerRepository.findAllForEmployees(empNos).stream()
+                .map(l -> l.getEmployee().getEmpNo()).collect(Collectors.toSet());
+        Map<String, EmpElOpening> existing = openingRepository.findByEmployee_EmpNoIn(empNos).stream()
+                .collect(Collectors.toMap(o -> o.getEmployee().getEmpNo(), o -> o));
+
+        List<EmpElOpening> toSave = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Parsed p : parsed) {
+            String who = "Row " + p.rowNo() + " (" + p.empNo() + "): ";
+            if (!employees.containsKey(p.empNo())) { errors.add(who + "unknown employee"); continue; }
+            if (!seen.add(p.empNo())) { errors.add(who + "employee appears more than once in the file"); continue; }
+            if (withLedger.contains(p.empNo())) {
+                errors.add(who + "EL has already been calculated here; edit this employee individually");
+                continue;
+            }
+            try {
+                validateOpening(p.asOf(), p.remaining());
+            } catch (ValidationException e) { errors.add(who + e.getMessage()); continue; }
+
+            EmpElOpening o = existing.getOrDefault(p.empNo(),
+                    EmpElOpening.builder().employee(employees.get(p.empNo())).build());
+            o.setAsOfMonth(p.asOf());
+            o.setOpeningWorkedDays(p.worked());
+            o.setOpeningRemainingDays(p.remaining());
+            o.setOpeningElBalance(p.balance());
+            o.setRemarks("Imported from old system");
+            toSave.add(o);
+        }
+        tx.executeWithoutResult(s -> openingRepository.saveAll(toSave));
+        log.info("EL opening import: {} imported, {} rejected", toSave.size(), errors.size());
+        return ElOpeningImportResult.builder().imported(toSave.size()).failed(errors.size()).errors(errors).build();
+    }
+
+    @Override
+    public byte[] openingTemplate() {
+        try (Workbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = wb.createSheet("EL Opening");
+            Row header = sheet.createRow(0);
+            String[] cols = {"EmpNo", "AsOfMonth", "OpeningWorkedDays", "RemainingDays", "OpeningELBalance"};
+            for (int i = 0; i < cols.length; i++) {
+                header.createCell(i).setCellValue(cols[i]);
+                sheet.setColumnWidth(i, 22 * 256);
+            }
+            // AsOfMonth is text: Excel would otherwise turn "2026-08" into a date.
+            CellStyle text = wb.createCellStyle();
+            text.setDataFormat(wb.createDataFormat().getFormat("@"));
+            sheet.setDefaultColumnStyle(1, text);
+            Row sample = sheet.createRow(1);
+            sample.createCell(0).setCellValue("10063");
+            sample.createCell(1).setCellValue("2026-08");
+            sample.getCell(1).setCellStyle(text);
+            sample.createCell(2).setCellValue(300);
+            sample.createCell(3).setCellValue(5);
+            sample.createCell(4).setCellValue(15);
+            wb.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not build the template", e);
+        }
+    }
+
+    private static void validateOpening(String asOfMonth, BigDecimal remaining) {
+        ElLedgerService.monthIndex(asOfMonth);   // format check
+        if (remaining.compareTo(ElLedgerService.EL_FACTOR) >= 0) {
+            throw new ValidationException("Remaining days must be below 20; a full 20 is already an EL day.");
+        }
+    }
+
+    private static String readMonth(Cell cell, DataFormatter fmt) {
+        if (cell == null) throw new ValidationException("AsOfMonth is empty");
+        if (cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
+            LocalDate d = cell.getDateCellValue().toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+            return YearMonth.from(d).toString();
+        }
+        String v = fmt.formatCellValue(cell).trim();
+        if (!v.matches("\\d{4}-(0[1-9]|1[0-2])")) {
+            throw new ValidationException("AsOfMonth '" + v + "' must look like 2026-08");
+        }
+        return v;
+    }
+
+    private static BigDecimal readDecimal(Cell cell, DataFormatter fmt, String column) {
+        String v = cell == null ? "" : fmt.formatCellValue(cell).trim().replace(",", "");
+        if (v.isEmpty()) throw new ValidationException(column + " is empty");
+        try {
+            BigDecimal d = new BigDecimal(v);
+            if (d.signum() < 0) throw new ValidationException(column + " cannot be negative");
+            return d.setScale(2, RoundingMode.HALF_UP);
+        } catch (NumberFormatException e) {
+            throw new ValidationException(column + " '" + v + "' is not a number");
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    //  GRANTS
+    // ══════════════════════════════════════════════════════════════════════
+
+    @Override
+    public ElGrantResult grant(ElGrantRequest request, String grantedBy) {
+        List<String> errors = new ArrayList<>();
+        int granted = 0;
+        // One transaction per employee: a balance problem for one must not undo the others.
+        for (String empNo : new LinkedHashSet<>(request.getEmpNos())) {
+            try {
+                tx.executeWithoutResult(s -> grantOne(empNo, request, grantedBy));
+                granted++;
+            } catch (ValidationException | ResourceNotFoundException e) {
+                errors.add(empNo + ": " + e.getMessage());
+            }
+        }
+        return new ElGrantResult(granted, errors);
+    }
+
+    private void grantOne(String empNo, ElGrantRequest req, String grantedBy) {
+        String payMonth = req.getPayMonth();
+        int idx = ElLedgerService.monthIndex(payMonth);
+        EmpMaster emp = empMasterRepository.findById(empNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + empNo));
+
+        YearMonth ym = YearMonth.parse(payMonth);
+        EmpElLedger row = ledgerRepository
+                .findByEmployee_EmpNoAndLedgerYearAndLedgerMonth(empNo, ym.getYear(), ym.getMonthValue())
+                .orElseThrow(() -> new ValidationException("EL has not been calculated for " + payMonth
+                        + " (finalize that month's attendance first)"));
+        if (!Boolean.TRUE.equals(row.getIsEligible())) {
+            throw new ValidationException("Not eligible yet: " + row.getClosingCumWorkedDays().toPlainString()
+                    + " of " + ElLedgerService.ELIGIBILITY_DAYS + " worked days");
+        }
+        if (payrollRunRepository.existsActiveEntryForEmployee(payMonth, empNo)) {
+            throw new ValidationException("Already in a payroll run for " + payMonth
+                    + "; discard or revert that run first");
+        }
+        if (encashmentRepository.findLive(empNo, payMonth).isPresent()) {
+            throw new ValidationException("Already has an EL grant for " + payMonth + "; cancel it first");
+        }
+
+        BigDecimal max = maxGrantable(empNo, idx);
+        BigDecimal days = req.getDays() != null ? req.getDays() : max;
+        if (days.signum() <= 0) throw new ValidationException("No EL balance available to grant");
+        if (days.compareTo(max) > 0) {
+            throw new ValidationException("Only " + max.toPlainString() + " EL day(s) available, requested "
+                    + days.toPlainString());
+        }
+
+        BigDecimal rate = req.getRatePerDay() != null ? req.getRatePerDay()
+                : calculateSalaryRate(emp, salaryAssignmentRepository
+                        .findFirstByEmployee_EmpNoAndStatusAndEffectiveToIsNull(empNo, "ACTIVE").orElse(null));
+
+        encashmentRepository.save(EmpElEncashment.builder()
+                .employee(emp)
+                .payMonth(payMonth)
+                .days(days)
+                .ratePerDay(rate)
+                .amount(days.multiply(rate).setScale(2, RoundingMode.HALF_UP))
+                .status(EmpElEncashment.PENDING)
+                .remarks(req.getRemarks())
+                .grantedBy(grantedBy)
+                .build());
+        elLedgerService.rebuild(empNo);   // the month's encashed/closing columns now include this grant
     }
 
     /**
-     * Calculates eligible working days for a month based on:
-     * Present, On Duty, Holiday, Working (Holiday Worked), and Half Day values.
+     * The most that can come out in this month: the lowest closing balance from this month onward,
+     * because taking days now lowers every later balance too.
      */
-    private BigDecimal calculateMonthEligibleDays(EmpAttendMonthlySummary s) {
-        if (s == null) {
-            return BigDecimal.ZERO;
-        }
-        BigDecimal present = s.getPresentDays() != null ? s.getPresentDays() : BigDecimal.ZERO;
-        BigDecimal onDuty = s.getOnDutyDays() != null ? s.getOnDutyDays() : BigDecimal.ZERO;
-        BigDecimal holiday = s.getHolidayDays() != null ? BigDecimal.valueOf(s.getHolidayDays()) : BigDecimal.ZERO;
-        BigDecimal holidayWorked = s.getHolidayWorkedDays() != null ? BigDecimal.valueOf(s.getHolidayWorkedDays()) : BigDecimal.ZERO;
-        BigDecimal halfDay = s.getHalfDayCount() != null ? BigDecimal.valueOf(s.getHalfDayCount()).multiply(new BigDecimal("0.5")) : BigDecimal.ZERO;
-
-        // In MonthlyAttendanceConsolidationService, presentDays = actual_present + on_duty + 0.5 * half_days.
-        // If presentDays already encapsulates onDuty and halfDay, add holiday and holidayWorked (Working).
-        // If presentDays already encapsulates onDuty and halfDay, add only holidayWorked.
-        if (present.compareTo(onDuty.add(halfDay)) >= 0) {
-            return present.add(holidayWorked);
-        } else {
-            // If stored as pure present without onDuty or halfDay, add pure present + onDuty + halfDay + holidayWorked
-            return present.add(onDuty).add(holidayWorked).add(halfDay);
-        }
+    private BigDecimal maxGrantable(String empNo, int monthIndex) {
+        return ledgerRepository.findAllForEmployee(empNo).stream()
+                .filter(l -> l.monthIndex() >= monthIndex)
+                .map(EmpElLedger::getClosingBalance)
+                .min(Comparator.naturalOrder())
+                .orElse(BigDecimal.ZERO);
     }
 
-    private BigDecimal calculateSalaryRate(EmpMaster emp, EmpSalaryAssignment salaryAssignment) {
-        if (salaryAssignment == null || salaryAssignment.getBasicSalary() == null) {
-            return BigDecimal.ZERO;
+    @Override
+    @Transactional
+    public void cancelGrant(Long grantId) {
+        EmpElEncashment g = encashmentRepository.findById(grantId)
+                .orElseThrow(() -> new ResourceNotFoundException("EL grant not found with id: " + grantId));
+        String empNo = g.getEmployee().getEmpNo();
+        if (EmpElEncashment.PAID.equals(g.getStatus())) {
+            throw new ValidationException("This grant has been paid on a published payslip. Recall that payroll run first.");
         }
+        if (!EmpElEncashment.PENDING.equals(g.getStatus())) {
+            throw new ValidationException("This grant is already " + g.getStatus().toLowerCase() + ".");
+        }
+        if (payrollRunRepository.existsActiveEntryForEmployee(g.getPayMonth(), empNo)) {
+            throw new ValidationException("Employee is in a payroll run for " + g.getPayMonth()
+                    + "; discard or revert that run before cancelling the grant.");
+        }
+        g.setStatus(EmpElEncashment.CANCELLED);
+        encashmentRepository.save(g);
+        elLedgerService.rebuild(empNo);
+    }
 
-        BigDecimal basicSalary = salaryAssignment.getBasicSalary();
+    // ══════════════════════════════════════════════════════════════════════
+    //  Rate
+    // ══════════════════════════════════════════════════════════════════════
+
+    /** Staff: 30% of monthly basic. Worker: the daily basic. Zero when there is no active assignment. */
+    BigDecimal calculateSalaryRate(EmpMaster emp, EmpSalaryAssignment assignment) {
+        if (assignment == null || assignment.getBasicSalary() == null) return BigDecimal.ZERO;
+        BigDecimal basic = assignment.getBasicSalary();
+
         String categoryName = "";
         if (emp.getJobDetail() != null) {
             if (emp.getJobDetail().getSalaryCategory() != null) {
@@ -339,385 +555,12 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
                 categoryName = emp.getJobDetail().getCategory().getLookupValue();
             }
         }
-        if ((categoryName == null || categoryName.isEmpty()) && salaryAssignment.getSalaryCategory() != null) {
-            categoryName = salaryAssignment.getSalaryCategory().getCategoryName();
+        if ((categoryName == null || categoryName.isEmpty()) && assignment.getSalaryCategory() != null) {
+            categoryName = assignment.getSalaryCategory().getCategoryName();
         }
-
-        // Staff: 30% of monthly basic salary
         if (categoryName != null && categoryName.toUpperCase().contains("STAFF")) {
-            return basicSalary.multiply(BigDecimal.valueOf(0.30)).setScale(2, RoundingMode.HALF_UP);
+            return basic.multiply(BigDecimal.valueOf(0.30)).setScale(2, RoundingMode.HALF_UP);
         }
-
-        // Worker: 1-day wage (BA + DA / Basic daily wage)
-        return basicSalary.setScale(2, RoundingMode.HALF_UP);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public EarnedLeaveHistoryResponse getEarnedLeaveHistory(String empNo, Integer year) {
-        EmpMaster emp = empMasterRepository.findById(empNo)
-                .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + empNo));
-
-        EmpEarnedLeaveCalculation calc = calculationRepository
-                .findByEmployee_EmpNoAndCalculationYear(empNo, year)
-                .orElse(null);
-
-        EarnedLeaveSummaryResponse summary;
-        if (calc != null) {
-            summary = mapToSummaryResponse(calc);
-        } else {
-            summary = EarnedLeaveSummaryResponse.builder()
-                    .empNo(emp.getEmpNo())
-                    .empName(emp.getEmpName())
-                    .calculationYear(year)
-                    .totalWorkingDays(BigDecimal.ZERO)
-                    .calendarYearWorkingDays(BigDecimal.ZERO)
-                    .elDays(BigDecimal.ZERO)
-                    .remainingDays(BigDecimal.ZERO)
-                    .elAvailableDays(BigDecimal.ZERO)
-                    .elBalanceDays(BigDecimal.ZERO)
-                    .elPaidAmount(BigDecimal.ZERO)
-                    .build();
-        }
-
-        // Single query for all months of the employee
-        List<EmpAttendMonthlySummary> summaries = monthlySummaryRepository
-                .findByEmployee_EmpNoAndSummaryYearOrderBySummaryMonthAsc(empNo, year);
-        Map<Integer, EmpAttendMonthlySummary> summaryByMonth = summaries.stream()
-                .filter(s -> s.getSummaryMonth() != null)
-                .collect(Collectors.toMap(EmpAttendMonthlySummary::getSummaryMonth, s -> s, (a, b) -> a));
-
-        List<EarnedLeaveMonthDetailDTO> monthDetails = new ArrayList<>();
-        for (int m = 1; m <= 12; m++) {
-            String monthName = Month.of(m).name().substring(0, 3);
-            EmpAttendMonthlySummary s = summaryByMonth.get(m);
-
-            if (s != null) {
-                BigDecimal present = s.getPresentDays() != null ? s.getPresentDays() : BigDecimal.ZERO;
-                BigDecimal absent = s.getAbsentDays() != null ? s.getAbsentDays() : BigDecimal.ZERO;
-                BigDecimal onDuty = s.getOnDutyDays() != null ? s.getOnDutyDays() : BigDecimal.ZERO;
-                BigDecimal holiday = s.getHolidayDays() != null ? BigDecimal.valueOf(s.getHolidayDays()) : BigDecimal.ZERO;
-                BigDecimal holidayWorked = s.getHolidayWorkedDays() != null ? BigDecimal.valueOf(s.getHolidayWorkedDays()) : BigDecimal.ZERO;
-                BigDecimal halfDay = s.getHalfDayCount() != null ? BigDecimal.valueOf(s.getHalfDayCount()).multiply(new BigDecimal("0.5")) : BigDecimal.ZERO;
-
-                BigDecimal monthEligibleDays = calculateMonthEligibleDays(s);
-                Integer workingDays = s.getTotalWorkingDays() != null ? s.getTotalWorkingDays() : 0;
-                boolean isEligible = monthEligibleDays.compareTo(ELIGIBLE_PRESENT_DAYS_THRESHOLD) >= 0;
-
-                monthDetails.add(EarnedLeaveMonthDetailDTO.builder()
-                        .monthNumber(m)
-                        .monthName(monthName)
-                        .presentDays(present)
-                        .onDutyDays(onDuty)
-                        .holidayDays(s.getHolidayDays() != null ? s.getHolidayDays() : 0)
-                        .holidayWorkedDays(s.getHolidayWorkedDays() != null ? s.getHolidayWorkedDays() : 0)
-                        .halfDays(halfDay)
-                        .eligibleWorkingDays(monthEligibleDays)
-                        .totalWorkingDays(workingDays)
-                        .absentDays(absent)
-                        .elDays(s.getElDays() != null ? s.getElDays() : BigDecimal.ZERO)
-                        .isEligible(isEligible)
-                        .build());
-            } else {
-                // Daily summary fallback
-                List<EmpAttendDailySummary> dailyRows = dailySummaryRepository != null
-                        ? dailySummaryRepository.findByEmployeeAndMonth(empNo, year, m)
-                        : Collections.emptyList();
-                if (dailyRows != null && !dailyRows.isEmpty()) {
-                    BigDecimal pres = BigDecimal.ZERO;
-                    BigDecimal od = BigDecimal.ZERO;
-                    BigDecimal hol = BigDecimal.ZERO;
-                    BigDecimal hw = BigDecimal.ZERO;
-                    BigDecimal hd = BigDecimal.ZERO;
-                    BigDecimal abs = BigDecimal.ZERO;
-
-                    for (EmpAttendDailySummary d : dailyRows) {
-                        String st = d.getStatus() != null ? d.getStatus().toUpperCase() : "";
-                        switch (st) {
-                            case "PRESENT" -> pres = pres.add(BigDecimal.ONE);
-                            case "ON_DUTY" -> od = od.add(BigDecimal.ONE);
-                            case "HOLIDAY" -> hol = hol.add(BigDecimal.ONE);
-                            case "HOLIDAY_WORKED" -> hw = hw.add(BigDecimal.ONE);
-                            case "HALF_DAY", "HALF_DAY_ON_DUTY", "HALF_DAY_LEAVE" -> hd = hd.add(new BigDecimal("0.5"));
-                            case "HALF_DAY_PERMISSION" -> pres = pres.add(BigDecimal.ONE);
-                            case "ABSENT" -> abs = abs.add(BigDecimal.ONE);
-                        }
-                    }
-                    BigDecimal monthEligibleDays = pres.add(od).add(hw).add(hd);
-                    boolean isEligible = monthEligibleDays.compareTo(ELIGIBLE_PRESENT_DAYS_THRESHOLD) >= 0;
-
-                    monthDetails.add(EarnedLeaveMonthDetailDTO.builder()
-                            .monthNumber(m)
-                            .monthName(monthName)
-                            .presentDays(pres)
-                            .onDutyDays(od)
-                            .holidayDays(hol.intValue())
-                            .holidayWorkedDays(hw.intValue())
-                            .halfDays(hd)
-                            .eligibleWorkingDays(monthEligibleDays)
-                            .totalWorkingDays(dailyRows.size())
-                            .absentDays(abs)
-                            .elDays(BigDecimal.ZERO)
-                            .isEligible(isEligible)
-                            .build());
-                } else {
-                    monthDetails.add(EarnedLeaveMonthDetailDTO.builder()
-                            .monthNumber(m)
-                            .monthName(monthName)
-                            .presentDays(BigDecimal.ZERO)
-                            .onDutyDays(BigDecimal.ZERO)
-                            .holidayDays(0)
-                            .holidayWorkedDays(0)
-                            .halfDays(BigDecimal.ZERO)
-                            .eligibleWorkingDays(BigDecimal.ZERO)
-                            .totalWorkingDays(0)
-                            .absentDays(BigDecimal.ZERO)
-                            .elDays(BigDecimal.ZERO)
-                            .isEligible(false)
-                            .build());
-                }
-            }
-        }
-
-        return EarnedLeaveHistoryResponse.builder()
-                .summary(summary)
-                .monthlyDetails(monthDetails)
-                .build();
-    }
-
-    @Override
-    @Transactional
-    public EarnedLeaveSummaryResponse updateEarnedLeave(Long id, UpdateEarnedLeaveRequest request) {
-        EmpEarnedLeaveCalculation entity = calculationRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Earned Leave record not found with id: " + id));
-
-        if (request.getTotalWorkingDays() != null) {
-            entity.setTotalWorkingDays(request.getTotalWorkingDays());
-        }
-        if (request.getOpeningRemainingDays() != null) {
-            entity.setOpeningRemainingDays(request.getOpeningRemainingDays());
-        }
-        if (request.getCalendarYearWorkingDays() != null) {
-            entity.setCalendarYearWorkingDays(request.getCalendarYearWorkingDays());
-        }
-
-        // Recalculate total eligible days
-        BigDecimal totalEligible = entity.getTotalWorkingDays().add(entity.getOpeningRemainingDays());
-        entity.setTotalEligibleDays(totalEligible);
-
-        if (request.getElDays() != null) {
-            entity.setElDays(request.getElDays());
-        } else {
-            entity.setElDays(totalEligible.divide(EL_FACTOR, 0, RoundingMode.FLOOR));
-        }
-
-        if (request.getRemainingDays() != null) {
-            entity.setRemainingDays(request.getRemainingDays());
-        } else {
-            entity.setRemainingDays(totalEligible.subtract(entity.getElDays().multiply(EL_FACTOR)));
-        }
-
-        if (request.getElPaidDays() != null) {
-            entity.setElPaidDays(request.getElPaidDays());
-        }
-
-        if (request.getSalaryRate() != null) {
-            entity.setSalaryRate(request.getSalaryRate());
-        }
-
-        // Available & Balance
-        BigDecimal available = entity.getElDays().subtract(entity.getElTakenDays());
-        entity.setElAvailableDays(available.compareTo(BigDecimal.ZERO) >= 0 ? available : BigDecimal.ZERO);
-
-        BigDecimal balance = entity.getElAvailableDays().subtract(entity.getElPaidDays());
-        entity.setElBalanceDays(balance.compareTo(BigDecimal.ZERO) >= 0 ? balance : BigDecimal.ZERO);
-
-        // Paid Amount
-        if (request.getElPaidAmount() != null) {
-            entity.setElPaidAmount(request.getElPaidAmount());
-        } else {
-            entity.setElPaidAmount(entity.getElPaidDays().multiply(entity.getSalaryRate()).setScale(2, RoundingMode.HALF_UP));
-        }
-
-        if (request.getRemarks() != null) {
-            entity.setRemarks(request.getRemarks());
-        }
-
-        entity.setIsManuallyEdited(true);
-
-        EmpEarnedLeaveCalculation saved = calculationRepository.save(entity);
-        return mapToSummaryResponse(saved);
-    }
-
-    private EarnedLeaveSummaryResponse mapToSummaryResponse(EmpEarnedLeaveCalculation calc) {
-        EmpMaster emp = calc.getEmployee();
-        EmpJobDetail job = emp != null ? emp.getJobDetail() : null;
-
-        String email = "-";
-        String phone = "-";
-        if (emp != null) {
-            EmpContactDetail primaryContact = emp.getPrimaryContact();
-            if (primaryContact != null) {
-                if (primaryContact.getEmailId() != null && !primaryContact.getEmailId().isEmpty()) {
-                    email = primaryContact.getEmailId();
-                }
-                if (primaryContact.getMobileNo() != null && !primaryContact.getMobileNo().isEmpty()) {
-                    phone = primaryContact.getMobileNo();
-                }
-            }
-        }
-
-        String department = "-";
-        Integer departmentId = null;
-        String designation = "-";
-        Integer designationId = null;
-        String branch = "-";
-        Integer branchId = null;
-        String category = "-";
-        Integer categoryId = null;
-        java.time.LocalDate doj = null;
-
-        if (job != null) {
-            if (job.getDepartment() != null) {
-                department = job.getDepartment().getLookupValue();
-                departmentId = job.getDepartment().getLookupId();
-            }
-            if (job.getDesignation() != null) {
-                designation = job.getDesignation().getLookupValue();
-                designationId = job.getDesignation().getLookupId();
-            }
-            if (job.getBranch() != null) {
-                branch = job.getBranch().getBranchName();
-                branchId = job.getBranch().getBranchId();
-            }
-            if (job.getSalaryCategory() != null) {
-                category = job.getSalaryCategory().getCategoryName();
-                categoryId = job.getSalaryCategory().getId();
-            } else if (job.getCategory() != null) {
-                category = job.getCategory().getLookupValue();
-                categoryId = job.getCategory().getLookupId();
-            }
-            doj = job.getDateOfJoining();
-        }
-
-        if (("-".equals(category) || categoryId == null) && emp != null && emp.getEmpNo() != null) {
-            java.util.Optional<EmpSalaryAssignment> activeSaOpt = salaryAssignmentRepository
-                    .findFirstByEmployee_EmpNoAndStatusAndEffectiveToIsNull(emp.getEmpNo(), "ACTIVE");
-            if (activeSaOpt.isPresent() && activeSaOpt.get().getSalaryCategory() != null) {
-                category = activeSaOpt.get().getSalaryCategory().getCategoryName();
-                categoryId = activeSaOpt.get().getSalaryCategory().getId();
-            }
-        }
-
-        boolean isEligible = calc.getTotalWorkingDays() != null
-                && calc.getTotalWorkingDays().compareTo(WORKING_DAYS_THRESHOLD) >= 0;
-
-        return EarnedLeaveSummaryResponse.builder()
-                .id(calc.getId())
-                .empNo(emp != null ? emp.getEmpNo() : "-")
-                .empName(emp != null ? emp.getEmpName() : "-")
-                .email(email)
-                .phone(phone)
-                .department(department)
-                .departmentId(departmentId)
-                .designation(designation)
-                .designationId(designationId)
-                .branch(branch)
-                .branchId(branchId)
-                .category(category)
-                .categoryId(categoryId)
-                .dateOfJoining(doj)
-                .calculationYear(calc.getCalculationYear())
-                .totalWorkingDays(calc.getTotalWorkingDays())
-                .calendarYearWorkingDays(calc.getCalendarYearWorkingDays())
-                .eligibleMonthsCount(calc.getEligibleMonthsCount())
-                .openingRemainingDays(calc.getOpeningRemainingDays())
-                .totalEligibleDays(calc.getTotalEligibleDays())
-                .elDays(calc.getElDays())
-                .remainingDays(calc.getRemainingDays())
-                .elAvailableDays(calc.getElAvailableDays())
-                .elTakenDays(calc.getElTakenDays())
-                .elPaidDays(calc.getElPaidDays())
-                .elBalanceDays(calc.getElBalanceDays())
-                .salaryRate(calc.getSalaryRate())
-                .elPaidAmount(calc.getElPaidAmount())
-                .isEligible(isEligible)
-                .isManuallyEdited(calc.getIsManuallyEdited())
-                .isPaid(calc.getIsPaid() != null ? calc.getIsPaid() : false)
-                .calculationDate(calc.getCalculationDate())
-                .remarks(calc.getRemarks())
-                .build();
-    }
-    @Override
-    @Transactional
-    public List<EarnedLeaveSummaryResponse> calculatePayout(EarnedLeavePayoutRequest request) {
-        Integer year = request.getCalculationYear();
-        if (year == null) {
-            year = java.time.LocalDate.now().getYear();
-        }
-
-        boolean selectAll = Boolean.TRUE.equals(request.getSelectAll());
-        if (!selectAll && (request.getEmpNos() == null || request.getEmpNos().isEmpty())) {
-            throw new com.jeevantech.payroll.exception.ValidationException(
-                    "Select at least one employee, or send selectAll=true to calculate for everyone.");
-        }
-
-        List<EmpEarnedLeaveCalculation> records;
-        if (selectAll) {
-            log.warn("Earned leave payout requested for ALL employees, year {}", year);
-            records = calculationRepository.findByCalculationYear(year);
-        } else {
-            records = calculationRepository.findByCalculationYearAndEmployee_EmpNoIn(year, request.getEmpNos());
-        }
-
-        if (records.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        java.time.LocalDateTime now = java.time.LocalDateTime.now();
-        for (EmpEarnedLeaveCalculation record : records) {
-            BigDecimal balanceDays = record.getElBalanceDays() != null ? record.getElBalanceDays() : BigDecimal.ZERO;
-            BigDecimal salaryRate = record.getSalaryRate() != null ? record.getSalaryRate() : BigDecimal.ZERO;
-
-            // Paid Amount = EL Balance Days * Present Salary
-            BigDecimal paidAmount = balanceDays.multiply(salaryRate).setScale(2, RoundingMode.HALF_UP);
-            record.setElPaidAmount(paidAmount);
-            record.setIsPaid(true);
-            record.setCalculationDate(now);
-        }
-
-        List<EmpEarnedLeaveCalculation> saved = calculationRepository.saveAll(records);
-        log.info("Calculated EL payout for {} employees in year {}", saved.size(), year);
-        return saved.stream().map(this::mapToSummaryResponse).collect(Collectors.toList());
-    }
-
-    @Override
-    @Transactional
-    public int resetPayout(EarnedLeavePayoutRequest request) {
-        Integer year = request.getCalculationYear();
-        if (year == null) {
-            year = java.time.LocalDate.now().getYear();
-        }
-
-        List<EmpEarnedLeaveCalculation> records;
-        if (Boolean.TRUE.equals(request.getSelectAll()) || request.getEmpNos() == null || request.getEmpNos().isEmpty()) {
-            records = calculationRepository.findByCalculationYear(year);
-        } else {
-            records = calculationRepository.findByCalculationYearAndEmployee_EmpNoIn(year, request.getEmpNos());
-        }
-
-        if (records.isEmpty()) {
-            return 0;
-        }
-
-        for (EmpEarnedLeaveCalculation record : records) {
-            record.setElPaidAmount(BigDecimal.ZERO);
-            record.setIsPaid(false);
-            record.setCalculationDate(null);
-        }
-
-        calculationRepository.saveAll(records);
-        log.info("Reset EL payout for {} employees in year {}", records.size(), year);
-        return records.size();
+        return basic.setScale(2, RoundingMode.HALF_UP);
     }
 }

@@ -2,13 +2,13 @@ package com.jeevantech.payroll.controller.attendance;
 
 import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.leave.EarnedLeaveFilterRequest;
-import com.jeevantech.payroll.dto.request.leave.EarnedLeavePayoutRequest;
-import java.util.List;
-import com.jeevantech.payroll.dto.request.leave.UpdateEarnedLeaveRequest;
+import com.jeevantech.payroll.dto.request.leave.ElGrantRequest;
+import com.jeevantech.payroll.dto.request.leave.ElOpeningRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.PagedResponse;
-import com.jeevantech.payroll.dto.response.leave.EarnedLeaveHistoryResponse;
-import com.jeevantech.payroll.dto.response.leave.EarnedLeaveSummaryResponse;
+import com.jeevantech.payroll.dto.response.leave.ElLedgerRowResponse;
+import com.jeevantech.payroll.dto.response.leave.ElOpeningImportResult;
+import com.jeevantech.payroll.dto.response.leave.ElSummaryResponse;
 import com.jeevantech.payroll.service.attendance.EarnedLeaveService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -16,24 +16,30 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/v1/leave/earned-leave")
 @RequiredArgsConstructor
 @SecurityRequirement(name = "Bearer Authentication")
-@Tag(name = "Earned Leave Management", description = "APIs for Earned Leave (EL) calculation, tracking, and history")
+@Tag(name = "Earned Leave Management",
+     description = "Earned Leave (EL): opening values, the monthly ledger and grants that appear on payslips. "
+                 + "The ledger itself is posted when attendance is finalized and removed when it is reverted.")
 public class EarnedLeaveController {
 
     private final EarnedLeaveService earnedLeaveService;
 
     @GetMapping
-    @Operation(summary = "Get Paged Earned Leave list with filters")
+    @Operation(summary = "Paged EL position per employee, with filters")
     @PreAuthorize("hasAnyAuthority('EARNED_LEAVE:VIEW_ALL', 'LEAVE:VIEW_ALL', 'LEAVE:VIEW_OWN')")
-    public ResponseEntity<ApiResponse<PagedResponse<EarnedLeaveSummaryResponse>>> getEarnedLeaves(
-            @RequestParam(required = false) Integer year,
+    public ResponseEntity<ApiResponse<PagedResponse<ElSummaryResponse>>> getEarnedLeaves(
+            @RequestParam(required = false) String payMonth,
             @RequestParam(required = false) String searchTerm,
             @RequestParam(required = false) Integer branchId,
             @RequestParam(required = false) Integer divisionId,
@@ -48,9 +54,8 @@ public class EarnedLeaveController {
             @RequestParam(defaultValue = "10") Integer size) {
 
         Integer effectiveCatId = categoryId != null ? categoryId : salaryCategoryId;
-
         EarnedLeaveFilterRequest request = EarnedLeaveFilterRequest.builder()
-                .year(year)
+                .payMonth(payMonth)
                 .searchTerm(searchTerm)
                 .branchId(branchId)
                 .divisionId(divisionId)
@@ -64,68 +69,72 @@ public class EarnedLeaveController {
                 .page(page)
                 .size(PaginationConfig.capSize(size))
                 .build();
-
-        PagedResponse<EarnedLeaveSummaryResponse> response = earnedLeaveService.getPagedEarnedLeaves(request);
-        return ResponseEntity.ok(ApiResponse.success("Earned Leave records fetched successfully", response));
+        return ResponseEntity.ok(ApiResponse.success("Earned Leave records fetched successfully",
+                earnedLeaveService.getPagedEarnedLeaves(request)));
     }
 
-    @PostMapping("/sync")
-    @Operation(summary = "Batch calculate or sync Earned Leave for a given year")
-    @PreAuthorize("hasAuthority('EARNED_LEAVE:UPDATE')")
-    public ResponseEntity<ApiResponse<String>> syncEarnedLeave(
-            @RequestParam(required = false) Integer year) {
-        if (year == null) {
-            year = java.time.LocalDate.now().getYear();
-        }
-        int count = earnedLeaveService.syncOrCalculateEarnedLeaves(year);
-        return ResponseEntity.ok(ApiResponse.success(
-                String.format("Successfully calculated and synchronized Earned Leave for year %d (%d employees processed)", year, count),
-                "SUCCESS"));
-    }
-
-    @GetMapping("/history")
-    @Operation(summary = "Get Employee Month-wise Earned Leave History")
+    @GetMapping("/ledger")
+    @Operation(summary = "Month-by-month EL record for one employee")
     @PreAuthorize("hasAnyAuthority('EARNED_LEAVE:VIEW_ALL', 'LEAVE:VIEW_ALL', 'LEAVE:VIEW_OWN')")
-    public ResponseEntity<ApiResponse<EarnedLeaveHistoryResponse>> getEarnedLeaveHistory(
-            @Parameter(description = "Employee number", required = true)
-            @RequestParam String empNo,
-            @Parameter(description = "Year", required = false)
+    public ResponseEntity<ApiResponse<ElLedgerRowResponse.History>> getLedger(
+            @Parameter(description = "Employee number", required = true) @RequestParam String empNo,
             @RequestParam(required = false) Integer year) {
-        if (year == null) {
-            year = java.time.LocalDate.now().getYear();
-        }
-        EarnedLeaveHistoryResponse history = earnedLeaveService.getEarnedLeaveHistory(empNo, year);
-        return ResponseEntity.ok(ApiResponse.success("Employee Earned Leave history fetched successfully", history));
+        return ResponseEntity.ok(ApiResponse.success("Employee Earned Leave ledger fetched successfully",
+                earnedLeaveService.getLedger(empNo, year)));
     }
 
-    @PutMapping("/{id}")
-    @Operation(summary = "Update Earned Leave record manually")
+    @PutMapping("/opening/{empNo}")
+    @Operation(summary = "Set an employee's opening EL values (carried over from the old system)")
     @PreAuthorize("hasAuthority('EARNED_LEAVE:UPDATE')")
-    public ResponseEntity<ApiResponse<EarnedLeaveSummaryResponse>> updateEarnedLeave(
-            @PathVariable Long id,
-            @RequestBody UpdateEarnedLeaveRequest request) {
-        EarnedLeaveSummaryResponse updated = earnedLeaveService.updateEarnedLeave(id, request);
-        return ResponseEntity.ok(ApiResponse.success("Earned Leave record updated successfully", updated));
-    }
-    @PostMapping("/calculate")
-    @Operation(summary = "Calculate and save EL payout amount for selected employees")
-    @PreAuthorize("hasAuthority('EARNED_LEAVE:UPDATE')")
-    public ResponseEntity<ApiResponse<List<EarnedLeaveSummaryResponse>>> calculatePayout(
-            @Valid @RequestBody EarnedLeavePayoutRequest request) {
-        List<EarnedLeaveSummaryResponse> results = earnedLeaveService.calculatePayout(request);
-        return ResponseEntity.ok(ApiResponse.success(
-                String.format("Successfully calculated EL payout for %d employee(s)", results.size()),
-                results));
+    public ResponseEntity<ApiResponse<ElSummaryResponse>> saveOpening(
+            @PathVariable String empNo, @Valid @RequestBody ElOpeningRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Opening EL values saved",
+                earnedLeaveService.saveOpening(empNo, request)));
     }
 
-    @PostMapping("/reset")
-    @Operation(summary = "Reset EL payout calculation and status for selected employees")
+    @PostMapping(value = "/opening/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Bulk-import opening EL values from Excel",
+               description = "Columns: EmpNo, AsOfMonth (YYYY-MM), OpeningWorkedDays, RemainingDays, OpeningELBalance. "
+                           + "Rejected rows are listed in the response; valid rows are still imported.")
     @PreAuthorize("hasAuthority('EARNED_LEAVE:UPDATE')")
-    public ResponseEntity<ApiResponse<Integer>> resetPayout(
-            @Valid @RequestBody EarnedLeavePayoutRequest request) {
-        int count = earnedLeaveService.resetPayout(request);
+    public ResponseEntity<ApiResponse<ElOpeningImportResult>> importOpening(
+            @RequestParam("file") MultipartFile file) {
+        ElOpeningImportResult result = earnedLeaveService.importOpening(file);
         return ResponseEntity.ok(ApiResponse.success(
-                String.format("Successfully reset EL payout calculation for %d employee(s)", count),
-                count));
+                result.getImported() + " opening record(s) imported, " + result.getFailed() + " rejected", result));
+    }
+
+    @GetMapping("/opening/template")
+    @Operation(summary = "Excel template for the opening-values import")
+    @PreAuthorize("hasAuthority('EARNED_LEAVE:UPDATE')")
+    public ResponseEntity<byte[]> openingTemplate() {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"el-opening-template.xlsx\"")
+                .contentType(MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(earnedLeaveService.openingTemplate());
+    }
+
+    @PostMapping("/encashment")
+    @Operation(summary = "Grant EL to employees for a pay month (appears on that month's payslip)",
+               description = "Leave 'days' empty to grant each employee's full available balance. "
+                           + "Employees that cannot be granted are listed in the response; the rest still succeed.")
+    @PreAuthorize("hasAuthority('EARNED_LEAVE:UPDATE')")
+    public ResponseEntity<ApiResponse<EarnedLeaveService.ElGrantResult>> grant(
+            @Valid @RequestBody ElGrantRequest request, Authentication auth) {
+        EarnedLeaveService.ElGrantResult result =
+                earnedLeaveService.grant(request, auth != null ? auth.getName() : "SYSTEM");
+        return ResponseEntity.ok(ApiResponse.success(
+                "EL granted for " + result.granted() + " employee(s)"
+                        + (result.errors().isEmpty() ? "" : ", " + result.errors().size() + " not granted"),
+                result));
+    }
+
+    @DeleteMapping("/encashment/{id}")
+    @Operation(summary = "Cancel a pending EL grant")
+    @PreAuthorize("hasAuthority('EARNED_LEAVE:UPDATE')")
+    public ResponseEntity<ApiResponse<Void>> cancelGrant(@PathVariable Long id) {
+        earnedLeaveService.cancelGrant(id);
+        return ResponseEntity.ok(ApiResponse.success("EL grant cancelled", null));
     }
 }
