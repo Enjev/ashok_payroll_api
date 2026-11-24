@@ -5,6 +5,7 @@ import com.jeevantech.payroll.entity.tams.EmpElEncashment;
 import com.jeevantech.payroll.entity.tams.EmpElLedger;
 import com.jeevantech.payroll.entity.tams.EmpElOpening;
 import com.jeevantech.payroll.exception.ValidationException;
+import com.jeevantech.payroll.repository.tams.EmpAttendMonthlySummaryRepository;
 import com.jeevantech.payroll.repository.tams.EmpElEncashmentRepository;
 import com.jeevantech.payroll.repository.tams.EmpElLedgerRepository;
 import com.jeevantech.payroll.repository.tams.EmpElOpeningRepository;
@@ -43,6 +44,10 @@ public class ElLedgerService {
     private final EmpElLedgerRepository ledgerRepository;
     private final EmpElOpeningRepository openingRepository;
     private final EmpElEncashmentRepository encashmentRepository;
+    private final EmpAttendMonthlySummaryRepository monthlySummaryRepository;
+
+    /** Longest range one backfill may cover: enough for a cut-over catch-up, small enough to stay one transaction. */
+    static final int MAX_BACKFILL_MONTHS = 36;
 
     // ── Worked days for one month ────────────────────────────────────────────
 
@@ -169,6 +174,55 @@ public class ElLedgerService {
         return touched.size();
     }
 
+    // ── Backfill (months finalized before EL existed, or before the openings were loaded) ───────────
+
+    /**
+     * What a backfill did.
+     *
+     * @param employeesWithoutOpening employees posted from a zero start because no opening values
+     *                                have been imported for them. Import the openings (it can be done
+     *                                afterwards; the ledger is rebuilt) or their balances are too low.
+     * @param emptyMonths             months in the range with no finalized attendance at all
+     */
+    public record BackfillResult(int months, int summaries, int employees,
+                                 int employeesWithoutOpening, List<String> emptyMonths) { }
+
+    /**
+     * Posts ledger rows from the attendance that is already FINALIZED for {@code from..to}.
+     *
+     * <p>Finalizing posts a month by itself, so this is only for months finalized before the EL
+     * ledger existed. It never touches attendance or payroll. It is safe to repeat: existing rows
+     * are updated in place, months up to an employee's cut-over are skipped, and the whole chain is
+     * recomputed so a month posted late lands in the right order.</p>
+     */
+    @Transactional
+    public BackfillResult backfill(java.time.YearMonth from, java.time.YearMonth to) {
+        if (from.isAfter(to)) {
+            throw new ValidationException("The 'from' month must not be after the 'to' month.");
+        }
+        int months = (to.getYear() - from.getYear()) * 12 + (to.getMonthValue() - from.getMonthValue()) + 1;
+        if (months > MAX_BACKFILL_MONTHS) {
+            throw new ValidationException("Backfill at most " + MAX_BACKFILL_MONTHS + " months at a time.");
+        }
+
+        List<EmpAttendMonthlySummary> all = new ArrayList<>();
+        List<String> emptyMonths = new ArrayList<>();
+        for (java.time.YearMonth ym = from; !ym.isAfter(to); ym = ym.plusMonths(1)) {
+            List<EmpAttendMonthlySummary> finalized =
+                    monthlySummaryRepository.findFinalizedByYearAndMonth(ym.getYear(), ym.getMonthValue());
+            if (finalized.isEmpty()) emptyMonths.add(ym.toString());
+            all.addAll(finalized);
+        }
+
+        int employees = postMonths(all);
+
+        Set<String> empNos = all.stream().map(s -> s.getEmployee().getEmpNo()).collect(Collectors.toSet());
+        int withOpening = empNos.isEmpty() ? 0 : openingRepository.findByEmployee_EmpNoIn(empNos).size();
+        log.info("EL backfill {}..{}: {} summaries, {} employee(s) posted, {} without an opening",
+                from, to, all.size(), employees, empNos.size() - withOpening);
+        return new BackfillResult(months, all.size(), employees, empNos.size() - withOpening, emptyMonths);
+    }
+
     // ── Reversing (attendance unfinalize) ────────────────────────────────────
 
     /**
@@ -231,6 +285,12 @@ public class ElLedgerService {
 
     public static String payMonth(int year, int month) {
         return String.format("%04d-%02d", year, month);
+    }
+
+    /** The inverse of {@link #monthIndex(String)}: {@code year*12+month} back to {@code 'YYYY-MM'}. */
+    public static String payMonthOf(int monthIndex) {
+        int year = (monthIndex - 1) / 12;
+        return payMonth(year, monthIndex - year * 12);
     }
 
     private static BigDecimal nz(BigDecimal v) { return v == null ? BigDecimal.ZERO : v; }

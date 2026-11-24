@@ -344,24 +344,32 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
         List<String> empNos = parsed.stream().map(Parsed::empNo).distinct().toList();
         Map<String, EmpMaster> employees = empMasterRepository.findAllById(empNos).stream()
                 .collect(Collectors.toMap(EmpMaster::getEmpNo, e -> e));
-        Set<String> withLedger = ledgerRepository.findAllForEmployees(empNos).stream()
-                .map(l -> l.getEmployee().getEmpNo()).collect(Collectors.toSet());
+        // Earliest month already calculated here, per employee. Openings may still be imported for
+        // them (e.g. after a backfill) as long as the cut-over is before that month.
+        Map<String, Integer> firstLedgerMonth = new HashMap<>();
+        for (EmpElLedger l : ledgerRepository.findAllForEmployees(empNos)) {
+            firstLedgerMonth.merge(l.getEmployee().getEmpNo(), l.monthIndex(), Math::min);
+        }
         Map<String, EmpElOpening> existing = openingRepository.findByEmployee_EmpNoIn(empNos).stream()
                 .collect(Collectors.toMap(o -> o.getEmployee().getEmpNo(), o -> o));
 
-        List<EmpElOpening> toSave = new ArrayList<>();
+        List<EmpElOpening> toSave = new ArrayList<>();          // no ledger yet: one batch
+        List<EmpElOpening> toSaveAndRebuild = new ArrayList<>(); // ledger exists: chain must be re-walked
         Set<String> seen = new HashSet<>();
         for (Parsed p : parsed) {
             String who = "Row " + p.rowNo() + " (" + p.empNo() + "): ";
             if (!employees.containsKey(p.empNo())) { errors.add(who + "unknown employee"); continue; }
             if (!seen.add(p.empNo())) { errors.add(who + "employee appears more than once in the file"); continue; }
-            if (withLedger.contains(p.empNo())) {
-                errors.add(who + "EL has already been calculated here; edit this employee individually");
-                continue;
-            }
             try {
                 validateOpening(p.asOf(), p.remaining());
             } catch (ValidationException e) { errors.add(who + e.getMessage()); continue; }
+
+            Integer firstIdx = firstLedgerMonth.get(p.empNo());
+            if (firstIdx != null && ElLedgerService.monthIndex(p.asOf()) >= firstIdx) {
+                errors.add(who + "EL is already calculated from " + ElLedgerService.payMonthOf(firstIdx)
+                        + "; the opening must be as of an earlier month, or those months reverted first");
+                continue;
+            }
 
             EmpElOpening o = existing.getOrDefault(p.empNo(),
                     EmpElOpening.builder().employee(employees.get(p.empNo())).build());
@@ -370,11 +378,39 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
             o.setOpeningRemainingDays(p.remaining());
             o.setOpeningElBalance(p.balance());
             o.setRemarks("Imported from old system");
-            toSave.add(o);
+            (firstIdx == null ? toSave : toSaveAndRebuild).add(o);
         }
-        tx.executeWithoutResult(s -> openingRepository.saveAll(toSave));
-        log.info("EL opening import: {} imported, {} rejected", toSave.size(), errors.size());
-        return ElOpeningImportResult.builder().imported(toSave.size()).failed(errors.size()).errors(errors).build();
+
+        int imported = 0;
+        if (!toSave.isEmpty()) {
+            tx.executeWithoutResult(s -> openingRepository.saveAll(toSave));
+            imported += toSave.size();
+        }
+        // One transaction each: re-walking the chain can fail (a grant no longer covered), and that
+        // must reject only that employee.
+        for (EmpElOpening o : toSaveAndRebuild) {
+            String empNo = o.getEmployee().getEmpNo();
+            try {
+                tx.executeWithoutResult(s -> {
+                    openingRepository.save(o);
+                    elLedgerService.rebuild(empNo);
+                });
+                imported++;
+            } catch (ValidationException e) {
+                errors.add(empNo + ": " + e.getMessage());
+            }
+        }
+        log.info("EL opening import: {} imported, {} rejected", imported, errors.size());
+        return ElOpeningImportResult.builder().imported(imported).failed(errors.size()).errors(errors).build();
+    }
+
+    @Override
+    public ElLedgerService.BackfillResult backfill(String fromMonth, String toMonth) {
+        try {
+            return elLedgerService.backfill(YearMonth.parse(fromMonth), YearMonth.parse(toMonth));
+        } catch (java.time.format.DateTimeParseException | NullPointerException e) {
+            throw new ValidationException("Months must look like 2026-09.");
+        }
     }
 
     @Override
