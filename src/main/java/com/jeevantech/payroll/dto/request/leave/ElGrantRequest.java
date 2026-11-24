@@ -31,5 +31,9 @@ public class ElGrantRequest {
     @DecimalMin("0")
     private BigDecimal ratePerDay;
 
+    /** PAYSLIP (default) pays it on the month's payslip; SEPARATE pays it through Payment Distribution. */
+    @Pattern(regexp = "PAYSLIP|SEPARATE", message = "paymentMode must be PAYSLIP or SEPARATE")
+    private String paymentMode;
+
     private String remarks;
 }
