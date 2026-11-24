@@ -28,6 +28,15 @@ public interface EarnedLeaveService {
 
     byte[] openingTemplate();
 
+    /**
+     * Posts EL ledger rows from attendance that was finalized before the ledger existed.
+     * Repeatable; never touches attendance or payroll.
+     *
+     * @param fromMonth {@code YYYY-MM}
+     * @param toMonth   {@code YYYY-MM}
+     */
+    ElLedgerService.BackfillResult backfill(String fromMonth, String toMonth);
+
     /** Grants EL to each employee; employees that cannot be granted come back in the result, not as an error. */
     ElGrantResult grant(ElGrantRequest request, String grantedBy);
 

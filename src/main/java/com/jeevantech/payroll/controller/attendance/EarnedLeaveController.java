@@ -10,6 +10,7 @@ import com.jeevantech.payroll.dto.response.leave.ElLedgerRowResponse;
 import com.jeevantech.payroll.dto.response.leave.ElOpeningImportResult;
 import com.jeevantech.payroll.dto.response.leave.ElSummaryResponse;
 import com.jeevantech.payroll.service.attendance.EarnedLeaveService;
+import com.jeevantech.payroll.service.attendance.ElLedgerService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -113,6 +114,20 @@ public class EarnedLeaveController {
                 .contentType(MediaType.parseMediaType(
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 .body(earnedLeaveService.openingTemplate());
+    }
+
+    @PostMapping("/backfill")
+    @Operation(summary = "Calculate EL from attendance that was already finalized",
+               description = "For months finalized before the EL ledger existed. Reads FINALIZED monthly summaries "
+                           + "from 'fromMonth' to 'toMonth' (YYYY-MM) and posts their ledger rows. Safe to repeat; "
+                           + "never changes attendance or payroll.")
+    @PreAuthorize("hasAuthority('EARNED_LEAVE:UPDATE')")
+    public ResponseEntity<ApiResponse<ElLedgerService.BackfillResult>> backfill(
+            @RequestParam String fromMonth, @RequestParam String toMonth) {
+        ElLedgerService.BackfillResult result = earnedLeaveService.backfill(fromMonth, toMonth);
+        return ResponseEntity.ok(ApiResponse.success(
+                "EL calculated for " + result.employees() + " employee(s) from " + result.summaries()
+                        + " finalized attendance record(s)", result));
     }
 
     @PostMapping("/encashment")
