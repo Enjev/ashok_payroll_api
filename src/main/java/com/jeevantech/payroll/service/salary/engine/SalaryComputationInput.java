@@ -102,6 +102,13 @@ public class SalaryComputationInput {
     @Builder.Default
     private final BigDecimal attendanceReward = BigDecimal.ZERO;
 
+    /**
+     * Earned Leave HR chose to pay out this month. Added to earnings and net pay but, unlike the
+     * incentive, <b>never</b> to the PF or ESI base: leave encashment is not statutory wages.
+     */
+    @Builder.Default
+    private final BigDecimal elEncashmentTotal = BigDecimal.ZERO;
+
     /** PF norms in force for the pay month, selected by {@code effective_from}. */
     private final BenefitNormsSnapshot pfNorms;
 

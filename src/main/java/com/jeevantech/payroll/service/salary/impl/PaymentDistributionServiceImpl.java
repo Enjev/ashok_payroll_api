@@ -13,7 +13,6 @@ import com.jeevantech.payroll.repository.salary.EmpBonusCalculationRepository;
 import com.jeevantech.payroll.repository.salary.PaymentDistributionRepository;
 import com.jeevantech.payroll.repository.salary.PayrollRunEntryRepository;
 import com.jeevantech.payroll.repository.salary.PayrollRunRepository;
-import com.jeevantech.payroll.repository.tams.EmpEarnedLeaveCalculationRepository;
 import com.jeevantech.payroll.service.salary.PaymentDistributionService;
 import jakarta.annotation.PostConstruct;
 import jakarta.persistence.criteria.Predicate;
@@ -43,7 +42,6 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
     private final EmpMasterRepository empMasterRepository;
     private final PayrollRunRepository payrollRunRepository;
     private final PayrollRunEntryRepository payrollRunEntryRepository;
-    private final EmpEarnedLeaveCalculationRepository earnedLeaveCalculationRepository;
     private final EmpBonusCalculationRepository bonusCalculationRepository;
     private final EmpExitSettlementRepository exitSettlementRepository;
 
@@ -64,18 +62,7 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
             }
         }
 
-        if ("EL".equals(type) || "BONUS".equals(type) || "ALL".equals(type)) {
-            try {
-                List<Integer> elYears = earnedLeaveCalculationRepository.findDistinctCalculationYears();
-                if (elYears != null) {
-                    for (Integer y : elYears) {
-                        periods.add(String.valueOf(y));
-                    }
-                }
-            } catch (Exception e) {
-                log.warn("Failed to fetch distinct EL years: {}", e.getMessage());
-            }
-
+        if ("BONUS".equals(type) || "ALL".equals(type)) {
             try {
                 List<Integer> bonusYears = bonusCalculationRepository.findDistinctCalculationYears();
                 if (bonusYears != null) {
@@ -138,7 +125,6 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
         String period = filter.getEarningPeriod() != null ? filter.getEarningPeriod().trim() : "";
 
         boolean fetchSalary = "SALARY".equals(type) || "ALL".equals(type);
-        boolean fetchEL = "EL".equals(type) || "ALL".equals(type);
         boolean fetchBonus = "BONUS".equals(type) || "ALL".equals(type);
         boolean fetchSettlement = "SETTLEMENT".equals(type) || "ALL".equals(type);
 
@@ -213,55 +199,8 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
             }
         }
 
-        // 2. Fetch EL Candidates (Fast Native Query)
-        if (fetchEL) {
-            int elYear = extractYear(period);
-            StringBuilder sql = new StringBuilder();
-            sql.append("SELECT ")
-               .append("  e.emp_no, ")
-               .append("  e.emp_name, ")
-               .append("  sc.category_name AS salary_category, ")
-               .append("  sc.id AS salary_category_id, ")
-               .append("  'EL' AS earnings_type, ")
-               .append("  CAST(el.calculation_year AS VARCHAR) AS earning_period, ")
-               .append("  CASE WHEN COALESCE(el.el_paid_amount, 0) > 0 THEN el.el_paid_amount ELSE ROUND(COALESCE(el.el_balance_days, el.el_days, 0) * COALESCE(el.salary_rate, 0), 2) END AS paid_amount, ")
-               .append("  bd.ac_no AS bank_ac_no, ")
-               .append("  bd.ifsc_code AS ifsc_code, ")
-               .append("  mb.bank_name AS bank_name, ")
-               .append("  br.branch_name AS branch_name, ")
-               .append("  br.branch_id AS branch_id, ")
-               .append("  div.lookup_value AS division_name, ")
-               .append("  div.lookup_id AS division_id, ")
-               .append("  dept.lookup_value AS department_name, ")
-               .append("  dept.lookup_id AS department_id ")
-               .append("FROM emp_earned_leave_calculation el ")
-               .append("JOIN emp_master e ON el.emp_no = e.emp_no ")
-               .append("LEFT JOIN emp_job_detail jd ON e.emp_no = jd.emp_no ")
-               .append("LEFT JOIN master_branch br ON jd.branch_id = br.branch_id ")
-               .append("LEFT JOIN master_common_lookup div ON jd.division_fk = div.lookup_id ")
-               .append("LEFT JOIN master_common_lookup dept ON jd.department_fk = dept.lookup_id ")
-               .append("LEFT JOIN master_salary_category sc ON jd.salary_category_fk = sc.id ")
-               .append("LEFT JOIN emp_bank_detail bd ON e.emp_no = bd.emp_no AND bd.is_primary = true ")
-               .append("LEFT JOIN master_bank mb ON bd.bank_id = mb.bank_id ")
-               .append("WHERE el.calculation_year = ? ")
-               .append("  AND NOT EXISTS ( ")
-               .append("    SELECT 1 FROM payment_distribution pd ")
-               .append("    WHERE pd.emp_no = e.emp_no AND pd.earnings_type = 'EL' AND pd.earning_period = CAST(el.calculation_year AS VARCHAR) ")
-               .append("  ) ");
-
-            List<Object> params = new ArrayList<>();
-            params.add(elYear);
-
-            appendFilterClauses(sql, params, filter);
-            sql.append("ORDER BY e.emp_no ASC");
-
-            try {
-                List<PaymentDistributionItemDTO> elRows = jdbcTemplate.query(sql.toString(), params.toArray(), createRowMapper(defaultPaidDate));
-                results.addAll(elRows);
-            } catch (Exception e) {
-                log.error("Failed to fetch EL candidates: {}", e.getMessage(), e);
-            }
-        }
+        // EL is no longer a payment-distribution source: it is granted per employee and paid through
+        // the payslip (see EarnedLeaveService#grant).
 
         // 3. Fetch Bonus Candidates (Fast Native Query)
         if (fetchBonus) {

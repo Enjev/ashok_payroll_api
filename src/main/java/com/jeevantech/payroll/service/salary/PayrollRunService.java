@@ -87,6 +87,7 @@ public class PayrollRunService {
     private final AuthUserRepository authUserRepository;
     private final SalaryCalculationService salaryCalculationService;
     private final EmpPayslipRepository payslipRepository;
+    private final com.jeevantech.payroll.repository.tams.EmpElEncashmentRepository elEncashmentRepository;
     private final PayrollRunAuditRepository auditRepository;
     private final SalaryLoanService loanService;
     private final org.springframework.transaction.support.TransactionTemplate transactionTemplate;
@@ -526,6 +527,9 @@ public class PayrollRunService {
                     .salaryType(entry.getSalaryType())
                     .calculationType(entry.getCalculationType())
                     .computationNotes(entry.getComputationNotes())
+                    .elEncashedDays(entry.getElEncashedDays())
+                    .elBalanceDays(entry.getElBalanceDays())
+                    .elEligible(entry.getElEligible())
                     .isActive(true)
                     .status(payslipStatus)
                     .generatedAt(run.getTriggeredAt())
@@ -559,6 +563,23 @@ public class PayrollRunService {
                 run.getPayMonth(), runId, java.time.LocalDate.now());
         if (loanInstalments > 0) {
             log.info("PayrollRun #{}: {} loan instalment(s) marked paid.", runId, loanInstalments);
+        }
+
+        // EL grants for this month were paid on these payslips: mark them PAID and link them to the
+        // entry, so a recall can put back exactly these.
+        Map<String, Long> entryIdByEmp = entries.stream()
+                .collect(Collectors.toMap(e -> e.getEmployee().getEmpNo(), PayrollRunEntry::getId, (a, b) -> a));
+        List<com.jeevantech.payroll.entity.tams.EmpElEncashment> paidGrants = elEncashmentRepository
+                .findByMonthStatusAndEmployees(run.getPayMonth(),
+                        com.jeevantech.payroll.entity.tams.EmpElEncashment.PENDING,
+                        payslipsToSave.stream().map(p -> p.getEmployee().getEmpNo()).collect(Collectors.toList()));
+        for (com.jeevantech.payroll.entity.tams.EmpElEncashment g : paidGrants) {
+            g.setStatus(com.jeevantech.payroll.entity.tams.EmpElEncashment.PAID);
+            g.setPayrollRunEntryId(entryIdByEmp.get(g.getEmployee().getEmpNo()));
+        }
+        elEncashmentRepository.saveAll(paidGrants);
+        if (!paidGrants.isEmpty()) {
+            log.info("PayrollRun #{}: {} EL grant(s) marked paid.", runId, paidGrants.size());
         }
 
         // F17: Persist run-level totals in remarks for Finance reconciliation
@@ -641,6 +662,18 @@ public class PayrollRunService {
         List<PayrollRunEntry> entries = payrollRunEntryRepository.findByPayrollRun_Id(runId);
         entries.forEach(e -> e.setIsActive(false));
         payrollRunEntryRepository.saveAll(entries);
+
+        // Put back the EL grants this run had paid: they return to PENDING and can be paid by the
+        // next attempt (or cancelled), exactly as loan instalments are restored below.
+        List<Long> entryIds = entries.stream().map(PayrollRunEntry::getId).collect(Collectors.toList());
+        if (!entryIds.isEmpty()) {
+            List<com.jeevantech.payroll.entity.tams.EmpElEncashment> grants = elEncashmentRepository.findByRunEntryIds(entryIds);
+            for (com.jeevantech.payroll.entity.tams.EmpElEncashment g : grants) {
+                g.setStatus(com.jeevantech.payroll.entity.tams.EmpElEncashment.PENDING);
+                g.setPayrollRunEntryId(null);
+            }
+            elEncashmentRepository.saveAll(grants);
+        }
 
         // Put back the loan instalments this run had marked as paid.
         int restoredInstalments = loanService.restoreInstalments(runId);

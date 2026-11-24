@@ -73,6 +73,8 @@ public class MonthlyAttendanceConsolidationService {
     private final PayrollRunRepository             payrollRunRepository;
     private final ApplicationContext               applicationContext;
     private final JobRunService                    jobRunService;
+    /** Earned Leave ledger: posted on finalize, reversed on unfinalize. */
+    private final ElLedgerService                  elLedgerService;
 
     // ══════════════════════════════════════════════════════════════════════
     //  CONSOLIDATION
@@ -388,6 +390,7 @@ public class MonthlyAttendanceConsolidationService {
         m.setFinalizedBy(requestedBy);
         m.setFinalizedAt(LocalDateTime.now());
         EmpAttendMonthlySummary saved = monthlySummaryRepository.save(m);
+        elLedgerService.postMonth(saved);
         log.info("Finalized monthly summary id={} for emp={} by {}",
                 monthlySummaryId, m.getEmployee().getEmpNo(), requestedBy);
         return saved;
@@ -418,6 +421,7 @@ public class MonthlyAttendanceConsolidationService {
             m.setFinalizedAt(now);
         }
         monthlySummaryRepository.saveAll(drafts);
+        elLedgerService.postMonths(drafts);
 
         log.info("Bulk finalize {}-{}: finalized={}, blocked={}, by={}",
                 year, month, drafts.size(), blocking.size(), requestedBy);
@@ -451,6 +455,10 @@ public class MonthlyAttendanceConsolidationService {
                     "Revert the payroll run first, then revert the attendance."
             );
         }
+
+        // Take this month's EL back out. Refuses (and rolls the revert back) if a later month or an
+        // EL grant depends on it.
+        elLedgerService.reverseMonth(m);
 
         m.setStatus("DRAFT");
         m.setFinalizedBy(null);
