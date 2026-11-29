@@ -21,6 +21,8 @@ public class EarnedLeaveFilterRequest {
     private String gender;
     private Integer accommodationId;
     private String eligibilityStatus; // ALL, ELIGIBLE (>=240), INELIGIBLE (<240)
+    /** YYYY-MM: show each employee's grant for this pay month. Defaults to the current month. */
+    private String payMonth;
     
     @Builder.Default
     private Integer page = 0;

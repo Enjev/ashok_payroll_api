@@ -164,6 +164,18 @@ public class PayrollRunEntry extends BaseAuditEntity {
     @Column(name = "unrecovered_recovery", precision = 12, scale = 2)
     private BigDecimal unrecoveredRecovery;
 
+    /** Earned Leave days paid out on this entry (0 when none were granted). */
+    @Column(name = "el_encashed_days", precision = 8, scale = 2)
+    private BigDecimal elEncashedDays;
+
+    /** EL balance left after this month, as printed on the payslip. */
+    @Column(name = "el_balance_days", precision = 8, scale = 2)
+    private BigDecimal elBalanceDays;
+
+    /** Whether the employee has reached 240 worked days. When false the payslip shows EL as Nil. */
+    @Column(name = "el_eligible")
+    private Boolean elEligible;
+
     /** MONTHLY or DAILY — which formula produced this entry. */
     @Column(name = "salary_type", length = 20)
     private String salaryType;

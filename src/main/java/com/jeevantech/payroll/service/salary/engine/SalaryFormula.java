@@ -166,7 +166,11 @@ public final class SalaryFormula {
         final BigDecimal incentiveTotal      = nz(in.getIncentiveTotal());
         final BigDecimal attendanceReward    = nz(in.getAttendanceReward());
 
-        final BigDecimal totalEarnings       = grossEarned.add(incentiveTotal).add(attendanceReward);
+        final BigDecimal elEncashmentTotal   = nz(in.getElEncashmentTotal());
+
+        // EL encashment sits outside the PF and ESI bases, which were fixed in the steps above.
+        final BigDecimal totalEarnings       = grossEarned.add(incentiveTotal).add(attendanceReward)
+                                                          .add(elEncashmentTotal);
 
         // Deduction priority. Statutory first, then contractual obligations, then recoveries.
         //
@@ -242,6 +246,7 @@ public final class SalaryFormula {
                 .travelDeduction(appliedTravel)
                 .carriedForwardRecovery(carriedForward)
                 .attendanceReward(attendanceReward)
+                .elEncashmentTotal(elEncashmentTotal)
                 .totalEarnings(totalEarnings)
                 .totalDeductions(totalDeductions)
                 .netPay(netPay)

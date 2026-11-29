@@ -14,7 +14,8 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface EmpMasterRepository extends JpaRepository<EmpMaster, String> {
+public interface EmpMasterRepository extends JpaRepository<EmpMaster, String>,
+        org.springframework.data.jpa.repository.JpaSpecificationExecutor<EmpMaster> {
 
         /**
          * Find employee with all related details in a single query.

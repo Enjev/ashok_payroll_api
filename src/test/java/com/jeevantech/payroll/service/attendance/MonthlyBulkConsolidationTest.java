@@ -63,7 +63,7 @@ class MonthlyBulkConsolidationTest {
         MonthlyAttendanceConsolidationService service = new MonthlyAttendanceConsolidationService(
                 mock(EmpAttendDailySummaryRepository.class), mock(EmpAttendMonthlySummaryRepository.class),
                 mock(EmpLeaveRequestRepository.class), empRepo, mock(MasterHolidayRepository.class),
-                mock(PayrollRunRepository.class), ctx, mock(JobRunService.class));
+                mock(PayrollRunRepository.class), ctx, mock(JobRunService.class), mock(ElLedgerService.class));
 
         assertThat(service.consolidateAllActiveForMonth(2026, 9)).isEqualTo(2);
         verify(proxy).consolidateForEmployee("A", 2026, 9);

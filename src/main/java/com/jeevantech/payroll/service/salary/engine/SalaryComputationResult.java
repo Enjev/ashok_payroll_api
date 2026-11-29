@@ -107,6 +107,8 @@ public class SalaryComputationResult {
     private final BigDecimal carriedForwardRecovery;
     /** The evaluated attendance reward (already included in totalEarnings) */
     private final BigDecimal attendanceReward;
+    /** Earned Leave paid out this month (already included in totalEarnings, outside the PF/ESI bases). */
+    private final BigDecimal elEncashmentTotal;
     /** Net pay, {@code ROUND_HALF_UP} to whole rupees, rounded exactly once at the end. */
     private final BigDecimal netPay;
     /** {@code totalEarnings + pfEmployerCost + esiEmployer} — cost to company for the month. */

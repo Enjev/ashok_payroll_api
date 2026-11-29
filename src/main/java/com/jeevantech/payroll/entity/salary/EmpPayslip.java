@@ -179,6 +179,18 @@ public class EmpPayslip extends BaseAuditEntity {
     @Column(name = "computation_notes", columnDefinition = "TEXT")
     private String computationNotes;
 
+    /** Earned Leave days paid out on this payslip. */
+    @Column(name = "el_encashed_days", precision = 8, scale = 2)
+    private BigDecimal elEncashedDays;
+
+    /** EL balance left after this month. */
+    @Column(name = "el_balance_days", precision = 8, scale = 2)
+    private BigDecimal elBalanceDays;
+
+    /** False until the employee reaches 240 worked days; the payslip prints "Nil" instead of a balance. */
+    @Column(name = "el_eligible")
+    private Boolean elEligible;
+
     /**
      * FALSE once this entry belongs to a reverted, discarded or superseded run.
      * Reverting DEACTIVATES rather than deletes, so history stays inspectable and an

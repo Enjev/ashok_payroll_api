@@ -1,6 +1,7 @@
 package com.jeevantech.payroll.service.employee;
 
 import com.jeevantech.payroll.dto.request.employee.PerformanceFilterRequest;
+import com.jeevantech.payroll.dto.request.employee.PerformanceGroupBy;
 import com.jeevantech.payroll.dto.response.employee.MachineAssignmentResponse;
 import com.jeevantech.payroll.dto.response.employee.PerformanceEmployeeRow;
 import com.jeevantech.payroll.dto.response.employee.PerformanceGroup;
@@ -19,8 +20,9 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * The Performance Reports as a tree - Division > Department > Shift > employees - with totals at every
- * level. Filtering and grouping both happen here so the screen only has to draw what it is given.
+ * The Performance Reports as a tree - Division > Department > Shift > employees by default, or a single
+ * level (grade, machine, salary category) or Employee > Shift when {@code groupBy} says so - with totals at every
+ * level. Filtering, grouping and ordering all happen here so the screen only has to draw what it is given.
  *
  * <p>Division and department are the ones shown on each row: for machine work that is where the
  * assigned machines sit, for task work the person's own job record.
@@ -64,18 +66,30 @@ public class PerformanceGroupingService {
                 .filter(r -> isEmpty(f.getWorkLoads()) || containsIgnoreCase(f.getWorkLoads(), r.getMachineCompareStatus()))
                 .filter(r -> inEfficiencyRange(f, number(r.getEfficiencyText())))
                 .filter(r -> matchesSearch(f.getSearch(), r.getEmpNo(), r.getEmpName(), r.getMachineNo()))
-                .sorted(Comparator.comparing(MachineAssignmentResponse::getEmpNo, PerformanceGroupingService::empNoOrder))
+                .sorted(Comparator.comparing(MachineAssignmentResponse::getEmpNo, PerformanceGroupingService::empNoOrder)
+                        .thenComparing(MachineAssignmentResponse::getAttendDate, Comparator.nullsLast(Comparator.naturalOrder())))
                 .map(PerformanceEmployeeRow::from)
                 .collect(Collectors.toList());
 
-        return group(rows,
-                r -> label(r.getMachineDivision()),
-                r -> label(r.getMachineDepartment()),
-                r -> label(r.getShiftName()),
-                PerformanceEmployeeRow::getPerformance,
-                PerformanceEmployeeRow::getMachineCompareStatus,
-                r -> number(r.getEfficiencyText()),
-                null);
+        List<Level<PerformanceEmployeeRow>> levels = switch (groupBy(f)) {
+            case OVERALL -> List.of(
+                    new Level<>("DIVISION", "D", r -> label(r.getMachineDivision())),
+                    new Level<>("DEPARTMENT", "P", r -> label(r.getMachineDepartment())),
+                    new Level<>("SHIFT", "S", r -> label(r.getShiftName())));
+            case GRADE -> List.of(new Level<>("GRADE", "G", r -> label(r.getGrade())));
+            case MACHINE -> List.of(new Level<>("MACHINE", "M", r -> label(r.getMachineNo())));
+            case CATEGORY -> List.of(new Level<>("CATEGORY", "C", r -> label(r.getCategoryName())));
+            case EMPLOYEE -> List.of(
+                    Level.employee(r -> r.getEmpNo(), r -> r.getEmpName()),
+                    new Level<>("SHIFT", "S", r -> label(r.getShiftName())));
+        };
+
+        return group(rows, levels,
+                new Metrics<>(
+                        PerformanceEmployeeRow::getPerformance,
+                        PerformanceEmployeeRow::getMachineCompareStatus,
+                        r -> number(r.getEfficiencyText()),
+                        null));
     }
 
     // ── task work ───────────────────────────────────────────────────────────────────────────────
@@ -100,67 +114,84 @@ public class PerformanceGroupingService {
                         .thenComparing(TaskPerformanceRow::getEmpNo, PerformanceGroupingService::empNoOrder))
                 .collect(Collectors.toList());
 
-        return group(rows,
-                r -> label(r.getDivisionName()),
-                r -> label(r.getDepartmentName()),
-                r -> label(r.getShiftName()),
-                TaskPerformanceRow::getPerformance,
-                TaskPerformanceRow::getHeadcountStatus,
-                r -> r.getEfficiencyPercent() != null ? r.getEfficiencyPercent().doubleValue() : null,
-                // Headcount belongs to the team, so a team counts once however many of its people are listed.
-                r -> r.getDate() + "|" + r.getTaskNames() + "|" + r.getTeamSize() + "|" + r.getTeamRating());
+        List<Level<TaskPerformanceRow>> levels = switch (groupBy(f)) {
+            case OVERALL -> List.of(
+                    new Level<>("DIVISION", "D", r -> label(r.getDivisionName())),
+                    new Level<>("DEPARTMENT", "P", r -> label(r.getDepartmentName())),
+                    new Level<>("SHIFT", "S", r -> label(r.getShiftName())));
+            case CATEGORY -> List.of(new Level<>("CATEGORY", "C", r -> label(r.getCategoryName())));
+            case EMPLOYEE -> List.of(
+                    Level.employee(r -> r.getEmpNo(), r -> r.getEmpName()),
+                    new Level<>("SHIFT", "S", r -> label(r.getShiftName())));
+            case GRADE, MACHINE -> throw new IllegalArgumentException(
+                    "Grade and machine grouping are only available for machine work");
+        };
+
+        return group(rows, levels,
+                new Metrics<>(
+                        TaskPerformanceRow::getPerformance,
+                        TaskPerformanceRow::getHeadcountStatus,
+                        r -> r.getEfficiencyPercent() != null ? r.getEfficiencyPercent().doubleValue() : null,
+                        // Headcount belongs to the team, so a team counts once however many of its people are listed.
+                        r -> r.getDate() + "|" + r.getTaskNames() + "|" + r.getTeamSize() + "|" + r.getTeamRating()));
     }
 
     // ── grouping ────────────────────────────────────────────────────────────────────────────────
 
-    private <T> PerformanceGroupedResponse<T> group(
-            List<T> rows,
-            Function<T, String> division, Function<T, String> department, Function<T, String> shift,
-            Function<T, String> performance, Function<T, String> capacity,
-            Function<T, Double> efficiency, Function<T, String> teamKey) {
+    /** One level of the tree: its name, the short prefix used in group keys, and how a row is labelled. */
+    private record Level<T>(String name, String keyPrefix, Function<T, String> label, Comparator<String> order) {
+        Level(String name, String keyPrefix, Function<T, String> label) {
+            this(name, keyPrefix, label, LABEL_ORDER);
+        }
 
-        List<PerformanceGroup<T>> divisions = new ArrayList<>();
-        Map<String, List<T>> byDivision = rows.stream()
-                .collect(Collectors.groupingBy(division, () -> new TreeMap<>(LABEL_ORDER), Collectors.toList()));
-        byDivision.forEach((divLabel, divRows) -> {
-            String divKey = "D:" + divLabel;
-            List<PerformanceGroup<T>> departments = new ArrayList<>();
-            Map<String, List<T>> byDepartment = divRows.stream()
-                    .collect(Collectors.groupingBy(department, () -> new TreeMap<>(LABEL_ORDER), Collectors.toList()));
-            byDepartment.forEach((deptLabel, deptRows) -> {
-                String deptKey = divKey + "/P:" + deptLabel;
-                List<PerformanceGroup<T>> shifts = new ArrayList<>();
-                Map<String, List<T>> byShift = deptRows.stream()
-                        .collect(Collectors.groupingBy(shift, () -> new TreeMap<>(LABEL_ORDER), Collectors.toList()));
-                byShift.forEach((shiftLabel, shiftRows) -> shifts.add(PerformanceGroup.<T>builder()
-                        .key(deptKey + "/S:" + shiftLabel)
-                        .level("SHIFT")
-                        .label(shiftLabel)
-                        .stats(stats(shiftRows, performance, capacity, efficiency, teamKey))
-                        .rows(shiftRows)
-                        .build()));
-                departments.add(PerformanceGroup.<T>builder()
-                        .key(deptKey).level("DEPARTMENT").label(deptLabel)
-                        .stats(stats(deptRows, performance, capacity, efficiency, teamKey))
-                        .children(shifts)
-                        .build());
-            });
-            divisions.add(PerformanceGroup.<T>builder()
-                    .key(divKey).level("DIVISION").label(divLabel)
-                    .stats(stats(divRows, performance, capacity, efficiency, teamKey))
-                    .children(departments)
-                    .build());
-        });
+        /** "13363 - Name", ordered by employee number so 9 comes before 10. */
+        static <T> Level<T> employee(Function<T, String> empNo, Function<T, String> empName) {
+            return new Level<>("EMPLOYEE", "E",
+                    r -> PerformanceGroupingService.label(empNo.apply(r)) + " - " + PerformanceGroupingService.label(empName.apply(r)),
+                    (a, b) -> empNoOrder(a.split(" - ", 2)[0], b.split(" - ", 2)[0]));
+        }
+    }
 
+    /** What the totals at every level are computed from. */
+    private record Metrics<T>(Function<T, String> performance, Function<T, String> capacity,
+                              Function<T, Double> efficiency, Function<T, String> teamKey) {}
+
+    private static PerformanceGroupBy groupBy(PerformanceFilterRequest f) {
+        return f.getGroupBy() == null ? PerformanceGroupBy.OVERALL : f.getGroupBy();
+    }
+
+    private <T> PerformanceGroupedResponse<T> group(List<T> rows, List<Level<T>> levels, Metrics<T> metrics) {
         return PerformanceGroupedResponse.<T>builder()
-                .summary(stats(rows, performance, capacity, efficiency, teamKey))
-                .groups(divisions)
+                .summary(stats(rows, metrics))
+                .groups(buildLevel(rows, levels, 0, "", metrics))
                 .build();
     }
 
-    private <T> PerformanceStats stats(
-            List<T> rows, Function<T, String> performance, Function<T, String> capacity,
-            Function<T, Double> efficiency, Function<T, String> teamKey) {
+    /** The groups at {@code depth}, alphabetical with Unassigned last; only the last level holds rows. */
+    private <T> List<PerformanceGroup<T>> buildLevel(List<T> rows, List<Level<T>> levels, int depth,
+                                                     String parentKey, Metrics<T> metrics) {
+        Level<T> level = levels.get(depth);
+        boolean innermost = depth == levels.size() - 1;
+        List<PerformanceGroup<T>> groups = new ArrayList<>();
+        Map<String, List<T>> byLabel = rows.stream()
+                .collect(Collectors.groupingBy(level.label(), () -> new TreeMap<>(level.order()), Collectors.toList()));
+        byLabel.forEach((label, groupRows) -> {
+            String key = parentKey + (depth == 0 ? "" : "/") + level.keyPrefix() + ":" + label;
+            PerformanceGroup.PerformanceGroupBuilder<T> node = PerformanceGroup.<T>builder()
+                    .key(key).level(level.name()).label(label)
+                    .stats(stats(groupRows, metrics));
+            if (innermost) node.rows(groupRows);
+            else node.children(buildLevel(groupRows, levels, depth + 1, key, metrics));
+            groups.add(node.build());
+        });
+        return groups;
+    }
+
+    private <T> PerformanceStats stats(List<T> rows, Metrics<T> metrics) {
+        Function<T, String> performance = metrics.performance();
+        Function<T, String> capacity = metrics.capacity();
+        Function<T, Double> efficiency = metrics.efficiency();
+        Function<T, String> teamKey = metrics.teamKey();
         int better = 0, good = 0, bad = 0;
         double sum = 0;
         int rated = 0;
