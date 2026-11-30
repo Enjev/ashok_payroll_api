@@ -13,7 +13,7 @@ import java.math.BigDecimal;
            @Index(name = "idx_bonus_master_category", columnList = "salary_category_id")
        },
        uniqueConstraints = {
-           @UniqueConstraint(name = "uk_bonus_master_branch_category", columnNames = {"branch_id", "salary_category_id"})
+           @UniqueConstraint(name = "uk_bonus_master_branch_category_period", columnNames = {"branch_id", "salary_category_id", "from_month"})
        })
 @Getter
 @Setter

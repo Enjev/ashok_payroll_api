@@ -15,6 +15,16 @@ import java.util.Optional;
 @Repository
 public interface BonusMasterRepository extends JpaRepository<BonusMaster, Long>, JpaSpecificationExecutor<BonusMaster> {
 
+    /** True when another bonus period of this branch/category overlaps [fromMonth, toMonth] (yyyy-MM compares as text). */
+    @org.springframework.data.jpa.repository.Query("SELECT COUNT(b) > 0 FROM BonusMaster b WHERE b.branch.branchId = :branchId "
+            + "AND b.salaryCategory.id = :categoryId AND b.fromMonth <= :toMonth AND b.toMonth >= :fromMonth "
+            + "AND (:excludeId IS NULL OR b.id <> :excludeId)")
+    boolean existsOverlappingPeriod(@org.springframework.data.repository.query.Param("branchId") Integer branchId,
+                                    @org.springframework.data.repository.query.Param("categoryId") Integer categoryId,
+                                    @org.springframework.data.repository.query.Param("fromMonth") String fromMonth,
+                                    @org.springframework.data.repository.query.Param("toMonth") String toMonth,
+                                    @org.springframework.data.repository.query.Param("excludeId") Long excludeId);
+
     boolean existsByBranch_BranchIdAndSalaryCategory_Id(Integer branchId, Integer salaryCategoryId);
 
     boolean existsByBranch_BranchIdAndSalaryCategory_IdAndIdNot(Integer branchId, Integer salaryCategoryId, Long id);
