@@ -1190,20 +1190,8 @@ public class AttendanceDecideService {
      * daily status. Runs in a separate thread; never blocks the HTTP response.
      */
     private void scheduleMonthlyReconsolidation(String empNo, LocalDate attendDate) {
-        int year  = attendDate.getYear();
-        int month = attendDate.getMonthValue();
-        CompletableFuture.runAsync(() -> {
-            try {
-                consolidationService.consolidateForEmployee(empNo, year, month);
-                log.debug("Async monthly re-consolidation (decide) completed for emp={} {}-{}",
-                          empNo, year, month);
-            } catch (ValidationException ex) {
-                log.debug("Skipped monthly re-consolidation (decide) for emp={} {}-{}: already FINALIZED",
-                          empNo, year, month);
-            } catch (Exception ex) {
-                log.warn("Non-critical: monthly re-consolidation (decide) failed for emp={} {}-{}: {}",
-                         empNo, year, month, ex.getMessage());
-            }
-        });
+        // Intentionally empty: see AttendanceService.scheduleMonthlyReconsolidation. The daily-record
+        // listener flags the summary stale and re-aggregates it after commit.
+        log.trace("Monthly summary refresh for emp={} {} is handled by AttendanceChangeTracker", empNo, attendDate);
     }
 }

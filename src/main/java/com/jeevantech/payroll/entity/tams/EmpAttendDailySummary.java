@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
+@EntityListeners(com.jeevantech.payroll.service.attendance.AttendanceWriteListener.class)
 @Table(name = "emp_attend_daily_summary",
        indexes = {
            @Index(name = "idx_summary_emp", columnList = "emp_no"),

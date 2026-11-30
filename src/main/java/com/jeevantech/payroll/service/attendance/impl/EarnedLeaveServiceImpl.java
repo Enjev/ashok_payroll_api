@@ -69,6 +69,7 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
     private final PayrollRunRepository payrollRunRepository;
     private final ElLedgerService elLedgerService;
     private final TransactionTemplate tx;
+    private final com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard prerequisiteGuard;
 
     // ══════════════════════════════════════════════════════════════════════
     //  LIST
@@ -496,6 +497,7 @@ public class EarnedLeaveServiceImpl implements EarnedLeaveService {
 
     private void grantOne(String empNo, ElGrantRequest req, String grantedBy) {
         String payMonth = req.getPayMonth();
+        prerequisiteGuard.assertAttendanceFinalized(payMonth, empNo, "an EL grant");
         boolean separate = EmpElEncashment.MODE_SEPARATE.equals(req.getPaymentMode());
         int idx = ElLedgerService.monthIndex(payMonth);
         EmpMaster emp = empMasterRepository.findById(empNo)

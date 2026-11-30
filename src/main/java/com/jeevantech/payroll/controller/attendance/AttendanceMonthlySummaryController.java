@@ -59,6 +59,7 @@ public class AttendanceMonthlySummaryController {
     private final MonthlyConsolidationRunner consolidationRunner;
     private final JobRunService jobRunService;
     private final JobRunRepository jobRunRepository;
+    private final com.jeevantech.payroll.service.attendance.AttendanceFreshnessService freshnessService;
 
     // ══════════════════════════════════════════════════════════════════════
     //  CONSOLIDATION
@@ -211,6 +212,10 @@ public class AttendanceMonthlySummaryController {
                     (r.getEmpName() != null && r.getEmpName().toLowerCase().contains(q))
             ).collect(Collectors.toList());
         }
+
+        // The flag alone misses an edit that raced a consolidation; compare against the daily rows too.
+        java.util.Set<String> staleNow = freshnessService.staleEmpNos(year, month);
+        responses.forEach(r -> { if (staleNow.contains(r.getEmpNo())) r.setStale(true); });
 
         long finalized = responses.stream().filter(r -> "FINALIZED".equalsIgnoreCase(r.getStatus())).count();
         long draft = responses.size() - finalized;

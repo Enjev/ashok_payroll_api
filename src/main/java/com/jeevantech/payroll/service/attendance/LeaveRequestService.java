@@ -58,6 +58,10 @@ public class LeaveRequestService {
     private final com.jeevantech.payroll.repository.auth.AuthUserRepository authUserRepository;
     private final AttendanceProcessingService attendanceProcessingService;
     private final FileStorageService fileStorageService;
+    /** Refuses leave changes into a month whose attendance is finalized or already in payroll. */
+    private final AttendanceLockService attendanceLockService;
+    /** Flags the monthly summary stale when an approved leave changes (EL days come from leave requests). */
+    private final AttendanceChangeTracker attendanceChangeTracker;
     private final com.jeevantech.payroll.repository.master.MasterHolidayRepository holidayRepository;
 
     // ==================== Apply Leave ====================
@@ -81,6 +85,9 @@ public class LeaveRequestService {
             log.info("Assigned approver: {} ({}) for employee: {}", approver.getEmpName(), approver.getEmpNo(),
                     request.getEmpNo());
         }
+
+        // Leave into a month that is already finalized or in payroll could never be honoured.
+        attendanceLockService.assertEditable(request.getEmpNo(), request.getFromDate(), request.getToDate());
 
         // Check for overlapping leaves
         if (leaveRequestRepository.hasOverlappingLeave(
@@ -159,6 +166,10 @@ public class LeaveRequestService {
         EmpMaster approver = empMasterRepository.findById(request.getApproverEmpNo())
                 .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", request.getApproverEmpNo()));
 
+        // Approving writes leave onto the attendance for these dates: refuse if that month is locked.
+        attendanceLockService.assertEditable(leaveRequest.getEmployee().getEmpNo(),
+                leaveRequest.getFromDate(), leaveRequest.getToDate());
+
         // Update leave request
         leaveRequest.setApprover(approver);
         leaveRequest.setApprovedAt(LocalDateTime.now());
@@ -170,6 +181,7 @@ public class LeaveRequestService {
 
         leaveRequest = leaveRequestRepository.save(leaveRequest);
         log.info("Leave request {} approved by {}", leaveRequestId, request.getApproverEmpNo());
+        markLeaveMonthsChanged(leaveRequest);
 
         try {
             attendanceProcessingService.syncApprovedLeaveToAttendance(leaveRequest);
@@ -239,12 +251,20 @@ public class LeaveRequestService {
             throw new ValidationException("Leave request cannot be cancelled");
         }
 
+        // Cancelling an APPROVED leave takes days back off the attendance: refuse if the month is locked.
+        if ("APPROVED".equals(leaveRequest.getStatus())) {
+            attendanceLockService.assertEditable(leaveRequest.getEmployee().getEmpNo(),
+                    leaveRequest.getFromDate(), leaveRequest.getToDate());
+        }
+        boolean wasApproved = "APPROVED".equals(leaveRequest.getStatus());
+
         leaveRequest.setStatus("CANCELLED");
         
         // Re-credit based on current status (if approved, deduct from utilized; if pending, deduct from pending)
         updateLeaveBalance(leaveRequest, "CANCELLED");
         leaveRequest = leaveRequestRepository.save(leaveRequest);
         log.info("Leave request {} cancelled", leaveRequestId);
+        if (wasApproved) markLeaveMonthsChanged(leaveRequest);
 
         return mapToResponseDTO(leaveRequest);
     }
@@ -280,6 +300,16 @@ public class LeaveRequestService {
         log.info("Leave request {} withdrawn successfully", leaveRequestId);
 
         return mapToResponseDTO(leaveRequest);
+    }
+
+    /** An approved leave feeds the month's EL days directly, so each month it touches goes stale. */
+    private void markLeaveMonthsChanged(EmpLeaveRequest leave) {
+        if (leave.getFromDate() == null) return;
+        LocalDate end = leave.getToDate() != null ? leave.getToDate() : leave.getFromDate();
+        for (java.time.YearMonth ym = java.time.YearMonth.from(leave.getFromDate());
+             !ym.isAfter(java.time.YearMonth.from(end)); ym = ym.plusMonths(1)) {
+            attendanceChangeTracker.markChanged(leave.getEmployee().getEmpNo(), ym.getYear(), ym.getMonthValue());
+        }
     }
 
     // ==================== Query Methods ====================
