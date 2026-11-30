@@ -106,6 +106,10 @@ public class MonthlyAttendanceConsolidationService {
                     " is already finalized. Revert it to draft before re-consolidating.");
         }
 
+        // Freshness stamp: taken BEFORE the daily rows are read, so an edit that commits while this
+        // runs is newer than the stamp and the summary correctly reads as stale afterwards.
+        final LocalDateTime consolidationStartedAt = LocalDateTime.now();
+
         // The employee's active window within the month. Payroll counts only days from the date of
         // joining (a mid-month joiner is a normal case), so the buckets must be built over the same
         // window — otherwise the pre-joining weekends/holidays/absences below land in the summary and
@@ -284,6 +288,9 @@ public class MonthlyAttendanceConsolidationService {
         entity.setTotalWorkHours(totalHours.setScale(2, RoundingMode.HALF_UP));
         entity.setLopDays(lop.setScale(2, RoundingMode.HALF_UP));
         if (entity.getStatus() == null) entity.setStatus("DRAFT");
+        entity.setIsStale(false);
+        entity.setStaleSince(null);
+        entity.setLastConsolidatedAt(consolidationStartedAt);
 
         EmpAttendMonthlySummary saved = monthlySummaryRepository.save(entity);
         log.info("Consolidated monthly attendance for emp={} {}-{}: present={}, weekOff={}, holiday={}, "
@@ -386,6 +393,10 @@ public class MonthlyAttendanceConsolidationService {
                     m.getSummaryYear() + "-" + m.getSummaryMonth() + ". Resolve them first.");
         }
 
+        // Never lock numbers that are out of date with the daily records: re-aggregate first, in this
+        // same transaction, so what HR sees and what gets locked are the same figures.
+        refreshIfStale(m);
+
         m.setStatus("FINALIZED");
         m.setFinalizedBy(requestedBy);
         m.setFinalizedAt(LocalDateTime.now());
@@ -414,6 +425,29 @@ public class MonthlyAttendanceConsolidationService {
                 .filter(m -> !blocking.contains(m.getEmployee().getEmpNo()))
                 .collect(Collectors.toList());
 
+        // Re-aggregate any stale draft first; one that cannot be refreshed is reported as blocked
+        // rather than locked with out-of-date numbers.
+        List<String> blockedOut = new ArrayList<>(blocking);
+        AttendanceFreshnessService freshness = freshnessService();
+        if (freshness != null) {
+            Set<String> stale = freshness.staleEmpNos(year, month);
+            List<EmpAttendMonthlySummary> refreshed = new ArrayList<>();
+            for (EmpAttendMonthlySummary m : drafts) {
+                if (stale.contains(m.getEmployee().getEmpNo())) {
+                    try {
+                        consolidateForEmployee(m.getEmployee().getEmpNo(), year, month);
+                    } catch (RuntimeException ex) {
+                        log.warn("Bulk finalize {}-{}: emp={} is stale and could not be refreshed: {}",
+                                year, month, m.getEmployee().getEmpNo(), ex.getMessage());
+                        blockedOut.add(m.getEmployee().getEmpNo());
+                        continue;
+                    }
+                }
+                refreshed.add(m);
+            }
+            drafts = refreshed;
+        }
+
         LocalDateTime now = LocalDateTime.now();
         for (EmpAttendMonthlySummary m : drafts) {
             m.setStatus("FINALIZED");
@@ -424,8 +458,29 @@ public class MonthlyAttendanceConsolidationService {
         elLedgerService.postMonths(drafts);
 
         log.info("Bulk finalize {}-{}: finalized={}, blocked={}, by={}",
-                year, month, drafts.size(), blocking.size(), requestedBy);
-        return blocking; // caller reports these to the UI
+                year, month, drafts.size(), blockedOut.size(), requestedBy);
+        return blockedOut; // caller reports these to the UI
+    }
+
+    /** Freshness lookup, resolved lazily so the constructor (and tests that build it by hand) is unchanged. */
+    private AttendanceFreshnessService freshnessService() {
+        try {
+            return applicationContext == null ? null : applicationContext.getBean(AttendanceFreshnessService.class);
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    /** Re-aggregates the summary in the current transaction when it is out of date with the daily rows. */
+    private void refreshIfStale(EmpAttendMonthlySummary m) {
+        AttendanceFreshnessService freshness = freshnessService();
+        if (freshness == null) return;
+        String empNo = m.getEmployee().getEmpNo();
+        if (freshness.isStale(empNo, m.getSummaryYear(), m.getSummaryMonth())) {
+            log.info("Summary for emp={} {}-{} was stale at finalize; re-aggregating first",
+                    empNo, m.getSummaryYear(), m.getSummaryMonth());
+            consolidateForEmployee(empNo, m.getSummaryYear(), m.getSummaryMonth());
+        }
     }
 
     /**
@@ -454,6 +509,15 @@ public class MonthlyAttendanceConsolidationService {
                     m.getEmployee().getEmpNo() + "] is already in a payroll run for this month. " +
                     "Revert the payroll run first, then revert the attendance."
             );
+        }
+
+        // Pay items built on this attendance (overtime pay, month-specific allowances/deductions, EL
+        // grants) must be cleared first; the refusal lists exactly what.
+        try {
+            applicationContext.getBean(com.jeevantech.payroll.service.process.AttendanceRevertGuard.class)
+                    .assertCanRevert(m.getEmployee().getEmpNo(), m.getSummaryYear(), m.getSummaryMonth());
+        } catch (org.springframework.beans.factory.NoSuchBeanDefinitionException ignored) {
+            // not wired (a hand-built service in a unit test)
         }
 
         // Take this month's EL back out. Refuses (and rolls the revert back) if a later month or an
@@ -612,6 +676,8 @@ public class MonthlyAttendanceConsolidationService {
                 .finalizedBy(m.getFinalizedBy())
                 .finalizedAt(m.getFinalizedAt())
                 .unresolvedActionCount(unresolvedCount)
+                .stale(Boolean.TRUE.equals(m.getIsStale()))
+                .lastConsolidatedAt(m.getLastConsolidatedAt())
                 .createdDateTime(m.getCreatedDateTime())
                 .updatedDateTime(m.getUpdatedDateTime())
                 .build();

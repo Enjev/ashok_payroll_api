@@ -1,0 +1,228 @@
+package com.jeevantech.payroll.service.process.readiness;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.BiConsumer;
+
+/**
+ * The rules checked at Step 1, before anything is calculated.
+ *
+ * <p>The point of Step 1 is that HR learns about every problem once, at the start, instead of
+ * stumbling on it at Step 5, 8 or 10. So these cover what would otherwise fail later: attendance that
+ * still has open decisions, employee records that cannot be paid, missing bank or salary setup.</p>
+ *
+ * <p>Deliberately NOT here: "attendance is not synced / not finalized". That is the work of Steps 2
+ * and 3, which fix it in one click; reporting it as a problem would only be noise.</p>
+ */
+@Configuration
+@RequiredArgsConstructor
+public class StandardReadinessChecks {
+
+    private static final int CHUNK = 1000;
+    private final NamedParameterJdbcTemplate jdbc;
+
+    /**
+     * Runs {@code sql} for the employees in chunks (an IN list has a practical limit). The query must
+     * select {@code emp_no} first and accept {@code :e}, {@code :start} and {@code :end}.
+     */
+    private void forEachRow(ReadinessCheck.Context ctx, String sql, BiConsumer<String, java.sql.ResultSet> row) {
+        for (int i = 0; i < ctx.empNos().size(); i += CHUNK) {
+            List<String> part = ctx.empNos().subList(i, Math.min(i + CHUNK, ctx.empNos().size()));
+            jdbc.query(sql, new MapSqlParameterSource("e", part)
+                            .addValue("start", java.sql.Date.valueOf(ctx.monthStart()))
+                            .addValue("end", java.sql.Date.valueOf(ctx.monthEnd()))
+                            .addValue("month", ctx.payMonth()),
+                    rs -> { row.accept(rs.getString(1), rs); });
+        }
+    }
+
+    private static int count(java.sql.ResultSet rs, String col) {
+        try { return rs.getInt(col); } catch (java.sql.SQLException e) { throw new IllegalStateException(e); }
+    }
+
+    private static String str(java.sql.ResultSet rs, String col) {
+        try { return rs.getString(col); } catch (java.sql.SQLException e) { throw new IllegalStateException(e); }
+    }
+
+    // ── Attendance ───────────────────────────────────────────────────────────
+
+    @Bean
+    ReadinessCheck attendanceChecks() {
+        return ReadinessCheck.of("Attendance", ctx -> {
+            List<ReadinessIssue> out = new ArrayList<>();
+
+            forEachRow(ctx,
+                    "SELECT d.emp_no, COUNT(*) AS n FROM emp_attend_daily_summary d "
+                  + "WHERE d.emp_no IN (:e) AND d.attend_date BETWEEN :start AND :end "
+                  + "AND d.requires_action = TRUE AND d.is_resolved = FALSE GROUP BY d.emp_no",
+                    (emp, rs) -> out.add(ReadinessIssue.blocker(emp, "Attendance", "UNRESOLVED_ANOMALY",
+                            count(rs, "n") + " day(s) with an unresolved attendance anomaly", "/attendance/decide")));
+
+            forEachRow(ctx,
+                    "SELECT s.emp_no, COUNT(*) AS n FROM emp_attend_decide_staging s "
+                  + "WHERE s.emp_no IN (:e) AND s.attend_date BETWEEN :start AND :end AND s.decision = 'PENDING' "
+                  + "GROUP BY s.emp_no",
+                    (emp, rs) -> out.add(ReadinessIssue.blocker(emp, "Attendance", "PENDING_CORRECTION",
+                            count(rs, "n") + " attendance correction(s) waiting for a decision", "/attendance/decide")));
+
+            forEachRow(ctx,
+                    "SELECT l.emp_no, COUNT(*) AS n FROM emp_leave_request l "
+                  + "WHERE l.emp_no IN (:e) AND l.status = 'PENDING' AND l.from_date <= :end AND l.to_date >= :start "
+                  + "GROUP BY l.emp_no",
+                    (emp, rs) -> out.add(ReadinessIssue.blocker(emp, "Attendance", "PENDING_LEAVE",
+                            count(rs, "n") + " leave request(s) not yet approved or rejected", "/leave")));
+
+            forEachRow(ctx,
+                    "SELECT m.emp_no, COUNT(*) AS n FROM emp_manual_punch_request m "
+                  + "WHERE m.emp_no IN (:e) AND m.status = 'PENDING' AND m.attend_date BETWEEN :start AND :end "
+                  + "GROUP BY m.emp_no",
+                    (emp, rs) -> out.add(ReadinessIssue.blocker(emp, "Attendance", "PENDING_MANUAL_PUNCH",
+                            count(rs, "n") + " manual punch request(s) waiting for approval",
+                            "/attendance/manual-punch/approvals")));
+
+            forEachRow(ctx,
+                    "SELECT o.emp_no, COUNT(*) AS n FROM emp_overtime o "
+                  + "WHERE o.emp_no IN (:e) AND o.status = 'PENDING' AND o.overtime_date BETWEEN :start AND :end "
+                  + "GROUP BY o.emp_no",
+                    (emp, rs) -> out.add(ReadinessIssue.blocker(emp, "Attendance", "PENDING_OVERTIME",
+                            count(rs, "n") + " overtime entr(ies) waiting for approval", "/overtime/approvals")));
+
+            return out;
+        });
+    }
+
+    // ── Employee record ──────────────────────────────────────────────────────
+
+    @Bean
+    ReadinessCheck employeeRecordChecks() {
+        return ReadinessCheck.of("Employee record", ctx -> {
+            List<ReadinessIssue> out = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+
+            forEachRow(ctx,
+                    "SELECT e.emp_no, e.status AS emp_status, j.emp_no AS job_emp, j.branch_id AS branch_id, "
+                  + "j.date_of_joining AS doj, j.salary_category_fk AS sal_cat "
+                  + "FROM emp_master e LEFT JOIN emp_job_detail j ON j.emp_no = e.emp_no WHERE e.emp_no IN (:e)",
+                    (emp, rs) -> {
+                        seen.add(emp);
+                        String status = str(rs, "emp_status");
+                        if (status == null || !"ACTIVE".equalsIgnoreCase(status)) {
+                            out.add(ReadinessIssue.blocker(emp, "Employee record", "NOT_ACTIVE",
+                                    "Employee status is " + status + ", not ACTIVE", "/employees"));
+                        }
+                        if (str(rs, "job_emp") == null) {
+                            out.add(ReadinessIssue.blocker(emp, "Employee record", "NO_JOB_DETAIL",
+                                    "No job detail (branch, joining date, salary category)", "/employees"));
+                            return;
+                        }
+                        if (str(rs, "branch_id") == null) {
+                            out.add(ReadinessIssue.blocker(emp, "Employee record", "NO_BRANCH",
+                                    "No branch assigned", "/employees"));
+                        }
+                        if (str(rs, "doj") == null) {
+                            out.add(ReadinessIssue.blocker(emp, "Employee record", "NO_JOINING_DATE",
+                                    "No date of joining", "/employees"));
+                        }
+                        if (str(rs, "sal_cat") == null) {
+                            out.add(ReadinessIssue.blocker(emp, "Employee record", "NO_SALARY_CATEGORY",
+                                    "No salary category", "/employees"));
+                        }
+                    });
+            for (String emp : ctx.empNos()) {
+                if (!seen.contains(emp)) {
+                    out.add(ReadinessIssue.blocker(emp, "Employee record", "NOT_FOUND", "Employee record not found", "/employees"));
+                }
+            }
+            return out;
+        });
+    }
+
+    // ── Bank & payment ───────────────────────────────────────────────────────
+
+    @Bean
+    ReadinessCheck bankChecks() {
+        return ReadinessCheck.of("Bank & payment", ctx -> {
+            List<ReadinessIssue> out = new ArrayList<>();
+            Set<String> withPrimary = new HashSet<>();
+
+            forEachRow(ctx,
+                    "SELECT b.emp_no, COUNT(*) AS n FROM emp_bank_detail b "
+                  + "WHERE b.emp_no IN (:e) AND b.is_primary = TRUE AND COALESCE(TRIM(b.ac_no), '') <> '' "
+                  + "GROUP BY b.emp_no",
+                    (emp, rs) -> {
+                        withPrimary.add(emp);
+                        if (count(rs, "n") > 1) {
+                            out.add(ReadinessIssue.blocker(emp, "Bank & payment", "MULTIPLE_PRIMARY_BANK",
+                                    count(rs, "n") + " bank accounts are marked primary; salary cannot tell which to pay",
+                                    "/employees"));
+                        }
+                    });
+            for (String emp : ctx.empNos()) {
+                if (!withPrimary.contains(emp)) {
+                    out.add(ReadinessIssue.blocker(emp, "Bank & payment", "NO_PRIMARY_BANK",
+                            "No primary bank account with an account number (hold the employee back if they are paid in cash)",
+                            "/employees"));
+                }
+            }
+            return out;
+        });
+    }
+
+    // ── Salary setup ─────────────────────────────────────────────────────────
+
+    @Bean
+    ReadinessCheck salarySetupChecks() {
+        return ReadinessCheck.of("Salary setup", ctx -> {
+            List<ReadinessIssue> out = new ArrayList<>();
+            Set<String> hasActive = new HashSet<>();
+
+            forEachRow(ctx,
+                    "SELECT a.emp_no FROM salary_assignment a WHERE a.emp_no IN (:e) AND a.status = 'ACTIVE' "
+                  + "AND a.effective_date <= :end AND (a.effective_to IS NULL OR a.effective_to >= :start)",
+                    (emp, rs) -> hasActive.add(emp));
+
+            Set<String> pending = new HashSet<>();
+            forEachRow(ctx,
+                    "SELECT DISTINCT a.emp_no FROM salary_assignment a WHERE a.emp_no IN (:e) "
+                  + "AND a.status IN ('PENDING', 'PENDING_APPROVAL')",
+                    (emp, rs) -> pending.add(emp));
+
+            for (String emp : ctx.empNos()) {
+                if (pending.contains(emp)) {
+                    out.add(ReadinessIssue.blocker(emp, "Salary setup", "SALARY_ASSIGNMENT_PENDING",
+                            "A salary assignment is waiting for approval", "/salary/assignment/approvals"));
+                }
+                if (!hasActive.contains(emp)) {
+                    out.add(ReadinessIssue.blocker(emp, "Salary setup", "NO_SALARY_ASSIGNMENT",
+                            "No active salary assignment covering " + ctx.payMonth(), "/salary/assignment"));
+                }
+            }
+            return out;
+        });
+    }
+
+    // ── Conflicts ────────────────────────────────────────────────────────────
+
+    @Bean
+    ReadinessCheck conflictChecks() {
+        return ReadinessCheck.of("Conflicts", ctx -> {
+            List<ReadinessIssue> out = new ArrayList<>();
+            forEachRow(ctx,
+                    "SELECT e.emp_no, r.id AS run_id, r.status AS run_status FROM payroll_run_entry e "
+                  + "JOIN payroll_run r ON r.id = e.run_id "
+                  + "WHERE e.emp_no IN (:e) AND r.pay_month = :month AND r.status NOT IN ('REVERTED', 'FAILED')",
+                    (emp, rs) -> out.add(ReadinessIssue.blocker(emp, "Conflicts", "ALREADY_IN_RUN",
+                            "Already in payroll run #" + str(rs, "run_id") + " (" + str(rs, "run_status") + ") for "
+                          + ctx.payMonth(), "/salary/payroll-runs")));
+            return out;
+        });
+    }
+}

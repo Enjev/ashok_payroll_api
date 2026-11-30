@@ -52,6 +52,8 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
     private final EmpAttendDailySummaryRepository dailySummaryRepository;
     private final EmpOvertimeRepository empOvertimeRepository;
     private final com.jeevantech.payroll.service.attendance.OvertimeEligibilityPolicy overtimeEligibility;
+    /** Overtime pay is only worked out on attendance that has been finalized (guided payroll process). */
+    private final com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard prerequisiteGuard;
 
     @Override
     @Transactional
@@ -353,6 +355,8 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
     @Override
     @Transactional
     public List<OvertimeCalculationResponse> calculateSelectedPayout(OvertimePayoutRequest request) {
+        prerequisiteGuard.assertAttendanceFinalized(request.getCalculationYear(), request.getCalculationMonth(),
+                request.getEmpNos(), "overtime pay");
         List<EmpOvertimeCalculation> records = overtimeCalculationRepository
                 .findDetailedByCompanyAndYearAndMonthAndEmpNos(
                         request.getCompanyId(),
@@ -388,6 +392,8 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
     @Override
     @Transactional
     public List<OvertimeCalculationResponse> saveCalculatedOvertime(OvertimeSaveRequest request) {
+        prerequisiteGuard.assertAttendanceFinalized(request.getCalculationYear(), request.getCalculationMonth(),
+                request.getEmpNos(), "overtime pay");
         List<EmpOvertimeCalculation> records = overtimeCalculationRepository
                 .findDetailedByCompanyAndYearAndMonthAndEmpNos(
                         request.getCompanyId(),

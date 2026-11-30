@@ -2086,21 +2086,12 @@ public class AttendanceService {
      * consolidation is silently skipped and the fact is logged at DEBUG level.
      */
     private void scheduleMonthlyReconsolidation(String empNo, LocalDate attendDate) {
-        int year  = attendDate.getYear();
-        int month = attendDate.getMonthValue();
-        CompletableFuture.runAsync(() -> {
-            try {
-                consolidationService.consolidateForEmployee(empNo, year, month);
-                log.debug("Async monthly re-consolidation completed for emp={} {}-{}", empNo, year, month);
-            } catch (ValidationException ex) {
-                // Monthly record is FINALIZED — skip silently; HR must unfinalize before edits matter.
-                log.debug("Skipped async monthly re-consolidation for emp={} {}-{}: already FINALIZED",
-                          empNo, year, month);
-            } catch (Exception ex) {
-                log.warn("Non-critical: async monthly re-consolidation failed for emp={} {}-{}: {}",
-                         empNo, year, month, ex.getMessage());
-            }
-        });
+        // Intentionally empty. This used to start a background re-aggregation from INSIDE the editing
+        // transaction, so the thread could read the daily rows before the edit committed and rebuild
+        // the monthly summary from the old data. Every write to a daily record or punch now goes
+        // through AttendanceWriteListener, which flags the summary stale in the same transaction and
+        // re-aggregates it only after that transaction has committed (AttendanceChangeTracker).
+        log.trace("Monthly summary refresh for emp={} {} is handled by AttendanceChangeTracker", empNo, attendDate);
     }
 }
 

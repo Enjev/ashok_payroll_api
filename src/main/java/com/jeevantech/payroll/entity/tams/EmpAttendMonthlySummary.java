@@ -134,4 +134,22 @@ public class EmpAttendMonthlySummary extends BaseAuditEntity {
      */
     @Column(name = "finalized_at")
     private LocalDateTime finalizedAt;
+
+    /**
+     * True when something under this month (a daily record, a punch, an approved leave) changed after
+     * the numbers above were computed. A stale summary cannot be finalized. Cleared by consolidation.
+     */
+    @Column(name = "is_stale", nullable = false)
+    @Builder.Default
+    private Boolean isStale = false;
+
+    @Column(name = "stale_since")
+    private LocalDateTime staleSince;
+
+    /**
+     * When the numbers were last computed. Captured before the daily rows are read, so an edit that
+     * commits while consolidation is running still compares as newer and the row reads as stale.
+     */
+    @Column(name = "last_consolidated_at")
+    private LocalDateTime lastConsolidatedAt;
 }

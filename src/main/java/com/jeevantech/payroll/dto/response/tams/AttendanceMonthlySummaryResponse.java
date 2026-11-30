@@ -83,4 +83,14 @@ public class AttendanceMonthlySummaryResponse {
      * > 0 means finalization is blocked.
      */
     private Integer unresolvedActionCount;
+
+    // ── Freshness ──────────────────────────────────────────────────────────
+
+    /**
+     * True when daily attendance changed after these figures were computed. A stale summary cannot be
+     * finalized (finalize re-computes it first); the page shows it so nobody reads old numbers.
+     */
+    private Boolean stale;
+
+    private LocalDateTime lastConsolidatedAt;
 }
