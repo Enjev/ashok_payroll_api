@@ -24,6 +24,9 @@ public class StepReviewService {
                          String editPath) {}
 
     private static final int CHUNK = 1000;
+    /** Active, effective by month end, and either for this month or recurring (no month set). */
+    private static final String APPLIES = "UPPER(status) = 'ACTIVE' AND (pay_month = :m OR pay_month IS NULL) "
+            + "AND effective_from_date <= :monthEnd GROUP BY emp_no";
 
     private final BatchStore store;
     private final NamedParameterJdbcTemplate jdbc;
@@ -59,16 +62,23 @@ public class StepReviewService {
                         + "MAX(status) AS status FROM emp_overtime_calculation WHERE emp_no IN (:e) "
                         + "AND calculation_year = :y AND calculation_month = :mo GROUP BY emp_no", ym);
             }
-            case ProcessSteps.INCENTIVES, ProcessSteps.ALLOWANCE_DEDUCTION -> {
+            case ProcessSteps.INCENTIVES -> {
+                editPath = "/salary/allowance-deduction";
+                cols.add(new Column("incentives", "Incentives", true));
+                cols.add(new Column("items", "Items", false));
+                fill(rows, emps, "SELECT emp_no, SUM(amount) AS incentives, COUNT(*) AS items FROM emp_allowance_deduction "
+                        + "WHERE emp_no IN (:e) AND UPPER(variable_type) = 'INCENTIVE' AND " + APPLIES, ym);
+            }
+            case ProcessSteps.ALLOWANCE_DEDUCTION -> {
                 editPath = "/salary/allowance-deduction";
                 cols.add(new Column("allowances", "Allowances", true));
                 cols.add(new Column("deductions", "Deductions", true));
                 cols.add(new Column("items", "Items", false));
                 fill(rows, emps, "SELECT emp_no, "
-                        + "SUM(CASE WHEN UPPER(variable_type) LIKE 'ALLOW%' OR UPPER(variable_type) LIKE 'EARN%' THEN amount ELSE 0 END) AS allowances, "
-                        + "SUM(CASE WHEN UPPER(variable_type) LIKE 'DEDUC%' THEN amount ELSE 0 END) AS deductions, "
+                        + "SUM(CASE WHEN UPPER(variable_type) = 'ALLOWANCE' THEN amount ELSE 0 END) AS allowances, "
+                        + "SUM(CASE WHEN UPPER(variable_type) = 'DEDUCTION' THEN amount ELSE 0 END) AS deductions, "
                         + "COUNT(*) AS items FROM emp_allowance_deduction WHERE emp_no IN (:e) "
-                        + "AND (pay_month = :m OR pay_month IS NULL) AND UPPER(status) = 'ACTIVE' GROUP BY emp_no", ym);
+                        + "AND UPPER(variable_type) IN ('ALLOWANCE', 'DEDUCTION') AND " + APPLIES, ym);
             }
             case ProcessSteps.LOANS_EL -> {
                 editPath = "/salary/loans";
@@ -92,10 +102,9 @@ public class StepReviewService {
                 fill(rows, emps, "SELECT emp_no, SUM(overtime_amount) AS overtime FROM emp_overtime_calculation "
                         + "WHERE emp_no IN (:e) AND calculation_year = :y AND calculation_month = :mo GROUP BY emp_no", ym);
                 fill(rows, emps, "SELECT emp_no, "
-                        + "SUM(CASE WHEN UPPER(variable_type) LIKE 'ALLOW%' OR UPPER(variable_type) LIKE 'EARN%' THEN amount ELSE 0 END) AS allowances, "
-                        + "SUM(CASE WHEN UPPER(variable_type) LIKE 'DEDUC%' THEN amount ELSE 0 END) AS deductions "
-                        + "FROM emp_allowance_deduction WHERE emp_no IN (:e) AND (pay_month = :m OR pay_month IS NULL) "
-                        + "AND UPPER(status) = 'ACTIVE' GROUP BY emp_no", ym);
+                        + "SUM(CASE WHEN UPPER(variable_type) IN ('ALLOWANCE', 'INCENTIVE') THEN amount ELSE 0 END) AS allowances, "
+                        + "SUM(CASE WHEN UPPER(variable_type) = 'DEDUCTION' THEN amount ELSE 0 END) AS deductions "
+                        + "FROM emp_allowance_deduction WHERE emp_no IN (:e) AND " + APPLIES, ym);
                 fill(rows, emps, "SELECT l.emp_no, SUM(r.emi_amount) AS emi FROM emp_loan_repayment r "
                         + "JOIN emp_loan l ON l.id = r.loan_id WHERE l.emp_no IN (:e) AND r.pay_month = :m "
                         + "GROUP BY l.emp_no", ym);
@@ -111,7 +120,7 @@ public class StepReviewService {
             boolean any = false;
             for (Column c : cols) {
                 Object v = r.get(c.key());
-                if (v instanceof BigDecimal bd ? bd.signum() != 0 : v != null && !"0".equals(String.valueOf(v))) any = true;
+                if (v instanceof BigDecimal bd && bd.signum() != 0) any = true;
             }
             if (any) out.add(r);
         }
@@ -123,7 +132,7 @@ public class StepReviewService {
     private void fill(Map<String, Map<String, Object>> rows, List<String> emps, String sql, YearMonth ym) {
         for (List<String> part : chunks(emps)) {
             MapSqlParameterSource p = new MapSqlParameterSource("e", part)
-                    .addValue("m", ym.toString()).addValue("y", ym.getYear()).addValue("mo", ym.getMonthValue());
+                    .addValue("m", ym.toString()).addValue("monthEnd", java.sql.Date.valueOf(ym.atEndOfMonth())).addValue("y", ym.getYear()).addValue("mo", ym.getMonthValue());
             jdbc.query(sql, p, rs -> {
                 Map<String, Object> r = rows.get(rs.getString(1));
                 if (r == null) return;
