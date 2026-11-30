@@ -47,8 +47,10 @@ public class BonusMasterServiceImpl implements BonusMasterService {
 
         validateMonths(request.getFromMonth(), request.getToMonth());
 
-        if (bonusMasterRepository.existsByBranch_BranchIdAndSalaryCategory_Id(request.getBranchId(), request.getSalaryCategoryId())) {
-            throw new DuplicateResourceException("A Bonus Master record already exists for the selected Branch and Salary Category combination.");
+        if (bonusMasterRepository.existsOverlappingPeriod(request.getBranchId(), request.getSalaryCategoryId(),
+                request.getFromMonth(), request.getToMonth(), null)) {
+            throw new DuplicateResourceException("A Bonus Master record already exists for this Branch and Salary Category in an overlapping period ("
+                    + request.getFromMonth() + " to " + request.getToMonth() + ").");
         }
 
         MasterBranch branch = branchRepository.findById(request.getBranchId())
@@ -80,8 +82,10 @@ public class BonusMasterServiceImpl implements BonusMasterService {
         BonusMaster entity = bonusMasterRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Bonus Master", "id", id));
 
-        if (bonusMasterRepository.existsByBranch_BranchIdAndSalaryCategory_IdAndIdNot(request.getBranchId(), request.getSalaryCategoryId(), id)) {
-            throw new DuplicateResourceException("Another Bonus Master record already exists for the selected Branch and Salary Category combination.");
+        if (bonusMasterRepository.existsOverlappingPeriod(request.getBranchId(), request.getSalaryCategoryId(),
+                request.getFromMonth(), request.getToMonth(), id)) {
+            throw new DuplicateResourceException("Another Bonus Master record already exists for this Branch and Salary Category in an overlapping period ("
+                    + request.getFromMonth() + " to " + request.getToMonth() + ").");
         }
 
         MasterBranch branch = branchRepository.findById(request.getBranchId())

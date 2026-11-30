@@ -231,7 +231,7 @@ Integer designationId,
         }
 
         // 2. Fetch bonus masters for this company
-        List<BonusMaster> bonusMasters = bonusMasterRepository.findByBranch_Company_CompanyId(companyId);
+        List<BonusMaster> bonusMasters = mastersForYear(bonusMasterRepository.findByBranch_Company_CompanyId(companyId), year);
         Map<String, BonusMaster> bmMap = new HashMap<>();
         for (BonusMaster bm : bonusMasters) {
             if (bm.getBranch() != null && bm.getSalaryCategory() != null) {
@@ -533,7 +533,7 @@ Integer designationId,
             year = YearMonth.now().getYear();
         }
 
-        List<BonusMaster> bonusMasters = bonusMasterRepository.findByBranch_Company_CompanyId(companyId);
+        List<BonusMaster> bonusMasters = mastersForYear(bonusMasterRepository.findByBranch_Company_CompanyId(companyId), year);
         boolean configured = !bonusMasters.isEmpty();
         String fromMonth = configured ? bonusMasters.get(0).getFromMonth() : String.format("%04d-04", year);
         String toMonth = configured ? bonusMasters.get(0).getToMonth() : String.format("%04d-03", year + 1);
@@ -549,6 +549,23 @@ Integer designationId,
                 .configured(configured)
                 .monthNames(monthNames)
                 .build();
+    }
+
+    /**
+     * A branch/category can have one bonus master per bonus period, so the selected calculation year
+     * picks which periods apply. The year the period ENDS in wins (the live data calculates
+     * 2025-10 to 2026-09 under 2026); if nothing ends in that year, periods that START in it apply.
+     */
+    private List<BonusMaster> mastersForYear(List<BonusMaster> all, Integer year) {
+        if (year == null) return all;
+        String y = String.valueOf(year);
+        List<BonusMaster> byEnd = all.stream()
+                .filter(bm -> bm.getToMonth() != null && bm.getToMonth().startsWith(y))
+                .collect(Collectors.toList());
+        if (!byEnd.isEmpty()) return byEnd;
+        return all.stream()
+                .filter(bm -> bm.getFromMonth() != null && bm.getFromMonth().startsWith(y))
+                .collect(Collectors.toList());
     }
 
     private List<String> generate12Months(String fromMonthStr) {
