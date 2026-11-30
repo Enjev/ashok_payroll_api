@@ -94,6 +94,42 @@ class PayslipReportServiceTest {
                 .build();
     }
 
+    // ── Present days: attended days only ──────────────────────────────────────────
+
+    @Test
+    @DisplayName("present days shows attended days only, not paid leave, holidays or week-offs")
+    void presentDays_ExcludesLeaveAndHolidays() {
+        // 18 attended + 4 week-off + 2 holiday + 2 paid leave = 26 paid
+        slip.setWorkedDays(new BigDecimal("18.00"));
+        slip.setPaidWeight(new BigDecimal("26.00"));
+        slip.setPaidDays(new BigDecimal("26.00"));
+        slip.setPaidLeaveDays(new BigDecimal("2.00"));
+        slip.setHolidayDays(new BigDecimal("2.00"));
+
+        PayslipReportData data = service.buildData(slip);
+
+        assertEquals("18", data.getPresentDays());
+        assertEquals("2", data.getNationalHolidayDays());
+    }
+
+    @Test
+    @DisplayName("present days for a mid-month joiner is their attended days inside their own period")
+    void presentDays_MidMonthJoiner() {
+        // joined on the 16th: 10 attended of the 15 days in their period; the first 15 days are not theirs
+        slip.setWorkedDays(new BigDecimal("10.00"));
+        slip.setPaidWeight(new BigDecimal("15.00"));
+        slip.setPaidDays(new BigDecimal("15.00"));
+
+        assertEquals("10", service.buildData(slip).getPresentDays());
+    }
+
+    @Test
+    @DisplayName("an older slip with no worked-days snapshot keeps its paid figure")
+    void presentDays_OlderSlipFallsBack() {
+        slip.setWorkedDays(null);
+        assertEquals("20", service.buildData(slip).getPresentDays());
+    }
+
     // ── 1. Scale Calculation Tests (Per-day rate formatting & 2 decimals) ─────────
 
     @Test
