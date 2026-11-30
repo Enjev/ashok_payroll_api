@@ -54,14 +54,17 @@ public final class ProcessSteps {
             new Def(OVERTIME, "Overtime payment",
                     "Calculate and review overtime pay for the month.",
                     false, Kind.MANUAL, "/overtime/payment"),
-            new Def(INCENTIVES, "Incentives & bonus",
-                    "Attendance rewards, bonus and any other incentives due this month.",
-                    false, Kind.MANUAL, "/salary/bonus"),
+            // Bonus is NOT part of the salary process: it is always paid separately through Payment
+            // Distribution and followed on the Payments Due page.
+            new Def(INCENTIVES, "Incentives",
+                    "Attendance rewards and any other incentives that go on this month's payslip.",
+                    false, Kind.MANUAL, "/salary/allowance-deduction"),
             new Def(ALLOWANCE_DEDUCTION, "Allowances & deductions",
                     "Review the allowances and deductions that apply this month (food, travel and others).",
                     true, Kind.MANUAL, "/salary/allowance-deduction"),
-            new Def(LOANS_EL, "Loans, advances & EL",
-                    "Loan instalments, advances recovered and Earned Leave grants due this month.",
+            new Def(LOANS_EL, "Loans, advances & EL on payslip",
+                    "Loan instalments, advances recovered, and Earned Leave granted to be paid on this month's payslip. "
+                  + "EL paid separately is not part of the salary run: it is followed on the Payments Due page.",
                     false, Kind.MANUAL, "/salary/loans"),
             new Def(PREVIEW, "Salary preview",
                     "Check the projected salary for the batch before running payroll.",

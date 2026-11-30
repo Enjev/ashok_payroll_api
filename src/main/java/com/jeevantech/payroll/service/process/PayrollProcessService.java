@@ -369,8 +369,9 @@ public class PayrollProcessService {
                         + "AND pay_month = :m", p) + " allowance/deduction line(s) recorded specifically for this month.";
                 case LOANS_EL -> count("SELECT COUNT(*) FROM emp_loan_repayment r JOIN emp_loan l ON l.id = r.loan_id "
                         + "WHERE r.pay_month = :m AND l.emp_no IN (:e)", p) + " loan instalment(s) and "
-                        + count("SELECT COUNT(*) FROM emp_el_encashment WHERE emp_no IN (:e) AND pay_month = :m AND status <> 'CANCELLED'", p)
-                        + " EL grant(s) for this month.";
+                        + count("SELECT COUNT(*) FROM emp_el_encashment WHERE emp_no IN (:e) AND pay_month = :m "
+                              + "AND payment_mode = 'PAYSLIP' AND status = 'PENDING'", p)
+                        + " EL grant(s) set to be paid on this month's payslip.";
                 default -> null;
             };
         } catch (RuntimeException ex) {
@@ -451,6 +452,15 @@ public class PayrollProcessService {
         if (notApplicable && d.mandatory()) throw new ValidationException("'" + d.title() + "' is mandatory and cannot be skipped.");
         if (!"OPEN".equals(b.status())) throw new ValidationException("A payroll run already exists; earlier steps can no longer be changed.");
         requireUnlocked(b, stepKey);
+        if (notApplicable && LOANS_EL.equals(stepKey)) {
+            int due = count("SELECT COUNT(*) FROM emp_el_encashment WHERE emp_no IN (:e) AND pay_month = :m "
+                          + "AND payment_mode = 'PAYSLIP' AND status = 'PENDING'",
+                    new MapSqlParameterSource("e", store.liveMemberEmpNos(b.id())).addValue("m", b.payMonth()));
+            if (due > 0) {
+                throw new ValidationException(due + " EL grant(s) in this batch are set to be paid on " + b.payMonth()
+                        + "'s payslip, so this step applies. Confirm it instead, or change those grants to be paid separately.");
+            }
+        }
         store.saveStepRecord(b.id(), stepKey, notApplicable ? "NOT_APPLICABLE" : "DONE", remark, actor);
         store.event(b.id(), stepKey, notApplicable ? "MARKED_NOT_APPLICABLE" : "CONFIRMED", remark, actor);
     }
