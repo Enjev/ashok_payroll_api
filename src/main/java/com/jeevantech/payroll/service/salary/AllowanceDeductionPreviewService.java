@@ -179,7 +179,7 @@ public class AllowanceDeductionPreviewService {
                 detail = r.detail;
             } else {
                 RewardResult r = calculateReward(emp.getEmpNo(), jobDetailByEmp.get(emp.getEmpNo()), attend,
-                        rewardByCategory);
+                        rewardByCategory, ym);
                 amount = r.amount;
                 detail = r.detail;
             }
@@ -327,11 +327,16 @@ public class AllowanceDeductionPreviewService {
 
     /**
      * Attendance Reward / Incentive: active rules of the category whose leave window contains
-     * {@code leaveDays + absentDays}. Mirrors the engine's
+     * {@code leaveDays + absentDays + preJoiningDays}. Mirrors the engine's
      * {@code totalLeaves = paidLeave + absent} check.
+     *
+     * <p>Business rule: the days of the month BEFORE the date of joining count as absent (the
+     * attendance summary leaves them out). Joining on the 2nd therefore costs one day and falls in
+     * the 0.5-1 band; joining mid-month pushes the total past the top band, so no reward is paid.
      */
-    private RewardResult calculateReward(String empNo, EmpJobDetail job, EmpAttendMonthlySummary attend,
-                                         Map<Integer, List<MasterAttendanceReward>> rewardByCategory) {
+    RewardResult calculateReward(String empNo, EmpJobDetail job, EmpAttendMonthlySummary attend,
+                                         Map<Integer, List<MasterAttendanceReward>> rewardByCategory,
+                                         YearMonth payMonth) {
         Integer categoryId = job != null && job.getSalaryCategory() != null
                 ? job.getSalaryCategory().getId()
                 : null;
@@ -341,6 +346,14 @@ public class AllowanceDeductionPreviewService {
         }
 
         BigDecimal totalLeaves = nz(attend.getLeaveDays()).add(nz(attend.getAbsentDays()));
+        java.time.LocalDate doj = job != null ? job.getDateOfJoining() : null;
+        if (doj != null && doj.isAfter(payMonth.atDay(1))) {
+            // Joined after this month: nothing earned. Joined during it: days before joining are absent.
+            long preJoining = doj.isAfter(payMonth.atEndOfMonth())
+                    ? payMonth.lengthOfMonth()
+                    : doj.getDayOfMonth() - 1L;
+            totalLeaves = totalLeaves.add(BigDecimal.valueOf(preJoining));
+        }
         BigDecimal amount = BigDecimal.ZERO;
         MasterAttendanceReward matched = null;
         for (MasterAttendanceReward r : rewardByCategory.getOrDefault(categoryId, List.of())) {
@@ -395,5 +408,5 @@ public class AllowanceDeductionPreviewService {
 
     private record FoodResult(BigDecimal amount, String detail) {}
     private record TravelResult(BigDecimal amount, String detail) {}
-    private record RewardResult(BigDecimal amount, String detail) {}
+    record RewardResult(BigDecimal amount, String detail) {}
 }
