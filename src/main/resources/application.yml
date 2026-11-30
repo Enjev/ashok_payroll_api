@@ -112,6 +112,24 @@ payroll:
 app:
   upload:
     max-file-size-mb: 5
+  # ── Attendance integrity ────────────────────────────────────────────────────────────────
+  # Once an employee's month is finalized, or the employee is in a payroll run for it, nothing may
+  # change that month's daily attendance, punches or leave. Turn off ONLY for a one-off data repair.
+  attendance-lock:
+    enabled: ${ATTENDANCE_LOCK_ENABLED:true}
+  # Safety net: how often DRAFT summaries still marked stale are re-aggregated.
+  attendance-sync:
+    sweep-ms: ${ATTENDANCE_SYNC_SWEEP_MS:300000}
+    sweep-initial-ms: ${ATTENDANCE_SYNC_SWEEP_INITIAL_MS:120000}
+  # ── Guided payroll process ──────────────────────────────────────────────────────────────
+  # enforce-from: first pay month that must go through the Payroll Process (batches, ordered steps).
+  # Earlier months were paid before it existed: their runs, payslips and payments are untouched and
+  # still listed in Payroll History. legacy-pages-visible only shows/hides the old menu entries; the
+  # old pages keep working (and obey the same attendance locks) either way.
+  payroll-process:
+    enabled: ${PAYROLL_PROCESS_ENABLED:true}
+    enforce-from: ${PAYROLL_PROCESS_ENFORCE_FROM:2026-12}
+    legacy-pages-visible: ${PAYROLL_PROCESS_LEGACY_PAGES:false}
   attendance:
     # ── Which shift measures a day ────────────────────────────────────────────────────────
     # The mill moves workers between shifts to hold a minimum crew, and the shift roster does

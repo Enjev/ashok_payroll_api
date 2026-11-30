@@ -56,6 +56,8 @@ public class AllowanceDeductionService {
     private final EmpAllowanceDeductionRepository assignmentRepository;
     private final EmpMasterRepository empMasterRepository;
     private final EntityManager entityManager;
+    /** Month-specific lines need that month's attendance finalized (guided payroll process). */
+    private final com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard prerequisiteGuard;
 
     // ============= Batch Assignment Operations =============
 
@@ -365,6 +367,11 @@ public class AllowanceDeductionService {
         }
         if (request.getEmployees() == null || request.getEmployees().isEmpty()) {
             throw new ValidationException("At least one employee must be selected");
+        }
+        if (request.getPayMonth() != null && !request.getPayMonth().isBlank()) {
+            prerequisiteGuard.assertAttendanceFinalized(request.getPayMonth().trim(),
+                    request.getEmployees().stream().map(e -> e.getEmpNo()).filter(java.util.Objects::nonNull).toList(),
+                    "allowances and deductions");
         }
         boolean hasTopAmount = request.getAmount() != null && request.getAmount().compareTo(BigDecimal.ZERO) > 0;
         boolean anyEmpHasAmount = request.getEmployees().stream()

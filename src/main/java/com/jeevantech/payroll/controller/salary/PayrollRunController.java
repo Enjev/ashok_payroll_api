@@ -23,6 +23,7 @@ import java.util.List;
 public class PayrollRunController {
 
     private final PayrollRunService payrollRunService;
+    private final com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard prerequisiteGuard;
 
     @PostMapping
     @PreAuthorize("hasAuthority('PAYROLL_RUN:CREATE')")
@@ -31,6 +32,16 @@ public class PayrollRunController {
             Authentication authentication) {
 
         String currentUser = authentication != null ? authentication.getName() : "SYSTEM";
+
+        // The Payroll Process page owns employees that sit in one of its batches: running them from here
+        // would cut across the batch (membership frozen, steps skipped). Anyone else can still be run here.
+        java.util.Set<String> inBatch = prerequisiteGuard.inLiveBatch(request.getPayMonth(), request.getEmpIds());
+        if (!inBatch.isEmpty()) {
+            throw new com.jeevantech.payroll.exception.ValidationException(inBatch.size()
+                    + " selected employee(s) are in a Payroll Process batch for " + request.getPayMonth()
+                    + " (" + String.join(", ", inBatch.stream().limit(8).toList()) + (inBatch.size() > 8 ? ", ..." : "")
+                    + "). Run them from the Payroll Process page, or remove them from the batch first.");
+        }
         
         // 1. Create the run synchronously (returns DRAFT)
         PayrollRunResponse runResponse = payrollRunService.createRun(request, currentUser);

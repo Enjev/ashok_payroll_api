@@ -156,9 +156,14 @@ public class PayslipReportService {
                 .esiNo(benefit(benefitRow, EmpBenefitDetail::getEsiNo))
                 .bankAccountNo(salaryAccountNo(full))
 
-                // Present days on the slip is the PAID figure, which is what the employee is owed —
-                // and for a worked holiday that is 2.0 for the day, so it can exceed the day count.
-                .presentDays(num(slip.getPaidWeight() != null ? slip.getPaidWeight() : slip.getPaidDays()))
+                // "Present Days" is the days the employee actually attended: no paid leave, no holidays,
+                // no week-offs (those are paid but not "present"; holidays have their own boxes, N.H. Days
+                // and HW, next to it). The figure is the one payroll worked out inside the employee's
+                // own period, so a mid-month joiner's days before joining are never part of it.
+                // Slips published before the worked-days snapshot existed have none, and keep showing
+                // the paid figure they always showed.
+                .presentDays(num(slip.getWorkedDays() != null ? slip.getWorkedDays()
+                        : slip.getPaidWeight() != null ? slip.getPaidWeight() : slip.getPaidDays()))
                 .holidayWorkedDays(num(slip.getHolidayWorkedDays()))
                 .nationalHolidayDays(num(slip.getHolidayDays()))
                 // Earned Leave comes from the EL ledger snapshot taken at publish, not the leave-balance

@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
+@EntityListeners(com.jeevantech.payroll.service.attendance.AttendanceWriteListener.class)
 @Table(name = "emp_attend_raw_punch",
        indexes = {
            @Index(name = "idx_punch_emp", columnList = "emp_no"),
