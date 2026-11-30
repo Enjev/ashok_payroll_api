@@ -34,6 +34,7 @@ public class PayrollProcessController {
 
     private final PayrollProcessService process;
     private final PayrollProcessPolicy policy;
+    private final com.jeevantech.payroll.service.process.StepReviewService stepReview;
 
     public record CreateBatchRequest(String payMonth, String name, String scopeDesc,
                                      List<Integer> branchIds, List<Integer> divisionIds,
@@ -80,6 +81,13 @@ public class PayrollProcessController {
     @PreAuthorize("hasAuthority('PAYROLL_RUN:VIEW_ALL')")
     public ResponseEntity<ApiResponse<ReadinessService.Report>> readiness(@PathVariable long id) {
         return ResponseEntity.ok(ApiResponse.success(process.readiness(id)));
+    }
+
+    @GetMapping("/batches/{id}/steps/{key}/review")
+    @PreAuthorize("hasAuthority('PAYROLL_RUN:VIEW_ALL')")
+    public ResponseEntity<ApiResponse<com.jeevantech.payroll.service.process.StepReviewService.Review>> review(
+            @PathVariable long id, @PathVariable String key) {
+        return ResponseEntity.ok(ApiResponse.success(stepReview.review(id, key)));
     }
 
     @GetMapping("/batches/{id}/events")
