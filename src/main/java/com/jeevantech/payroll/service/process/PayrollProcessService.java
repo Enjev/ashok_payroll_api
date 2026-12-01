@@ -270,8 +270,10 @@ public class PayrollProcessService {
 
             switch (d.key()) {
                 case READINESS -> {
-                    if (runLive || sum.values().stream().anyMatch(s -> "FINALIZED".equals(s[1]))) {
-                        // Past this point the batch was already cleared once; later steps re-check at run creation.
+                    if (runLive) {
+                        // Only a live run proves the batch was cleared; it is not re-judged afterwards.
+                        // Finalized attendance proves nothing: it can be finalized on its own page, or the
+                        // data can change later, so the check is always run for real until a run exists.
                         status = n > 0 ? DONE : TODO;
                         done = n;
                     } else if (n == 0) {
