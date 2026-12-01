@@ -21,12 +21,12 @@ public class StepReviewService {
 
     public record Column(String key, String title, boolean money) {}
     public record Review(String stepKey, String summary, List<Column> columns, List<Map<String, Object>> rows,
-                         String editPath) {}
+                         String editPath, List<Map<String, Object>> items) {}
 
     private static final int CHUNK = 1000;
     /** Active, effective by month end, and either for this month or recurring (no month set). */
     private static final String APPLIES = "UPPER(status) = 'ACTIVE' AND (pay_month = :m OR pay_month IS NULL) "
-            + "AND effective_from_date <= :monthEnd GROUP BY emp_no";
+            + "AND effective_from_date <= :monthEnd";
 
     private final BatchStore store;
     private final NamedParameterJdbcTemplate jdbc;
@@ -51,6 +51,7 @@ public class StepReviewService {
         }
         List<Column> cols = new ArrayList<>();
         String editPath = null;
+        List<Map<String, Object>> items = null;
 
         switch (stepKey) {
             case ProcessSteps.OVERTIME -> {
@@ -67,7 +68,8 @@ public class StepReviewService {
                 cols.add(new Column("incentives", "Incentives", true));
                 cols.add(new Column("items", "Items", false));
                 fill(rows, emps, "SELECT emp_no, SUM(amount) AS incentives, COUNT(*) AS items FROM emp_allowance_deduction "
-                        + "WHERE emp_no IN (:e) AND UPPER(variable_type) = 'INCENTIVE' AND " + APPLIES, ym);
+                        + "WHERE emp_no IN (:e) AND UPPER(variable_type) = 'INCENTIVE' AND " + APPLIES + " GROUP BY emp_no", ym);
+                items = lineItems(emps, "'INCENTIVE'", ym, names);
             }
             case ProcessSteps.ALLOWANCE_DEDUCTION -> {
                 editPath = "/salary/allowance-deduction";
@@ -78,7 +80,8 @@ public class StepReviewService {
                         + "SUM(CASE WHEN UPPER(variable_type) = 'ALLOWANCE' THEN amount ELSE 0 END) AS allowances, "
                         + "SUM(CASE WHEN UPPER(variable_type) = 'DEDUCTION' THEN amount ELSE 0 END) AS deductions, "
                         + "COUNT(*) AS items FROM emp_allowance_deduction WHERE emp_no IN (:e) "
-                        + "AND UPPER(variable_type) IN ('ALLOWANCE', 'DEDUCTION') AND " + APPLIES, ym);
+                        + "AND UPPER(variable_type) IN ('ALLOWANCE', 'DEDUCTION') AND " + APPLIES + " GROUP BY emp_no", ym);
+                items = lineItems(emps, "'ALLOWANCE', 'DEDUCTION'", ym, names);
             }
             case ProcessSteps.LOANS_EL -> {
                 editPath = "/salary/loans";
@@ -104,7 +107,7 @@ public class StepReviewService {
                 fill(rows, emps, "SELECT emp_no, "
                         + "SUM(CASE WHEN UPPER(variable_type) IN ('ALLOWANCE', 'INCENTIVE') THEN amount ELSE 0 END) AS allowances, "
                         + "SUM(CASE WHEN UPPER(variable_type) = 'DEDUCTION' THEN amount ELSE 0 END) AS deductions "
-                        + "FROM emp_allowance_deduction WHERE emp_no IN (:e) AND " + APPLIES, ym);
+                        + "FROM emp_allowance_deduction WHERE emp_no IN (:e) AND " + APPLIES + " GROUP BY emp_no", ym);
                 fill(rows, emps, "SELECT l.emp_no, SUM(r.emi_amount) AS emi FROM emp_loan_repayment r "
                         + "JOIN emp_loan l ON l.id = r.loan_id WHERE l.emp_no IN (:e) AND r.pay_month = :m "
                         + "GROUP BY l.emp_no", ym);
@@ -125,7 +128,31 @@ public class StepReviewService {
             if (any) out.add(r);
         }
         String summary = out.size() + " of " + emps.size() + " employee(s) have entries for " + b.payMonth();
-        return new Review(stepKey, summary, cols, out, editPath);
+        return new Review(stepKey, summary, cols, out, editPath, items);
+    }
+
+    /** The individual lines behind an allowance/incentive/deduction step, so each can be removed. */
+    private List<Map<String, Object>> lineItems(List<String> emps, String types, YearMonth ym, Map<String, String> names) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (List<String> part : chunks(emps)) {
+            MapSqlParameterSource p = new MapSqlParameterSource("e", part).addValue("m", ym.toString())
+                    .addValue("monthEnd", java.sql.Date.valueOf(ym.atEndOfMonth()));
+            jdbc.query("SELECT assign_id, emp_no, variable_name, variable_type, amount, pay_month "
+                    + "FROM emp_allowance_deduction WHERE emp_no IN (:e) AND UPPER(variable_type) IN (" + types + ") AND "
+                    + APPLIES + " ORDER BY emp_no, variable_name", p, rs -> {
+                Map<String, Object> r = new LinkedHashMap<>();
+                r.put("assignId", rs.getInt("assign_id"));
+                r.put("empNo", rs.getString("emp_no"));
+                r.put("empName", names.getOrDefault(rs.getString("emp_no"), rs.getString("emp_no")));
+                r.put("name", rs.getString("variable_name"));
+                r.put("type", rs.getString("variable_type"));
+                r.put("amount", rs.getBigDecimal("amount"));
+                // lines with no month set are recurring: removing one here would change other months too
+                r.put("recurring", rs.getString("pay_month") == null);
+                out.add(r);
+            });
+        }
+        return out;
     }
 
     /** Runs a query whose first column is emp_no and merges every other column into that employee's row. */
