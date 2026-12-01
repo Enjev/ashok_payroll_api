@@ -38,7 +38,7 @@ public class PayrollProcessController {
 
     public record CreateBatchRequest(String payMonth, String name, String scopeDesc,
                                      List<Integer> branchIds, List<Integer> divisionIds,
-                                     List<Integer> departmentIds, List<String> empNos) {}
+                                     List<Integer> departmentIds, List<Integer> salaryCategoryIds, List<String> empNos) {}
     public record EmpNosRequest(List<String> empNos) {}
     public record HoldRequest(String empNo, String reason) {}
     public record RemarkRequest(String remark) {}
@@ -102,7 +102,7 @@ public class PayrollProcessController {
     @PreAuthorize("hasAuthority('PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<CreateResult>> create(@RequestBody CreateBatchRequest r, Authentication auth) {
         CreateResult res = process.createBatch(r.payMonth(), r.name(),
-                new PayrollProcessService.Scope(r.branchIds(), r.divisionIds(), r.departmentIds(), r.empNos()),
+                new PayrollProcessService.Scope(r.branchIds(), r.divisionIds(), r.departmentIds(), r.salaryCategoryIds(), r.empNos()),
                 r.scopeDesc(), actor(auth));
         return ResponseEntity.ok(ApiResponse.success("Batch created with " + res.added() + " employee(s)", res));
     }
