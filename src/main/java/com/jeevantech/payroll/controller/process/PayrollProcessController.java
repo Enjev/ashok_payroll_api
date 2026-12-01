@@ -35,7 +35,6 @@ public class PayrollProcessController {
     private final PayrollProcessService process;
     private final PayrollProcessPolicy policy;
     private final com.jeevantech.payroll.service.process.StepReviewService stepReview;
-    private final com.jeevantech.payroll.service.process.StepEditService stepEdit;
 
     public record CreateBatchRequest(String payMonth, String name, String scopeDesc,
                                      List<Integer> branchIds, List<Integer> divisionIds,
@@ -89,39 +88,6 @@ public class PayrollProcessController {
     public ResponseEntity<ApiResponse<com.jeevantech.payroll.service.process.StepReviewService.Review>> review(
             @PathVariable long id, @PathVariable String key) {
         return ResponseEntity.ok(ApiResponse.success(stepReview.review(id, key)));
-    }
-
-    // ── edits from inside the steps ─────────────────────────────────────────
-
-    @GetMapping("/batches/{id}/steps/{key}/variables")
-    @PreAuthorize("hasAuthority('PAYROLL_RUN:VIEW_ALL')")
-    public ResponseEntity<ApiResponse<List<com.jeevantech.payroll.service.process.StepEditService.VariableOption>>> variables(
-            @PathVariable long id, @PathVariable String key) {
-        return ResponseEntity.ok(ApiResponse.success(stepEdit.variables(key)));
-    }
-
-    @PostMapping("/batches/{id}/steps/{key}/items")
-    @PreAuthorize("hasAuthority('ALLOWANCE_DEDUCTION:CREATE')")
-    public ResponseEntity<ApiResponse<Object>> addItems(@PathVariable long id, @PathVariable String key,
-            @RequestBody com.jeevantech.payroll.service.process.StepEditService.AddItems body, Authentication a) {
-        return ResponseEntity.ok(ApiResponse.success("Added", stepEdit.addItems(id, key, body, actor(a))));
-    }
-
-    @DeleteMapping("/batches/{id}/steps/{key}/items/{assignId}/{empNo}")
-    @PreAuthorize("hasAuthority('ALLOWANCE_DEDUCTION:DELETE')")
-    public ResponseEntity<ApiResponse<Object>> removeItem(@PathVariable long id, @PathVariable String key,
-            @PathVariable int assignId, @PathVariable String empNo, Authentication a) {
-        stepEdit.removeItem(id, key, assignId, empNo, actor(a));
-        return ResponseEntity.ok(ApiResponse.success("Removed"));
-    }
-
-    @PostMapping("/batches/{id}/steps/OVERTIME/calculate")
-    @PreAuthorize("hasAnyAuthority('OVERTIME_PAYMENT:CREATE', 'OVERTIME:APPROVE', 'PAYROLL_RUN:CREATE')")
-    public ResponseEntity<ApiResponse<Integer>> calculateOvertime(@PathVariable long id,
-            @RequestBody(required = false) com.jeevantech.payroll.service.process.StepEditService.OvertimeOptions body,
-            Authentication a) {
-        int n = stepEdit.calculateOvertime(id, body, actor(a));
-        return ResponseEntity.ok(ApiResponse.success("Overtime calculated and saved for " + n + " employee(s)", n));
     }
 
     @GetMapping("/batches/{id}/events")

@@ -366,7 +366,8 @@ public class PayrollProcessService {
                 case OVERTIME -> count("SELECT COUNT(DISTINCT emp_no) FROM emp_overtime_calculation WHERE emp_no IN (:e) "
                         + "AND calculation_year = :y AND calculation_month = :mo", p) + " employee(s) have overtime pay calculated for this month.";
                 case ALLOWANCE_DEDUCTION -> count("SELECT COUNT(*) FROM emp_allowance_deduction WHERE emp_no IN (:e) "
-                        + "AND pay_month = :m", p) + " allowance/deduction line(s) recorded specifically for this month.";
+                        + "AND pay_month = :m AND UPPER(variable_type) IN ('ALLOWANCE', 'DEDUCTION')", p)
+                        + " allowance/deduction line(s) recorded specifically for this month.";
                 case LOANS_EL -> count("SELECT COUNT(*) FROM emp_loan_repayment r JOIN emp_loan l ON l.id = r.loan_id "
                         + "WHERE r.pay_month = :m AND l.emp_no IN (:e)", p) + " loan instalment(s) and "
                         + count("SELECT COUNT(*) FROM emp_el_encashment WHERE emp_no IN (:e) AND pay_month = :m "
