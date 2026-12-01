@@ -148,6 +148,15 @@ public class PayrollProcessController {
                 ? "Attendance finalized" : res.failed().size() + " employee(s) could not be finalized", res));
     }
 
+    @PostMapping("/batches/{id}/attendance/clear-and-revert")
+    @PreAuthorize("hasAuthority('MONTHLY_SUMMARY:UPDATE')")
+    public ResponseEntity<ApiResponse<com.jeevantech.payroll.service.process.AttendanceClearAndRevertService.Result>> clearAndRevert(
+            @PathVariable long id, @RequestBody(required = false) EmpNosRequest r, Authentication auth) {
+        var res = process.clearAndRevertAttendance(id, r != null ? r.empNos() : null, actor(auth));
+        return ResponseEntity.ok(ApiResponse.success(res.failed().isEmpty()
+                ? "Attendance cleared and reverted" : res.failed().size() + " employee(s) could not be reverted", res));
+    }
+
     @PostMapping("/batches/{id}/steps/{key}/complete")
     @PreAuthorize("hasAuthority('PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<Void>> complete(@PathVariable long id, @PathVariable String key,

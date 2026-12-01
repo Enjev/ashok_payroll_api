@@ -50,7 +50,8 @@ class OvertimeRequestByCategoryTest {
                 summaryRepository, mock(EmpJobDetailRepository.class), mock(EmpReportingManagerRepository.class),
                 mock(AuthUserRepository.class), mock(MasterRateMultiplierRepository.class),
                 mock(EmpShiftRosterRepository.class),
-                OvertimeEligibilityPolicyFixtures.fromSeptember(Emp.staff(STAFF)));
+                OvertimeEligibilityPolicyFixtures.fromSeptember(Emp.staff(STAFF)),
+                mock(AttendanceLockService.class));
         when(empRepository.findById(any())).thenAnswer(i -> Optional.of(EmpMaster.builder().empNo(i.getArgument(0)).build()));
     }
 

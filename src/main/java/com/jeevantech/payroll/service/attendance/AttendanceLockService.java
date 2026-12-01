@@ -63,7 +63,7 @@ public class AttendanceLockService {
         // Payroll first: it is the stronger lock (the summary cannot even be reverted).
         Boolean inPayroll = jdbc.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM payroll_run_entry e JOIN payroll_run r ON r.id = e.run_id "
-              + "WHERE r.pay_month = ? AND e.emp_no = ? AND r.status NOT IN ('REVERTED', 'FAILED'))",
+              + "WHERE r.pay_month = ? AND e.emp_no = ? AND r.status NOT IN ('REVERTED', 'FAILED', 'DISCARDED'))",
                 Boolean.class, period, empNo);
         if (Boolean.TRUE.equals(inPayroll)) {
             return new LockStatus(true, Reason.PAYROLL,

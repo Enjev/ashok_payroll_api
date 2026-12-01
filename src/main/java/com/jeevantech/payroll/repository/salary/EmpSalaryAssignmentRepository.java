@@ -65,6 +65,17 @@ public interface EmpSalaryAssignmentRepository
      * starts after the month ends is excluded (it must not be paid early), and one that ended before
      * the month began is excluded too.</p>
      */
+    /**
+     * Employee numbers whose salary is finalized (ACTIVE = approved) on at least one day of the
+     * month. A projection only, used to gate allowances and deductions.
+     */
+    @Query("SELECT DISTINCT a.employee.empNo FROM EmpSalaryAssignment a "
+         + "WHERE a.employee.empNo IN :empNos AND a.status = 'ACTIVE' "
+         + "AND a.effectiveDate <= :monthEnd AND (a.effectiveTo IS NULL OR a.effectiveTo >= :monthStart)")
+    List<String> findEmpNosWithFinalizedSalaryInPeriod(@Param("empNos") List<String> empNos,
+                                                       @Param("monthStart") java.time.LocalDate monthStart,
+                                                       @Param("monthEnd") java.time.LocalDate monthEnd);
+
     @Query("SELECT DISTINCT a FROM EmpSalaryAssignment a "
          + "JOIN FETCH a.employee e "
          + "LEFT JOIN FETCH a.salaryCategory c "
