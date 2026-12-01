@@ -95,7 +95,8 @@ public class LeaveRequestDTO {
         // For single day leave, if one is half day, both should indicate the same half
         if (fromDate.equals(toDate)) {
             // Single day - both portions should be same or one should be FULL
-            if (!"FULL".equals(fromDayPortion) && !"FULL".equals(toDayPortion)) {
+            if (fromDayPortion != null && toDayPortion != null
+                    && !"FULL".equals(fromDayPortion) && !"FULL".equals(toDayPortion)) {
                 return fromDayPortion.equals(toDayPortion);
             }
         }

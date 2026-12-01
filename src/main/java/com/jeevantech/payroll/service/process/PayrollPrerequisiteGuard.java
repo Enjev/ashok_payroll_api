@@ -53,6 +53,32 @@ public class PayrollPrerequisiteGuard {
         }
     }
 
+    /**
+     * Pay items (overtime pay, allowance/deduction lines) cannot change for an employee who is already in
+     * a payroll run for the month: the run was computed from them. Revert or discard the run first.
+     */
+    public void assertNotInPayrollRun(String payMonth, Collection<String> empNos, String what) {
+        if (payMonth == null || empNos == null || empNos.isEmpty() || !policy.isEnforced(payMonth)) return;
+        List<String> all = new ArrayList<>(new LinkedHashSet<>(empNos));
+        Set<String> inRun = new LinkedHashSet<>();
+        for (int i = 0; i < all.size(); i += 1000) {
+            inRun.addAll(jdbc.queryForList(
+                    "SELECT DISTINCT e.emp_no FROM payroll_run_entry e JOIN payroll_run r ON r.id = e.run_id "
+                  + "WHERE r.pay_month = :m AND r.status NOT IN ('REVERTED', 'FAILED', 'DISCARDED') AND e.emp_no IN (:e)",
+                    new MapSqlParameterSource("m", payMonth).addValue("e", all.subList(i, Math.min(i + 1000, all.size()))),
+                    String.class));
+        }
+        if (!inRun.isEmpty()) {
+            String sample = String.join(", ", inRun.stream().limit(8).toList()) + (inRun.size() > 8 ? ", ..." : "");
+            throw new ValidationException("Cannot change " + what + " for " + payMonth + ": " + inRun.size()
+                    + " employee(s) are already in a payroll run (" + sample + "). Revert or discard the run first.");
+        }
+    }
+
+    public void assertNotInPayrollRun(int year, int month, Collection<String> empNos, String what) {
+        assertNotInPayrollRun(String.format("%04d-%02d", year, month), empNos, what);
+    }
+
     public void assertAttendanceFinalized(String payMonth, String empNo, String what) {
         assertAttendanceFinalized(payMonth, empNo == null ? List.of() : List.of(empNo), what);
     }

@@ -48,6 +48,10 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class OvertimeService {
 
+        /** Same switch as manual punch: a site with one attendance admin may let the raiser approve. */
+        @org.springframework.beans.factory.annotation.Value("${manual-punch.allow-self-approval:false}")
+        private boolean allowSelfApproval;
+
         private final EmpMasterRepository empMasterRepository;
         private final MasterBranchRepository branchRepository;
         private final EmpOvertimeRepository overtimeRepository;
@@ -58,11 +62,16 @@ public class OvertimeService {
         private final MasterRateMultiplierRepository rateMultiplierRepository;
         private final EmpShiftRosterRepository shiftRosterRepository;
         private final OvertimeEligibilityPolicy overtimeEligibility;
+        private final AttendanceLockService attendanceLockService;
 
         @Transactional
         public OvertimeResponse createOvertimeRequest(OvertimeRequest request) {
                 log.info("Creating overtime request for employee: {} on {}", request.getEmpNo(),
                                 request.getOvertimeDate());
+
+                // A day whose attendance is finalized (or in a payroll run) can never have overtime approved, so
+                // refuse the request now with the reason instead of leaving a request that blocks the month.
+                attendanceLockService.assertEditable(request.getEmpNo(), request.getOvertimeDate());
 
                 EmpMaster employee = empMasterRepository.findById(request.getEmpNo())
                                 .orElseThrow(() -> new ResourceNotFoundException("Employee", "empNo",
@@ -162,6 +171,8 @@ public class OvertimeService {
                         throw new ValidationException("Overtime request is not in PENDING status");
                 }
 
+                attendanceLockService.assertEditable(overtime.getEmployee().getEmpNo(), overtime.getOvertimeDate());
+
                 // A request raised before the category rule, or before the category was changed, must
                 // not be approvable into pay. Rejecting it stays possible.
                 String empNo = overtime.getEmployee().getEmpNo();
@@ -170,9 +181,7 @@ public class OvertimeService {
                                 .map(EmpAttendDailySummary::getStatus)
                                 .orElse(null));
 
-                EmpMaster approver = empMasterRepository.findById(request.getApproverEmpNo())
-                                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo",
-                                                request.getApproverEmpNo()));
+                EmpMaster approver = resolveActingApprover(request, overtime);
 
                 overtime.setApprover(approver);
                 overtime.setApprovedAt(LocalDateTime.now());
@@ -192,6 +201,41 @@ public class OvertimeService {
                 return mapToOvertimeResponse(overtime);
         }
 
+
+        /**
+         * Who is approving. A login that belongs to an employee can only act as that employee, so the
+         * approver cannot be named in the request body to stand in for someone else. A login with no
+         * employee record (an admin account) must name the approver. Nobody may approve or reject
+         * overtime raised for themselves or raised by their own login.
+         */
+        private EmpMaster resolveActingApprover(OvertimeApprovalRequest request, EmpOvertime overtime) {
+                String actorEmpNo = com.jeevantech.payroll.security.SecurityUtils.currentEmpNo().orElse(null);
+                String named = request.getApproverEmpNo() == null || request.getApproverEmpNo().isBlank()
+                                ? null : request.getApproverEmpNo().trim();
+                String approverEmpNo;
+                if (actorEmpNo != null) {
+                        if (named != null && !named.equals(actorEmpNo)) {
+                                throw new ValidationException("You can only approve or reject overtime as yourself.");
+                        }
+                        approverEmpNo = actorEmpNo;
+                } else {
+                        if (named == null) {
+                                throw new ValidationException("Choose who is approving this overtime.");
+                        }
+                        approverEmpNo = named;
+                }
+                if (approverEmpNo.equals(overtime.getEmployee().getEmpNo())) {
+                        throw new ValidationException("An employee cannot approve or reject their own overtime.");
+                }
+                var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+                if (!allowSelfApproval && auth != null && overtime.getCreatedBy() != null
+                                && overtime.getCreatedBy().equals(auth.getName())) {
+                        throw new ValidationException("You raised this overtime request, so it must be approved or rejected by someone else.");
+                }
+                return empMasterRepository.findById(approverEmpNo)
+                                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", approverEmpNo));
+        }
+
         @Transactional
         public OvertimeResponse rejectOvertime(Long overtimeId, OvertimeApprovalRequest request) {
                 log.info("Rejecting overtime request: {}", overtimeId);
@@ -203,9 +247,7 @@ public class OvertimeService {
                         throw new ValidationException("Overtime request is not in PENDING status");
                 }
 
-                EmpMaster approver = empMasterRepository.findById(request.getApproverEmpNo())
-                                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo",
-                                                request.getApproverEmpNo()));
+                EmpMaster approver = resolveActingApprover(request, overtime);
 
                 overtime.setApprover(approver);
                 overtime.setApprovedAt(LocalDateTime.now());
@@ -913,6 +955,7 @@ public class OvertimeService {
                 .orElseThrow(() -> new ResourceNotFoundException("Overtime", "overtimeId", overtimeId));
 
         if ("APPROVED".equals(overtime.getStatus())) {
+            attendanceLockService.assertEditable(overtime.getEmployee().getEmpNo(), overtime.getOvertimeDate());
             applyCorrectionOtToSummary(overtime, 0);
             adjustManualOtOnSummary(overtime, -(overtime.getOtMinutes() != null ? overtime.getOtMinutes() : 0));
         }

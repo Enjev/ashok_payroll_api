@@ -88,6 +88,7 @@ public class AllowanceDeductionPreviewService {
     private final MasterFoodDeductionRepository foodDeductionRepository;
     private final MasterAttendanceRewardRepository attendanceRewardRepository;
     private final EmpTravelDeductionAssignmentRepository travelAssignmentRepository;
+    private final com.jeevantech.payroll.repository.salary.EmpSalaryAssignmentRepository salaryAssignmentRepository;
 
     @Transactional(readOnly = true)
     public Map<String, Object> preview(EmployeeSearchCriteria criteria, Pageable pageable,
@@ -124,6 +125,20 @@ public class AllowanceDeductionPreviewService {
         }
         if (employees.isEmpty()) {
             return buildPage(List.of(), pageable, 0, false);
+        }
+
+        // Only employees whose salary is finalized can be given allowances/deductions.
+        {
+            List<String> all = employees.stream().map(EmployeeSummaryResponse::getEmpNo).collect(Collectors.toList());
+            java.util.Set<String> finalized = new java.util.HashSet<>();
+            for (int i = 0; i < all.size(); i += 1000) {
+                finalized.addAll(salaryAssignmentRepository.findEmpNosWithFinalizedSalaryInPeriod(
+                        all.subList(i, Math.min(i + 1000, all.size())), ym.atDay(1), ym.atEndOfMonth()));
+            }
+            employees.removeIf(e -> !finalized.contains(e.getEmpNo()));
+            if (employees.isEmpty()) {
+                return buildPage(List.of(), pageable, 0, truncated);
+            }
         }
 
         List<String> empNos = employees.stream()

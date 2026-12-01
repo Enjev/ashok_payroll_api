@@ -218,7 +218,7 @@ public class StandardReadinessChecks {
             forEachRow(ctx,
                     "SELECT e.emp_no, r.id AS run_id, r.status AS run_status FROM payroll_run_entry e "
                   + "JOIN payroll_run r ON r.id = e.run_id "
-                  + "WHERE e.emp_no IN (:e) AND r.pay_month = :month AND r.status NOT IN ('REVERTED', 'FAILED')",
+                  + "WHERE e.emp_no IN (:e) AND r.pay_month = :month AND r.status NOT IN ('REVERTED', 'FAILED', 'DISCARDED')",
                     (emp, rs) -> out.add(ReadinessIssue.blocker(emp, "Conflicts", "ALREADY_IN_RUN",
                             "Already in payroll run #" + str(rs, "run_id") + " (" + str(rs, "run_status") + ") for "
                           + ctx.payMonth(), "/salary/payroll-runs")));
