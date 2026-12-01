@@ -63,7 +63,7 @@ public class PaymentsDueService {
               + "CASE WHEN (COALESCE(b.bonus_amount, 0) + COALESCE(b.ex_gratia_amount, 0)) > 0 "
               + "THEN (COALESCE(b.bonus_amount, 0) + COALESCE(b.ex_gratia_amount, 0)) ELSE COALESCE(b.paid_amount, 0) END AS amount "
               + "FROM emp_bonus_calculation b JOIN emp_master m ON m.emp_no = b.emp_no "
-              + "WHERE COALESCE(b.is_paid, FALSE) = FALSE "
+              + "WHERE (COALESCE(b.bonus_amount, 0) + COALESCE(b.ex_gratia_amount, 0) > 0 OR COALESCE(b.paid_amount, 0) > 0) "
               + "AND NOT EXISTS (SELECT 1 FROM payment_distribution pd WHERE pd.emp_no = b.emp_no "
               + "AND UPPER(pd.earnings_type) = 'BONUS' AND pd.earning_period = CAST(b.calculation_year AS VARCHAR))");
         SQL.put(Track.SETTLEMENT,
