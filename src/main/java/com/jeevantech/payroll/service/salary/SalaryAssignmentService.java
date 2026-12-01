@@ -294,6 +294,14 @@ public class SalaryAssignmentService {
         if (entity.getApprovedAt() != null) {
             return toResponse(entity);
         }
+        // Same effective-from date as any other non-rejected salary of this employee: stop, ask for another date.
+        boolean sameDateExists = assignmentRepository.findByEmployee_EmpNoOrderByEffectiveDateDesc(entity.getEmployee().getEmpNo()).stream()
+                .anyMatch(other -> !Objects.equals(other.getId(), id)
+                        && !"REJECTED".equals(other.getStatus())
+                        && other.getEffectiveDate().equals(entity.getEffectiveDate()));
+        if (sameDateExists) {
+            throw new ValidationException("Effective from date (" + entity.getEffectiveDate() + ") already exists for another salary of this employee. Please choose another effective from date.");
+        }
         assignmentRepository.findFirstByEmployee_EmpNoAndStatusAndEffectiveToIsNull(entity.getEmployee().getEmpNo(), "ACTIVE")
                 .filter(other -> !Objects.equals(other.getId(), id))
                 .ifPresent(open -> {
@@ -356,7 +364,7 @@ public class SalaryAssignmentService {
             }
 
             if (row.getEffectiveDate().equals(effectiveDate) && !"REJECTED".equals(row.getStatus())) {
-                throw new ValidationException("An active or pending salary assignment already exists for this employee on the selected effective date (" + effectiveDate + "). Please choose a different date.");
+                throw new ValidationException("Effective from date (" + effectiveDate + ") already exists for another salary of this employee. Please choose another effective from date.");
             }
             if ("REJECTED".equals(row.getStatus()) || "PENDING_APPROVAL".equals(row.getStatus())) {
                 continue;
