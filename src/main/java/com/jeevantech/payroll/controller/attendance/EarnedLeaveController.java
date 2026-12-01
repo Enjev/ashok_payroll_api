@@ -139,6 +139,12 @@ public class EarnedLeaveController {
             @Valid @RequestBody ElGrantRequest request, Authentication auth) {
         EarnedLeaveService.ElGrantResult result =
                 earnedLeaveService.grant(request, auth != null ? auth.getName() : "SYSTEM");
+        // Partial success stays a success; a request where nobody could be granted is a failure, not "granted for 0".
+        if (result.granted() == 0 && !result.errors().isEmpty()) {
+            throw new com.jeevantech.payroll.exception.ValidationException(
+                    "EL was not granted. " + String.join("; ", result.errors().stream().limit(5).toList())
+                            + (result.errors().size() > 5 ? " (and " + (result.errors().size() - 5) + " more)" : ""));
+        }
         return ResponseEntity.ok(ApiResponse.success(
                 "EL granted for " + result.granted() + " employee(s)"
                         + (result.errors().isEmpty() ? "" : ", " + result.errors().size() + " not granted"),

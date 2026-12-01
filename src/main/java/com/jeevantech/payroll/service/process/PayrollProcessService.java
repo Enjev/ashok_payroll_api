@@ -85,9 +85,9 @@ public class PayrollProcessService {
      * select. Leave a dimension empty to mean "any".
      */
     public record Scope(List<Integer> branchIds, List<Integer> divisionIds, List<Integer> departmentIds,
-                        List<String> empNos) {
+                        List<Integer> salaryCategoryIds, List<String> empNos) {
         boolean hasFilters() {
-            return !isEmpty(branchIds) || !isEmpty(divisionIds) || !isEmpty(departmentIds);
+            return !isEmpty(branchIds) || !isEmpty(divisionIds) || !isEmpty(departmentIds) || !isEmpty(salaryCategoryIds);
         }
         private static boolean isEmpty(List<?> l) { return l == null || l.isEmpty(); }
     }
@@ -96,7 +96,7 @@ public class PayrollProcessService {
         YearMonth ym = parseMonth(payMonth);
         if (name == null || name.isBlank()) throw new ValidationException("Give the batch a name.");
         if (scope == null || (!scope.hasFilters() && (scope.empNos() == null || scope.empNos().isEmpty()))) {
-            throw new ValidationException("Select at least one branch, division, department or employee.");
+            throw new ValidationException("Select at least one branch, division, department, salary category or employee.");
         }
 
         List<String> notActive = new ArrayList<>();
@@ -111,6 +111,7 @@ public class PayrollProcessService {
             if (scope.branchIds() != null && !scope.branchIds().isEmpty()) { sql.append(" AND j.branch_id IN (:b)"); p.addValue("b", scope.branchIds()); }
             if (scope.divisionIds() != null && !scope.divisionIds().isEmpty()) { sql.append(" AND j.division_fk IN (:d)"); p.addValue("d", scope.divisionIds()); }
             if (scope.departmentIds() != null && !scope.departmentIds().isEmpty()) { sql.append(" AND j.department_fk IN (:p)"); p.addValue("p", scope.departmentIds()); }
+            if (scope.salaryCategoryIds() != null && !scope.salaryCategoryIds().isEmpty()) { sql.append(" AND j.salary_category_fk IN (:c)"); p.addValue("c", scope.salaryCategoryIds()); }
             sql.append(" ORDER BY e.emp_no");
             candidates.addAll(jdbc.queryForList(sql.toString(), p, String.class));
         }
@@ -152,8 +153,10 @@ public class PayrollProcessService {
     private static String primaryDimension(Scope s) {
         int n = (s.branchIds() != null && !s.branchIds().isEmpty() ? 1 : 0)
               + (s.divisionIds() != null && !s.divisionIds().isEmpty() ? 1 : 0)
-              + (s.departmentIds() != null && !s.departmentIds().isEmpty() ? 1 : 0);
+              + (s.departmentIds() != null && !s.departmentIds().isEmpty() ? 1 : 0)
+              + (s.salaryCategoryIds() != null && !s.salaryCategoryIds().isEmpty() ? 1 : 0);
         if (n > 1) return "MIXED";
+        if (s.salaryCategoryIds() != null && !s.salaryCategoryIds().isEmpty()) return "SALARY_CATEGORY";
         if (s.departmentIds() != null && !s.departmentIds().isEmpty()) return "DEPARTMENT";
         if (s.divisionIds() != null && !s.divisionIds().isEmpty()) return "DIVISION";
         return "BRANCH";
@@ -162,6 +165,13 @@ public class PayrollProcessService {
     public List<String> addEmployees(long batchId, List<String> empNos, String actor) {
         Batch b = requireBatch(batchId);
         assertMembershipOpen(b);
+        // Someone who joins after this pay month ends belongs to a later month, never to this batch.
+        List<String> late = jdbc.queryForList("SELECT emp_no FROM emp_job_detail WHERE emp_no IN (:e) AND date_of_joining > :end",
+                new MapSqlParameterSource("e", empNos).addValue("end", java.sql.Date.valueOf(YearMonth.parse(b.payMonth()).atEndOfMonth())), String.class);
+        if (!late.isEmpty()) {
+            throw new ValidationException("These employees join after " + b.payMonth() + " and cannot be in this month's batch: "
+                    + String.join(", ", late.stream().limit(10).toList()));
+        }
         List<String> clashed = store.addMembers(batchId, b.payMonth(), empNos, actor);
         store.event(batchId, null, "MEMBERS_ADDED", (empNos.size() - clashed.size()) + " added", actor);
         return clashed;
@@ -270,8 +280,10 @@ public class PayrollProcessService {
 
             switch (d.key()) {
                 case READINESS -> {
-                    if (runLive || sum.values().stream().anyMatch(s -> "FINALIZED".equals(s[1]))) {
-                        // Past this point the batch was already cleared once; later steps re-check at run creation.
+                    if (runLive) {
+                        // Only a live run proves the batch was cleared; it is not re-judged afterwards.
+                        // Finalized attendance proves nothing: it can be finalized on its own page, or the
+                        // data can change later, so the check is always run for real until a run exists.
                         status = n > 0 ? DONE : TODO;
                         done = n;
                     } else if (n == 0) {
@@ -367,7 +379,9 @@ public class PayrollProcessService {
         try {
             return switch (key) {
                 case OVERTIME -> count("SELECT COUNT(DISTINCT emp_no) FROM emp_overtime_calculation WHERE emp_no IN (:e) "
-                        + "AND calculation_year = :y AND calculation_month = :mo", p) + " employee(s) have overtime pay calculated for this month.";
+                        + "AND calculation_year = :y AND calculation_month = :mo "
+                        + "AND (COALESCE(overtime_amount, 0) > 0 OR COALESCE(paid_amount, 0) > 0)", p)
+                        + " employee(s) have overtime pay calculated for this month.";
                 case ALLOWANCE_DEDUCTION -> count("SELECT COUNT(*) FROM emp_allowance_deduction WHERE emp_no IN (:e) "
                         + "AND pay_month = :m AND UPPER(variable_type) IN ('ALLOWANCE', 'DEDUCTION')", p)
                         + " allowance/deduction line(s) recorded specifically for this month.";

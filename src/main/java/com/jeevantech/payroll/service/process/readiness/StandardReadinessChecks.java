@@ -7,8 +7,10 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
 
@@ -64,21 +66,21 @@ public class StandardReadinessChecks {
                   + "WHERE d.emp_no IN (:e) AND d.attend_date BETWEEN :start AND :end "
                   + "AND d.requires_action = TRUE AND d.is_resolved = FALSE GROUP BY d.emp_no",
                     (emp, rs) -> out.add(ReadinessIssue.blocker(emp, "Attendance", "UNRESOLVED_ANOMALY",
-                            count(rs, "n") + " day(s) with an unresolved attendance anomaly", "/attendance/decide")));
+                            count(rs, "n") + " day(s) with an unresolved attendance anomaly", "/attendance/decide?emp=" + emp + "&month=" + ctx.payMonth())));
 
             forEachRow(ctx,
                     "SELECT s.emp_no, COUNT(*) AS n FROM emp_attend_decide_staging s "
                   + "WHERE s.emp_no IN (:e) AND s.attend_date BETWEEN :start AND :end AND s.decision = 'PENDING' "
                   + "GROUP BY s.emp_no",
                     (emp, rs) -> out.add(ReadinessIssue.blocker(emp, "Attendance", "PENDING_CORRECTION",
-                            count(rs, "n") + " attendance correction(s) waiting for a decision", "/attendance/decide")));
+                            count(rs, "n") + " attendance correction(s) waiting for a decision", "/attendance/decide?emp=" + emp + "&month=" + ctx.payMonth())));
 
             forEachRow(ctx,
                     "SELECT l.emp_no, COUNT(*) AS n FROM emp_leave_request l "
                   + "WHERE l.emp_no IN (:e) AND l.status = 'PENDING' AND l.from_date <= :end AND l.to_date >= :start "
                   + "GROUP BY l.emp_no",
                     (emp, rs) -> out.add(ReadinessIssue.blocker(emp, "Attendance", "PENDING_LEAVE",
-                            count(rs, "n") + " leave request(s) not yet approved or rejected", "/leave")));
+                            count(rs, "n") + " leave request(s) not yet approved or rejected", "/leave/approvals?emp=" + emp + "&month=" + ctx.payMonth())));
 
             forEachRow(ctx,
                     "SELECT m.emp_no, COUNT(*) AS n FROM emp_manual_punch_request m "
@@ -86,17 +88,25 @@ public class StandardReadinessChecks {
                   + "GROUP BY m.emp_no",
                     (emp, rs) -> out.add(ReadinessIssue.blocker(emp, "Attendance", "PENDING_MANUAL_PUNCH",
                             count(rs, "n") + " manual punch request(s) waiting for approval",
-                            "/attendance/manual-punch/approvals")));
+                            "/attendance/manual-punch/approvals?emp=" + emp + "&month=" + ctx.payMonth())));
 
             forEachRow(ctx,
                     "SELECT o.emp_no, COUNT(*) AS n FROM emp_overtime o "
                   + "WHERE o.emp_no IN (:e) AND o.status = 'PENDING' AND o.overtime_date BETWEEN :start AND :end "
                   + "GROUP BY o.emp_no",
                     (emp, rs) -> out.add(ReadinessIssue.blocker(emp, "Attendance", "PENDING_OVERTIME",
-                            count(rs, "n") + " overtime entr(ies) waiting for approval", "/overtime/approvals")));
+                            count(rs, "n") + " overtime entr(ies) waiting for approval", "/overtime/approvals?emp=" + emp + "&month=" + ctx.payMonth())));
 
             return out;
         });
+    }
+
+    /** Employees who join after the pay month ends: they belong to a later month, never to this one. */
+    private Map<String, String> lateJoiners(ReadinessCheck.Context ctx) {
+        Map<String, String> out = new HashMap<>();
+        forEachRow(ctx, "SELECT j.emp_no, TO_CHAR(j.date_of_joining, 'DD Mon YYYY') AS doj FROM emp_job_detail j "
+                + "WHERE j.emp_no IN (:e) AND j.date_of_joining > :end", (emp, rs) -> out.put(emp, str(rs, "doj")));
+        return out;
     }
 
     // ── Employee record ──────────────────────────────────────────────────────
@@ -107,6 +117,10 @@ public class StandardReadinessChecks {
             List<ReadinessIssue> out = new ArrayList<>();
             Set<String> seen = new HashSet<>();
 
+            lateJoiners(ctx).forEach((emp, doj) -> out.add(ReadinessIssue.blocker(emp, "Employee record", "JOINS_AFTER_MONTH",
+                    "Joins on " + doj + ", after " + ctx.payMonth() + ": not part of this month. Hold back; include in the month they join.",
+                    "/employee/view/" + emp)));
+
             forEachRow(ctx,
                     "SELECT e.emp_no, e.status AS emp_status, j.emp_no AS job_emp, j.branch_id AS branch_id, "
                   + "j.date_of_joining AS doj, j.salary_category_fk AS sal_cat "
@@ -116,29 +130,29 @@ public class StandardReadinessChecks {
                         String status = str(rs, "emp_status");
                         if (status == null || !"ACTIVE".equalsIgnoreCase(status)) {
                             out.add(ReadinessIssue.blocker(emp, "Employee record", "NOT_ACTIVE",
-                                    "Employee status is " + status + ", not ACTIVE", "/employees"));
+                                    "Employee status is " + status + ", not ACTIVE", "/employee/view/" + emp));
                         }
                         if (str(rs, "job_emp") == null) {
                             out.add(ReadinessIssue.blocker(emp, "Employee record", "NO_JOB_DETAIL",
-                                    "No job detail (branch, joining date, salary category)", "/employees"));
+                                    "No job detail (branch, joining date, salary category)", "/employee/view/" + emp));
                             return;
                         }
                         if (str(rs, "branch_id") == null) {
                             out.add(ReadinessIssue.blocker(emp, "Employee record", "NO_BRANCH",
-                                    "No branch assigned", "/employees"));
+                                    "No branch assigned", "/employee/view/" + emp));
                         }
                         if (str(rs, "doj") == null) {
                             out.add(ReadinessIssue.blocker(emp, "Employee record", "NO_JOINING_DATE",
-                                    "No date of joining", "/employees"));
+                                    "No date of joining", "/employee/view/" + emp));
                         }
                         if (str(rs, "sal_cat") == null) {
                             out.add(ReadinessIssue.blocker(emp, "Employee record", "NO_SALARY_CATEGORY",
-                                    "No salary category", "/employees"));
+                                    "No salary category", "/employee/view/" + emp));
                         }
                     });
             for (String emp : ctx.empNos()) {
                 if (!seen.contains(emp)) {
-                    out.add(ReadinessIssue.blocker(emp, "Employee record", "NOT_FOUND", "Employee record not found", "/employees"));
+                    out.add(ReadinessIssue.blocker(emp, "Employee record", "NOT_FOUND", "Employee record not found", "/employee/view/" + emp));
                 }
             }
             return out;
@@ -152,6 +166,7 @@ public class StandardReadinessChecks {
         return ReadinessCheck.of("Bank & payment", ctx -> {
             List<ReadinessIssue> out = new ArrayList<>();
             Set<String> withPrimary = new HashSet<>();
+            Set<String> late = lateJoiners(ctx).keySet();
 
             forEachRow(ctx,
                     "SELECT b.emp_no, COUNT(*) AS n FROM emp_bank_detail b "
@@ -162,14 +177,14 @@ public class StandardReadinessChecks {
                         if (count(rs, "n") > 1) {
                             out.add(ReadinessIssue.blocker(emp, "Bank & payment", "MULTIPLE_PRIMARY_BANK",
                                     count(rs, "n") + " bank accounts are marked primary; salary cannot tell which to pay",
-                                    "/employees"));
+                                    "/employee/view/" + emp));
                         }
                     });
             for (String emp : ctx.empNos()) {
-                if (!withPrimary.contains(emp)) {
-                    out.add(ReadinessIssue.blocker(emp, "Bank & payment", "NO_PRIMARY_BANK",
-                            "No primary bank account with an account number (hold the employee back if they are paid in cash)",
-                            "/employees"));
+                if (!withPrimary.contains(emp) && !late.contains(emp)) {
+                    out.add(ReadinessIssue.warning(emp, "Bank & payment", "NO_PRIMARY_BANK",
+                            "No bank account on file: will be paid in cash. Add a primary bank account if they should be paid by bank.",
+                            "/employee/view/" + emp));
                 }
             }
             return out;
@@ -183,6 +198,7 @@ public class StandardReadinessChecks {
         return ReadinessCheck.of("Salary setup", ctx -> {
             List<ReadinessIssue> out = new ArrayList<>();
             Set<String> hasActive = new HashSet<>();
+            Set<String> late = lateJoiners(ctx).keySet();
 
             forEachRow(ctx,
                     "SELECT a.emp_no FROM salary_assignment a WHERE a.emp_no IN (:e) AND a.status = 'ACTIVE' "
@@ -196,13 +212,14 @@ public class StandardReadinessChecks {
                     (emp, rs) -> pending.add(emp));
 
             for (String emp : ctx.empNos()) {
+                if (late.contains(emp)) continue;
                 if (pending.contains(emp)) {
                     out.add(ReadinessIssue.blocker(emp, "Salary setup", "SALARY_ASSIGNMENT_PENDING",
-                            "A salary assignment is waiting for approval", "/salary/assignment/approvals"));
+                            "A salary assignment is waiting for approval", "/salary/assignment/approvals?emp=" + emp + "&month=" + ctx.payMonth()));
                 }
                 if (!hasActive.contains(emp)) {
                     out.add(ReadinessIssue.blocker(emp, "Salary setup", "NO_SALARY_ASSIGNMENT",
-                            "No active salary assignment covering " + ctx.payMonth(), "/salary/assignment"));
+                            "No active salary assignment covering " + ctx.payMonth(), "/salary/assignment?emp=" + emp + "&month=" + ctx.payMonth()));
                 }
             }
             return out;
