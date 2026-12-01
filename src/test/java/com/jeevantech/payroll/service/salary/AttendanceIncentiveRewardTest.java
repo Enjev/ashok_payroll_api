@@ -29,7 +29,7 @@ class AttendanceIncentiveRewardTest {
     private static final int STAFF = 1;
 
     private final AllowanceDeductionPreviewService service =
-            new AllowanceDeductionPreviewService(null, null, null, null, null, null, null);
+            new AllowanceDeductionPreviewService(null, null, null, null, null, null, null, null);
 
     private static MasterAttendanceReward band(String min, String max, String amount) {
         MasterSalaryCategory cat = new MasterSalaryCategory();

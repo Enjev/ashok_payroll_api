@@ -46,6 +46,7 @@ public class BonusCalculationServiceImpl implements BonusCalculationService {
     private final MasterCompanyRepository companyRepository;
     private final BonusMasterRepository bonusMasterRepository;
     private final PayrollRunEntryRepository payrollRunEntryRepository;
+    private final org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbc;
 
     @Override
     @Transactional
@@ -471,7 +472,19 @@ Integer designationId,
         EmpBonusCalculation record = bonusCalculationRepository.findWithDetailsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Bonus Calculation", "id", id));
 
-        record.setStatus(request.getStatus().trim().toUpperCase());
+        String status = request.getStatus() == null ? "" : request.getStatus().trim().toUpperCase();
+        if (!ALLOWED_STATUSES.contains(status)) {
+            throw new ValidationException("Status must be one of " + ALLOWED_STATUSES + ".");
+        }
+        if (request.getIsPaid() != null) {
+            if (Boolean.TRUE.equals(request.getIsPaid())) {
+                assertCanMarkPaid(List.of(record));
+            } else if (Boolean.TRUE.equals(record.getIsPaid())) {
+                assertNotDistributed(record.getCalculationYear(), List.of(record.getEmployee().getEmpNo()));
+            }
+        }
+
+        record.setStatus(status);
         if (request.getIsPaid() != null) {
             record.setIsPaid(request.getIsPaid());
             if (Boolean.TRUE.equals(request.getIsPaid())) {
@@ -480,6 +493,8 @@ Integer designationId,
         }
 
         EmpBonusCalculation saved = bonusCalculationRepository.save(record);
+        log.warn("BONUS_STATUS id={} emp={} status={} paid={} by={}", id, record.getEmployee().getEmpNo(), status,
+                record.getIsPaid(), currentUser());
         return mapToResponse(saved);
     }
 
@@ -488,6 +503,7 @@ Integer designationId,
     public List<BonusCalculationResponse> calculatePayout(BonusPayoutRequest request) {
         List<EmpBonusCalculation> records = bonusCalculationRepository.findByCalculationYearAndEmployee_EmpNoIn(
                 request.getCalculationYear(), request.getEmpNos());
+        assertCanMarkPaid(records);
 
         for (EmpBonusCalculation record : records) {
             BigDecimal bonusAmt = record.getBonusAmount() != null ? record.getBonusAmount() : BigDecimal.ZERO;
@@ -501,7 +517,8 @@ Integer designationId,
         }
 
         List<EmpBonusCalculation> saved = bonusCalculationRepository.saveAll(records);
-        log.info("Calculated bonus payout for {} employees in year {}", saved.size(), request.getCalculationYear());
+        log.warn("BONUS_PAYOUT year={} employees={} by={}", request.getCalculationYear(),
+                saved.stream().map(b -> b.getEmployee().getEmpNo()).toList(), currentUser());
         return saved.stream().map(this::mapToResponse).collect(Collectors.toList());
     }
 
@@ -510,6 +527,8 @@ Integer designationId,
     public List<BonusCalculationResponse> resetPayout(BonusPayoutRequest request) {
         List<EmpBonusCalculation> records = bonusCalculationRepository.findByCalculationYearAndEmployee_EmpNoIn(
                 request.getCalculationYear(), request.getEmpNos());
+        assertNotDistributed(request.getCalculationYear(),
+                records.stream().filter(r -> Boolean.TRUE.equals(r.getIsPaid())).map(r -> r.getEmployee().getEmpNo()).toList());
 
         for (EmpBonusCalculation record : records) {
             record.setPaidAmount(BigDecimal.ZERO);
@@ -519,7 +538,8 @@ Integer designationId,
         }
 
         List<EmpBonusCalculation> saved = bonusCalculationRepository.saveAll(records);
-        log.info("Reset bonus payout for {} employees in year {}", saved.size(), request.getCalculationYear());
+        log.warn("BONUS_RESET year={} employees={} by={}", request.getCalculationYear(),
+                saved.stream().map(b -> b.getEmployee().getEmpNo()).toList(), currentUser());
         return saved.stream().map(this::mapToResponse).collect(Collectors.toList());
     }
 
@@ -670,5 +690,52 @@ Integer designationId,
                 .remarks(base.getRemarks())
                 .monthlyEarnings(monthlyEarnings)
                 .build();
+    }
+
+    private static final java.util.Set<String> ALLOWED_STATUSES = java.util.Set.of("PENDING", "CALCULATED", "PAID");
+
+    private static String currentUser() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return auth != null ? auth.getName() : "SYSTEM";
+    }
+
+    /**
+     * A bonus can be marked paid only once: it must have an amount (bonus + ex-gratia, worked out from
+     * published payroll), and must not already be paid or recorded in Payment Distribution.
+     */
+    private void assertCanMarkPaid(List<EmpBonusCalculation> records) {
+        List<String> noAmount = new ArrayList<>();
+        List<String> already = new ArrayList<>();
+        for (EmpBonusCalculation r : records) {
+            BigDecimal total = (r.getBonusAmount() != null ? r.getBonusAmount() : BigDecimal.ZERO)
+                    .add(r.getExGratiaAmount() != null ? r.getExGratiaAmount() : BigDecimal.ZERO);
+            if (Boolean.TRUE.equals(r.getIsPaid())) already.add(r.getEmployee().getEmpNo());
+            else if (total.signum() <= 0) noAmount.add(r.getEmployee().getEmpNo());
+        }
+        if (!already.isEmpty()) {
+            throw new ValidationException("Bonus is already marked paid for: " + String.join(", ", already) + ".");
+        }
+        if (!noAmount.isEmpty()) {
+            throw new ValidationException("There is no bonus amount to pay for: " + String.join(", ", noAmount)
+                    + ". Sync and recalculate once their payroll for the bonus period is published.");
+        }
+        if (!records.isEmpty()) {
+            assertNotDistributed(records.get(0).getCalculationYear(),
+                    records.stream().map(r -> r.getEmployee().getEmpNo()).toList());
+        }
+    }
+
+    /** A bonus already recorded in Payment Distribution cannot be paid again or taken back here. */
+    private void assertNotDistributed(Integer year, List<String> empNos) {
+        if (year == null || empNos == null || empNos.isEmpty()) return;
+        List<String> hit = jdbc.queryForList(
+                "SELECT DISTINCT emp_no FROM payment_distribution WHERE emp_no IN (:e) "
+              + "AND UPPER(earnings_type) = 'BONUS' AND earning_period = :y",
+                new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("e", empNos)
+                        .addValue("y", String.valueOf(year)), String.class);
+        if (!hit.isEmpty()) {
+            throw new ValidationException("Bonus for " + year + " is already recorded in Payment Distribution for: "
+                    + String.join(", ", hit) + ". Delete that payment record first.");
+        }
     }
 }

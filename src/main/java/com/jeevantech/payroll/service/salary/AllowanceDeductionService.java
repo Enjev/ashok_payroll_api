@@ -56,6 +56,7 @@ public class AllowanceDeductionService {
     private final EmpAllowanceDeductionRepository assignmentRepository;
     private final EmpMasterRepository empMasterRepository;
     private final EntityManager entityManager;
+    private final com.jeevantech.payroll.repository.salary.EmpSalaryAssignmentRepository salaryAssignmentRepository;
     /** Month-specific lines need that month's attendance finalized (guided payroll process). */
     private final com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard prerequisiteGuard;
 
@@ -368,6 +369,12 @@ public class AllowanceDeductionService {
         if (request.getEmployees() == null || request.getEmployees().isEmpty()) {
             throw new ValidationException("At least one employee must be selected");
         }
+        assertSalaryFinalized(request);
+        if (request.getPayMonth() != null && !request.getPayMonth().isBlank()) {
+            prerequisiteGuard.assertNotInPayrollRun(request.getPayMonth().trim(),
+                    request.getEmployees().stream().map(e -> e.getEmpNo()).filter(java.util.Objects::nonNull).toList(),
+                    "allowances and deductions");
+        }
         if (request.getPayMonth() != null && !request.getPayMonth().isBlank()) {
             prerequisiteGuard.assertAttendanceFinalized(request.getPayMonth().trim(),
                     request.getEmployees().stream().map(e -> e.getEmpNo()).filter(java.util.Objects::nonNull).toList(),
@@ -381,10 +388,46 @@ public class AllowanceDeductionService {
         }
 
         try {
-            return doAssignEmployees(request);
+            Map<String, Object> result = doAssignEmployees(request);
+            // Nothing was saved: say so as an error, not a "success" with the reasons buried in the details.
+            if (Integer.valueOf(0).equals(result.get("successCount"))) {
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> details = (List<Map<String, Object>>) result.get("details");
+                String reasons = details.stream().map(d -> d.get("empNo") + ": " + d.get("error"))
+                        .limit(5).collect(java.util.stream.Collectors.joining("; "));
+                throw new ValidationException("Nothing was assigned. " + reasons);
+            }
+            return result;
+        } catch (ValidationException e) {
+            throw e;
         } catch (Exception e) {
             log.error("Error during assignment", e);
             throw e;
+        }
+    }
+
+    /**
+     * Allowances and deductions can only be given to employees whose salary is finalized (an
+     * approved, ACTIVE salary assignment covering the pay month).
+     */
+    private void assertSalaryFinalized(AssignEmployeesRequest request) {
+        java.time.YearMonth ym;
+        try {
+            ym = request.getPayMonth() != null && !request.getPayMonth().isBlank()
+                    ? java.time.YearMonth.parse(request.getPayMonth().trim())
+                    : java.time.YearMonth.now();
+        } catch (java.time.format.DateTimeParseException ex) {
+            throw new ValidationException("Pay month must be in yyyy-MM format");
+        }
+        List<String> empNos = request.getEmployees().stream()
+                .map(e -> e.getEmpNo()).filter(java.util.Objects::nonNull).distinct().toList();
+        Set<String> finalized = new java.util.HashSet<>(salaryAssignmentRepository
+                .findEmpNosWithFinalizedSalaryInPeriod(empNos, ym.atDay(1), ym.atEndOfMonth()));
+        List<String> missing = empNos.stream().filter(e -> !finalized.contains(e)).toList();
+        if (!missing.isEmpty()) {
+            String sample = String.join(", ", missing.stream().limit(8).toList()) + (missing.size() > 8 ? ", ..." : "");
+            throw new ValidationException("Allowances and deductions can only be given to employees whose salary is finalized. "
+                    + "Salary is not finalized for " + missing.size() + " employee(s): " + sample + ".");
         }
     }
 
@@ -473,6 +516,7 @@ public class AllowanceDeductionService {
             throw new ResourceNotFoundException("Assignment", "assignId", assignId);
         }
 
+        assertLinesNotInRun(assignments.getContent());
         int updateCount = 0;
         for (EmpAllowanceDeduction record : assignments.getContent()) {
             if (amount != null) {
@@ -492,6 +536,18 @@ public class AllowanceDeductionService {
         );
     }
 
+
+    /** Lines tied to a month cannot be changed once the employee is in that month's payroll run. */
+    private void assertLinesNotInRun(Collection<EmpAllowanceDeduction> records) {
+        Map<String, List<String>> byMonth = new HashMap<>();
+        for (EmpAllowanceDeduction r : records) {
+            if (r.getPayMonth() != null && r.getEmployee() != null) {
+                byMonth.computeIfAbsent(r.getPayMonth(), k -> new ArrayList<>()).add(r.getEmployee().getEmpNo());
+            }
+        }
+        byMonth.forEach((m, emps) -> prerequisiteGuard.assertNotInPayrollRun(m, emps, "allowances and deductions"));
+    }
+
     /**
      * Remove an entire assignment batch (delete all employees in batch)
      */
@@ -506,6 +562,7 @@ public class AllowanceDeductionService {
             throw new ResourceNotFoundException("Assignment", "assignId", assignId);
         }
 
+        assertLinesNotInRun(assignments.getContent());
         assignmentRepository.deleteAll(assignments.getContent());
         log.info("Removed assignment batch {}", assignId);
     }
@@ -521,6 +578,7 @@ public class AllowanceDeductionService {
             throw new ResourceNotFoundException("Assignment", "assignId", assignId);
         }
 
+        assertLinesNotInRun(List.of(assignment.get()));
         assignmentRepository.delete(assignment.get());
         log.info("Removed employee {} from batch {}", empNo, assignId);
     }
