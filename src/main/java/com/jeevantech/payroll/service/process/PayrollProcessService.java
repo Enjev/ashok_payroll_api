@@ -379,7 +379,9 @@ public class PayrollProcessService {
         try {
             return switch (key) {
                 case OVERTIME -> count("SELECT COUNT(DISTINCT emp_no) FROM emp_overtime_calculation WHERE emp_no IN (:e) "
-                        + "AND calculation_year = :y AND calculation_month = :mo", p) + " employee(s) have overtime pay calculated for this month.";
+                        + "AND calculation_year = :y AND calculation_month = :mo "
+                        + "AND (COALESCE(overtime_amount, 0) > 0 OR COALESCE(paid_amount, 0) > 0)", p)
+                        + " employee(s) have overtime pay calculated for this month.";
                 case ALLOWANCE_DEDUCTION -> count("SELECT COUNT(*) FROM emp_allowance_deduction WHERE emp_no IN (:e) "
                         + "AND pay_month = :m AND UPPER(variable_type) IN ('ALLOWANCE', 'DEDUCTION')", p)
                         + " allowance/deduction line(s) recorded specifically for this month.";
