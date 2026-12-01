@@ -7,8 +7,10 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
 
@@ -99,6 +101,14 @@ public class StandardReadinessChecks {
         });
     }
 
+    /** Employees who join after the pay month ends: they belong to a later month, never to this one. */
+    private Map<String, String> lateJoiners(ReadinessCheck.Context ctx) {
+        Map<String, String> out = new HashMap<>();
+        forEachRow(ctx, "SELECT j.emp_no, TO_CHAR(j.date_of_joining, 'DD Mon YYYY') AS doj FROM emp_job_detail j "
+                + "WHERE j.emp_no IN (:e) AND j.date_of_joining > :end", (emp, rs) -> out.put(emp, str(rs, "doj")));
+        return out;
+    }
+
     // ── Employee record ──────────────────────────────────────────────────────
 
     @Bean
@@ -106,6 +116,10 @@ public class StandardReadinessChecks {
         return ReadinessCheck.of("Employee record", ctx -> {
             List<ReadinessIssue> out = new ArrayList<>();
             Set<String> seen = new HashSet<>();
+
+            lateJoiners(ctx).forEach((emp, doj) -> out.add(ReadinessIssue.blocker(emp, "Employee record", "JOINS_AFTER_MONTH",
+                    "Joins on " + doj + ", after " + ctx.payMonth() + ": not part of this month. Hold back; include in the month they join.",
+                    "/employee/view/" + emp)));
 
             forEachRow(ctx,
                     "SELECT e.emp_no, e.status AS emp_status, j.emp_no AS job_emp, j.branch_id AS branch_id, "
@@ -152,6 +166,7 @@ public class StandardReadinessChecks {
         return ReadinessCheck.of("Bank & payment", ctx -> {
             List<ReadinessIssue> out = new ArrayList<>();
             Set<String> withPrimary = new HashSet<>();
+            Set<String> late = lateJoiners(ctx).keySet();
 
             forEachRow(ctx,
                     "SELECT b.emp_no, COUNT(*) AS n FROM emp_bank_detail b "
@@ -166,9 +181,9 @@ public class StandardReadinessChecks {
                         }
                     });
             for (String emp : ctx.empNos()) {
-                if (!withPrimary.contains(emp)) {
-                    out.add(ReadinessIssue.blocker(emp, "Bank & payment", "NO_PRIMARY_BANK",
-                            "No primary bank account with an account number (hold the employee back if they are paid in cash)",
+                if (!withPrimary.contains(emp) && !late.contains(emp)) {
+                    out.add(ReadinessIssue.warning(emp, "Bank & payment", "NO_PRIMARY_BANK",
+                            "No bank account on file: will be paid in cash. Add a primary bank account if they should be paid by bank.",
                             "/employee/view/" + emp));
                 }
             }
@@ -183,6 +198,7 @@ public class StandardReadinessChecks {
         return ReadinessCheck.of("Salary setup", ctx -> {
             List<ReadinessIssue> out = new ArrayList<>();
             Set<String> hasActive = new HashSet<>();
+            Set<String> late = lateJoiners(ctx).keySet();
 
             forEachRow(ctx,
                     "SELECT a.emp_no FROM salary_assignment a WHERE a.emp_no IN (:e) AND a.status = 'ACTIVE' "
@@ -196,6 +212,7 @@ public class StandardReadinessChecks {
                     (emp, rs) -> pending.add(emp));
 
             for (String emp : ctx.empNos()) {
+                if (late.contains(emp)) continue;
                 if (pending.contains(emp)) {
                     out.add(ReadinessIssue.blocker(emp, "Salary setup", "SALARY_ASSIGNMENT_PENDING",
                             "A salary assignment is waiting for approval", "/salary/assignment/approvals?emp=" + emp + "&month=" + ctx.payMonth()));

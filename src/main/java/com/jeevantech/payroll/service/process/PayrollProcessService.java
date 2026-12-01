@@ -165,6 +165,13 @@ public class PayrollProcessService {
     public List<String> addEmployees(long batchId, List<String> empNos, String actor) {
         Batch b = requireBatch(batchId);
         assertMembershipOpen(b);
+        // Someone who joins after this pay month ends belongs to a later month, never to this batch.
+        List<String> late = jdbc.queryForList("SELECT emp_no FROM emp_job_detail WHERE emp_no IN (:e) AND date_of_joining > :end",
+                new MapSqlParameterSource("e", empNos).addValue("end", java.sql.Date.valueOf(YearMonth.parse(b.payMonth()).atEndOfMonth())), String.class);
+        if (!late.isEmpty()) {
+            throw new ValidationException("These employees join after " + b.payMonth() + " and cannot be in this month's batch: "
+                    + String.join(", ", late.stream().limit(10).toList()));
+        }
         List<String> clashed = store.addMembers(batchId, b.payMonth(), empNos, actor);
         store.event(batchId, null, "MEMBERS_ADDED", (empNos.size() - clashed.size()) + " added", actor);
         return clashed;
