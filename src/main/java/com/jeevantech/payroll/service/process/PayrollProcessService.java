@@ -85,9 +85,9 @@ public class PayrollProcessService {
      * select. Leave a dimension empty to mean "any".
      */
     public record Scope(List<Integer> branchIds, List<Integer> divisionIds, List<Integer> departmentIds,
-                        List<String> empNos) {
+                        List<Integer> salaryCategoryIds, List<String> empNos) {
         boolean hasFilters() {
-            return !isEmpty(branchIds) || !isEmpty(divisionIds) || !isEmpty(departmentIds);
+            return !isEmpty(branchIds) || !isEmpty(divisionIds) || !isEmpty(departmentIds) || !isEmpty(salaryCategoryIds);
         }
         private static boolean isEmpty(List<?> l) { return l == null || l.isEmpty(); }
     }
@@ -96,7 +96,7 @@ public class PayrollProcessService {
         YearMonth ym = parseMonth(payMonth);
         if (name == null || name.isBlank()) throw new ValidationException("Give the batch a name.");
         if (scope == null || (!scope.hasFilters() && (scope.empNos() == null || scope.empNos().isEmpty()))) {
-            throw new ValidationException("Select at least one branch, division, department or employee.");
+            throw new ValidationException("Select at least one branch, division, department, salary category or employee.");
         }
 
         List<String> notActive = new ArrayList<>();
@@ -111,6 +111,7 @@ public class PayrollProcessService {
             if (scope.branchIds() != null && !scope.branchIds().isEmpty()) { sql.append(" AND j.branch_id IN (:b)"); p.addValue("b", scope.branchIds()); }
             if (scope.divisionIds() != null && !scope.divisionIds().isEmpty()) { sql.append(" AND j.division_fk IN (:d)"); p.addValue("d", scope.divisionIds()); }
             if (scope.departmentIds() != null && !scope.departmentIds().isEmpty()) { sql.append(" AND j.department_fk IN (:p)"); p.addValue("p", scope.departmentIds()); }
+            if (scope.salaryCategoryIds() != null && !scope.salaryCategoryIds().isEmpty()) { sql.append(" AND j.salary_category_fk IN (:c)"); p.addValue("c", scope.salaryCategoryIds()); }
             sql.append(" ORDER BY e.emp_no");
             candidates.addAll(jdbc.queryForList(sql.toString(), p, String.class));
         }
@@ -152,8 +153,10 @@ public class PayrollProcessService {
     private static String primaryDimension(Scope s) {
         int n = (s.branchIds() != null && !s.branchIds().isEmpty() ? 1 : 0)
               + (s.divisionIds() != null && !s.divisionIds().isEmpty() ? 1 : 0)
-              + (s.departmentIds() != null && !s.departmentIds().isEmpty() ? 1 : 0);
+              + (s.departmentIds() != null && !s.departmentIds().isEmpty() ? 1 : 0)
+              + (s.salaryCategoryIds() != null && !s.salaryCategoryIds().isEmpty() ? 1 : 0);
         if (n > 1) return "MIXED";
+        if (s.salaryCategoryIds() != null && !s.salaryCategoryIds().isEmpty()) return "SALARY_CATEGORY";
         if (s.departmentIds() != null && !s.departmentIds().isEmpty()) return "DEPARTMENT";
         if (s.divisionIds() != null && !s.divisionIds().isEmpty()) return "DIVISION";
         return "BRANCH";
