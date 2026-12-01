@@ -1,9 +1,7 @@
 package com.jeevantech.payroll.service.report.impl;
 
-import com.jeevantech.payroll.dto.request.employee.EmployeeSearchCriteria;
 import com.jeevantech.payroll.dto.response.report.AllowanceDeductionReportItem;
 import com.jeevantech.payroll.dto.response.report.AllowanceDeductionReportResponse;
-import com.jeevantech.payroll.dto.response.salary.AllowanceDeductionPreviewResponse;
 import com.jeevantech.payroll.entity.employee.EmpJobDetail;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.master.MasterVariable;
@@ -11,13 +9,11 @@ import com.jeevantech.payroll.entity.salary.EmpAllowanceDeduction;
 import com.jeevantech.payroll.repository.master.MasterVariableRepository;
 import com.jeevantech.payroll.repository.salary.EmpAllowanceDeductionRepository;
 import com.jeevantech.payroll.service.report.AllowanceDeductionReportService;
-import com.jeevantech.payroll.service.salary.AllowanceDeductionPreviewService;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,7 +31,6 @@ public class AllowanceDeductionReportServiceImpl implements AllowanceDeductionRe
 
     private final MasterVariableRepository masterVariableRepository;
     private final EmpAllowanceDeductionRepository assignmentRepository;
-    private final AllowanceDeductionPreviewService previewService;
 
     @Override
     @Transactional(readOnly = true)
@@ -100,18 +95,6 @@ public class AllowanceDeductionReportServiceImpl implements AllowanceDeductionRe
 
         final Integer finalAccomId = accomId;
         final String finalPayMonth = payMonth;
-
-        EmployeeSearchCriteria criteria = EmployeeSearchCriteria.builder()
-                .branchId(branchId)
-                .divisionId(divisionId)
-                .departmentId(departmentId)
-                .designationId(designationId)
-                .gender(gender)
-                .accommodationId(accomId)
-                .categoryId(categoryId)
-                .searchTerm(searchTerm)
-                .status("ACTIVE")
-                .build();
 
         // Map to track (empNo + "_" + normalizedVariableName) so we avoid duplicates if both assigned and master preview exist
         Map<String, AllowanceDeductionReportItem> itemsMap = new LinkedHashMap<>();
@@ -229,66 +212,6 @@ public class AllowanceDeductionReportServiceImpl implements AllowanceDeductionRe
             assignedEmpVarKeys.add(emp.getEmpNo() + "_" + (varName != null ? varName.toLowerCase() : ""));
         }
 
-        // 3. For Master configuration preview variables (Mess Fee, Bus Fee, Attendance Reward):
-        List<MasterVariable> previewVarsToRun = new ArrayList<>();
-        if (selectedMv != null) {
-            String n = selectedMv.getVariableName() == null ? "" : selectedMv.getVariableName().toLowerCase();
-            if (isMasterCalcVariable(n)) {
-                previewVarsToRun.add(selectedMv);
-            }
-        } else {
-            // Find all master variables that match rule calculations
-            for (MasterVariable mv : masterVarMap.values()) {
-                String n = mv.getVariableName() == null ? "" : mv.getVariableName().toLowerCase();
-                if (isMasterCalcVariable(n)) {
-                    previewVarsToRun.add(mv);
-                }
-            }
-        }
-
-        boolean truncated = false;
-        for (MasterVariable mv : previewVarsToRun) {
-            try {
-                Map<String, Object> previewResult = previewService.preview(
-                        criteria, PageRequest.of(0, Integer.MAX_VALUE), mv.getId(), finalPayMonth);
-                @SuppressWarnings("unchecked")
-                List<AllowanceDeductionPreviewResponse> pRows = (List<AllowanceDeductionPreviewResponse>) previewResult.get("content");
-                if (Boolean.TRUE.equals(previewResult.get("truncated"))) {
-                    truncated = true;
-                }
-                if (pRows != null) {
-                    for (AllowanceDeductionPreviewResponse pr : pRows) {
-                        String key = pr.getEmpNo() + "_" + mv.getVariableName().trim().toLowerCase();
-                        // If not already assigned in emp_allowance_deduction, add master calculated!
-                        if (!assignedEmpVarKeys.contains(key) && !itemsMap.containsKey("M_" + key)) {
-                            String vType = mv.getType() == 1 ? "Incentive" : "Deduction";
-                            itemsMap.put("M_" + key, AllowanceDeductionReportItem.builder()
-                                    .empNo(pr.getEmpNo())
-                                    .empName(pr.getEmpName())
-                                    .category(pr.getSalaryCategoryName())
-                                    .department(pr.getDepartment())
-                                    .division(pr.getDivision())
-                                    .designation(pr.getDesignation())
-                                    .branchName(pr.getBranchName())
-                                    .branchId(pr.getBranchId())
-                                    .gender(pr.getGender())
-                                    .accommodation(pr.getAccommodation())
-                                    .variableId(mv.getId())
-                                    .variableName(mv.getVariableName())
-                                    .amount(pr.getAmount())
-                                    .variableType(vType)
-                                    .payMonth(finalPayMonth)
-                                    .calculationDetail(pr.getCalculationDetail())
-                                    .source("MASTER_RULE")
-                                    .build());
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                log.warn("Could not calculate master preview for variable {}: {}", mv.getVariableName(), e.getMessage());
-            }
-        }
-
         // 4. Filter by variableType if requested
         List<AllowanceDeductionReportItem> items = new ArrayList<>(itemsMap.values());
         if (variableType != null && !variableType.isBlank() && !"ALL".equalsIgnoreCase(variableType)) {
@@ -331,18 +254,7 @@ public class AllowanceDeductionReportServiceImpl implements AllowanceDeductionRe
                 .totalDeductions(totalDeductions)
                 .netAmount(netAmount)
                 .records(items)
-                .truncated(truncated)
-                .warning(truncated
-                        ? "The employee list was larger than the report can scan in one run, so rule-calculated amounts (mess fee, bus fee, attendance reward) are incomplete. Narrow the filters (branch, division, department) and run it again."
-                        : null)
+                .truncated(false)
                 .build();
-    }
-
-    private boolean isMasterCalcVariable(String varName) {
-        if (varName == null) return false;
-        String n = varName.toLowerCase();
-        return n.contains("mess fee") || n.contains("food deduction")
-                || n.contains("bus fee") || n.contains("travel fee") || n.contains("travel deduction")
-                || n.contains("attendance incentive") || n.contains("attendance reward");
     }
 }
