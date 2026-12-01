@@ -31,7 +31,7 @@ public interface PayrollRunRepository extends JpaRepository<PayrollRun, Long> {
     /** True if the employee has an entry in any run for the month that was not reverted or failed. */
     @Query("SELECT COUNT(e) > 0 FROM PayrollRunEntry e " +
            "WHERE e.payrollRun.payMonth = :payMonth AND e.employee.empNo = :empNo " +
-           "AND e.payrollRun.status NOT IN ('REVERTED', 'FAILED')")
+           "AND e.payrollRun.status NOT IN ('REVERTED', 'FAILED', 'DISCARDED')")
     boolean existsActiveEntryForEmployee(@Param("payMonth") String payMonth, @Param("empNo") String empNo);
 
     /**

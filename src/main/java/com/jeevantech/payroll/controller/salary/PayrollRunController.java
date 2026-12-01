@@ -42,7 +42,11 @@ public class PayrollRunController {
                     + " (" + String.join(", ", inBatch.stream().limit(8).toList()) + (inBatch.size() > 8 ? ", ..." : "")
                     + "). Run them from the Payroll Process page, or remove them from the batch first.");
         }
-        
+
+        // Attendance must be finalized for everyone in the run. Without this the run was created and the
+        // employee skipped, leaving a zero entry that still locked their attendance.
+        prerequisiteGuard.assertAttendanceFinalized(request.getPayMonth(), request.getEmpIds(), "a payroll run");
+
         // 1. Create the run synchronously (returns DRAFT)
         PayrollRunResponse runResponse = payrollRunService.createRun(request, currentUser);
         

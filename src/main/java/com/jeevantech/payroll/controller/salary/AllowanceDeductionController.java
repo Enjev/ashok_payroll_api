@@ -106,7 +106,7 @@ public class AllowanceDeductionController {
         Integer effectiveCategoryId = salaryCategoryId != null ? salaryCategoryId : categoryId;
 
         var pageData = service.listAssignments(
-                PageRequest.of(page, PaginationConfig.capSize(size), Sort.by(Sort.Direction.DESC, "assignId")),
+                PageRequest.of(page, PaginationConfig.capSize(size), Sort.by(Sort.Direction.DESC, "assignId").and(Sort.by(Sort.Direction.DESC, "id"))),
                 searchTerm, departmentId, designationId, divisionId, effectiveCategoryId,
                 gender, accommodation, branchId, variableType, variableName, effectiveFromDate, payMonth);
         Map<String, Object> body = new HashMap<>();

@@ -57,11 +57,14 @@ public class PayrollProcessService {
     private final PayrollRunService runService;
     private final PayrollProcessPolicy policy;
     private final Executor executor;
+    private final AttendanceClearAndRevertService clearAndRevert;
 
     public PayrollProcessService(BatchStore store, NamedParameterJdbcTemplate jdbc, ReadinessService readinessService,
                                  AttendanceFreshnessService freshness,
                                  MonthlyAttendanceConsolidationService consolidation, PayrollRunService runService,
-                                 PayrollProcessPolicy policy, @Qualifier("batchTaskExecutor") Executor executor) {
+                                 PayrollProcessPolicy policy, @Qualifier("batchTaskExecutor") Executor executor,
+                                 AttendanceClearAndRevertService clearAndRevert) {
+        this.clearAndRevert = clearAndRevert;
         this.store = store;
         this.jdbc = jdbc;
         this.readinessService = readinessService;
@@ -443,6 +446,27 @@ public class PayrollProcessService {
         }
         store.event(b.id(), ATTENDANCE_FINALIZE, "FINALIZED", finalized + " finalized, " + failed.size() + " failed", actor);
         return new FinalizeResult(finalized, already, failed);
+    }
+
+    /**
+     * Step 3 undo: clear the pay items built on the chosen members' finalized attendance (overtime pay,
+     * this month's allowance/deduction lines, EL grant) and revert their attendance to DRAFT. Refused
+     * once a payroll run exists for the batch: the run is reverted by hand first.
+     */
+    public AttendanceClearAndRevertService.Result clearAndRevertAttendance(long batchId, List<String> empNos, String actor) {
+        Batch b = reconcile(requireBatch(batchId));
+        if (!"OPEN".equals(b.status())) {
+            throw new ValidationException("A payroll run exists for this batch. Revert or discard the run first, then clear and revert attendance.");
+        }
+        List<String> live = store.liveMemberEmpNos(b.id());
+        List<String> targets = (empNos == null || empNos.isEmpty()) ? live
+                : empNos.stream().filter(live::contains).toList();
+        if (targets.isEmpty()) throw new ValidationException("Select at least one employee in this batch.");
+        AttendanceClearAndRevertService.Result res = clearAndRevert.clearAndRevert(b.payMonth(), targets, actor);
+        store.event(b.id(), ATTENDANCE_FINALIZE, "CLEARED_AND_REVERTED",
+                res.reverted() + " reverted (" + res.overtimeCleared() + " overtime, " + res.allowanceDeductionCleared()
+                + " allowance/deduction, " + res.elGrantsCancelled() + " EL grant cleared), " + res.failed().size() + " refused", actor);
+        return res;
     }
 
     /** Confirm a manual step, or mark an optional one not applicable. */

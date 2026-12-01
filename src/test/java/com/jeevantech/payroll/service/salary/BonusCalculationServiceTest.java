@@ -54,6 +54,9 @@ class BonusCalculationServiceTest {
     @Mock
     private PayrollRunEntryRepository payrollRunEntryRepository;
 
+    @Mock
+    private org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbc;
+
     @InjectMocks
     private BonusCalculationServiceImpl bonusCalculationService;
 
@@ -313,5 +316,45 @@ class BonusCalculationServiceTest {
         assertEquals("EMP100", resp.getContent().get(0).getEmpNo());
         assertEquals("Ravi Kumar", resp.getContent().get(0).getEmpName());
         assertEquals("Unit 1", resp.getContent().get(0).getBranchName());
+    }
+
+    @Test
+    void testPayoutRefusedWhenThereIsNoBonusAmount() {
+        BonusPayoutRequest request = BonusPayoutRequest.builder().calculationYear(2025).empNos(List.of("EMP100")).build();
+        EmpBonusCalculation record = EmpBonusCalculation.builder().id(1L).employee(employee).company(company)
+                .calculationYear(2025).bonusAmount(BigDecimal.ZERO).exGratiaAmount(BigDecimal.ZERO)
+                .status("PENDING").isPaid(false).build();
+        when(bonusCalculationRepository.findByCalculationYearAndEmployee_EmpNoIn(2025, List.of("EMP100")))
+                .thenReturn(List.of(record));
+
+        assertThrows(com.jeevantech.payroll.exception.ValidationException.class,
+                () -> bonusCalculationService.calculatePayout(request));
+        assertFalse(record.getIsPaid());
+    }
+
+    @Test
+    void testPayoutRefusedWhenAlreadyPaid() {
+        BonusPayoutRequest request = BonusPayoutRequest.builder().calculationYear(2025).empNos(List.of("EMP100")).build();
+        EmpBonusCalculation record = EmpBonusCalculation.builder().id(1L).employee(employee).company(company)
+                .calculationYear(2025).bonusAmount(new BigDecimal("1500.00")).exGratiaAmount(BigDecimal.ZERO)
+                .status("CALCULATED").isPaid(true).build();
+        when(bonusCalculationRepository.findByCalculationYearAndEmployee_EmpNoIn(2025, List.of("EMP100")))
+                .thenReturn(List.of(record));
+
+        assertThrows(com.jeevantech.payroll.exception.ValidationException.class,
+                () -> bonusCalculationService.calculatePayout(request));
+    }
+
+    @Test
+    void testStatusMustBeOneOfTheKnownValues() {
+        EmpBonusCalculation record = EmpBonusCalculation.builder().id(1L).employee(employee).company(company)
+                .calculationYear(2025).status("PENDING").isPaid(false).build();
+        when(bonusCalculationRepository.findWithDetailsById(1L)).thenReturn(java.util.Optional.of(record));
+        com.jeevantech.payroll.dto.salary.bonus.UpdateBonusStatusRequest req =
+                new com.jeevantech.payroll.dto.salary.bonus.UpdateBonusStatusRequest();
+        req.setStatus("anything");
+
+        assertThrows(com.jeevantech.payroll.exception.ValidationException.class,
+                () -> bonusCalculationService.updateStatus(1L, req));
     }
 }

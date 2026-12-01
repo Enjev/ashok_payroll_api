@@ -355,6 +355,8 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
     @Override
     @Transactional
     public List<OvertimeCalculationResponse> calculateSelectedPayout(OvertimePayoutRequest request) {
+        prerequisiteGuard.assertNotInPayrollRun(request.getCalculationYear(), request.getCalculationMonth(),
+                request.getEmpNos(), "overtime pay");
         prerequisiteGuard.assertAttendanceFinalized(request.getCalculationYear(), request.getCalculationMonth(),
                 request.getEmpNos(), "overtime pay");
         List<EmpOvertimeCalculation> records = overtimeCalculationRepository
@@ -392,6 +394,8 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
     @Override
     @Transactional
     public List<OvertimeCalculationResponse> saveCalculatedOvertime(OvertimeSaveRequest request) {
+        prerequisiteGuard.assertNotInPayrollRun(request.getCalculationYear(), request.getCalculationMonth(),
+                request.getEmpNos(), "overtime pay");
         prerequisiteGuard.assertAttendanceFinalized(request.getCalculationYear(), request.getCalculationMonth(),
                 request.getEmpNos(), "overtime pay");
         List<EmpOvertimeCalculation> records = overtimeCalculationRepository
@@ -416,6 +420,8 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
     @Override
     @Transactional
     public List<OvertimeCalculationResponse> resetPayout(OvertimePayoutRequest request) {
+        prerequisiteGuard.assertNotInPayrollRun(request.getCalculationYear(), request.getCalculationMonth(),
+                request.getEmpNos(), "overtime pay");
         List<EmpOvertimeCalculation> records = overtimeCalculationRepository
                 .findDetailedByCompanyAndYearAndMonthAndEmpNos(
                         request.getCompanyId(),
@@ -439,6 +445,8 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
     public void deleteOvertimeCalculation(Long id) {
         EmpOvertimeCalculation rec = overtimeCalculationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("EmpOvertimeCalculation", "id", id));
+        prerequisiteGuard.assertNotInPayrollRun(rec.getCalculationYear(), rec.getCalculationMonth(),
+                java.util.List.of(rec.getEmployee().getEmpNo()), "overtime pay");
         overtimeCalculationRepository.delete(rec);
         log.info("Deleted overtime calculation record id: {}", id);
     }
@@ -448,6 +456,10 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
     public int deleteOvertimeCalculationsBatch(OvertimeDeleteRequest request) {
         if (request.getIds() != null && !request.getIds().isEmpty()) {
             List<EmpOvertimeCalculation> records = overtimeCalculationRepository.findAllById(request.getIds());
+            for (EmpOvertimeCalculation r : records) {
+                prerequisiteGuard.assertNotInPayrollRun(r.getCalculationYear(), r.getCalculationMonth(),
+                        java.util.List.of(r.getEmployee().getEmpNo()), "overtime pay");
+            }
             overtimeCalculationRepository.deleteAll(records);
             log.info("Batch deleted {} overtime calculation records by IDs", records.size());
             return records.size();
@@ -457,6 +469,8 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
             List<EmpOvertimeCalculation> records = overtimeCalculationRepository
                     .findDetailedByCompanyAndYearAndMonthAndEmpNos(
                             request.getCompanyId(), request.getCalculationYear(), request.getCalculationMonth(), request.getEmpNos());
+            prerequisiteGuard.assertNotInPayrollRun(request.getCalculationYear(), request.getCalculationMonth(),
+                    request.getEmpNos(), "overtime pay");
             overtimeCalculationRepository.deleteAll(records);
             log.info("Batch deleted {} overtime calculation records by empNos", records.size());
             return records.size();
