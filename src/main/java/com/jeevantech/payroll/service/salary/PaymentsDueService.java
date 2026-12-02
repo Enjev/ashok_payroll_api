@@ -63,7 +63,11 @@ public class PaymentsDueService {
               + "CASE WHEN (COALESCE(b.bonus_amount, 0) + COALESCE(b.ex_gratia_amount, 0)) > 0 "
               + "THEN (COALESCE(b.bonus_amount, 0) + COALESCE(b.ex_gratia_amount, 0)) ELSE COALESCE(b.paid_amount, 0) END AS amount "
               + "FROM emp_bonus_calculation b JOIN emp_master m ON m.emp_no = b.emp_no "
-              + "WHERE (COALESCE(b.bonus_amount, 0) + COALESCE(b.ex_gratia_amount, 0) > 0 OR COALESCE(b.paid_amount, 0) > 0) "
+              // calculation_date is only set once a bonus has really been calculated. A PENDING row
+              // without one is next cycle's preview, not money owed. (A reverted payment goes back to
+              // PENDING but keeps its date, so it is still due. Do not filter on status for that reason.)
+              + "WHERE b.calculation_date IS NOT NULL "
+              + "AND (COALESCE(b.bonus_amount, 0) + COALESCE(b.ex_gratia_amount, 0) > 0 OR COALESCE(b.paid_amount, 0) > 0) "
               + "AND NOT EXISTS (SELECT 1 FROM payment_distribution pd WHERE pd.emp_no = b.emp_no "
               + "AND UPPER(pd.earnings_type) = 'BONUS' AND pd.earning_period = CAST(b.calculation_year AS VARCHAR))");
         SQL.put(Track.SETTLEMENT,
@@ -74,6 +78,10 @@ public class PaymentsDueService {
               + "AND NOT EXISTS (SELECT 1 FROM payment_distribution pd WHERE pd.emp_no = s.emp_no "
               + "AND UPPER(pd.earnings_type) = 'SETTLEMENT' "
               + "AND pd.earning_period = COALESCE(TO_CHAR(s.settlement_date, 'YYYY-MM'), 'N/A'))");
+    }
+
+    static String sql(Track track) {
+        return SQL.get(track);
     }
 
     /** Overdue after the Nth of the month following {@code period}; no period means no due date. */
