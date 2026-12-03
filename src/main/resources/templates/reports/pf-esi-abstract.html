@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<!-- PF and ESI abstract: two boxed summaries on one A4 portrait page. -->
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8"/>
+  <title th:text="'PF & ESI Abstract - ' + ${d.payMonthLabel}">PF and ESI Abstract</title>
+  <style>
+    @page { size: A4 portrait; margin: 10mm 10mm; }
+    body { font-family: "Liberation Sans", Arial, Helvetica, sans-serif; font-size: 9pt; color: #000; margin: 0; }
+    h1 { font-size: 12.5pt; text-align: center; margin: 0 0 4pt 0; }
+    h2 { font-size: 9.5pt; text-align: center; margin: 4pt 0 10pt 0; }
+    .box { border: 1pt solid #000; padding: 4pt 0 8pt 0; margin-bottom: 18pt; }
+    table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+    td { padding: 4pt 3pt; }
+    td.n { text-align: right; }
+    td.last { padding-right: 18pt; }
+    tr.total td { font-weight: bold; padding-top: 10pt; font-size: 9.5pt; }
+    .foot { position: fixed; bottom: 0; left: 0; right: 0; text-align: center; font-weight: bold; }
+    .watermark { position: fixed; top: 42%; left: 0; right: 0; text-align: center; font-size: 42pt; font-weight: bold; color: rgba(200,0,0,0.14); transform: rotate(-35deg); }
+  </style>
+</head>
+<body>
+<div class="watermark" th:if="${d.hasDraft}">SAMPLE &ndash; NOT PUBLISHED</div>
+<h1 th:text="${d.companyName}">COMPANY</h1>
+
+<div class="box" th:with="a=${d.pfAbstract}">
+  <h2 th:text="'PF Abstract for the month of ' + ${d.payMonthLabel}">PF Abstract</h2>
+  <table>
+    <colgroup><col style="width:22%"/><col style="width:16%"/><col style="width:8%"/><col style="width:33%"/><col style="width:21%"/></colgroup>
+    <tr><td>PF Gross Pay</td><td class="n" th:text="${a.pfGrossPay}">0</td><td></td><td>Employee Contribution</td>
+        <td class="n last" th:text="${#numbers.formatDecimal(a.employeeContribution, 1, 'COMMA', 2, 'POINT')}">0.00</td></tr>
+    <tr><td>No. of Persons</td><td class="n" th:text="${a.persons}">0</td><td></td><td>Employer Contribution-Pension</td>
+        <td class="n last" th:text="${#numbers.formatInteger(a.pensionContribution, 1, 'COMMA')}">0</td></tr>
+    <tr><td></td><td></td><td></td><td>Employer Contribution</td>
+        <td class="n last" th:text="${#numbers.formatInteger(a.employerContribution, 1, 'COMMA')}">0</td></tr>
+    <tr><td></td><td></td><td></td><td>Admin. Charges</td>
+        <td class="n last" th:text="${#numbers.formatDecimal(a.adminCharges, 1, 'COMMA', 2, 'POINT')}">0.00</td></tr>
+    <tr><td></td><td></td><td></td><td>EDLI Charges</td>
+        <td class="n last" th:text="${#numbers.formatDecimal(a.edliCharges, 1, 'COMMA', 2, 'POINT')}">0.00</td></tr>
+    <tr><td></td><td></td><td></td><td>EDLI Admin. Charges</td>
+        <td class="n last" th:text="${#numbers.formatDecimal(a.edliAdminCharges, 1, 'COMMA', 2, 'POINT')}">0.00</td></tr>
+    <tr class="total"><td></td><td></td><td></td><td>Total PF Payment</td>
+        <td class="n last" th:text="${#numbers.formatDecimal(a.total, 1, 'COMMA', 2, 'POINT')}">0.00</td></tr>
+  </table>
+</div>
+
+<div class="box" th:with="e=${d.esiAbstract}">
+  <h2 th:text="'ESI Abstract for the month of ' + ${d.payMonthLabel}">ESI Abstract</h2>
+  <table>
+    <colgroup><col style="width:22%"/><col style="width:16%"/><col style="width:8%"/><col style="width:33%"/><col style="width:21%"/></colgroup>
+    <tr><td>ESI Gross Pay</td><td class="n" th:text="${#numbers.formatDecimal(e.esiGrossPay, 1, 'COMMA', 2, 'POINT')}">0.00</td><td></td><td>Employee Contribution</td>
+        <td class="n last" th:text="${#numbers.formatInteger(e.employeeContribution, 1, 'COMMA')}">0</td></tr>
+    <tr><td>No. of Persons</td><td class="n" th:text="${e.persons}">0</td><td></td><td>Employer Contribution</td>
+        <td class="n last" th:text="${#numbers.formatDecimal(e.employerContribution, 1, 'COMMA', 2, 'POINT')}">0.00</td></tr>
+    <tr class="total"><td></td><td></td><td></td><td>Total ESI Payment</td>
+        <td class="n last" th:text="${#numbers.formatDecimal(e.total, 1, 'COMMA', 2, 'POINT')}">0.00</td></tr>
+  </table>
+</div>
+<div class="foot">1</div>
+</body>
+</html>
