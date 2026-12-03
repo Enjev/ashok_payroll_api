@@ -40,6 +40,27 @@ class PaymentsDueServiceTest {
         assertThat(PaymentsDueService.daysOverdue(null, LocalDate.of(2026, 12, 25))).isZero();
     }
 
+    @Test
+    @DisplayName("bonus: an uncalculated (no calculation date) preview row is not money owed")
+    void bonusIgnoresUncalculatedPreviewRows() {
+        String sql = PaymentsDueService.sql(PaymentsDueService.Track.BONUS);
+        assertThat(sql).contains("b.calculation_date IS NOT NULL");
+        // A reverted payment returns to PENDING but must stay due, so status must not be the filter.
+        assertThat(sql).doesNotContain("b.status");
+        assertThat(sql).doesNotContain("is_paid");
+    }
+
+    @Test
+    @DisplayName("bonus: only rows that are calculated and unpaid are read, from the staging shape")
+    void bonusReadsOnlyCalculatedRows() {
+        org.springframework.jdbc.core.JdbcTemplate jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        PaymentsDueService svc = new PaymentsDueService(jdbc);
+        svc.items(PaymentsDueService.Track.BONUS, LocalDate.of(2026, 12, 2));
+        org.mockito.ArgumentCaptor<String> q = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(q.capture(), any(org.springframework.jdbc.core.RowCallbackHandler.class));
+        assertThat(q.getValue()).contains("calculation_date IS NOT NULL").contains("NOT EXISTS");
+    }
+
     private PaymentsDueReminderScheduler scheduler(PaymentsDueService due, AuthUserRepository users, NotificationService n) {
         PaymentsDueReminderScheduler s = new PaymentsDueReminderScheduler(due, users, n);
         ReflectionTestUtils.setField(s, "notifyRoles", "HR_ADMIN, ADMIN, MD");

@@ -297,7 +297,8 @@ public class PaymentDistributionServiceImpl implements PaymentDistributionServic
                .append("LEFT JOIN master_salary_category sc ON jd.salary_category_fk = sc.id ")
                .append("LEFT JOIN emp_bank_detail bd ON e.emp_no = bd.emp_no AND bd.is_primary = true ")
                .append("LEFT JOIN master_bank mb ON bd.bank_id = mb.bank_id ")
-               .append("WHERE b.calculation_year = ? ")
+               // No calculation_date = next cycle's preview row, not a calculated bonus (see PaymentsDueService).
+               .append("WHERE b.calculation_year = ? AND b.calculation_date IS NOT NULL ")
                .append("  AND NOT EXISTS ( ")
                .append("    SELECT 1 FROM payment_distribution pd ")
                .append("    WHERE pd.emp_no = e.emp_no AND pd.earnings_type = 'BONUS' AND pd.earning_period = CAST(b.calculation_year AS VARCHAR) ")
