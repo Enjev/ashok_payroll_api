@@ -112,7 +112,7 @@ class PayrollDocumentServiceTest {
     @Test
     void splitsBanksAndReportsWhoIsLeftOut() {
         stub(month());
-        PayrollDocumentsResponse r = service.build("2026-10", null, null, false, null);
+        PayrollDocumentsResponse r = service.build("2026-10", null, null, false, null, null);
 
         assertEquals("October-2026", r.getPayMonthLabel());
         assertEquals("IDIB", r.getTransferIfscPrefix());
@@ -141,7 +141,7 @@ class PayrollDocumentServiceTest {
                 new Object[]{"4", "4444", " ", "INDIAN BANK", true, "Operative", "SALARY", 5},
                 new Object[]{"5", null, "IDIB000N001", "INDIAN BANK", true, "Operative", "SALARY", 6},
                 account("7", "7777", "IDIB000N001", "INDIAN BANK")));
-        PayrollDocumentsResponse r = service.build("2026-10", null, null, false, null);
+        PayrollDocumentsResponse r = service.build("2026-10", null, null, false, null, null);
 
         assertEquals(List.of("1"), r.getNeft().getRows().stream().map(x -> x.getEmpNo()).toList());
         assertEquals(List.of("7"), r.getTransfer().getRows().stream().map(x -> x.getEmpNo()).toList());
@@ -159,7 +159,7 @@ class PayrollDocumentServiceTest {
     @Test
     void buildsPfAndEsiRowsLikeThePreviousSystem() {
         stub(month());
-        PayrollDocumentsResponse r = service.build("2026-10", null, null, false, null);
+        PayrollDocumentsResponse r = service.build("2026-10", null, null, false, null, null);
 
         // First line of the October sample file.
         assertEquals("100000000001#~#TEST MEMBER ONE#~#12600#~#8176#~#8176#~#8176#~#981#~#681#~#300#~#0#~#0",
@@ -179,7 +179,7 @@ class PayrollDocumentServiceTest {
     void abstractMatchesTheOctoberSample() {
         stub(List.<Object[]>of(slip("1", "ALL", "1", "26", "8316501",
                 "651269", "5427550", "434468", "216801", "62668", "8316501")));
-        PayrollDocumentsResponse r = service.build("2026-10", null, null, false, null);
+        PayrollDocumentsResponse r = service.build("2026-10", null, null, false, null, null);
 
         assertEquals(27138, r.getPfAbstract().getAdminCharges());
         assertEquals(27138, r.getPfAbstract().getEdliCharges());
@@ -213,7 +213,7 @@ class PayrollDocumentServiceTest {
         }
         when(repository.bankAccounts(any())).thenReturn(accounts);
         when(repository.statutoryNumbers(any())).thenReturn(numbers);
-        PayrollDocumentsResponse r = service.build("2026-10", null, null, false, null);
+        PayrollDocumentsResponse r = service.build("2026-10", null, null, false, null, null);
 
         PayrollDocumentFileService files = files();
         Path out = Files.createDirectories(Path.of("target", "payroll-documents"));
@@ -237,7 +237,7 @@ class PayrollDocumentServiceTest {
 
     @Test
     void rejectsBadMonthAndSalaryDays() {
-        assertThrows(ValidationException.class, () -> service.build("10-2026", null, null, false, null));
-        assertThrows(ValidationException.class, () -> service.build("2026-02", null, null, false, 31));
+        assertThrows(ValidationException.class, () -> service.build("10-2026", null, null, false, null, null));
+        assertThrows(ValidationException.class, () -> service.build("2026-02", null, null, false, 31, null));
     }
 }

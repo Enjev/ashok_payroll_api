@@ -90,6 +90,10 @@ public class PaymentDistribution extends BaseAuditEntity {
     @Column(name = "company_bank_ifsc", length = 20)
     private String companyBankIfsc;
 
+    /** NEFT, TRANSFER or CASH; empty for payments saved from the Payment Distribution screen. */
+    @Column(name = "payment_mode", length = 20)
+    private String paymentMode;
+
     @Column(name = "status", nullable = false, length = 30)
     @Builder.Default
     private String status = "PAID";
