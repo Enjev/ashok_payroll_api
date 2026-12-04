@@ -3,6 +3,7 @@ package com.jeevantech.payroll.service.report;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.BankRow;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.BankSheet;
+import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.CashRow;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.EsiRow;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.PfRow;
 import com.jeevantech.payroll.exception.ValidationException;
@@ -31,6 +32,7 @@ public class PayrollDocumentFileService {
 
     /** Rows per printed page. Cells never wrap, so a page holds exactly this many. */
     static final int BANK_ROWS_PER_PAGE = 23;
+    static final int CASH_ROWS_PER_PAGE = 26;
     static final int ESI_ROWS_PER_PAGE = 30;
     static final int PF_ROWS_PER_PAGE = 39;
 
@@ -40,6 +42,7 @@ public class PayrollDocumentFileService {
     public enum Document {
         BANK_NEFT("bank-neft", "Bank-NEFT"),
         BANK_TRANSFER("bank-transfer", "Bank-Transfer"),
+        CASH_PAYMENT("cash-payment", "Cash-Payment"),
         ESI_UPLOAD("esi-upload", "ESI-Upload"),
         PF_UPLOAD("pf-upload", "PF-Upload"),
         PF_ESI_ABSTRACT("pf-esi-abstract", "PF-ESI-Abstract");
@@ -67,6 +70,7 @@ public class PayrollDocumentFileService {
         boolean empty = switch (doc) {
             case BANK_NEFT -> d.getNeft().getRows().isEmpty();
             case BANK_TRANSFER -> d.getTransfer().getRows().isEmpty();
+            case CASH_PAYMENT -> d.getCash().getRows().isEmpty();
             case ESI_UPLOAD -> d.getEsiRows().isEmpty();
             case PF_UPLOAD -> d.getPfRows().isEmpty();
             case PF_ESI_ABSTRACT -> d.getPfAbstract().getPersons() == 0 && d.getEsiAbstract().getPersons() == 0;
@@ -96,6 +100,11 @@ public class PayrollDocumentFileService {
                 ctx.setVariable("pages", pages(sheet.getRows(), BANK_ROWS_PER_PAGE));
                 yield "reports/bank-payment";
             }
+            case CASH_PAYMENT -> {
+                ctx.setVariable("title", title(doc, d));
+                ctx.setVariable("pages", pages(d.getCash().getRows(), CASH_ROWS_PER_PAGE));
+                yield "reports/cash-payment";
+            }
             case ESI_UPLOAD -> {
                 ctx.setVariable("title", title(doc, d));
                 ctx.setVariable("pages", pages(d.getEsiRows(), ESI_ROWS_PER_PAGE));
@@ -116,6 +125,7 @@ public class PayrollDocumentFileService {
         return switch (doc) {
             case BANK_NEFT -> "Salary Online Neft for the Month of " + month;
             case BANK_TRANSFER -> "Salary Online Transfer for the Month of " + month;
+            case CASH_PAYMENT -> "Salary Cash Payment for the Month of " + month;
             case ESI_UPLOAD -> "ESI Contribution for the month of " + month;
             case PF_UPLOAD -> "PF ECR UPLOAD STATEMENT FOR THE MONTH OF " + month;
             case PF_ESI_ABSTRACT -> "PF & ESI Abstract for the month of " + month;
@@ -142,6 +152,7 @@ public class PayrollDocumentFileService {
             switch (doc) {
                 case BANK_NEFT -> bankSheet(sheet, styles, d, d.getNeft(), true);
                 case BANK_TRANSFER -> bankSheet(sheet, styles, d, d.getTransfer(), false);
+                case CASH_PAYMENT -> cashSheet(sheet, styles, d);
                 case ESI_UPLOAD -> esiSheet(sheet, styles, d.getEsiRows());
                 case PF_UPLOAD -> pfSheet(sheet, d);
                 default -> throw new IllegalStateException(doc.name());
@@ -188,6 +199,26 @@ public class PayrollDocumentFileService {
 
         widths(sheet, neft ? new int[]{9, 7, 32, 12, 22, 11, 12, 15, 34, 32}
                            : new int[]{9, 7, 32, 12, 22, 11, 34, 32});
+    }
+
+    private void cashSheet(Sheet sheet, Styles s, PayrollDocumentsResponse d) {
+        Row heading = sheet.createRow(0);
+        text(heading, 0, d.getCompanyName(), null);
+        text(heading, 1, title(Document.CASH_PAYMENT, d) + draftSuffix(d), null);
+        header(sheet.createRow(1), List.of("S_No", "E.No", "Name", "Amount", "Reason", "Signature"), s);
+        int r = 2;
+        for (CashRow row : d.getCash().getRows()) {
+            Row x = sheet.createRow(r++);
+            number(x, 0, row.getSerialNo(), s.whole);
+            code(x, 1, row.getEmpNo(), s);
+            text(x, 2, row.getEmpName(), null);
+            number(x, 3, row.getAmount(), s.whole);
+            text(x, 4, row.getReason(), null);
+        }
+        Row total = sheet.createRow(r);
+        text(total, 2, "Total", s.bold);
+        number(total, 3, d.getCash().getTotal(), s.boldWhole);
+        widths(sheet, new int[]{7, 9, 32, 12, 42, 24});
     }
 
     private void esiSheet(Sheet sheet, Styles s, List<EsiRow> rows) {

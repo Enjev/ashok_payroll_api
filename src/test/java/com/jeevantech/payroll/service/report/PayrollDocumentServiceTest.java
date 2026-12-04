@@ -119,8 +119,41 @@ class PayrollDocumentServiceTest {
         assertEquals(1, r.getNeft().getRows().size());
         assertEquals("000100000000001", r.getNeft().getRows().get(0).getAccountNumber());
         assertEquals(13040, r.getTransfer().getTotal());
-        assertTrue(r.getIssues().stream().anyMatch(i -> i.getType().equals("NO_BANK") && i.getEmpNo().equals("10212")));
+        assertEquals(1, r.getCash().getRows().size());
+        assertEquals("10212", r.getCash().getRows().get(0).getEmpNo());
+        assertEquals("No bank account", r.getCash().getRows().get(0).getReason());
+        assertEquals(21477, r.getCash().getTotal());
         assertTrue(r.getIssues().stream().anyMatch(i -> i.getType().equals("NO_UAN") && i.getEmpNo().equals("10212")));
+    }
+
+    @Test
+    void paysOnlyIntoAUsablePrimaryAccountAndEveryoneElseInCash() {
+        List<Object[]> slips = new ArrayList<>();
+        for (String no : List.of("1", "2", "3", "4", "5", "6", "7")) {
+            slips.add(slip(no, "TEST " + no, "1000", "26", "1000", "0", "0", "0", "0", "0", "0"));
+        }
+        stub(slips);
+        when(repository.bankAccounts(any())).thenReturn(List.of(
+                account("1", "000100000000001", "TMBL0000000", "OTHER BANK"),
+                new Object[]{"2", "2222", "IDIB000N001", "INDIAN BANK", false, "Operative", "SALARY", 2},
+                new Object[]{"3", "3333", "IDIB000N001", "INDIAN BANK", true, "In-operative", "SALARY", 3},
+                new Object[]{"3", "3334", "IDIB000N001", "INDIAN BANK", false, "Operative", "SALARY", 4},
+                new Object[]{"4", "4444", " ", "INDIAN BANK", true, "Operative", "SALARY", 5},
+                new Object[]{"5", null, "IDIB000N001", "INDIAN BANK", true, "Operative", "SALARY", 6},
+                account("7", "7777", "IDIB000N001", "INDIAN BANK")));
+        PayrollDocumentsResponse r = service.build("2026-10", null, null, false, null);
+
+        assertEquals(List.of("1"), r.getNeft().getRows().stream().map(x -> x.getEmpNo()).toList());
+        assertEquals(List.of("7"), r.getTransfer().getRows().stream().map(x -> x.getEmpNo()).toList());
+        assertEquals(List.of(
+                        "2: No account is marked primary",
+                        "3: Primary account is in-operative",
+                        "4: No IFSC code on the primary account",
+                        "5: No account number on the primary account",
+                        "6: No bank account"),
+                r.getCash().getRows().stream().map(x -> x.getEmpNo() + ": " + x.getReason()).toList());
+        // Every rupee of net pay is in exactly one of the three payment lists.
+        assertEquals(7000, r.getNeft().getTotal() + r.getTransfer().getTotal() + r.getCash().getTotal());
     }
 
     @Test
@@ -173,6 +206,10 @@ class PayrollDocumentServiceTest {
             accounts.add(account(no, "00020000000" + (1000 + i), i % 2 == 0 ? "TMBL0000000" : "IDIB000N001",
                     i % 2 == 0 ? "TAMILNAD MERCANTILE BANK LTD" : "INDIAN BANK"));
             numbers.add(new Object[]{no, "1002000000" + (10 + i), "52000000" + (10 + i)});
+        }
+        for (int i = 0; i < 40; i++) {
+            slips.add(slip(String.valueOf(30000 + i), "CASH TEST EMPLOYEE " + i, "9000", "22", "9000",
+                    "0", "0", "0", "0", "0", "0"));
         }
         when(repository.bankAccounts(any())).thenReturn(accounts);
         when(repository.statutoryNumbers(any())).thenReturn(numbers);
