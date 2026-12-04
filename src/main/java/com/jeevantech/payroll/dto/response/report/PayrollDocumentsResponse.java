@@ -6,7 +6,7 @@ import lombok.Value;
 import java.math.BigDecimal;
 import java.util.List;
 
-/** Data behind the five monthly payroll documents. The screen, PDFs and Excel files all use this. */
+/** Data behind the six monthly payroll documents. The screen, PDFs and Excel files all use this. */
 @Value
 @Builder
 public class PayrollDocumentsResponse {
@@ -24,6 +24,8 @@ public class PayrollDocumentsResponse {
 
     BankSheet neft;
     BankSheet transfer;
+    /** Everyone with pay due and no usable primary bank account. */
+    CashSheet cash;
     List<EsiRow> esiRows;
     List<PfRow> pfRows;
     PfAbstract pfAbstract;
@@ -61,6 +63,25 @@ public class PayrollDocumentsResponse {
         String ifscCode;
         String bankName;
         String mailId;
+        boolean draft;
+    }
+
+    @Value
+    @Builder
+    public static class CashSheet {
+        List<CashRow> rows;
+        long total;
+    }
+
+    @Value
+    @Builder(toBuilder = true)
+    public static class CashRow {
+        int serialNo;
+        String empNo;
+        String empName;
+        long amount;
+        /** Why this employee is not in a bank file. */
+        String reason;
         boolean draft;
     }
 
@@ -127,7 +148,7 @@ public class PayrollDocumentsResponse {
     @Value
     @Builder
     public static class Issue {
-        /** NO_BANK, NOTHING_TO_PAY, NO_UAN, NO_ESI_NO, NO_PF_WAGES, NO_NORMS */
+        /** NOTHING_TO_PAY, NO_UAN, NO_ESI_NO, NO_PF_WAGES, NO_NORMS */
         String type;
         String empNo;
         String empName;

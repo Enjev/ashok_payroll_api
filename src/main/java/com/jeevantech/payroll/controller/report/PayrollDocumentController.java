@@ -20,8 +20,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Monthly payroll documents: bank NEFT, bank transfer, ESI upload, PF ECR upload and the PF &amp; ESI
- * abstract. PDF and Excel clients must send the matching {@code Accept} header.
+ * Monthly payroll documents: bank NEFT, bank transfer, cash payment, ESI upload, PF ECR upload and the
+ * PF &amp; ESI abstract. PDF and Excel clients must send the matching {@code Accept} header.
  */
 @RestController
 @RequestMapping("/api/v1/reports/payroll-documents")
