@@ -53,6 +53,19 @@ public class SalaryPayslipService {
         return toDetailMap(p);
     }
 
+    /**
+     * One employee's active payslips for a financial year (April of {@code startYear} to March of
+     * the next), oldest first. The employee number is matched exactly, unlike the search in
+     * {@link #list}.
+     */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> financialYear(String empNo, int startYear) {
+        return payslipRepository.findByEmpNoAndPayMonthRange(empNo, startYear + "-04", (startYear + 1) + "-03")
+                .stream()
+                .map(this::toDetailMap)
+                .toList();
+    }
+
     @Transactional
     public Map<String, Object> createManual(String empNo, String payMonth, Map<String, Object> header,
                                              List<Map<String, Object>> lines) {
