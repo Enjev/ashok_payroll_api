@@ -3,6 +3,8 @@ package com.jeevantech.payroll.service.report;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.BankRow;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.BankSheet;
+import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.CashRow;
+import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.CashSheet;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.EsiAbstract;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.EsiRow;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.Issue;
@@ -36,11 +38,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
- * Builds the monthly bank (NEFT and same-bank transfer), ESI upload, PF ECR upload and PF/ESI
- * abstract data from payroll that has already been generated. Nothing is recalculated for an
+ * Builds the monthly bank (NEFT and same-bank transfer), cash payment, ESI upload, PF ECR upload and
+ * PF/ESI abstract data from payroll that has already been generated. Nothing is recalculated for an
  * employee: contributions and wage bases are the ones stored on the payslip. The document rules
  * mirror the queries of the previous payroll system.
  */
@@ -93,6 +94,11 @@ public class PayrollDocumentService {
 
     private record Account(String number, String ifsc, String bankName) { }
 
+    /** Where one employee's pay can go: a usable primary account, or the reason it has to be cash. */
+    private record Payee(Account account, String cashReason) { }
+
+    private static final Payee NO_ACCOUNT = new Payee(null, "No bank account");
+
     @Transactional(readOnly = true)
     public PayrollDocumentsResponse build(String payMonth, Long runId, Integer branchId,
                                           boolean includeDraft, Integer standardDays) {
@@ -112,7 +118,7 @@ public class PayrollDocumentService {
         String city = salaryAccount != null && !blank(salaryAccount.getCity()) ? salaryAccount.getCity() : defaultCity;
         String mail = company == null || company.getEmail() == null ? "" : company.getEmail();
 
-        Map<String, Account> accounts = people.isEmpty() ? Map.of() : accounts(people.keySet());
+        Map<String, Payee> payees = people.isEmpty() ? Map.of() : payees(people.keySet());
         Map<String, String[]> numbers = new HashMap<>();
         if (!people.isEmpty()) {
             for (Object[] n : repository.statutoryNumbers(people.keySet())) {
@@ -129,6 +135,7 @@ public class PayrollDocumentService {
 
         List<BankRow> neft = new ArrayList<>();
         List<BankRow> transfer = new ArrayList<>();
+        List<CashRow> cash = new ArrayList<>();
         List<EsiRow> esi = new ArrayList<>();
         List<PfRow> pf = new ArrayList<>();
         // Abstract totals cover everyone who contributed, including anyone missing a UAN or ESI number:
@@ -141,14 +148,16 @@ public class PayrollDocumentService {
 
         for (Person p : ordered) {
             long net = rupees(p.net);
-            Account a = accounts.get(p.empNo);
+            Payee payee = payees.getOrDefault(p.empNo, NO_ACCOUNT);
+            Account a = payee.account();
             if (p.needsReview || net <= 0) {
                 issues.add(issue("NOTHING_TO_PAY", p, p.net, p.needsReview
                         ? "Payslip needs review (negative net pay), so it is not in either bank file"
                         : "Net pay is zero, so there is nothing to pay"));
             } else if (a == null) {
-                issues.add(issue("NO_BANK", p, p.net,
-                        "No operative bank account with an IFSC code: pay by cash or add the account"));
+                cash.add(CashRow.builder()
+                        .empNo(p.empNo).empName(p.name).amount(net).reason(payee.cashReason()).draft(p.draft)
+                        .build());
             } else {
                 boolean sameBank = prefix(a.ifsc()).equals(transferPrefix);
                 (sameBank ? transfer : neft).add(BankRow.builder()
@@ -228,6 +237,7 @@ public class PayrollDocumentService {
                 .runs(runs(payMonth))
                 .neft(sheet(neft))
                 .transfer(sheet(transfer))
+                .cash(cashSheet(cash))
                 .esiRows(esi)
                 .pfRows(pf)
                 .pfAbstract(pfAbstract(pfNorms, pfWages, pfPersons, pfEe, pfEps, pfEpf))
@@ -279,24 +289,39 @@ public class PayrollDocumentService {
         p.esiBaseUncapped = p.esiBaseUncapped.add(uncapped.getOrDefault(p.empNo + "|" + r[2], BigDecimal.ZERO));
     }
 
-    /** The account salary goes to: the primary one, else a salary account, among usable operative ones. */
-    private Map<String, Account> accounts(Set<String> empNos) {
-        Map<String, Object[]> best = new HashMap<>();
+    /**
+     * Salary goes only to the primary account, as in Payment Distribution. Another account on the
+     * employee is not used in its place: without a usable primary account the pay is cash.
+     */
+    private Map<String, Payee> payees(Set<String> empNos) {
+        Map<String, List<Object[]>> rows = new HashMap<>();
         for (Object[] b : repository.bankAccounts(empNos)) {
-            boolean usable = !blank(str(b[1])) && !blank(str(b[2]))
-                    && !"In-operative".equalsIgnoreCase(str(b[5]));
-            if (usable) {
-                best.merge(str(b[0]), b, (current, next) -> rank(next) > rank(current) ? next : current);
-            }
+            rows.computeIfAbsent(str(b[0]), k -> new ArrayList<>()).add(b);
         }
-        return best.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
-                e -> new Account(str(e.getValue()[1]).trim(),
-                        str(e.getValue()[2]).trim().toUpperCase(Locale.ENGLISH),
-                        str(e.getValue()[3]))));
+        Map<String, Payee> payees = new HashMap<>();
+        rows.forEach((empNo, accounts) -> payees.put(empNo, payee(accounts)));
+        return payees;
     }
 
-    private static int rank(Object[] b) {
-        return (Boolean.TRUE.equals(b[4]) ? 2 : 0) + ("SALARY".equalsIgnoreCase(str(b[6])) ? 1 : 0);
+    private static Payee payee(List<Object[]> accounts) {
+        List<Object[]> primary = accounts.stream().filter(b -> Boolean.TRUE.equals(b[4])).toList();
+        for (Object[] b : primary) {
+            if (cashReason(b) == null) {
+                return new Payee(new Account(str(b[1]).trim(), str(b[2]).trim().toUpperCase(Locale.ENGLISH),
+                        str(b[3])), null);
+            }
+        }
+        if (!primary.isEmpty()) return new Payee(null, cashReason(primary.get(0)));
+        boolean any = accounts.stream().anyMatch(b -> !blank(str(b[1])));
+        return any ? new Payee(null, "No account is marked primary") : NO_ACCOUNT;
+    }
+
+    /** Null when the account can be paid into. */
+    private static String cashReason(Object[] b) {
+        if ("In-operative".equalsIgnoreCase(str(b[5]))) return "Primary account is in-operative";
+        if (blank(str(b[1]))) return "No account number on the primary account";
+        if (blank(str(b[2]))) return "No IFSC code on the primary account";
+        return null;
     }
 
     private MasterCompanyBankAccount salaryAccount(MasterCompany company) {
@@ -327,6 +352,16 @@ public class PayrollDocumentService {
             total += r.getPayment();
         }
         return BankSheet.builder().rows(numbered).total(total).build();
+    }
+
+    private static CashSheet cashSheet(List<CashRow> rows) {
+        List<CashRow> numbered = new ArrayList<>(rows.size());
+        long total = 0;
+        for (CashRow r : rows) {
+            numbered.add(r.toBuilder().serialNo(numbered.size() + 1).build());
+            total += r.getAmount();
+        }
+        return CashSheet.builder().rows(numbered).total(total).build();
     }
 
     private static PfRow pfRow(Person p, String uan, long wages, long ee, long eps, long epf, long ncpDays) {
