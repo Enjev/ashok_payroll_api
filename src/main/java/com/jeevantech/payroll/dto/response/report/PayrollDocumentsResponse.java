@@ -4,6 +4,7 @@ import lombok.Builder;
 import lombok.Value;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 /** Data behind the six monthly payroll documents. The screen, PDFs and Excel files all use this. */
@@ -21,6 +22,12 @@ public class PayrollDocumentsResponse {
     boolean hasDraft;
 
     List<RunOption> runs;
+
+    /** Company accounts salary can be paid from, and the one these documents are built for. */
+    List<CompanyAccount> companyAccounts;
+    Integer companyBankAccountId;
+    /** Salary payments already recorded for the month, with the accounts as they were when recorded. */
+    List<PaidRow> paid;
 
     BankSheet neft;
     BankSheet transfer;
@@ -64,6 +71,8 @@ public class PayrollDocumentsResponse {
         String bankName;
         String mailId;
         boolean draft;
+        /** A salary payment for this month is already recorded for the employee. */
+        boolean paid;
     }
 
     @Value
@@ -83,6 +92,35 @@ public class PayrollDocumentsResponse {
         /** Why this employee is not in a bank file. */
         String reason;
         boolean draft;
+        boolean paid;
+    }
+
+    @Value
+    @Builder
+    public static class CompanyAccount {
+        Integer bankAccountId;
+        String bankName;
+        String accountNumber;
+        String ifscCode;
+        String purpose;
+    }
+
+    @Value
+    @Builder
+    public static class PaidRow {
+        String empNo;
+        String empName;
+        /** NEFT, TRANSFER or CASH; empty when the payment was saved from Payment Distribution. */
+        String paymentMode;
+        BigDecimal amount;
+        LocalDate paidDate;
+        String status;
+        String accountNumber;
+        String ifscCode;
+        String bankName;
+        String companyBankName;
+        String companyAccountNumber;
+        String companyIfscCode;
     }
 
     @Value
@@ -148,7 +186,7 @@ public class PayrollDocumentsResponse {
     @Value
     @Builder
     public static class Issue {
-        /** NOTHING_TO_PAY, NO_UAN, NO_ESI_NO, NO_PF_WAGES, NO_NORMS */
+        /** PAID_AMOUNT_DIFFERS, NOTHING_TO_PAY, NO_UAN, NO_ESI_NO, NO_PF_WAGES, NO_NORMS */
         String type;
         String empNo;
         String empName;
