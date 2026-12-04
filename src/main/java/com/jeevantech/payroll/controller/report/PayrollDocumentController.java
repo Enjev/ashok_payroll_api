@@ -1,13 +1,16 @@
 package com.jeevantech.payroll.controller.report;
 
+import com.jeevantech.payroll.dto.request.salary.PayrollPaymentRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse;
 import com.jeevantech.payroll.service.report.PayrollDocumentFileService;
 import com.jeevantech.payroll.service.report.PayrollDocumentFileService.Document;
 import com.jeevantech.payroll.service.report.PayrollDocumentService;
+import com.jeevantech.payroll.service.report.PayrollPaymentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -15,6 +18,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -34,6 +39,15 @@ public class PayrollDocumentController {
 
     private final PayrollDocumentService documentService;
     private final PayrollDocumentFileService fileService;
+    private final PayrollPaymentService paymentService;
+
+    @PostMapping("/mark-paid")
+    @PreAuthorize("hasAuthority('REPORT_PAYROLL_DOCS:VIEW_ALL') and hasAuthority('PAYMENT_DISTRIBUTION:CREATE')")
+    @Operation(summary = "Record the salary on the documents as paid, with both bank accounts")
+    public ResponseEntity<ApiResponse<Integer>> markPaid(@Valid @RequestBody PayrollPaymentRequest request) {
+        int count = paymentService.markPaid(request);
+        return ResponseEntity.ok(ApiResponse.success("Recorded " + count + " salary payment(s)", count));
+    }
 
     @GetMapping
     @PreAuthorize("hasAuthority('REPORT_PAYROLL_DOCS:VIEW_ALL')")
@@ -43,9 +57,11 @@ public class PayrollDocumentController {
             @RequestParam(required = false) Long runId,
             @RequestParam(required = false) Integer branchId,
             @RequestParam(defaultValue = "false") boolean includeDraft,
-            @RequestParam(required = false) Integer standardDays) {
+            @RequestParam(required = false) Integer standardDays,
+            @RequestParam(required = false) Integer companyBankAccountId) {
         return ResponseEntity.ok(ApiResponse.success("Payroll documents prepared",
-                documentService.build(payMonth, runId, branchId, includeDraft, standardDays)));
+                documentService.build(payMonth, runId, branchId, includeDraft,
+                standardDays, companyBankAccountId)));
     }
 
     @GetMapping(value = "/{document}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
@@ -57,9 +73,11 @@ public class PayrollDocumentController {
             @RequestParam(required = false) Long runId,
             @RequestParam(required = false) Integer branchId,
             @RequestParam(defaultValue = "false") boolean includeDraft,
-            @RequestParam(required = false) Integer standardDays) {
+            @RequestParam(required = false) Integer standardDays,
+            @RequestParam(required = false) Integer companyBankAccountId) {
         Document doc = Document.parse(document);
-        PayrollDocumentsResponse data = documentService.build(payMonth, runId, branchId, includeDraft, standardDays);
+        PayrollDocumentsResponse data = documentService.build(payMonth, runId, branchId, includeDraft,
+                standardDays, companyBankAccountId);
         fileService.requireContent(doc, data);
         return download(fileService.pdf(doc, data), MediaType.APPLICATION_PDF, filename(doc, data, runId, "pdf"));
     }
@@ -73,9 +91,11 @@ public class PayrollDocumentController {
             @RequestParam(required = false) Long runId,
             @RequestParam(required = false) Integer branchId,
             @RequestParam(defaultValue = "false") boolean includeDraft,
-            @RequestParam(required = false) Integer standardDays) {
+            @RequestParam(required = false) Integer standardDays,
+            @RequestParam(required = false) Integer companyBankAccountId) {
         Document doc = Document.parse(document);
-        PayrollDocumentsResponse data = documentService.build(payMonth, runId, branchId, includeDraft, standardDays);
+        PayrollDocumentsResponse data = documentService.build(payMonth, runId, branchId, includeDraft,
+                standardDays, companyBankAccountId);
         fileService.requireContent(doc, data);
         return download(fileService.excel(doc, data), MediaType.valueOf(XLSX), filename(doc, data, runId, "xlsx"));
     }
