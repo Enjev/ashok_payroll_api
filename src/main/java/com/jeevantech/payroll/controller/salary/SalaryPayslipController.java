@@ -113,6 +113,15 @@ public class SalaryPayslipController {
         return ResponseEntity.ok(ApiResponse.success(body));
     }
 
+    @GetMapping("/history/{empNo}/year/{startYear}")
+    @PreAuthorize("hasAuthority('PAYSLIP:VIEW_ALL') or (hasAuthority('PAYSLIP:VIEW_OWN') and @ownershipGuard.isSelf(authentication, #empNo))")
+    @Operation(summary = "One employee's payslips for a financial year (April to March)")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> financialYear(
+            @PathVariable String empNo,
+            @PathVariable int startYear) {
+        return ResponseEntity.ok(ApiResponse.success(payslipService.financialYear(empNo, startYear)));
+    }
+
     @GetMapping("/{empNo}/{month}")
     @PreAuthorize("hasAuthority('PAYSLIP:VIEW_ALL') or (hasAuthority('PAYSLIP:VIEW_OWN') and @ownershipGuard.isSelf(authentication, #empNo))")
     @Operation(summary = "Get payslip")
