@@ -5,9 +5,11 @@ import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.BankR
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.BankSheet;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.CashRow;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.CashSheet;
+import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.CompanyAccount;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.EsiAbstract;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.EsiRow;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.Issue;
+import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.PaidRow;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.PfAbstract;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.PfRow;
 import com.jeevantech.payroll.dto.response.report.PayrollDocumentsResponse.RunOption;
@@ -101,7 +103,8 @@ public class PayrollDocumentService {
 
     @Transactional(readOnly = true)
     public PayrollDocumentsResponse build(String payMonth, Long runId, Integer branchId,
-                                          boolean includeDraft, Integer standardDays) {
+                                          boolean includeDraft, Integer standardDays,
+                                          Integer companyBankAccountId) {
         YearMonth ym = parseMonth(payMonth);
         int salaryDays = standardDays == null ? DEFAULT_SALARY_DAYS : standardDays;
         if (salaryDays < 1 || salaryDays > ym.lengthOfMonth()) {
@@ -113,7 +116,8 @@ public class PayrollDocumentService {
 
         MasterCompany company = companyRepository.findByIsActiveTrue().stream()
                 .min(Comparator.comparing(MasterCompany::getCompanyId)).orElse(null);
-        MasterCompanyBankAccount salaryAccount = salaryAccount(company);
+        List<MasterCompanyBankAccount> companyAccounts = companyAccounts(company);
+        MasterCompanyBankAccount salaryAccount = payingAccount(companyAccounts, companyBankAccountId);
         String transferPrefix = prefix(salaryAccount != null ? salaryAccount.getIfscCode() : defaultTransferPrefix);
         String city = salaryAccount != null && !blank(salaryAccount.getCity()) ? salaryAccount.getCity() : defaultCity;
         String mail = company == null || company.getEmail() == null ? "" : company.getEmail();
@@ -129,6 +133,11 @@ public class PayrollDocumentService {
         for (Object[] x : repository.exitsBetween(ym.atDay(1), ym.atEndOfMonth())) {
             exits.put(str(x[0]), (LocalDate) x[1]);
         }
+
+        List<PaidRow> paid = repository.salaryPayments(payMonth, branchId).stream()
+                .map(PayrollDocumentService::paidRow).toList();
+        Map<String, PaidRow> paidByEmployee = new HashMap<>();
+        paid.forEach(x -> paidByEmployee.put(x.getEmpNo(), x));
 
         BenefitNormsSnapshot pfNorms = normsResolver.pf(ym.atDay(1)).orElse(null);
         BenefitNormsSnapshot esiNorms = normsResolver.esi(ym.atDay(1)).orElse(null);
@@ -148,8 +157,17 @@ public class PayrollDocumentService {
 
         for (Person p : ordered) {
             long net = rupees(p.net);
-            Payee payee = payees.getOrDefault(p.empNo, NO_ACCOUNT);
+            PaidRow record = paidByEmployee.get(p.empNo);
+            boolean asRecorded = record != null && recorded(record);
+            // Once a payment is recorded with its type, the month shows where the money actually went,
+            // even if the employee's account has changed since.
+            Payee payee = asRecorded ? recordedPayee(record) : payees.getOrDefault(p.empNo, NO_ACCOUNT);
             Account a = payee.account();
+            if (record != null && !p.draft && rupees(record.getAmount()) != net) {
+                issues.add(issue("PAID_AMOUNT_DIFFERS", p, p.net, "Recorded as paid "
+                        + rupees(record.getAmount()) + " on " + record.getPaidDate().format(DAY)
+                        + ", but this payroll shows " + net));
+            }
             if (p.needsReview || net <= 0) {
                 issues.add(issue("NOTHING_TO_PAY", p, p.net, p.needsReview
                         ? "Payslip needs review (negative net pay), so it is not in either bank file"
@@ -157,13 +175,16 @@ public class PayrollDocumentService {
             } else if (a == null) {
                 cash.add(CashRow.builder()
                         .empNo(p.empNo).empName(p.name).amount(net).reason(payee.cashReason()).draft(p.draft)
+                        .paid(record != null)
                         .build());
             } else {
-                boolean sameBank = prefix(a.ifsc()).equals(transferPrefix);
+                boolean sameBank = asRecorded
+                        ? "TRANSFER".equals(record.getPaymentMode())
+                        : prefix(a.ifsc()).equals(transferPrefix);
                 (sameBank ? transfer : neft).add(BankRow.builder()
                         .empNo(p.empNo).receiver(p.name).city(city)
                         .accountNumber(a.number()).payment(net).ifscCode(a.ifsc())
-                        .bankName(a.bankName()).mailId(mail).draft(p.draft)
+                        .bankName(a.bankName()).mailId(mail).draft(p.draft).paid(record != null)
                         .build());
             }
 
@@ -235,6 +256,12 @@ public class PayrollDocumentService {
                 .standardWorkingDays(salaryDays)
                 .hasDraft(people.values().stream().anyMatch(p -> p.draft))
                 .runs(runs(payMonth))
+                .companyAccounts(companyAccounts.stream().map(x -> CompanyAccount.builder()
+                        .bankAccountId(x.getBankAccountId()).bankName(x.getBankName())
+                        .accountNumber(x.getAccountNumber()).ifscCode(x.getIfscCode())
+                        .purpose(x.getAccountPurpose()).build()).toList())
+                .companyBankAccountId(salaryAccount == null ? null : salaryAccount.getBankAccountId())
+                .paid(paid)
                 .neft(sheet(neft))
                 .transfer(sheet(transfer))
                 .cash(cashSheet(cash))
@@ -324,13 +351,44 @@ public class PayrollDocumentService {
         return null;
     }
 
-    private MasterCompanyBankAccount salaryAccount(MasterCompany company) {
-        if (company == null) return null;
+    private List<MasterCompanyBankAccount> companyAccounts(MasterCompany company) {
+        if (company == null) return List.of();
         return companyBankRepository.findByCompanyCompanyIdAndIsActiveTrue(company.getCompanyId()).stream()
+                .sorted(Comparator.comparing(MasterCompanyBankAccount::getBankAccountId))
+                .toList();
+    }
+
+    /** The account asked for, else the first one marked for salary. It decides what counts as Transfer. */
+    private static MasterCompanyBankAccount payingAccount(List<MasterCompanyBankAccount> accounts, Integer asked) {
+        if (asked != null) {
+            return accounts.stream().filter(a -> asked.equals(a.getBankAccountId())).findFirst()
+                    .orElseThrow(() -> new ValidationException(
+                            "That company bank account is not an active account of the company"));
+        }
+        return accounts.stream()
                 .filter(a -> str(a.getAccountPurpose()).toLowerCase(Locale.ENGLISH).contains("salary"))
                 .filter(a -> !blank(a.getIfscCode()))
-                .min(Comparator.comparing(MasterCompanyBankAccount::getBankAccountId))
+                .findFirst()
                 .orElse(null);
+    }
+
+    private static PaidRow paidRow(Object[] r) {
+        return PaidRow.builder()
+                .empNo(str(r[0])).empName(str(r[1])).paymentMode(str(r[2])).amount(dec(r[3]))
+                .paidDate((LocalDate) r[4]).status(str(r[5])).accountNumber(str(r[6])).ifscCode(str(r[7]))
+                .bankName(str(r[8])).companyBankName(str(r[9])).companyAccountNumber(str(r[10]))
+                .companyIfscCode(str(r[11]))
+                .build();
+    }
+
+    private static boolean recorded(PaidRow record) {
+        return !record.getPaymentMode().isEmpty() && "PAID".equals(record.getStatus());
+    }
+
+    private static Payee recordedPayee(PaidRow record) {
+        return "CASH".equals(record.getPaymentMode())
+                ? new Payee(null, "Recorded as paid in cash")
+                : new Payee(new Account(record.getAccountNumber(), record.getIfscCode(), record.getBankName()), null);
     }
 
     private List<RunOption> runs(String payMonth) {

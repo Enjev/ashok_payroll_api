@@ -90,6 +90,36 @@ public interface PayrollDocumentRepository extends org.springframework.data.repo
             """)
     List<Object[]> exitsBetween(@Param("from") LocalDate from, @Param("to") LocalDate to);
 
+    /**
+     * Salary payments already recorded for a month: (empNo, empName, paymentMode, paidAmount, paidDate,
+     * status, bankAcNo, ifscCode, bankName, companyBankName, companyBankAcNo, companyBankIfsc)
+     */
+    @Query("""
+            SELECT e.empNo, pd.empName, pd.paymentMode, pd.paidAmount, pd.paidDate, pd.status,
+                   pd.bankAcNo, pd.ifscCode, pd.bankName,
+                   pd.companyBankName, pd.companyBankAcNo, pd.companyBankIfsc
+            FROM PaymentDistribution pd
+              JOIN pd.employee e
+              LEFT JOIN e.jobDetail jd
+            WHERE pd.earningsType = 'SALARY' AND pd.earningPeriod = :payMonth
+              AND (:branchId IS NULL OR jd.branch.branchId = :branchId)
+            ORDER BY e.empNo
+            """)
+    List<Object[]> salaryPayments(@Param("payMonth") String payMonth, @Param("branchId") Integer branchId);
+
+    /** What a payment record keeps about the job: (empNo, salaryCategory, branch, division, department). */
+    @Query("""
+            SELECT e.empNo, sc.categoryName, br.branchName, dv.lookupValue, dp.lookupValue
+            FROM EmpMaster e
+              LEFT JOIN e.jobDetail jd
+              LEFT JOIN jd.salaryCategory sc
+              LEFT JOIN jd.branch br
+              LEFT JOIN jd.division dv
+              LEFT JOIN jd.department dp
+            WHERE e.empNo IN :empNos
+            """)
+    List<Object[]> jobLabels(@Param("empNos") Collection<String> empNos);
+
     /** Live runs of a month, for the payroll batch filter: (runId, runType, status, attemptNo, remarks). */
     @Query("""
             SELECT r.id, r.runType, r.status, r.attemptNo, r.remarks
