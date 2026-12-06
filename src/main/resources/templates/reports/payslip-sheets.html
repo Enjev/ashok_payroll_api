@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<!--
+  Wage slips for bulk printing: two slips on each A4 sheet, with a dashed cut line between them so
+  the sheet can be cut in half. A group (division, category...) never shares a sheet with another;
+  a group with an odd number of slips leaves the bottom half of its last sheet empty.
+
+  The slip itself is the shared fragment in payslip-parts.html, shrunk with `zoom` to fit its
+  half. The shrink is chosen per slip from its number of earning/deduction lines, so a slip with
+  many lines gets smaller instead of overflowing onto the other one.
+
+  The scissors are an inline SVG, not a text symbol: the PDF renderer's font set is not guaranteed
+  to include one, and a missing glyph would print as an empty box.
+-->
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8"/>
+  <title>Wage Slips</title>
+  <th:block th:replace="~{reports/payslip-parts :: styles}"></th:block>
+  <style>
+    @page { size: A4; margin: 0; }
+    html, body { margin: 0; padding: 0; }
+
+    /* 296mm, not 297: a sheet exactly as tall as the page can spill a hair onto a blank page. */
+    .sheet {
+      position: relative;
+      width: 210mm;
+      height: 296mm;
+      overflow: hidden;
+      break-after: page;
+      page-break-after: always;
+    }
+    .sheet:last-child { break-after: auto; page-break-after: auto; }
+
+    .half {
+      box-sizing: border-box;
+      height: 148mm;
+      padding: 9mm 10mm 0 10mm;
+    }
+    .fit { width: 100%; }
+
+    .cut {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 148mm;
+      border-top: 0.7pt dashed #555;
+    }
+    .cut svg {
+      position: absolute;
+      left: 5mm;
+      top: -3.4mm;
+      width: 7mm;
+      height: 7mm;
+      background: #fff;
+    }
+    .cut span {
+      position: absolute;
+      right: 5mm;
+      top: -2.2mm;
+      padding-left: 2mm;
+      background: #fff;
+      font-size: 6.5pt;
+      color: #555;
+      letter-spacing: 0.3pt;
+    }
+
+    .caption {
+      position: absolute;
+      top: 3.5mm;
+      right: 10mm;
+      font-size: 7pt;
+      color: #666;
+    }
+  </style>
+</head>
+<body>
+
+<div class="sheet" th:each="s : ${sheets}">
+  <div class="caption" th:text="${s.caption}">Division: Spinning · Sheet 1 of 12</div>
+
+  <div class="half">
+    <div class="fit" th:style="'zoom:' + ${s.top.zoom}">
+      <th:block th:replace="~{reports/payslip-parts :: slip(${s.top.slip})}"></th:block>
+    </div>
+  </div>
+
+  <div class="cut">
+    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#333" stroke-width="1.6"
+         stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="6" cy="6" r="3"/>
+      <circle cx="6" cy="18" r="3"/>
+      <line x1="8.6" y1="7.6" x2="21" y2="19"/>
+      <line x1="8.6" y1="16.4" x2="21" y2="5"/>
+    </svg>
+    <span>CUT HERE</span>
+  </div>
+
+  <div class="half" th:if="${s.bottom != null}">
+    <div class="fit" th:style="'zoom:' + ${s.bottom.zoom}">
+      <th:block th:replace="~{reports/payslip-parts :: slip(${s.bottom.slip})}"></th:block>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
