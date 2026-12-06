@@ -108,6 +108,85 @@ public class PayslipReportService {
         return reportRenderer.renderToPdf(html, List.of());
     }
 
+    // ═════════════════════════════════════════════════════════════════════════
+    //  Bulk printing: two slips on one A4 sheet, to be cut in half
+    // ═════════════════════════════════════════════════════════════════════════
+
+    private static final String SHEETS_TEMPLATE = "reports/payslip-sheets";
+
+    /** One A4 sheet: the payslip ids for its top and bottom half (bottom is null on a group's odd last sheet). */
+    public record SheetPlan(String groupLabel, int sheetNo, int sheetCount, Long topPayslipId, Long bottomPayslipId) {
+    }
+
+    /** One printed half-sheet: the slip and how far to shrink it so it fits the half. */
+    @lombok.Getter
+    @lombok.AllArgsConstructor
+    public static class SheetHalf {
+        private final PayslipReportData slip;
+        private final String zoom;
+    }
+
+    @lombok.Getter
+    @lombok.AllArgsConstructor
+    public static class PayslipSheet {
+        private final String caption;
+        private final SheetHalf top;
+        private final SheetHalf bottom;
+    }
+
+    /**
+     * Render sheets of two slips each as one PDF. A group never shares a sheet with another, and
+     * the caller keeps each sheet's slips in employee-number order.
+     *
+     * @throws ResourceNotFoundException when a payslip in the plan no longer exists
+     */
+    @Transactional(readOnly = true)
+    public byte[] renderSheetsPdf(List<SheetPlan> sheets) {
+        return reportRenderer.renderToPdf(renderSheetsHtml(sheets), List.of());
+    }
+
+    String renderSheetsHtml(List<SheetPlan> plans) {
+        List<Long> ids = new ArrayList<>();
+        for (SheetPlan s : plans) {
+            ids.add(s.topPayslipId());
+            if (s.bottomPayslipId() != null) ids.add(s.bottomPayslipId());
+        }
+        java.util.Map<Long, EmpPayslip> byId = new java.util.HashMap<>();
+        payslipRepository.findAllById(ids).forEach(p -> byId.put(p.getId(), p));
+
+        String company = companyName();
+        List<PayslipSheet> sheets = new ArrayList<>();
+        for (SheetPlan s : plans) {
+            sheets.add(new PayslipSheet(
+                    s.groupLabel() + "  ·  Sheet " + s.sheetNo() + " of " + s.sheetCount(),
+                    half(byId, s.topPayslipId(), company),
+                    s.bottomPayslipId() == null ? null : half(byId, s.bottomPayslipId(), company)));
+        }
+        Context ctx = new Context();
+        ctx.setVariable("sheets", sheets);
+        return templateEngine.process(SHEETS_TEMPLATE, ctx);
+    }
+
+    private SheetHalf half(java.util.Map<Long, EmpPayslip> byId, Long id, String company) {
+        EmpPayslip slip = byId.get(id);
+        if (slip == null) throw new ResourceNotFoundException("Payslip", "id", id);
+        PayslipReportData data = buildData(slip, company);
+        return new SheetHalf(data, zoomFor(Math.max(data.getEarnings().size(), data.getDeductions().size())));
+    }
+
+    /**
+     * How much to shrink a slip so it stays inside its half of the sheet. A normal slip (up to five
+     * earning or deduction lines) fits at 0.94; a longer one, for example with several loan or
+     * allowance lines, shrinks further rather than running into the other slip.
+     */
+    static String zoomFor(int lines) {
+        if (lines <= 5) return "0.94";
+        if (lines <= 8) return "0.86";
+        if (lines <= 11) return "0.76";
+        if (lines <= 14) return "0.66";
+        return "0.58";
+    }
+
     /** A suggested download filename, e.g. {@code Wage-Slip_10063_2026-08.pdf}. */
     public String filenameFor(String empNo, String payMonth) {
         return "Wage-Slip_" + empNo + "_" + payMonth + ".pdf";
@@ -118,15 +197,21 @@ public class PayslipReportService {
     // ═════════════════════════════════════════════════════════════════════════
 
     PayslipReportData buildData(EmpPayslip slip) {
+        return buildData(slip, companyName());
+    }
+
+    private String companyName() {
+        return companyRepository.findAll().stream()
+                .findFirst()
+                .map(c -> c.getCompanyName())
+                .orElse("");
+    }
+
+    PayslipReportData buildData(EmpPayslip slip, String companyName) {
         EmpMaster emp = slip.getEmployee();
         // Re-read with the graph so the identity lookups below do not each cost a lazy load.
         EmpMaster full = empMasterRepository.findByEmpNoWithJobDetail(emp.getEmpNo()).orElse(emp);
         EmpBenefitDetail benefitRow = benefitDetailRepository.findByEmployee_EmpNo(emp.getEmpNo()).orElse(null);
-
-        String companyName = companyRepository.findAll().stream()
-                .findFirst()
-                .map(c -> c.getCompanyName())
-                .orElse("");
 
         List<PayslipReportData.Line> earnings   = buildEarnings(slip);
         List<PayslipReportData.Line> deductions = buildDeductions(slip);
