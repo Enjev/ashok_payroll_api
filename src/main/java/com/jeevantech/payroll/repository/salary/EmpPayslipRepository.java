@@ -287,4 +287,44 @@ public interface EmpPayslipRepository extends JpaRepository<EmpPayslip, Long> {
             @Param("designationId") Integer designationId,
             @Param("salaryCategoryId") Integer salaryCategoryId,
             @Param("search") String search);
+
+    // ── Bulk payslip printing ────────────────────────────────────────────────────────────────────
+
+    /**
+     * One row per active payslip of a month, with the three things payslips can be grouped by.
+     *
+     * <p>Every job-detail join is an explicit LEFT JOIN so an employee with no division, category
+     * or accommodation still appears (as "Unassigned") instead of silently dropping out of a
+     * print run. Columns: id, empNo, empName, designation, division, salaryCategory, accommodation,
+     * paidDays, grossEarnings, totalDeductions, netPay, status.</p>
+     */
+    @Query("""
+            SELECT p.id, e.empNo, e.empName, dg.lookupValue, dv.lookupValue, sc.categoryName, ac.lookupValue,
+                   p.paidDays, p.grossEarnings, p.totalDeductions, p.netPay, p.status
+            FROM EmpPayslip p
+              JOIN p.employee e
+              LEFT JOIN e.jobDetail jd
+              LEFT JOIN jd.branch br
+              LEFT JOIN jd.division dv
+              LEFT JOIN jd.department dp
+              LEFT JOIN jd.designation dg
+              LEFT JOIN jd.salaryCategory sc
+              LEFT JOIN jd.accommodation ac
+            WHERE p.payMonth = :payMonth AND p.isActive = true
+              AND (:branchId IS NULL OR br.branchId = :branchId)
+              AND (:divisionId IS NULL OR dv.lookupId = :divisionId)
+              AND (:departmentId IS NULL OR dp.lookupId = :departmentId)
+              AND (:designationId IS NULL OR dg.lookupId = :designationId)
+              AND (:salaryCategoryId IS NULL OR sc.id = :salaryCategoryId)
+              AND (:accommodationId IS NULL OR ac.lookupId = :accommodationId)
+              AND (:search = '' OR LOWER(e.empNo) LIKE :search OR LOWER(e.empName) LIKE :search)
+            """)
+    List<Object[]> printRows(@Param("payMonth") String payMonth,
+            @Param("branchId") Integer branchId,
+            @Param("divisionId") Integer divisionId,
+            @Param("departmentId") Integer departmentId,
+            @Param("designationId") Integer designationId,
+            @Param("salaryCategoryId") Integer salaryCategoryId,
+            @Param("accommodationId") Integer accommodationId,
+            @Param("search") String search);
 }
