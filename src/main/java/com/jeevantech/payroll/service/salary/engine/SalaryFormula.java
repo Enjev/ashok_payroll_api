@@ -91,7 +91,8 @@ public final class SalaryFormula {
                 pfBaseUncapped, in.getPfEligibleDays(), in.getPfPeriodDays());
         final boolean pfCovered = in.isPfEligible() && (in.getPfEligibleDays() == null || in.getPfEligibleDays() > 0);
         final StatutoryCalculator.PfOutcome pfOutcome = StatutoryCalculator.pf(
-                pfContributory, in.getPfNorms(), in.getPfNormsNext(), in.getPfNextWeight(), pfCovered);
+                pfContributory, in.getPfNorms(), in.getPfNormsNext(), in.getPfNextWeight(), pfCovered,
+                in.isPfEpsExempt());
         final BigDecimal pfBase          = pfOutcome.getBase();
         final boolean    pfCapApplied    = pfOutcome.isCapApplied();
 
