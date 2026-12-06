@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<!--
+  Shared pieces of the statutory wage slip: its styles and the slip itself.
+
+  Used by payslip.html (one slip on a page) and payslip-sheets.html (two slips on an A4 sheet for
+  printing and cutting), so the two can never drift apart. The slip does no arithmetic and no
+  lookups; every value arrives pre-formatted on PayslipReportData.
+-->
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<th:block th:fragment="styles">
+<style>
+    @page { size: A4; margin: 12mm; }
+
+    /* Serif throughout, matching the reference and normal practice for statutory forms. */
+    body {
+      font-family: "Liberation Sans", Arial, Helvetica, sans-serif;
+      font-size: 10pt;
+      color: #000;
+      margin: 0;
+    }
+
+    table { border-collapse: collapse; width: 100%; }
+    .outer { border: 1.2pt solid #000; }
+
+    td, th { padding: 3.6pt 6pt; vertical-align: top; }
+    .b  { font-weight: bold; }
+    .c  { text-align: center; }
+    .r  { text-align: right; }
+
+    /* Hard rules between the form's sections. */
+    .rule-b  { border-bottom: 1.2pt solid #000; }
+    .rule-r  { border-right: 1.2pt solid #000; }
+    .grid td, .grid th { border: 0.8pt solid #000; }
+
+    .title    { font-size: 13pt; font-weight: bold; }
+    .subtitle { font-size: 9.5pt; font-weight: bold; }
+    .formref  { font-size: 9pt; font-weight: bold; }
+    .code     { font-size: 12pt; font-weight: bold; }
+
+    /* Label / value pairs in the identity block. */
+    .lbl { width: 26%; }
+    .val { width: 24%; font-weight: bold; }
+
+    .draft {
+      border: 1pt solid #000;
+      padding: 4pt 6pt;
+      margin-bottom: 6pt;
+      font-size: 9pt;
+      font-weight: bold;
+      text-align: center;
+    }
+
+    .sign { height: 46pt; vertical-align: bottom; }
+</style>
+</th:block>
+
+<th:block th:fragment="slip(p)">
+<!-- Shown only when the figures came from attendance nobody signed off. A slip that cannot be
+     trusted must say so on its face rather than looking identical to a real one. -->
+<div class="draft" th:if="${p.draftAttendance}">
+  PROVISIONAL — calculated from attendance that has not been finalized. Not for disbursement.
+</div>
+
+<table class="outer">
+
+  <!-- ── Header ─────────────────────────────────────────────────────────── -->
+  <!-- The company name must be centred on the PAGE, not on the space left over beside the
+       employee code. It previously sat in a colspan="3" cell (76% of the width, because the
+       identity columns below are 26/24/26/24), so it centred at 38% and read as off-centre.
+       A nested 3-column table with EQUAL outer widths makes the centre truly central and keeps
+       the code hard right, without depending on float behaviour inside a table cell. -->
+  <tr>
+    <td colspan="4" style="padding:0">
+      <table>
+        <tr>
+          <td style="width:22%; border:0"></td>
+          <td class="c" style="border:0">
+            <div class="title" th:text="${p.companyName}">ASHOK TEXTILE MILLS (P) LTD</div>
+          </td>
+          <td class="r code" style="width:22%; border:0" th:text="${p.employeeCode}">NKL00898</td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="4" class="c">
+      <div class="subtitle">
+        Wage Slip (with Form 25-B) for the month of
+        <span th:text="' ' + ${p.payMonthLabel}"> July-2026</span>
+      </div>
+      <div class="formref">Form No.VI (See Sub Rule(1) of Rule 7) &amp; Form No.15 (Rule 87 &amp; 88)</div>
+    </td>
+  </tr>
+
+  <!-- ── Identity block: two label/value pairs per row ──────────────────── -->
+  <tr>
+    <td class="lbl"    style="border-top:1.2pt solid #000">Employee Name</td>
+    <td class="val"    style="border-top:1.2pt solid #000" th:text="${p.employeeName}">KARTHIKEYAN P</td>
+    <td class="lbl" style="border-top:1.2pt solid #000; border-left:1.2pt solid #000">PAN</td>
+    <td class="val" style="border-top:1.2pt solid #000" th:text="${p.pan}"></td>
+  </tr>
+  <tr>
+    <td class="lbl">Employee No.</td>
+    <td class="val" th:text="${p.employeeNo}">12921</td>
+    <td class="lbl" style="border-left:1.2pt solid #000">Aadhar No</td>
+    <td class="val" th:text="${p.aadharNo}">358176474109</td>
+  </tr>
+  <tr>
+    <td class="lbl">Father /Husband Name</td>
+    <td class="val" th:text="${p.fatherOrHusbandName}">PERUMAL</td>
+    <td class="lbl" style="border-left:1.2pt solid #000">UAN</td>
+    <td class="val" th:text="${p.uanNo}">101669496083</td>
+  </tr>
+  <tr>
+    <td class="lbl">Designation</td>
+    <td class="val" th:text="${p.designation}">Fitter Linkconer</td>
+    <td class="lbl" style="border-left:1.2pt solid #000">PF No</td>
+    <td class="val" th:text="${p.pfNo}">19973</td>
+  </tr>
+  <tr>
+    <td class="lbl">DOJ</td>
+    <td class="val" th:text="${p.dateOfJoining}">01-05-2026</td>
+    <td class="lbl" style="border-left:1.2pt solid #000">ESI No</td>
+    <td class="val" th:text="${p.esiNo}">6382057953</td>
+  </tr>
+  <tr>
+    <td class="lbl rule-b">DOB</td>
+    <td class="val rule-b" th:text="${p.dateOfBirth}">12-07-1997</td>
+    <td class="lbl rule-b" style="border-left:1.2pt solid #000">Bank Ac No.</td>
+    <td class="val rule-b" th:text="${p.bankAccountNo}">7756599988</td>
+  </tr>
+
+  <!-- ── Attendance row ─────────────────────────────────────────────────── -->
+  <tr>
+    <td colspan="4" class="rule-b" style="padding:0">
+      <table>
+        <tr>
+          <td style="width:22%">Present Days: <span class="b" th:text="${p.presentDays}">26</span></td>
+          <td style="width:18%">HW : <span class="b" th:text="${p.holidayWorkedDays}">0</span></td>
+          <td style="width:20%">N.H.Days : <span class="b" th:text="${p.nationalHolidayDays}">0</span></td>
+          <td style="width:20%">EL Availed : <span class="b" th:text="${p.elAvailed}">0</span></td>
+          <td style="width:20%">EL Balance : <span class="b" th:text="${p.elBalance}">0</span></td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+
+  <!-- ── Earnings (left) and Deductions (right) ─────────────────────────── -->
+  <tr>
+    <td colspan="2" style="padding:0; vertical-align:top; border-right:1.2pt solid #000">
+      <table class="grid">
+        <tr>
+          <th class="b" style="width:52%">Particulars</th>
+          <th class="b r" style="width:24%">Scale</th>
+          <th class="b r" style="width:24%">Earnings</th>
+        </tr>
+        <tr th:each="line : ${p.earnings}">
+          <td th:text="${line.particulars}">Bascic+DA</td>
+          <td class="r" th:text="${line.scale}">455</td>
+          <td class="r" th:text="${line.amount}">11830.0</td>
+        </tr>
+        <tr>
+          <td class="b r">Total</td>
+          <td class="b r" th:text="${p.totalScale}">700</td>
+          <td class="b r" th:text="${p.totalEarnings}">18900</td>
+        </tr>
+      </table>
+    </td>
+    <td colspan="2" style="padding:0; vertical-align:top">
+      <table class="grid">
+        <tr>
+          <th class="b" style="width:70%">Particulars</th>
+          <th class="b r" style="width:30%">Deduction</th>
+        </tr>
+        <tr th:each="line : ${p.deductions}">
+          <td th:text="${line.particulars}">PF</td>
+          <td class="r" th:text="${line.amount}">1420</td>
+        </tr>
+        <tr>
+          <td class="b c">Total</td>
+          <td class="b r" th:text="${p.totalDeductions}">2082</td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+
+  <!-- ── Footer: amount in words and signatures ─────────────────────────── -->
+  <tr>
+    <td colspan="3" class="b" style="border-top:1.2pt solid #000"
+        th:text="${p.netPayInWords}">Rupees Sixteen Thousand Eight Hundred Eighteen Only</td>
+    <!-- nowrap: this heading is a fixed statutory label, and the column is only ~24% of the width,
+         so without it "Received Amount & Slip" breaks across two lines and pushes the signature
+         block down. Shrinking it slightly is preferable to letting a fixed label reflow. -->
+    <td class="b c" style="border-top:1.2pt solid #000; white-space:nowrap; font-size:9pt">
+      Received Amount &amp; Slip
+    </td>
+  </tr>
+  <tr>
+    <td class="sign">Paid Rs. <span class="b" th:text="${p.netPay}">16818</span></td>
+    <td class="sign c b">Manager</td>
+    <td class="sign"></td>
+    <td class="sign c b">Employee Signature</td>
+  </tr>
+</table>
+</th:block>
+
+</body>
+</html>
