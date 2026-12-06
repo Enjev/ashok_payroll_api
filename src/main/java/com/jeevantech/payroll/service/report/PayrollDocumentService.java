@@ -84,7 +84,10 @@ public class PayrollDocumentService {
         boolean needsReview;
         BigDecimal net = BigDecimal.ZERO;
         BigDecimal days = BigDecimal.ZERO;
+        /** Gross wages for the PF file: the payslip gross without incentives. */
         BigDecimal gross = BigDecimal.ZERO;
+        /** Loss-of-pay days from the payslip, counted from the joining date, not from the 1st. */
+        BigDecimal lop = BigDecimal.ZERO;
         BigDecimal pfEmployee = BigDecimal.ZERO;
         BigDecimal pfBase = BigDecimal.ZERO;
         BigDecimal eps = BigDecimal.ZERO;
@@ -197,9 +200,11 @@ public class PayrollDocumentService {
                             "PF was deducted but the payslip stores no PF wage base, so it is not in the PF file or abstract"));
                 } else {
                     long wages = rupees(p.pfBase);
-                    long ee = rupees(p.pfEmployee);
-                    long eps = rupees(p.eps);
-                    long epf = rupees(p.epf);
+                    long[] shares = wholeRupeeShares(wages, rupees(p.pfEmployee), rupees(p.eps), rupees(p.epf),
+                            pfNorms == null ? null : pfNorms.employerEps());
+                    long ee = shares[0];
+                    long eps = shares[1];
+                    long epf = shares[2];
                     pfWages += wages;
                     pfEe += ee;
                     pfEps += eps;
@@ -208,7 +213,9 @@ public class PayrollDocumentService {
                     if (ids[0].isEmpty()) {
                         issues.add(issue("NO_UAN", p, p.pfEmployee, "No UAN, so not in the PF upload file"));
                     } else {
-                        pf.add(pfRow(p, ids[0], wages, ee, eps, epf, salaryDays - paidDays));
+                        // The PF file takes whole days only: 1.5 LOP is reported as 1, not 2.
+                        pf.add(pfRow(p, ids[0], wages, ee, eps, epf,
+                                p.lop.setScale(0, RoundingMode.DOWN).longValueExact()));
                     }
                 }
             }
@@ -281,19 +288,24 @@ public class PayrollDocumentService {
         for (Object[] u : repository.uncappedEsiBases(payMonth)) {
             uncapped.put(str(u[0]) + "|" + u[1], dec(u[2]));
         }
+        Map<String, BigDecimal> incentives = new HashMap<>();
+        for (Object[] i : repository.monthlyIncentives(payMonth)) {
+            incentives.put(str(i[0]), dec(i[1]));
+        }
         for (Object[] row : repository.publishedRows(payMonth, runId, branchId)) {
-            add(people, row, false, uncapped);
+            add(people, row, false, uncapped, incentives);
         }
         if (includeDraft) {
             Set<String> published = Set.copyOf(people.keySet());
             for (Object[] row : repository.draftRows(payMonth, runId, branchId)) {
-                if (!published.contains(str(row[0]))) add(people, row, true, uncapped);
+                if (!published.contains(str(row[0]))) add(people, row, true, uncapped, incentives);
             }
         }
         return people;
     }
 
-    private void add(Map<String, Person> people, Object[] r, boolean draft, Map<String, BigDecimal> uncapped) {
+    private void add(Map<String, Person> people, Object[] r, boolean draft, Map<String, BigDecimal> uncapped,
+                     Map<String, BigDecimal> incentives) {
         Person p = people.computeIfAbsent(str(r[0]), k -> {
             Person n = new Person();
             n.empNo = k;
@@ -312,7 +324,10 @@ public class PayrollDocumentService {
         p.epf = p.epf.add(dec(r[11]));
         p.esiEmployee = p.esiEmployee.add(dec(r[12]));
         p.esiBase = p.esiBase.add(dec(r[13]));
-        p.gross = p.gross.add(dec(r[14]));
+        p.gross = p.gross.add(dec(r[14]).subtract(incentives.getOrDefault(p.empNo, BigDecimal.ZERO))
+                .max(BigDecimal.ZERO));
+        // Same calendar in every run of the month, so take the larger, as for the days present.
+        if (r.length > 16) p.lop = p.lop.max(dec(r[16]));
         p.esiBaseUncapped = p.esiBaseUncapped.add(uncapped.getOrDefault(p.empNo + "|" + r[2], BigDecimal.ZERO));
     }
 
@@ -422,6 +437,26 @@ public class PayrollDocumentService {
         return CashSheet.builder().rows(numbered).total(total).build();
     }
 
+    /**
+     * EPFO recomputes every contribution from the whole-rupee wages in the file (EE 12%, EPS 8.33%, and
+     * employer EPF = 12% minus EPS), but payroll computes them on the unrounded base, so a row can be a
+     * rupee out (wages 8746 with EE 1049 where 12% is 1050). Bring the three into line with the printed
+     * wages. Only a difference of one rupee is treated as rounding; anything larger is a different rate
+     * (another tier, a split month) and is left as payroll calculated it. Returns {ee, eps, epf}.
+     */
+    static long[] wholeRupeeShares(long wages, long ee, long eps, long epf, BigDecimal epsPct) {
+        long due12 = percent(wages, new BigDecimal("12"), RoundingMode.HALF_UP);
+        if (Math.abs(ee - due12) <= 1) ee = due12;
+        if (Math.abs(eps + epf - due12) <= 1) {
+            if (eps > 0 && epsPct != null) {
+                eps = Math.min(percent(wages, epsPct, RoundingMode.HALF_UP), due12);
+            }
+            epf = due12 - eps;
+        }
+        return new long[]{ee, eps, epf};
+    }
+
+    /** {@code ncpDays} is the payslip's own LOP: days before the joining date are never non-contributing. */
     private static PfRow pfRow(Person p, String uan, long wages, long ee, long eps, long epf, long ncpDays) {
         // '#' and '~' form the field separator, so they cannot be allowed inside a name.
         String name = p.name.replaceAll("[#~\\r\\n]", " ").trim();

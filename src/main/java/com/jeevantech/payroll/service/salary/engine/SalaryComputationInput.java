@@ -65,6 +65,12 @@ public class SalaryComputationInput {
      */
     private final boolean pfEligible;
 
+    /**
+     * True when the employee is 58 or over: no EPS (pension) share is paid, so the employer's whole
+     * 12% goes to EPF. Does not change the employee deduction or the total.
+     */
+    private final boolean pfEpsExempt;
+
     /** {@code emp_benefit_detail.is_esi}. Same reasoning as {@link #pfEligible}. */
     private final boolean esiEligible;
 

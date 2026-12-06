@@ -201,7 +201,7 @@ public final class StatutoryCalculator {
     public static EmployerPf employerPf(BigDecimal pfBase, BenefitNormsSnapshot pfNorms, boolean eligible) {
         if (!eligible || pfNorms == null) return zeroEmployerPf();
         Tier t = pfTier(pfBase, pfNorms);
-        return employerPfAt(t, pfNorms);
+        return employerPfAt(t, pfNorms, false);
     }
 
     private static EmployerPf zeroEmployerPf() {
@@ -211,9 +211,12 @@ public final class StatutoryCalculator {
                 .build();
     }
 
-    private static EmployerPf employerPfAt(Tier t, BenefitNormsSnapshot pfNorms) {
+    private static EmployerPf employerPfAt(Tier t, BenefitNormsSnapshot pfNorms, boolean epsExempt) {
         BigDecimal total12 = RoundingPolicy.pf(percentOf(t.base(), t.employerPct()));
-        BigDecimal eps     = RoundingPolicy.pf(percentOf(t.base(), pfNorms.employerEps())).min(total12);
+        // A member aged 58 or over no longer takes part in the pension scheme: the whole employer
+        // share goes to EPF (the residual below then equals total12).
+        BigDecimal eps     = epsExempt ? BigDecimal.ZERO
+                : RoundingPolicy.pf(percentOf(t.base(), pfNorms.employerEps())).min(total12);
         BigDecimal epf     = total12.subtract(eps);   // RESIDUAL — see javadoc
         BigDecimal edli    = RoundingPolicy.money(percentOf(t.base(), pfNorms.edli()));
         BigDecimal admin   = RoundingPolicy.money(
@@ -280,6 +283,19 @@ public final class StatutoryCalculator {
                                BenefitNormsSnapshot nextNorms,
                                BigDecimal nextWeight,
                                boolean eligible) {
+        return pf(pfBaseUncapped, norms, nextNorms, nextWeight, eligible, false);
+    }
+
+    /**
+     * As above. With {@code epsExempt} (the member is 58 or over) the employer's EPS is zero and the
+     * whole employer share is EPF; the employee deduction and the total are unchanged.
+     */
+    public static PfOutcome pf(BigDecimal pfBaseUncapped,
+                               BenefitNormsSnapshot norms,
+                               BenefitNormsSnapshot nextNorms,
+                               BigDecimal nextWeight,
+                               boolean eligible,
+                               boolean epsExempt) {
         boolean split = norms != null && nextNorms != null && nextWeight != null
                 && nextWeight.signum() > 0 && nextWeight.compareTo(BigDecimal.ONE) < 0;
         if (!split) {
@@ -289,7 +305,7 @@ public final class StatutoryCalculator {
                     .capApplied(t.capApplied())
                     .employeePf(eligible && norms != null
                             ? RoundingPolicy.pf(percentOf(t.base(), t.employeePct())) : BigDecimal.ZERO)
-                    .employerPf(eligible && norms != null ? employerPfAt(t, norms) : zeroEmployerPf())
+                    .employerPf(eligible && norms != null ? employerPfAt(t, norms, epsExempt) : zeroEmployerPf())
                     .split(false)
                     .build();
         }
@@ -314,7 +330,7 @@ public final class StatutoryCalculator {
                                        wNew, percentOf(tNew.base(), tNew.employeePct()));
         BigDecimal total12Raw  = blend(wOld, percentOf(tOld.base(), tOld.employerPct()),
                                        wNew, percentOf(tNew.base(), tNew.employerPct()));
-        BigDecimal epsRaw      = blend(wOld, percentOf(tOld.base(), norms.employerEps()).min(percentOf(tOld.base(), tOld.employerPct())),
+        BigDecimal epsRaw      = epsExempt ? BigDecimal.ZERO : blend(wOld, percentOf(tOld.base(), norms.employerEps()).min(percentOf(tOld.base(), tOld.employerPct())),
                                        wNew, percentOf(tNew.base(), nextNorms.employerEps()).min(percentOf(tNew.base(), tNew.employerPct())));
         BigDecimal edliRaw     = blend(wOld, percentOf(tOld.base(), norms.edli()),
                                        wNew, percentOf(tNew.base(), nextNorms.edli()));
