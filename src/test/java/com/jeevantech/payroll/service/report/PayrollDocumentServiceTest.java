@@ -56,8 +56,16 @@ class PayrollDocumentServiceTest {
     private static Object[] slip(String empNo, String name, String net, String days, String gross,
                                  String pfEe, String pfBase, String eps, String epf,
                                  String esiEe, String esiBase) {
+        // LOP is stored on the payslip; here it is the shortfall against 26 days, as the old file showed it.
+        String lop = d(days).compareTo(d("26")) >= 0 ? "0" : d("26").subtract(d(days)).toPlainString();
+        return slip(empNo, name, net, days, gross, pfEe, pfBase, eps, epf, esiEe, esiBase, lop);
+    }
+
+    private static Object[] slip(String empNo, String name, String net, String days, String gross,
+                                 String pfEe, String pfBase, String eps, String epf,
+                                 String esiEe, String esiBase, String lop) {
         return new Object[]{empNo, name, 1L, d(net), d(days), d("0"), d("0"), d("0"),
-                d(pfEe), d(pfBase), d(eps), d(epf), d(esiEe), d(esiBase), d(gross), "PUBLISHED"};
+                d(pfEe), d(pfBase), d(eps), d(epf), d(esiEe), d(esiBase), d(gross), "PUBLISHED", d(lop)};
     }
 
     private static Object[] account(String empNo, String number, String ifsc, String bank) {
@@ -154,6 +162,74 @@ class PayrollDocumentServiceTest {
                 r.getCash().getRows().stream().map(x -> x.getEmpNo() + ": " + x.getReason()).toList());
         // Every rupee of net pay is in exactly one of the three payment lists.
         assertEquals(7000, r.getNeft().getTotal() + r.getTransfer().getTotal() + r.getCash().getTotal());
+    }
+
+    @Test
+    void pfFileLeavesOutTheIncentiveAndReportsOnlyTheRealLop() {
+        // Joined mid-month: 10 days on the rolls, all of them worked, so no loss of pay. Gross includes a
+        // 1,200 incentive that is not part of the PF gross wages.
+        stub(List.<Object[]>of(slip("8597", "MANI BALAN", "9000", "10", "11200", "842", "7020", "585", "257",
+                "0", "0", "0")));
+        when(repository.monthlyIncentives(anyString())).thenReturn(List.<Object[]>of(
+                new Object[]{"8597", d("1200")}));
+        PayrollDocumentsResponse r = service.build("2026-10", null, null, false, null, null);
+
+        assertEquals("100000000001#~#MANI BALAN#~#10000#~#7020#~#7020#~#7020#~#842#~#585#~#257#~#0#~#0",
+                r.getPfRows().get(0).getEcrLine());
+        assertEquals(0, r.getPfRows().get(0).getNcpDays());
+    }
+
+    @Test
+    void pfFileReportsLopAsWholeDaysDroppingTheFraction() {
+        stub(List.<Object[]>of(slip("8597", "HALF DAY", "9000", "24.5", "8000", "842", "7020", "585", "257",
+                "0", "0", "1.5")));
+        PayrollDocumentsResponse r = service.build("2026-10", null, null, false, null, null);
+
+        assertEquals(1, r.getPfRows().get(0).getNcpDays());
+        assertTrue(r.getPfRows().get(0).getEcrLine().endsWith("#~#257#~#1#~#0"));
+    }
+
+    @Test
+    void contributionsAreWorkedOutFromTheWholeRupeeWagesInTheFile() {
+        // Rows that EPFO rejected: wages 8746 with EE 1049 (12% = 1050), wages 8938 with EPS 744 (8.33% = 745),
+        stub(List.<Object[]>of(
+                slip("8597", "ROW 28", "9000", "26", "13455", "1049", "8746", "729", "320", "0", "0", "3"),
+                slip("9909", "ROW 226", "9000", "26", "9000", "1073", "8938", "744", "329", "0", "0", "1")));
+        PayrollDocumentsResponse r = service.build("2026-11", null, null, false, null, null);
+
+        var rows = r.getPfRows().stream().collect(java.util.stream.Collectors.toMap(x -> x.getEmpNo(), x -> x));
+        assertEquals(1050, rows.get("8597").getEmployeeContribution());
+        assertEquals(729, rows.get("8597").getEpsContribution());
+        assertEquals(321, rows.get("8597").getEpfDifference());
+        assertEquals(745, rows.get("9909").getEpsContribution());
+        assertEquals(328, rows.get("9909").getEpfDifference());
+        // The abstract totals what the file says.
+        assertEquals(1050 + 1073, r.getPfAbstract().getEmployeeContribution());
+
+        // Wages 7854 where EPS + EPF came to 943 but 12% is 942.
+        long[] s = PayrollDocumentService.wholeRupeeShares(7854, 942, 654, 289, d("8.33"));
+        assertEquals(942, s[0]);
+        assertEquals(654, s[1]);
+        assertEquals(288, s[2]);
+    }
+
+    @Test
+    void aDifferentRateIsNotMistakenForRounding() {
+        // 12% of 7020 is 842; an employer share of 700 is another tier, not a rounding gap.
+        long[] s = PayrollDocumentService.wholeRupeeShares(7020, 842, 400, 300, d("8.33"));
+        assertEquals(842, s[0]);
+        assertEquals(400, s[1]);
+        assertEquals(300, s[2]);
+    }
+
+    @Test
+    void memberOver58HasNoEpsSoEpsWagesAreZeroToo() {
+        stub(List.<Object[]>of(slip("8597", "OLD MEMBER", "9000", "26", "8000", "842", "7020", "0", "842",
+                "0", "0", "0")));
+        PayrollDocumentsResponse r = service.build("2026-10", null, null, false, null, null);
+
+        assertEquals("100000000001#~#OLD MEMBER#~#8000#~#7020#~#0#~#7020#~#842#~#0#~#842#~#0#~#0",
+                r.getPfRows().get(0).getEcrLine());
     }
 
     @Test

@@ -699,6 +699,7 @@ public class SalaryCalculationService {
                                 ? ctx.holidayMultiplierByCategoryId.get(assignment.getSalaryCategory().getId())
                                 : BigDecimal.valueOf(2))
                 .pfEligible(Boolean.TRUE.equals(benefit.getIsPf()))
+                .pfEpsExempt(isEpsExempt(emp.getDob(), yearMonth))
                 .esiEligible(Boolean.TRUE.equals(benefit.getIsEsi()))
                 .pfEligibleDays(pfShare.eligibleDays())
                 .pfPeriodDays(pfShare.periodDays())
@@ -730,6 +731,14 @@ public class SalaryCalculationService {
         }
 
         return toEntry(result, emp, run, adHoc, ctx);
+    }
+
+    /** Age at which the employer stops paying the EPS (pension) share. */
+    static final int EPS_CUTOFF_AGE = 58;
+
+    /** True when the employee had turned 58 by the first day of the pay month. Unknown birth date: false. */
+    static boolean isEpsExempt(LocalDate dob, YearMonth payMonth) {
+        return dob != null && !dob.plusYears(EPS_CUTOFF_AGE).isAfter(payMonth.atDay(1));
     }
 
     /**

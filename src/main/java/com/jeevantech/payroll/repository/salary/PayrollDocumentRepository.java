@@ -16,12 +16,13 @@ public interface PayrollDocumentRepository extends org.springframework.data.repo
 
     /**
      * Published payslips: (empNo, empName, runId, netPay, workedDays, holidayDays, holidayWorkedDays,
-     * paidLeaveDays, pfEmployee, pfBase, pfEps, pfEpf, esiEmployee, esiBase, grossEarnings, status)
+     * paidLeaveDays, pfEmployee, pfBase, pfEps, pfEpf, esiEmployee, esiBase, grossEarnings, status,
+     * lopDays). lopDays is the payslip's own LOP, counted only from the joining date.
      */
     @Query("""
             SELECT e.empNo, e.empName, r.id, p.netPay, p.workedDays, p.holidayDays, p.holidayWorkedDays,
                    p.paidLeaveDays, p.pfEmployee, p.pfBase, p.pfEps, p.pfEpf, p.esiEmployee, p.esiBase,
-                   p.grossEarnings, p.status
+                   p.grossEarnings, p.status, p.lopDays
             FROM EmpPayslip p
               JOIN p.employee e
               LEFT JOIN p.payrollRun r
@@ -38,7 +39,7 @@ public interface PayrollDocumentRepository extends org.springframework.data.repo
     @Query("""
             SELECT e.empNo, e.empName, r.id, en.netPay, en.workedDays, en.holidayDays, en.holidayWorkedDays,
                    en.paidLeaveDays, en.pfEmployee, en.pfBase, en.pfEps, en.pfEpf, en.esiEmployee, en.esiBase,
-                   en.grossEarnings, r.status
+                   en.grossEarnings, r.status, en.lopDays
             FROM PayrollRunEntry en
               JOIN en.payrollRun r
               JOIN en.employee e
@@ -61,6 +62,19 @@ public interface PayrollDocumentRepository extends org.springframework.data.repo
             WHERE r.payMonth = :payMonth AND r.isActive = true AND en.isActive = true
             """)
     List<Object[]> uncappedEsiBases(@Param("payMonth") String payMonth);
+
+    /**
+     * Incentives and allowances added to a month's pay on top of the salary structure: (empNo, amount).
+     * They are in the payslip gross but are not part of the gross wages reported to the PF portal.
+     */
+    @Query("""
+            SELECT e.empNo, SUM(a.amount)
+            FROM EmpAllowanceDeduction a JOIN a.employee e
+            WHERE a.payMonth = :payMonth AND a.status = 'ACTIVE'
+              AND UPPER(TRIM(a.variableType)) IN ('ALLOWANCE', 'INCENTIVE', 'EARNING')
+            GROUP BY e.empNo
+            """)
+    List<Object[]> monthlyIncentives(@Param("payMonth") String payMonth);
 
     /** (empNo, accountNo, ifscCode, bankName, isPrimary, status, accountType, bankDetailId) */
     @Query("""

@@ -46,6 +46,24 @@ class StatutoryTierRulesTest {
     }
 
     @Test
+    @DisplayName("Member aged 58 or over: EPS is 0 and the whole employer 12% is EPF")
+    void pfEpsExemptMember() {
+        var norms = pf("3.67", "8.33", "12", "12", AboveCeilingBase.CEILING);
+        var normal = StatutoryCalculator.pf(bd("7020"), norms, null, null, true);
+        var exempt = StatutoryCalculator.pf(bd("7020"), norms, null, null, true, true);
+
+        assertEquals(0, bd("585").compareTo(normal.getEmployerPf().getEps()));
+        assertEquals(0, bd("257").compareTo(normal.getEmployerPf().getEpf()));
+
+        assertEquals(0, bd("0").compareTo(exempt.getEmployerPf().getEps()));
+        assertEquals(0, bd("842").compareTo(exempt.getEmployerPf().getEpf()));
+        // Nothing else moves.
+        assertEquals(0, normal.getEmployeePf().compareTo(exempt.getEmployeePf()));
+        assertEquals(0, normal.getEmployerPf().getTotal12().compareTo(exempt.getEmployerPf().getTotal12()));
+        assertEquals(0, normal.getEmployerPf().getTotalCost().compareTo(exempt.getEmployerPf().getTotalCost()));
+    }
+
+    @Test
     @DisplayName("PF above the ceiling on the actual wage, employee 12 and employer 10")
     void pfAboveCeilingOnActualWage() {
         var out = StatutoryCalculator.pf(bd("20000"), pf("3.67", "8.33", "12", "10", AboveCeilingBase.ACTUAL),
