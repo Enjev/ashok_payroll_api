@@ -124,6 +124,21 @@ public class AttendanceService {
             "HOLIDAY", "HOLIDAY_WORKED", "WEEK_OFF",
             "HALF_DAY", "HALF_DAY_LEAVE", "HALF_DAY_ON_DUTY", "HALF_DAY_PERMISSION");
 
+    /**
+     * HOLIDAY and HOLIDAY_WORKED describe a day on the branch's holiday calendar, so they are refused
+     * for any other date. Skipped when the branch or repository is unknown.
+     */
+    static void assertHolidayStatusOnCalendar(MasterHolidayRepository holidays, String status,
+                                              Integer branchId, LocalDate date) {
+        if (holidays == null || branchId == null || date == null) return;
+        if (!"HOLIDAY".equals(status) && !"HOLIDAY_WORKED".equals(status)) return;
+        if (!holidays.isHoliday(branchId, date)) {
+            throw new ValidationException(date + " is not on the holiday calendar for this branch, so it cannot be marked "
+                    + ("HOLIDAY".equals(status) ? "Holiday" : "Holiday Worked")
+                    + ". Add the holiday to the Holiday Calendar first.");
+        }
+    }
+
     // ==================== Shift Roster Management ====================
 
     @Transactional
@@ -674,6 +689,16 @@ public class AttendanceService {
         }
 
         LocalDate attendDate = request.getAttendDate();
+
+        Integer holidayBranchId = request.getBranchId();
+        if (holidayBranchId == null && request.getEmpNo() != null) {
+            holidayBranchId = empMasterRepository.findById(request.getEmpNo())
+                    .map(EmpMaster::getJobDetail)
+                    .map(EmpJobDetail::getBranch)
+                    .map(MasterBranch::getBranchId)
+                    .orElse(null);
+        }
+        assertHolidayStatusOnCalendar(holidayRepository, status, holidayBranchId, attendDate);
 
         if (request.getInTime() != null && request.getOutTime() != null
                 && !"WEEK_OFF".equals(status) && !"HOLIDAY".equals(status)) {
