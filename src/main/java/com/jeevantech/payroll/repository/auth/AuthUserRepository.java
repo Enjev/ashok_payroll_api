@@ -15,6 +15,11 @@ public interface AuthUserRepository extends JpaRepository<AuthUser, Integer> {
 
     Optional<AuthUser> findByUsername(String username);
 
+    /** The user with their row locked until the transaction ends. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM AuthUser u WHERE u.userId = :userId")
+    Optional<AuthUser> findByIdForUpdate(@Param("userId") Integer userId);
+
     Optional<AuthUser> findByEmployee_EmpNo(String empNo);
 
     boolean existsByUsername(String username);

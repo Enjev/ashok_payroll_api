@@ -209,14 +209,17 @@ public class AuthService {
                 return finalizeLogin(userPrincipal, user, authentication);
         }
 
-        @Transactional
+        // noRollbackFor: a wrong code is answered with this exception, and the attempt count and
+        // lockout written just before it must still be committed.
+        @Transactional(noRollbackFor = InvalidCredentialsException.class)
         public LoginResponse verifyOtp(VerifyOtpRequest request) {
                 if (!tokenProvider.validateToken(request.getTempAuthToken()) || !tokenProvider.isPreAuthToken(request.getTempAuthToken())) {
                         throw new InvalidCredentialsException("Invalid or expired temporary authentication token");
                 }
 
                 Long userId = tokenProvider.getUserIdFromToken(request.getTempAuthToken());
-                AuthUser user = userRepository.findById(Math.toIntExact(userId))
+                // Row lock: guesses sent in parallel are counted one after another.
+                AuthUser user = userRepository.findByIdForUpdate(Math.toIntExact(userId))
                                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
 
                 if (user.getOtpLockoutUntil() != null) {
