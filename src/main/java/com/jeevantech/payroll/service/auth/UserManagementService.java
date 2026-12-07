@@ -9,6 +9,7 @@ import com.jeevantech.payroll.dto.response.auth.PermissionResponse;
 import com.jeevantech.payroll.dto.response.auth.UserResponse;
 import com.jeevantech.payroll.entity.auth.AuthRole;
 import com.jeevantech.payroll.entity.auth.AuthUser;
+import com.jeevantech.payroll.entity.auth.SupportLevel;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.exception.DuplicateResourceException;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
@@ -190,7 +191,11 @@ public class UserManagementService {
         List<PermissionResponse> permissionResponses = new ArrayList<>();
         Set<String> addedPermissions = new HashSet<>();
 
-        for (Object[] r : userRepository.findCataloguePermissionRows(userId)) {
+        // A full support account holds everything without being granted any of it.
+        boolean everything = userRepository.existsByUserIdAndSupportLevel(userId, SupportLevel.FULL);
+
+        for (Object[] r : everything ? userRepository.findAllCataloguePermissionRows()
+                : userRepository.findCataloguePermissionRows(userId)) {
             String permissionString = (String) r[1];
             if (permissionString == null || !addedPermissions.add(permissionString)) continue;
             String entityName = (String) r[2];
@@ -203,7 +208,8 @@ public class UserManagementService {
                     .build());
         }
 
-        for (Object[] r : userRepository.findLegacyPermissionRows(userId)) {
+        for (Object[] r : everything ? userRepository.findAllLegacyPermissionRows()
+                : userRepository.findLegacyPermissionRows(userId)) {
             String permCode = (String) r[1];
             if (permCode == null || !addedPermissions.add(permCode)) continue;
             permissionResponses.add(PermissionResponse.builder()
@@ -242,7 +248,10 @@ public class UserManagementService {
 
         return UserResponse.builder()
                 .userId(user.getUserId())
-                .empNo(user.getEmployee() != null ? user.getEmployee().getEmpNo() : null)
+                .empNo(user.getEmpNo())
+                .userType(user.getUserType())
+                .supportLevel(user.getSupportLevel())
+                .fullName(user.getFullName())
                 .username(user.getUsername())
                 .isActive(user.getIsActive())
                 .canLogin(user.getCanLogin())

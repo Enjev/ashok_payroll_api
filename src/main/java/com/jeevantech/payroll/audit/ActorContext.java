@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.audit;
 
+import com.jeevantech.payroll.security.UserPrincipal;
 import com.jeevantech.payroll.util.LoggingUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.MDC;
@@ -19,7 +20,8 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  *
  * @param username  login name, or empty when no user is behind the work
  */
-public record ActorContext(String username, String ipAddress, String requestId, String requestPath) {
+public record ActorContext(String username, String userType, String ipAddress, String requestId,
+        String requestPath) {
 
     public static final String SYSTEM = "SYSTEM";
 
@@ -32,9 +34,13 @@ public record ActorContext(String username, String ipAddress, String requestId, 
         }
 
         String username = "";
+        String userType = "";
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.isAuthenticated() && !(auth instanceof AnonymousAuthenticationToken)) {
             username = nullToEmpty(auth.getName());
+            if (auth.getPrincipal() instanceof UserPrincipal principal && principal.getUserType() != null) {
+                userType = principal.getUserType().name();
+            }
         }
 
         String ip = "";
@@ -46,7 +52,7 @@ public record ActorContext(String username, String ipAddress, String requestId, 
             ip = nullToEmpty(request.getRemoteAddr());
             path = request.getMethod() + " " + request.getRequestURI();
         }
-        return new ActorContext(username, ip, nullToEmpty(MDC.get(LoggingUtils.CORRELATION_ID)), path);
+        return new ActorContext(username, userType, ip, nullToEmpty(MDC.get(LoggingUtils.CORRELATION_ID)), path);
     }
 
     /** The login name, or {@link #SYSTEM}; for created_by / updated_by columns. */

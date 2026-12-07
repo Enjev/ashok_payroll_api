@@ -2,7 +2,7 @@ package com.jeevantech.payroll.security;
 
 import com.jeevantech.payroll.entity.auth.AuthRole;
 import com.jeevantech.payroll.entity.auth.AuthUser;
-import lombok.AllArgsConstructor;
+import com.jeevantech.payroll.entity.auth.UserType;
 import lombok.Data;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -13,8 +13,6 @@ import java.util.HashSet;
 import java.util.Set;
 
 @Data
-@AllArgsConstructor
-
 public class UserPrincipal implements UserDetails {
 
     private Integer userId;
@@ -25,6 +23,20 @@ public class UserPrincipal implements UserDetails {
     private boolean canLogin;
     private Integer sessionVersion;
     private Collection<? extends GrantedAuthority> authorities;
+    private UserType userType = UserType.EMPLOYEE;
+    private boolean fullSupport;
+
+    public UserPrincipal(Integer userId, String username, String password, String empNo, boolean isActive,
+            boolean canLogin, Integer sessionVersion, Collection<? extends GrantedAuthority> authorities) {
+        this.userId = userId;
+        this.username = username;
+        this.password = password;
+        this.empNo = empNo;
+        this.isActive = isActive;
+        this.canLogin = canLogin;
+        this.sessionVersion = sessionVersion;
+        this.authorities = authorities;
+    }
 
     /** A principal from authority names already resolved, e.g. by AuthUserRepository.findAuthorityNames. */
     public static UserPrincipal create(AuthUser user, java.util.Collection<String> authorityNames) {
@@ -32,15 +44,7 @@ public class UserPrincipal implements UserDetails {
         for (String name : authorityNames) {
             if (name != null && !name.isBlank()) authorities.add(new SimpleGrantedAuthority(name));
         }
-        return new UserPrincipal(
-                user.getUserId(),
-                user.getUsername(),
-                user.getPasswordHash(),
-                user.getEmployee().getEmpNo(),
-                user.getIsActive(),
-                user.getCanLogin() != null ? user.getCanLogin() : false,
-                user.getSessionVersion() != null ? user.getSessionVersion() : 1,
-                authorities);
+        return of(user, authorities);
     }
 
     public static UserPrincipal create(AuthUser user) {
@@ -67,15 +71,22 @@ public class UserPrincipal implements UserDetails {
             });
         }
 
-        return new UserPrincipal(
+        return of(user, authorities);
+    }
+
+    private static UserPrincipal of(AuthUser user, Set<GrantedAuthority> authorities) {
+        UserPrincipal principal = new UserPrincipal(
                 user.getUserId(),
                 user.getUsername(),
                 user.getPasswordHash(),
-                user.getEmployee().getEmpNo(),
+                user.getEmpNo(),
                 user.getIsActive(),
                 user.getCanLogin() != null ? user.getCanLogin() : false,
                 user.getSessionVersion() != null ? user.getSessionVersion() : 1,
                 authorities);
+        principal.setUserType(user.getUserType());
+        principal.setFullSupport(user.isFullSupport());
+        return principal;
     }
 
     @Override

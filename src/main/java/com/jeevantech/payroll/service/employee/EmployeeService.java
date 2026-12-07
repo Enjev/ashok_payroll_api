@@ -606,7 +606,7 @@ public class EmployeeService {
     public List<EmployeeSearchResponse> getSubordinatesByPrincipalUsername(String username) {
         log.debug("Resolving manager emp_no for username: {}", username);
         String managerEmpNo = authUserRepository.findByUsername(username)
-                .map(authUser -> authUser.getEmployee().getEmpNo())
+                .map(AuthUser::getEmpNo)
                 .orElseThrow(() -> new EmployeeNotFoundException(username, "username"));
         log.debug("Resolved manager emp_no: {}", managerEmpNo);
         return getSubordinates(managerEmpNo);

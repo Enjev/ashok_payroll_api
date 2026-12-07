@@ -42,7 +42,7 @@ public class UserManagementController {
     public ResponseEntity<ApiResponse<ViewEmployeeResponse>> getMyProfile(java.security.Principal principal) {
         String username = principal.getName();
         String empNo = authUserRepository.findByUsername(username)
-                .map(authUser -> authUser.getEmployee().getEmpNo())
+                .map(com.jeevantech.payroll.entity.auth.AuthUser::getEmpNo)
                 .orElseThrow(() -> new EmployeeNotFoundException(username, "username"));
 
         ViewEmployeeResponse employeeView = employeeService.getEmployeeView(empNo);
@@ -126,7 +126,7 @@ public class UserManagementController {
     }
 
     @PostMapping("/users/{userId}/unlock-otp")
-    @PreAuthorize("hasAuthority('WEBSITE_SETTINGS:UPDATE')")
+    @PreAuthorize("hasAnyAuthority('WEBSITE_SETTINGS:UPDATE', 'LOGIN_UNLOCK:UPDATE')")
     @Operation(summary = "Unlock user OTP lockout (Admin)", description = "Clear OTP lockout and reset failed attempt count for a user")
     public ResponseEntity<ApiResponse<Void>> unlockOtp(
             @Parameter(description = "User ID") @PathVariable Integer userId) {

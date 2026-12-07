@@ -329,6 +329,17 @@ jobs:
               # to read it back matters more here than hiding it.
               "APP_SECURITY_TWO_FACTOR_ENABLED": "${{ vars.APP_SECURITY_TWO_FACTOR_ENABLED }}",
           }
+          # Support team logins. Sent only when set: an empty value would not mean "use the
+          # default" to the application. The bootstrap values create the first account and can be
+          # removed afterwards.
+          optional = {
+              "APP_SECURITY_TWO_FACTOR_SUPPORT_ENABLED": "${{ vars.APP_SECURITY_TWO_FACTOR_SUPPORT_ENABLED }}",
+              "APP_SUPPORT_BOOTSTRAP_USERNAME":  "${{ secrets.APP_SUPPORT_BOOTSTRAP_USERNAME }}",
+              "APP_SUPPORT_BOOTSTRAP_PASSWORD":  "${{ secrets.APP_SUPPORT_BOOTSTRAP_PASSWORD }}",
+              "APP_SUPPORT_BOOTSTRAP_EMAIL":     "${{ secrets.APP_SUPPORT_BOOTSTRAP_EMAIL }}",
+              "APP_SUPPORT_BOOTSTRAP_FULL_NAME": "${{ secrets.APP_SUPPORT_BOOTSTRAP_FULL_NAME }}",
+          }
+          envs.update({k: v for k, v in optional.items() if v})
           # Production logs, traces and metrics go to SigNoz (https://signoz.enjev.com). The agent
           # jar is baked into the image (see Dockerfile); JAVA_TOOL_OPTIONS is what switches it on,
           # so staging, which never receives these, runs without it. The endpoint is the SigNoz

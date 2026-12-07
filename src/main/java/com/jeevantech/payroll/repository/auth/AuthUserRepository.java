@@ -1,6 +1,8 @@
 package com.jeevantech.payroll.repository.auth;
 
 import com.jeevantech.payroll.entity.auth.AuthUser;
+import com.jeevantech.payroll.entity.auth.SupportLevel;
+import com.jeevantech.payroll.entity.auth.UserType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -24,6 +26,37 @@ public interface AuthUserRepository extends JpaRepository<AuthUser, Integer> {
 
     boolean existsByUsername(String username);
 
+    List<AuthUser> findByUserTypeOrderByUsername(UserType userType);
+
+    Optional<AuthUser> findByUserTypeAndEmailIgnoreCase(UserType userType, String email);
+
+    boolean existsByUserTypeAndSupportLevelAndIsActiveTrue(UserType userType, SupportLevel supportLevel);
+
+    boolean existsByUserIdAndSupportLevel(Integer userId, SupportLevel supportLevel);
+
+    /** Every authority that exists: what a full support account holds. */
+    @Query(value =
+            "SELECT e.entity_code || ':' || o.auth_operation_name FROM auth_entity_operation eo " +
+            "  JOIN auth_entity e ON e.entity_id = eo.entity_id " +
+            "  JOIN auth_operation o ON o.auth_operation_id = eo.auth_operation_id " +
+            "UNION " +
+            "SELECT p.perm_code FROM auth_permission p",
+            nativeQuery = true)
+    List<String> findAllAuthorityNames();
+
+    /** The whole catalogue, in the shape of {@link #findCataloguePermissionRows}. */
+    @Query(value =
+            "SELECT eo.entity_operation_id, e.entity_code || ':' || o.auth_operation_name, e.entity_name, o.auth_operation_name " +
+            "FROM auth_entity_operation eo " +
+            "JOIN auth_entity e ON e.entity_id = eo.entity_id " +
+            "JOIN auth_operation o ON o.auth_operation_id = eo.auth_operation_id", nativeQuery = true)
+    List<Object[]> findAllCataloguePermissionRows();
+
+    /** Every legacy permission, in the shape of {@link #findLegacyPermissionRows}. */
+    @Query(value = "SELECT p.perm_id, p.perm_code, p.perm_group, p.description FROM auth_permission p",
+            nativeQuery = true)
+    List<Object[]> findAllLegacyPermissionRows();
+
     @Query("SELECT DISTINCT u FROM AuthUser u " +
             "LEFT JOIN FETCH u.roles r " +
             "LEFT JOIN FETCH r.permissions " +
@@ -35,7 +68,7 @@ public interface AuthUserRepository extends JpaRepository<AuthUser, Integer> {
     Optional<AuthUser> findByUsernameWithRolesAndPermissions(@Param("username") String username);
 
     /** The user and their employee, without the permission graph (see {@link #findAuthorityNames}). */
-    @Query("SELECT u FROM AuthUser u JOIN FETCH u.employee WHERE u.username = :username")
+    @Query("SELECT u FROM AuthUser u LEFT JOIN FETCH u.employee WHERE u.username = :username")
     Optional<AuthUser> findByUsernameWithEmployee(@Param("username") String username);
 
     /**
