@@ -67,6 +67,11 @@ public class AttendanceDecideService {
     // Staff and Trainees earn no overtime on a working day; see OvertimeEligibilityPolicy.
     private final OvertimeEligibilityPolicy overtimeEligibility;
 
+    // Field-injected (not in the constructor) so the holiday-calendar check below stays optional
+    // for the unit tests that build this service by hand.
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.jeevantech.payroll.repository.master.MasterHolidayRepository holidayRepository;
+
     // ══════════════════════════════════════════════════════════════
     // STAGING POPULATION — called by AttendanceService after save
     // ══════════════════════════════════════════════════════════════
@@ -637,6 +642,14 @@ public class AttendanceDecideService {
                         .collect(Collectors.joining(", ")));
             }
             decidedSt = requested;
+            // Holiday / Holiday Worked may only be set on a date on the branch's holiday calendar.
+            // A status the record already carries is left alone (the system may have set it itself).
+            boolean alreadyCarried = requested.equals(record.getOriginalStatus())
+                    || requested.equals(record.getDecidedStatus());
+            if (!alreadyCarried && record.getBranch() != null) {
+                AttendanceService.assertHolidayStatusOnCalendar(holidayRepository, requested,
+                        record.getBranch().getBranchId(), record.getAttendDate());
+            }
         }
         assertNotAnomaly(decidedSt);
         if (decidedOt != null && decidedOt > 0 && overtimeEligibility != null
