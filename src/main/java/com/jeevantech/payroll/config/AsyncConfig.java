@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.config;
 
+import com.jeevantech.payroll.audit.ActorContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.aop.interceptor.AsyncUncaughtExceptionHandler;
 import org.springframework.context.annotation.Bean;
@@ -35,6 +36,7 @@ public class AsyncConfig implements AsyncConfigurer {
         executor.setMaxPoolSize(20);
         executor.setQueueCapacity(500);
         executor.setThreadNamePrefix("Batch-");
+        executor.setTaskDecorator(ActorContext::wrap);
         executor.initialize();
         return executor;
     }
@@ -46,6 +48,7 @@ public class AsyncConfig implements AsyncConfigurer {
         executor.setMaxPoolSize(10);
         executor.setQueueCapacity(100);
         executor.setThreadNamePrefix("PR-Run-");
+        executor.setTaskDecorator(ActorContext::wrap);
         // AbortPolicy (default): if the queue is full, the invoking thread gets a
         // TaskRejectedException. Because createRun() calls computeRunAsync() AFTER
         // saving the DRAFT run, the caller will receive a 500. The run stays DRAFT
@@ -71,6 +74,7 @@ public class AsyncConfig implements AsyncConfigurer {
         executor.setMaxPoolSize(2);
         executor.setQueueCapacity(20);
         executor.setThreadNamePrefix("Report-Bulk-");
+        executor.setTaskDecorator(ActorContext::wrap);
         executor.initialize();
         return executor;
     }

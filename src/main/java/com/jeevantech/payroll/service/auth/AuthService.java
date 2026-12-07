@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.service.auth;
 import com.jeevantech.payroll.service.system.EmailService;
+import com.jeevantech.payroll.audit.LoginEventLog;
 
 import com.jeevantech.payroll.dto.request.auth.ChangePasswordRequest;
 import com.jeevantech.payroll.dto.request.auth.LoginRequest;
@@ -64,6 +65,7 @@ public class AuthService {
         private final EmailService emailService;
         private final SessionVersionCacheService sessionVersionCache;
         private final FileStorageService fileStorageService;
+        private final LoginEventLog loginEventLog;
 
         @Value("${app.jwt.expiration-ms}")
         private long jwtExpirationMs;
@@ -337,6 +339,7 @@ public class AuthService {
                 user.setLastActiveAt(LocalDateTime.now());
                 user.setIsLoggedIn(true);
                 userRepository.save(user);
+                loginEventLog.loggedIn(user.getUsername());
 
                 // Evict the stale cache entry so the next filter validation
                 // immediately reads the new version from DB.
@@ -396,6 +399,8 @@ public class AuthService {
                 sessionVersionCache.evictForUser(userId);
 
                 userRepository.save(user);
+
+                loginEventLog.loggedOut(user.getUsername());
 
                 log.info("User {} explicitly logged out. Session freed and tokens invalidated.", user.getUsername());
         }

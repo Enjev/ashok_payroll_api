@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.service.system;
 
+import com.jeevantech.payroll.audit.ActorContext;
 import com.jeevantech.payroll.dto.system.JobRunRequestDTO;
 import com.jeevantech.payroll.dto.system.JobRunResponseDTO;
 import com.jeevantech.payroll.entity.system.JobRun;
@@ -92,7 +93,7 @@ public class JobExecutionService {
 
         JobRun run = jobRunService.startJobRun("ATTENDANCE_DAILY", period, "MANUAL", username);
 
-        CompletableFuture.runAsync(() -> {
+        CompletableFuture.runAsync(ActorContext.wrap(() -> {
             try {
                 attendanceService.refreshDailyAttendance(empNo, date);
                 jobRunService.finishJobRun(run.getId(), "COMPLETED", 1, 1, 0, 0,
@@ -103,7 +104,7 @@ public class JobExecutionService {
                 jobRunService.finishJobRun(run.getId(), "FAILED", 1, 0, 1, 0,
                         "Error for employee " + empNo + ": " + e.getMessage());
             }
-        });
+        }));
 
         return jobRunService.toResponseDTO(run);
     }
@@ -139,7 +140,7 @@ public class JobExecutionService {
         String period = startDate + ".." + endDate + ":" + empNo;
         JobRun run = jobRunService.startJobRun("ATTENDANCE_RANGE", period, "MANUAL", username);
 
-        CompletableFuture.runAsync(() -> {
+        CompletableFuture.runAsync(ActorContext.wrap(() -> {
             int total = 0;
             int ok = 0;
             int failed = 0;
@@ -168,7 +169,7 @@ public class JobExecutionService {
             }
             jobRunService.finishJobRun(run.getId(), status, total, ok, failed, 0, remarks);
             log.info("Finished range attendance for emp={}: {} total, {} ok, {} failed", empNo, total, ok, failed);
-        });
+        }));
 
         return jobRunService.toResponseDTO(run);
     }
@@ -185,7 +186,7 @@ public class JobExecutionService {
         JobRun run = jobRunService.startJobRun("ATTENDANCE_MONTHLY_CONSOLIDATION", period, "MANUAL", username);
 
         // Run monthly consolidation
-        CompletableFuture.runAsync(() -> {
+        CompletableFuture.runAsync(ActorContext.wrap(() -> {
             try {
                 int count = monthlyAttendanceConsolidationService.consolidateAllActiveForMonth(
                         targetMonth.getYear(), targetMonth.getMonthValue()
@@ -196,7 +197,7 @@ public class JobExecutionService {
                 log.error("Manual monthly consolidation failed for {}: {}", targetMonth, e.getMessage(), e);
                 jobRunService.finishJobRun(run.getId(), "FAILED", 0, 0, 0, 0, "Error: " + e.getMessage());
             }
-        });
+        }));
 
         return jobRunService.toResponseDTO(run);
     }
@@ -212,7 +213,7 @@ public class JobExecutionService {
         String period = targetMonth.toString();
         JobRun run = jobRunService.startJobRun("ATTENDANCE_MONTHLY_CONSOLIDATION", period, "MANUAL", username);
 
-        CompletableFuture.runAsync(() -> {
+        CompletableFuture.runAsync(ActorContext.wrap(() -> {
             try {
                 monthlyAttendanceConsolidationService.consolidateForEmployee(
                         empNo, targetMonth.getYear(), targetMonth.getMonthValue()
@@ -225,7 +226,7 @@ public class JobExecutionService {
                 jobRunService.finishJobRun(run.getId(), "FAILED", 1, 0, 1, 0,
                         "Error for employee " + empNo + ": " + e.getMessage());
             }
-        });
+        }));
 
         return jobRunService.toResponseDTO(run);
     }
@@ -234,14 +235,14 @@ public class JobExecutionService {
         String period = LocalDate.now().toString();
         JobRun run = jobRunService.startJobRun("TOKEN_CLEANUP", period, "MANUAL", username);
 
-        CompletableFuture.runAsync(() -> {
+        CompletableFuture.runAsync(ActorContext.wrap(() -> {
             try {
                 passwordResetTokenRepository.deleteExpiredTokens(LocalDateTime.now());
                 jobRunService.finishJobRun(run.getId(), "COMPLETED", 0, 0, 0, 0, "Expired tokens cleaned up successfully");
             } catch (Exception e) {
                 jobRunService.finishJobRun(run.getId(), "FAILED", 0, 0, 0, 0, "Token cleanup error: " + e.getMessage());
             }
-        });
+        }));
 
         return jobRunService.toResponseDTO(run);
     }
@@ -250,7 +251,7 @@ public class JobExecutionService {
         String period = LocalDate.now().toString();
         JobRun run = jobRunService.startJobRun("RESIGNATION_INACTIVATION", period, "MANUAL", username);
 
-        CompletableFuture.runAsync(() -> {
+        CompletableFuture.runAsync(ActorContext.wrap(() -> {
             try {
                 int count = employeeExitService.inactivateOverdueResignedEmployees();
                 jobRunService.finishJobRun(run.getId(), "COMPLETED", count, count, 0, 0,
@@ -260,7 +261,7 @@ public class JobExecutionService {
                 log.error("Manual resignation inactivation failed: {}", e.getMessage(), e);
                 jobRunService.finishJobRun(run.getId(), "FAILED", 0, 0, 0, 0, "Error: " + e.getMessage());
             }
-        });
+        }));
 
         return jobRunService.toResponseDTO(run);
     }

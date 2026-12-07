@@ -1,10 +1,13 @@
 package com.jeevantech.payroll.controller.auth;
 
+import com.jeevantech.payroll.audit.LoginEventLog;
 import com.jeevantech.payroll.dto.request.auth.ChangePasswordRequest;
 import com.jeevantech.payroll.dto.request.auth.LoginRequest;
 import com.jeevantech.payroll.dto.request.auth.SignupRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.auth.LoginResponse;
+import com.jeevantech.payroll.exception.InvalidCredentialsException;
+import com.jeevantech.payroll.security.JwtTokenProvider;
 import com.jeevantech.payroll.service.auth.AuthService;
 import com.jeevantech.payroll.service.system.RateLimitService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -17,6 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -27,6 +31,8 @@ public class AuthController {
 
     private final AuthService authService;
     private final RateLimitService rateLimitService;
+    private final LoginEventLog loginEventLog;
+    private final JwtTokenProvider tokenProvider;
 
     @PostMapping("/login")
     @Operation(summary = "User login", description = "Authenticate user and get JWT token")
@@ -36,7 +42,13 @@ public class AuthController {
         // Rate limit check — always enforced; disable via app.security.rate-limit.enabled=false in env if needed
         rateLimitService.checkLoginRateLimit(getClientIP(httpRequest));
 
-        LoginResponse response = authService.login(request);
+        LoginResponse response;
+        try {
+            response = authService.login(request);
+        } catch (AuthenticationException | InvalidCredentialsException ex) {
+            loginEventLog.loginFailed(request.getUsername());
+            throw ex;
+        }
         String message = Boolean.TRUE.equals(response.getRequires2Fa()) 
                 ? "OTP sent to your email. Please verify." 
                 : "Login successful";
@@ -48,8 +60,20 @@ public class AuthController {
     public ResponseEntity<ApiResponse<LoginResponse>> verify2Fa(
             @Valid @RequestBody com.jeevantech.payroll.dto.request.auth.VerifyOtpRequest request) {
         
-        LoginResponse response = authService.verifyOtp(request);
+        LoginResponse response;
+        try {
+            response = authService.verifyOtp(request);
+        } catch (InvalidCredentialsException ex) {
+            loginEventLog.loginFailed(otpUsername(request.getTempAuthToken()));
+            throw ex;
+        }
         return ResponseEntity.ok(ApiResponse.success("Login successful", response));
+    }
+
+    private String otpUsername(String tempAuthToken) {
+        return tokenProvider.validateToken(tempAuthToken)
+                ? tokenProvider.getUsernameFromToken(tempAuthToken)
+                : "(invalid token)";
     }
 
     @PostMapping("/resend-2fa")
