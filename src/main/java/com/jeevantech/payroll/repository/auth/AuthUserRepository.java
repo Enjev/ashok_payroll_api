@@ -34,6 +34,8 @@ public interface AuthUserRepository extends JpaRepository<AuthUser, Integer> {
 
     boolean existsByUserIdAndSupportLevel(Integer userId, SupportLevel supportLevel);
 
+    boolean existsByUserIdAndUserType(Integer userId, UserType userType);
+
     /** Every authority that exists: what a full support account holds. */
     @Query(value =
             "SELECT e.entity_code || ':' || o.auth_operation_name FROM auth_entity_operation eo " +

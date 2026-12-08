@@ -34,7 +34,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class SupportAccountService {
 
-    public static final String RESTRICTED_ROLE = "SUPPORT_RESTRICTED";
+    public static final String RESTRICTED_ROLE = com.jeevantech.payroll.security.SupportProtection.RESTRICTED_ROLE;
 
     private final AuthUserRepository userRepository;
     private final AuthRoleRepository roleRepository;

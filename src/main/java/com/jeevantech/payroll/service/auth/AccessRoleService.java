@@ -1,6 +1,7 @@
 package com.jeevantech.payroll.service.auth;
 
 import com.jeevantech.payroll.security.CachedUserPrincipalLoader;
+import com.jeevantech.payroll.security.SupportProtection;
 import com.jeevantech.payroll.dto.request.auth.AccessRoleRequest;
 import com.jeevantech.payroll.dto.response.auth.AccessRoleResponse;
 import com.jeevantech.payroll.entity.auth.AuthAccessRole;
@@ -35,6 +36,7 @@ public class AccessRoleService {
 
         AuthRole role = roleRepository.findById(request.getRoleId())
                 .orElseThrow(() -> new ResourceNotFoundException("Role", "id", request.getRoleId()));
+        SupportProtection.requireAssignable(List.of(role));
 
         if (request.getAccessRoleId() != null) {
             accessRole = accessRoleRepository.findById(request.getAccessRoleId())

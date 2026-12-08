@@ -1,6 +1,8 @@
 package com.jeevantech.payroll.service.auth;
 
 import com.jeevantech.payroll.security.CachedUserPrincipalLoader;
+import com.jeevantech.payroll.security.SupportProtection;
+import com.jeevantech.payroll.entity.auth.UserType;
 import com.jeevantech.payroll.dto.request.auth.AssignRoleRequest;
 import com.jeevantech.payroll.dto.request.auth.CreateUserRequest;
 import com.jeevantech.payroll.dto.request.auth.UpdateUserRequest;
@@ -80,6 +82,7 @@ public class UserManagementService {
 
         if (request.getRoleIds() != null && !request.getRoleIds().isEmpty()) {
             Set<AuthRole> roles = new HashSet<>(roleRepository.findAllById(request.getRoleIds()));
+            SupportProtection.requireAssignable(roles);
             user.setRoles(roles);
         }
 
@@ -95,6 +98,7 @@ public class UserManagementService {
     @Transactional(readOnly = true)
     public List<UserResponse> getAllUsers() {
         return userRepository.findAll().stream()
+                .filter(SupportProtection::canSee)
                 .map(this::mapToUserResponse)
                 .collect(Collectors.toList());
     }
@@ -103,6 +107,7 @@ public class UserManagementService {
     public UserResponse getUserById(Integer userId) {
         AuthUser user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+        SupportProtection.requireVisible(user);
         return mapToUserResponse(user);
     }
 
@@ -112,6 +117,7 @@ public class UserManagementService {
 
         AuthUser user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+        SupportProtection.requireEmployeeAccount(user);
 
         String previousUsername = user.getUsername();
         if (request.getUsername() != null) {
@@ -149,6 +155,7 @@ public class UserManagementService {
 
         AuthUser user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+        SupportProtection.requireEmployeeAccount(user);
 
         passwordValidator.validatePassword(request.getNewPassword());
 
@@ -169,8 +176,10 @@ public class UserManagementService {
 
         AuthUser user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+        SupportProtection.requireEmployeeAccount(user);
 
         Set<AuthRole> roles = new HashSet<>(roleRepository.findAllById(request.getRoleIds()));
+        SupportProtection.requireAssignable(roles);
         user.setRoles(roles);
 
         userRepository.save(user);
@@ -180,7 +189,10 @@ public class UserManagementService {
 
     @Transactional(readOnly = true)
     public List<PermissionResponse> getUserPermissions(Integer userId) {
-        if (!userRepository.existsById(userId)) {
+        // Reading your own permissions happens on every page, so that path adds no query.
+        boolean hidden = !SupportProtection.callerIs(userId) && !SupportProtection.callerIsFullSupport()
+                && userRepository.existsByUserIdAndUserType(userId, UserType.SUPPORT);
+        if (hidden || !userRepository.existsById(userId)) {
             throw new ResourceNotFoundException("User", "id", userId);
         }
 
@@ -229,6 +241,7 @@ public class UserManagementService {
 
         AuthUser user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+        SupportProtection.requireVisible(user);
 
         user.setFailedOtpAttempts(0);
         user.setOtpLockoutUntil(null);

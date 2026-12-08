@@ -32,7 +32,9 @@ public interface AuthRoleRepository extends JpaRepository<AuthRole, Integer> {
     @Query("SELECT r FROM AuthRole r WHERE " +
            "(:searchTerm IS NULL OR :searchTerm = '' OR " +
            "LOWER(r.roleCode) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
-           "LOWER(r.roleDescription) LIKE LOWER(CONCAT('%', :searchTerm, '%')))")
-    Page<AuthRole> searchRoles(@Param("searchTerm") String searchTerm, Pageable pageable);
+           "LOWER(r.roleDescription) LIKE LOWER(CONCAT('%', :searchTerm, '%'))) AND " +
+           "(:showSupportRole = TRUE OR r.roleCode <> 'SUPPORT_RESTRICTED')")
+    Page<AuthRole> searchRoles(@Param("searchTerm") String searchTerm,
+            @Param("showSupportRole") boolean showSupportRole, Pageable pageable);
 }
 

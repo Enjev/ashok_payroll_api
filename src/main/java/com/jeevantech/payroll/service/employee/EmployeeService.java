@@ -24,6 +24,7 @@ import com.jeevantech.payroll.repository.auth.AuthRoleRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import com.jeevantech.payroll.security.SessionVersionCacheService;
 import lombok.RequiredArgsConstructor;
+import com.jeevantech.payroll.security.SupportProtection;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
@@ -841,6 +842,7 @@ public class EmployeeService {
                 Set<AuthRole> roles = basicInfo.getRoleIds().isEmpty() 
                         ? new HashSet<>() 
                         : new HashSet<>(roleRepository.findAllById(basicInfo.getRoleIds()));
+                SupportProtection.requireAssignable(roles);
                 user.setRoles(roles);
                 authUserRepository.save(user);
                 principalLoader.evict(user.getUsername());
@@ -1132,6 +1134,7 @@ public class EmployeeService {
                 employee.setRoleIds(null);
             } else {
                 Set<AuthRole> roles = new HashSet<>(roleRepository.findAllById(roleIds));
+                SupportProtection.requireAssignable(roles);
                 employee.setRoles(roles);
 
                 // Store as comma-separated string in emp_master table
@@ -1317,6 +1320,7 @@ public class EmployeeService {
                     employee.getEmpNo(), resolvedRoleIds);
 
             Set<AuthRole> roles = new HashSet<>(roleRepository.findAllById(resolvedRoleIds));
+            SupportProtection.requireAssignable(roles);
             user.setRoles(roles);
             authUserRepository.save(user);
             principalLoader.evict(user.getUsername());
