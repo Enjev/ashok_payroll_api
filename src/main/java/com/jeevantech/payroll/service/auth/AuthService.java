@@ -167,7 +167,8 @@ public class AuthService {
                 log.info("Login attempt for username: {}", request.getUsername());
 
                 Authentication authentication = authenticationManager.authenticate(
-                                new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword()));
+                                new UsernamePasswordAuthenticationToken(loginName(request.getUsername()),
+                                                request.getPassword()));
 
                 SecurityContextHolder.getContext().setAuthentication(authentication);
                 UserPrincipal userPrincipal = (UserPrincipal) authentication.getPrincipal();
@@ -229,6 +230,20 @@ public class AuthService {
                 }
 
                 return finalizeLogin(userPrincipal, user, authentication);
+        }
+
+        /**
+         * Support accounts may sign in with their email as well as their username, as Forgot
+         * Password already allows. A username match wins; anything else is passed on unchanged so
+         * an unknown name fails the same way a wrong password does.
+         */
+        private String loginName(String identifier) {
+                if (userRepository.existsByUsername(identifier)) {
+                        return identifier;
+                }
+                return userRepository.findByUserTypeAndEmailIgnoreCase(UserType.SUPPORT, identifier)
+                                .map(AuthUser::getUsername)
+                                .orElse(identifier);
         }
 
         // noRollbackFor: a wrong code is answered with this exception, and the attempt count and
