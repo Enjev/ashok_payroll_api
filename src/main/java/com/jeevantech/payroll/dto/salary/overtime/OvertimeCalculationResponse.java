@@ -16,6 +16,7 @@ public class OvertimeCalculationResponse {
     private Long id;
     private String empNo;
     private String empName;
+    private String division;
     private String department;
     private String designation;
     private String branchName;
