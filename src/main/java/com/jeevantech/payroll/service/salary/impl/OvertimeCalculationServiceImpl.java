@@ -112,6 +112,7 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
             predicates.add(cb.equal(root.get("company").get("companyId"), finalCompanyId));
             predicates.add(cb.equal(root.get("calculationYear"), finalYear));
             predicates.add(cb.equal(root.get("calculationMonth"), finalMonth));
+            predicates.add(cb.isFalse(root.get("isRemoved")));
 
             Join<EmpOvertimeCalculation, EmpMaster> empJoin = root.join("employee", JoinType.INNER);
             Join<EmpMaster, EmpJobDetail> jobJoin = empJoin.join("jobDetail", JoinType.LEFT);
@@ -231,6 +232,10 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
 
         for (EmpMaster emp : employees) {
             String empNo = emp.getEmpNo();
+            // A saved payment is what the employee signs for and is paid: nothing recalculates it.
+            if (isLocked(existingMap.get(empNo))) {
+                continue;
+            }
             EmpSalaryAssignment assignment = assignmentMap.get(empNo);
             EmpJobDetail job = emp.getJobDetail();
 
@@ -339,11 +344,6 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
             record.setMultiplierValue(multiplierValue);
             record.setOvertimeAmount(otAmount);
 
-            // If it was already saved, retain its status and paidAmount
-            if (Boolean.TRUE.equals(record.getIsSaved())) {
-                record.setPaidAmount(otAmount);
-            }
-
             toSave.add(record);
         }
 
@@ -364,7 +364,10 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
                         request.getCompanyId(),
                         request.getCalculationYear(),
                         request.getCalculationMonth(),
-                        request.getEmpNos());
+                        request.getEmpNos())
+                .stream()
+                .filter(rec -> !isLocked(rec))
+                .collect(Collectors.toList());
 
         for (EmpOvertimeCalculation rec : records) {
             if (request.getRateMultiplier() != null && !request.getRateMultiplier().isBlank()) {
@@ -403,7 +406,10 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
                         request.getCompanyId(),
                         request.getCalculationYear(),
                         request.getCalculationMonth(),
-                        request.getEmpNos());
+                        request.getEmpNos())
+                .stream()
+                .filter(rec -> !isLocked(rec))
+                .collect(Collectors.toList());
 
         for (EmpOvertimeCalculation rec : records) {
             BigDecimal amt = rec.getOvertimeAmount() != null ? rec.getOvertimeAmount() : BigDecimal.ZERO;
@@ -447,7 +453,9 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
                 .orElseThrow(() -> new ResourceNotFoundException("EmpOvertimeCalculation", "id", id));
         prerequisiteGuard.assertNotInPayrollRun(rec.getCalculationYear(), rec.getCalculationMonth(),
                 java.util.List.of(rec.getEmployee().getEmpNo()), "overtime pay");
-        overtimeCalculationRepository.delete(rec);
+        assertNoneLocked(List.of(rec));
+        rec.setIsRemoved(true);
+        overtimeCalculationRepository.save(rec);
         log.info("Deleted overtime calculation record id: {}", id);
     }
 
@@ -460,7 +468,8 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
                 prerequisiteGuard.assertNotInPayrollRun(r.getCalculationYear(), r.getCalculationMonth(),
                         java.util.List.of(r.getEmployee().getEmpNo()), "overtime pay");
             }
-            overtimeCalculationRepository.deleteAll(records);
+            assertNoneLocked(records);
+            remove(records);
             log.info("Batch deleted {} overtime calculation records by IDs", records.size());
             return records.size();
         }
@@ -471,7 +480,8 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
                             request.getCompanyId(), request.getCalculationYear(), request.getCalculationMonth(), request.getEmpNos());
             prerequisiteGuard.assertNotInPayrollRun(request.getCalculationYear(), request.getCalculationMonth(),
                     request.getEmpNos(), "overtime pay");
-            overtimeCalculationRepository.deleteAll(records);
+            assertNoneLocked(records);
+            remove(records);
             log.info("Batch deleted {} overtime calculation records by empNos", records.size());
             return records.size();
         }
@@ -577,6 +587,39 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
                 .build();
     }
 
+    @Override
+    @Transactional
+    public void restoreRemoved(Integer companyId, Integer year, Integer month) {
+        List<EmpOvertimeCalculation> removed = overtimeCalculationRepository
+                .findByCompany_CompanyIdAndCalculationYearAndCalculationMonth(companyId, year, month)
+                .stream()
+                .filter(r -> Boolean.TRUE.equals(r.getIsRemoved()))
+                .collect(Collectors.toList());
+        removed.forEach(r -> r.setIsRemoved(false));
+        overtimeCalculationRepository.saveAll(removed);
+    }
+
+    /** The row is kept, so that the next sync does not create it again. */
+    private void remove(List<EmpOvertimeCalculation> records) {
+        records.forEach(r -> r.setIsRemoved(true));
+        overtimeCalculationRepository.saveAll(records);
+    }
+
+    /** A saved payment stays as it is until it is reset. */
+    private static boolean isLocked(EmpOvertimeCalculation record) {
+        return record != null && Boolean.TRUE.equals(record.getIsSaved());
+    }
+
+    private static void assertNoneLocked(List<EmpOvertimeCalculation> records) {
+        String saved = records.stream()
+                .filter(OvertimeCalculationServiceImpl::isLocked)
+                .map(r -> r.getEmployee().getEmpNo())
+                .collect(Collectors.joining(", "));
+        if (!saved.isEmpty()) {
+            throw new ValidationException("Overtime payment is already saved for " + saved + ". It cannot be deleted.");
+        }
+    }
+
     private OvertimeCalculationResponse mapToResponse(EmpOvertimeCalculation entity) {
         EmpMaster emp = entity.getEmployee();
         EmpJobDetail job = emp != null ? emp.getJobDetail() : null;
@@ -585,6 +628,7 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
                 .id(entity.getId())
                 .empNo(emp != null ? emp.getEmpNo() : null)
                 .empName(emp != null ? emp.getEmpName() : null)
+                .division(job != null && job.getDivision() != null ? job.getDivision().getLookupValue() : "-")
                 .department(job != null && job.getDepartment() != null ? job.getDepartment().getLookupValue() : "-")
                 .designation(job != null && job.getDesignation() != null ? job.getDesignation().getLookupValue() : "-")
                 .branchName(job != null && job.getBranch() != null ? job.getBranch().getBranchName() : "-")

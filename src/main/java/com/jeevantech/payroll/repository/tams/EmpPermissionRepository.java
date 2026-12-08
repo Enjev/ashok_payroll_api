@@ -37,6 +37,12 @@ public interface EmpPermissionRepository extends JpaRepository<EmpPermission, Lo
            "ORDER BY p.reqDate DESC, p.createdDateTime DESC")
     List<EmpPermission> findAllByApprover(@Param("approverEmpNo") String approverEmpNo);
 
+    @Query("SELECT p FROM EmpPermission p WHERE p.status = 'PENDING' ORDER BY p.reqDate DESC")
+    List<EmpPermission> findAllPending();
+
+    @Query("SELECT p FROM EmpPermission p ORDER BY p.reqDate DESC, p.createdDateTime DESC")
+    List<EmpPermission> findAllForReview();
+
     @Query("SELECT SUM(p.durationMins) FROM EmpPermission p WHERE p.employee.empNo = :empNo AND " +
            "p.reqType = 'PERMISSION' AND p.status = 'APPROVED' AND " +
            "YEAR(p.reqDate) = :year AND MONTH(p.reqDate) = :month")

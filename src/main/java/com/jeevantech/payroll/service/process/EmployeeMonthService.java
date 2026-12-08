@@ -69,7 +69,7 @@ public class EmployeeMonthService {
         out.put("overtimePay", first(
                 "SELECT status AS \"status\", is_saved AS \"saved\", overtime_hours AS \"hours\", "
               + "overtime_amount AS \"amount\", paid_amount AS \"paidAmount\" FROM emp_overtime_calculation "
-              + "WHERE emp_no = :e AND calculation_year = :y AND calculation_month = :mo", p));
+              + "WHERE emp_no = :e AND calculation_year = :y AND calculation_month = :mo AND is_removed = FALSE", p));
 
         out.put("allowancesDeductions", jdbc.queryForList(
                 "SELECT variable_name AS \"name\", variable_type AS \"type\", amount AS \"amount\", status AS \"status\" "

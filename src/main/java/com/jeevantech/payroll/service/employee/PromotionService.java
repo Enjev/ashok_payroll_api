@@ -155,7 +155,7 @@ public class PromotionService {
     }
 
     private static String currentActor() {
-        return SecurityUtils.currentEmpNo().orElse("SYSTEM");
+        return SecurityUtils.currentActorId().orElse("SYSTEM");
     }
 
     /** Promotions waiting at a stage the caller holds, each flagged with whether they may act on it. */

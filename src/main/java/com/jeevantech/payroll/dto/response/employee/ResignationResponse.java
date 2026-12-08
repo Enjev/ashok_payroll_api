@@ -90,6 +90,9 @@ public class ResignationResponse {
     @Schema(description = "Approver employee number")
     private String approverEmpNo;
 
+    /** Set only when support decided; employees are identified by approverEmpNo. */
+    private String approverName;
+
     @Schema(description = "Approver remarks")
     private String approverRemarks;
 

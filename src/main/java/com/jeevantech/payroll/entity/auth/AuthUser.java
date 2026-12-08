@@ -29,8 +29,24 @@ public class AuthUser extends BaseAuditEntity {
     private Integer userId;
 
     @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "emp_no", nullable = false, unique = true)
-    private EmpMaster employee;
+    @JoinColumn(name = "emp_no", unique = true)
+    private EmpMaster employee; // null for support accounts
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "user_type", nullable = false, length = 20)
+    @Builder.Default
+    private UserType userType = UserType.EMPLOYEE;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "support_level", length = 20)
+    private SupportLevel supportLevel;
+
+    /** Support accounts only; an employee's name and email live on the employee record. */
+    @Column(name = "full_name", length = 150)
+    private String fullName;
+
+    @Column(name = "email", length = 150)
+    private String email;
 
     @Column(name = "username", nullable = false, unique = true, length = 50)
     private String username;
@@ -92,5 +108,26 @@ public class AuthUser extends BaseAuditEntity {
     )
     @Builder.Default
     private Set<AuthRole> roles = new HashSet<>();
+
+    /** How this account is named on records it acts on, or null for an employee. */
+    public String supportSignature() {
+        if (!isSupport()) {
+            return null;
+        }
+        return (fullName != null && !fullName.isBlank() ? fullName : username) + " (Support)";
+    }
+
+    public boolean isSupport() {
+        return userType == UserType.SUPPORT;
+    }
+
+    public boolean isFullSupport() {
+        return isSupport() && supportLevel == SupportLevel.FULL;
+    }
+
+    /** The linked employee's number, or null for a support account. */
+    public String getEmpNo() {
+        return employee != null ? employee.getEmpNo() : null;
+    }
 }
 

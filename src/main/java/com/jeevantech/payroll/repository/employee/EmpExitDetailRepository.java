@@ -32,6 +32,9 @@ public interface EmpExitDetailRepository extends JpaRepository<EmpExitDetail, In
     List<EmpExitDetail> findByEmployeeEmpNoInAndStatus(List<String> empNos, String status);
     
     List<EmpExitDetail> findByEmployeeEmpNoOrderByIdDesc(String empNo);
+
+    @Query("SELECT e FROM EmpExitDetail e WHERE e.status = :status ORDER BY e.id DESC")
+    List<EmpExitDetail> findAllByStatus(@Param("status") String status);
     
     @Query("SELECT e FROM EmpExitDetail e WHERE e.status = :status AND e.employee.empNo IN (SELECT j.employee.empNo FROM EmpJobDetail j JOIN j.reportingManagers rm WHERE rm.manager.empNo = :approverEmpNo)")
     List<EmpExitDetail> findPendingResignationsByApprover(@Param("approverEmpNo") String approverEmpNo, @Param("status") String status);

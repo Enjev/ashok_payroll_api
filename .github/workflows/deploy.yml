@@ -166,7 +166,7 @@ jobs:
 
           # Flyway silently ignores anything it cannot parse as Vx_y__description.sql,
           # so a typo means the migration never runs and nobody is told.
-          BAD=$(ls "$MIG" | grep -vE '^V[0-9]+(_[0-9]+)+__[a-z0-9_]+\.sql$' || true)
+          BAD=$(ls "$MIG" | grep -vE '^(V[0-9]+(_[0-9]+)+__[a-z0-9_]+|afterMigrate)\.sql$' || true)
           if [ -n "$BAD" ]; then
             echo "::error::Migration files Flyway will not recognise:"; echo "$BAD"; FAIL=1
           fi
@@ -316,6 +316,9 @@ jobs:
               "SPRING_MAIL_USERNAME":            "${{ secrets.SPRING_MAIL_USERNAME }}",
               "SPRING_MAIL_PASSWORD":            "${{ secrets.SPRING_MAIL_PASSWORD }}",
               "CORS_ALLOWED_ORIGINS":           "${{ secrets.CORS_ALLOWED_ORIGINS }}",
+              # Web app address used for links in emails (password reset). Without it the
+              # app falls back to localhost:3000 and the link opens nothing for the user.
+              "APP_FRONTEND_URL":               "${{ needs.setup.outputs.env_tag == 'production' && 'https://ashokpayroll.enjev.com' || 'https://stagingaskpr.enjev.com' }}",
               "SYSTEM_INTERNAL_API_KEY":        "${{ secrets.SYSTEM_INTERNAL_API_KEY }}",
               "SYNC_AGENT_API_KEY":             "${{ secrets.SYNC_AGENT_API_KEY }}",
               # Report rendering sidecar. Must be listed here or it never reaches the
@@ -329,6 +332,17 @@ jobs:
               # to read it back matters more here than hiding it.
               "APP_SECURITY_TWO_FACTOR_ENABLED": "${{ vars.APP_SECURITY_TWO_FACTOR_ENABLED }}",
           }
+          # Support team logins. Sent only when set: an empty value would not mean "use the
+          # default" to the application. The bootstrap values create the first account and can be
+          # removed afterwards.
+          optional = {
+              "APP_SECURITY_TWO_FACTOR_SUPPORT_ENABLED": "${{ vars.APP_SECURITY_TWO_FACTOR_SUPPORT_ENABLED }}",
+              "APP_SUPPORT_BOOTSTRAP_USERNAME":  "${{ secrets.APP_SUPPORT_BOOTSTRAP_USERNAME }}",
+              "APP_SUPPORT_BOOTSTRAP_PASSWORD":  "${{ secrets.APP_SUPPORT_BOOTSTRAP_PASSWORD }}",
+              "APP_SUPPORT_BOOTSTRAP_EMAIL":     "${{ secrets.APP_SUPPORT_BOOTSTRAP_EMAIL }}",
+              "APP_SUPPORT_BOOTSTRAP_FULL_NAME": "${{ secrets.APP_SUPPORT_BOOTSTRAP_FULL_NAME }}",
+          }
+          envs.update({k: v for k, v in optional.items() if v})
           # Production logs, traces and metrics go to SigNoz (https://signoz.enjev.com). The agent
           # jar is baked into the image (see Dockerfile); JAVA_TOOL_OPTIONS is what switches it on,
           # so staging, which never receives these, runs without it. The endpoint is the SigNoz

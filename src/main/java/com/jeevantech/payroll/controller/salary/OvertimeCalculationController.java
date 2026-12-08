@@ -73,6 +73,8 @@ public class OvertimeCalculationController {
     @Operation(summary = "Calculate / Sync Overtime records from attendance and overtime requests")
     @PreAuthorize("hasAnyAuthority('OVERTIME_PAYMENT:CREATE', 'OVERTIME:APPROVE', 'PAYROLL_RUN:CREATE')")
     public ResponseEntity<ApiResponse<Integer>> syncOvertime(@Valid @RequestBody OvertimeCalculationRequest request) {
+        overtimeCalculationService.restoreRemoved(
+                request.getCompanyId(), request.getCalculationYear(), request.getCalculationMonth());
         int count = overtimeCalculationService.calculateOrSyncOvertime(request);
         return ResponseEntity.ok(ApiResponse.success("Overtime calculation synced for " + count + " employee(s)", count));
     }

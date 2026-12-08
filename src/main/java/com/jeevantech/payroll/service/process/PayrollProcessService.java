@@ -380,7 +380,7 @@ public class PayrollProcessService {
             return switch (key) {
                 case OVERTIME -> count("SELECT COUNT(DISTINCT emp_no) FROM emp_overtime_calculation WHERE emp_no IN (:e) "
                         + "AND calculation_year = :y AND calculation_month = :mo "
-                        + "AND (COALESCE(overtime_amount, 0) > 0 OR COALESCE(paid_amount, 0) > 0)", p)
+                        + "AND is_removed = FALSE AND (COALESCE(overtime_amount, 0) > 0 OR COALESCE(paid_amount, 0) > 0)", p)
                         + " employee(s) have overtime pay calculated for this month.";
                 case ALLOWANCE_DEDUCTION -> count("SELECT COUNT(*) FROM emp_allowance_deduction WHERE emp_no IN (:e) "
                         + "AND pay_month = :m AND UPPER(variable_type) IN ('ALLOWANCE', 'DEDUCTION')", p)
@@ -622,7 +622,8 @@ public class PayrollProcessService {
 
     private RunInfo runInfo(Long runId) {
         if (runId == null) return null;
-        List<RunInfo> r = jdbc.query("SELECT r.id, r.status, r.approved_by, r.triggered_by FROM payroll_run r WHERE r.id = :id",
+        List<RunInfo> r = jdbc.query("SELECT r.id, r.status, COALESCE(r.approved_by, r.approved_by_support), "
+                        + "COALESCE(r.triggered_by, r.triggered_by_support) FROM payroll_run r WHERE r.id = :id",
                 new MapSqlParameterSource("id", runId),
                 (rs, i) -> new RunInfo(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4)));
         return r.isEmpty() ? null : r.get(0);

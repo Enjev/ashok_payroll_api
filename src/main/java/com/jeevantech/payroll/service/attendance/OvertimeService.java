@@ -184,6 +184,7 @@ public class OvertimeService {
                 EmpMaster approver = resolveActingApprover(request, overtime);
 
                 overtime.setApprover(approver);
+                overtime.setDecidedBySupport(com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature());
                 overtime.setApprovedAt(LocalDateTime.now());
                 overtime.setStatus("APPROVED");
                 if (request.getComments() != null && !request.getComments().isBlank()) {
@@ -209,6 +210,11 @@ public class OvertimeService {
          * overtime raised for themselves or raised by their own login.
          */
         private EmpMaster resolveActingApprover(OvertimeApprovalRequest request, EmpOvertime overtime) {
+                // Support never stands in as an employee: the assigned approver stays as it was.
+                if (com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature() != null) {
+                        assertNotRaisedByCaller(overtime);
+                        return overtime.getApprover();
+                }
                 String actorEmpNo = com.jeevantech.payroll.security.SecurityUtils.currentEmpNo().orElse(null);
                 String named = request.getApproverEmpNo() == null || request.getApproverEmpNo().isBlank()
                                 ? null : request.getApproverEmpNo().trim();
@@ -227,13 +233,17 @@ public class OvertimeService {
                 if (approverEmpNo.equals(overtime.getEmployee().getEmpNo())) {
                         throw new ValidationException("An employee cannot approve or reject their own overtime.");
                 }
+                assertNotRaisedByCaller(overtime);
+                return empMasterRepository.findById(approverEmpNo)
+                                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", approverEmpNo));
+        }
+
+        private void assertNotRaisedByCaller(EmpOvertime overtime) {
                 var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
                 if (!allowSelfApproval && auth != null && overtime.getCreatedBy() != null
                                 && overtime.getCreatedBy().equals(auth.getName())) {
                         throw new ValidationException("You raised this overtime request, so it must be approved or rejected by someone else.");
                 }
-                return empMasterRepository.findById(approverEmpNo)
-                                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", approverEmpNo));
         }
 
         @Transactional
@@ -250,6 +260,7 @@ public class OvertimeService {
                 EmpMaster approver = resolveActingApprover(request, overtime);
 
                 overtime.setApprover(approver);
+                overtime.setDecidedBySupport(com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature());
                 overtime.setApprovedAt(LocalDateTime.now());
                 overtime.setStatus("REJECTED");
                 if (request.getComments() != null && !request.getComments().isBlank()) {
@@ -935,8 +946,10 @@ public class OvertimeService {
                                 .otMinutes(overtime.getOtMinutes())
                                 .otHoursFormatted(otHoursFormatted)
                                 .otRateMultiplier(overtime.getOtRateMultiplier())
-                                .approverEmpNo(overtime.getApprover() != null ? overtime.getApprover().getEmpNo() : null)
-                                .approverName(overtime.getApprover() != null ? overtime.getApprover().getEmpName() : null)
+                                .approverEmpNo(overtime.getDecidedBySupport() == null && overtime.getApprover() != null
+                                                ? overtime.getApprover().getEmpNo() : null)
+                                .approverName(overtime.getDecidedBySupport() != null ? overtime.getDecidedBySupport()
+                                                : overtime.getApprover() != null ? overtime.getApprover().getEmpName() : null)
                                 .approvedAt(overtime.getApprovedAt())
                                 .status(overtime.getStatus())
                                 .reason(overtime.getReason())

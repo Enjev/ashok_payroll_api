@@ -203,4 +203,44 @@ class PayrollRunServiceTest {
         assertThrows(PayrollRunStateException.class, () ->
                 payrollRunService.unapproveRun(1L, "admin", "figures need review"));
     }
+
+    // ── support accounts have no employee number ──
+
+    private static AuthUser supportUser(String username) {
+        return AuthUser.builder().username(username).passwordHash("x").fullName("Support One")
+                .userType(com.jeevantech.payroll.entity.auth.UserType.SUPPORT).build();
+    }
+
+    private PayrollRun computedRunCreatedBy(String username) {
+        PayrollRun run = new PayrollRun();
+        run.setId(1L);
+        run.setStatus("COMPUTED");
+        run.setCreatedBy(username);
+        run.setTriggeredBySupport("Support One (Support)");
+        when(payrollRunRepository.findById(1L)).thenReturn(Optional.of(run));
+        return run;
+    }
+
+    @Test
+    void approve_RefusesTheSupportPersonWhoCreatedTheRun() {
+        computedRunCreatedBy("support.one");
+        when(authUserRepository.findByUsername("support.one")).thenReturn(Optional.of(supportUser("support.one")));
+
+        assertThrows(PayrollRunStateException.class, () -> payrollRunService.approveRun(1L, "support.one"));
+        verify(payrollRunRepository, never()).save(any());
+    }
+
+    @Test
+    void approve_ByAnotherSupportPerson_RecordsTheirName() {
+        PayrollRun run = computedRunCreatedBy("support.one");
+        when(authUserRepository.findByUsername("support.two")).thenReturn(Optional.of(supportUser("support.two")));
+        when(payrollRunRepository.save(run)).thenReturn(run);
+
+        PayrollRunResponse response = payrollRunService.approveRun(1L, "support.two");
+
+        assertEquals("APPROVED", response.getStatus());
+        assertNull(response.getApprovedBy(), "no employee number is claimed");
+        assertEquals("Support One (Support)", response.getApprovedByName());
+        assertEquals("Support One (Support)", response.getTriggeredByName());
+    }
 }

@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.service.attendance;
 
+import com.jeevantech.payroll.audit.ActorContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -118,10 +119,12 @@ public class AttendanceChangeTracker {
     private void reconsolidateAsync(String empNo, int year, int month) {
         String key = empNo + "|" + year + "|" + month;
         if (!pending.add(key)) return;             // one is already waiting; it will read everything committed so far
+        // Captured here, on the editing thread: the timer thread has no user.
+        Runnable resync = ActorContext.wrap(() -> reconsolidate(empNo, year, month));
         timer.schedule(() -> {
             pending.remove(key);                    // removed first: a write landing during the run queues another
             try {
-                executor.execute(() -> reconsolidate(empNo, year, month));
+                executor.execute(resync);
             } catch (RuntimeException rejected) {
                 log.warn("Re-consolidation of emp={} {}-{} was not queued ({}); the stale sweep will pick it up",
                         empNo, year, month, rejected.getMessage());

@@ -73,7 +73,7 @@ public interface EmpLeaveRequestRepository extends JpaRepository<EmpLeaveRequest
             "JOIN FETCH lr.leaveType " +
             "LEFT JOIN FETCH e.jobDetail jd " +
             "LEFT JOIN FETCH jd.department dept " +
-            "WHERE lr.approver.empNo = :approverEmpNo " +
+            "WHERE (cast(:approverEmpNo as text) IS NULL OR lr.approver.empNo = :approverEmpNo) " +
             "AND (cast(:departmentId as integer) IS NULL OR dept.lookupId = :departmentId) " +
             "AND (cast(:startDate as date) IS NULL OR lr.fromDate >= :startDate) " +
             "AND (cast(:endDate as date) IS NULL OR lr.toDate <= :endDate) " +

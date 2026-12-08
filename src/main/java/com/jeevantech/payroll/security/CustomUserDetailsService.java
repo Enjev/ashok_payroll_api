@@ -28,7 +28,14 @@ public class CustomUserDetailsService implements UserDetailsService {
             throw new UsernameNotFoundException("User account is inactive");
         }
 
-        java.util.List<String> authorities = userRepository.findAuthorityNames(user.getUserId());
+        java.util.List<String> authorities;
+        if (user.isFullSupport()) {
+            // Worked out here, not granted: SUPER_ADMIN as well, for the few checks that ask for the role.
+            authorities = new java.util.ArrayList<>(userRepository.findAllAuthorityNames());
+            authorities.add("ROLE_SUPER_ADMIN");
+        } else {
+            authorities = userRepository.findAuthorityNames(user.getUserId());
+        }
         if (authorities.stream().noneMatch(a -> a.startsWith("ROLE_"))) {
             log.warn("User has NO roles assigned: {}", username);
         }
@@ -42,6 +49,6 @@ public class CustomUserDetailsService implements UserDetailsService {
         AuthUser user = userRepository.findById(userId)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found with id: " + userId));
 
-        return UserPrincipal.create(user);
+        return loadUserByUsername(user.getUsername());
     }
 }
