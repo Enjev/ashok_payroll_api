@@ -152,19 +152,10 @@ public class LeaveRequestService {
             throw new ValidationException("Leave request is not in PENDING status");
         }
 
-        if (leaveRequest.getApprover() == null) {
-            throw new ValidationException("No approver assigned to this leave request");
-        }
-
-        if (!leaveRequest.getApprover().getEmpNo().equals(request.getApproverEmpNo())) {
-            throw new ValidationException(
-                    "You are not authorized to approve this request. Assigned approver: " +
-                            leaveRequest.getApprover().getEmpName() + " (" + leaveRequest.getApprover().getEmpNo()
-                            + ")");
-        }
-
-        EmpMaster approver = empMasterRepository.findById(request.getApproverEmpNo())
-                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", request.getApproverEmpNo()));
+        // Support is nobody's assigned approver: the assignment stays and the record says who acted.
+        String support = com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature();
+        EmpMaster approver = support != null ? leaveRequest.getApprover()
+                : assignedApprover(leaveRequest, request, "approve");
 
         // Approving writes leave onto the attendance for these dates: refuse if that month is locked.
         attendanceLockService.assertEditable(leaveRequest.getEmployee().getEmpNo(),
@@ -172,6 +163,7 @@ public class LeaveRequestService {
 
         // Update leave request
         leaveRequest.setApprover(approver);
+        leaveRequest.setDecidedBySupport(support);
         leaveRequest.setApprovedAt(LocalDateTime.now());
         leaveRequest.setStatus("APPROVED");
         leaveRequest.setApproverComments(request.getApproverRemarks());
@@ -180,7 +172,8 @@ public class LeaveRequestService {
         updateLeaveBalance(leaveRequest, "APPROVED");
 
         leaveRequest = leaveRequestRepository.save(leaveRequest);
-        log.info("Leave request {} approved by {}", leaveRequestId, request.getApproverEmpNo());
+        log.info("Leave request {} approved by {}", leaveRequestId,
+                support != null ? support : request.getApproverEmpNo());
         markLeaveMonthsChanged(leaveRequest);
 
         try {
@@ -205,21 +198,13 @@ public class LeaveRequestService {
             throw new ValidationException("Leave request is not in PENDING status");
         }
 
-        if (leaveRequest.getApprover() == null) {
-            throw new ValidationException("No approver assigned to this leave request");
-        }
-
-        if (!leaveRequest.getApprover().getEmpNo().equals(request.getApproverEmpNo())) {
-            throw new ValidationException(
-                    "You are not authorized to reject this request. Assigned approver: " +
-                            leaveRequest.getApprover().getEmpName() + " (" + leaveRequest.getApprover().getEmpNo()
-                            + ")");
-        }
-
-        EmpMaster approver = empMasterRepository.findById(request.getApproverEmpNo())
-                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", request.getApproverEmpNo()));
+        // Support is nobody's assigned approver: the assignment stays and the record says who acted.
+        String support = com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature();
+        EmpMaster approver = support != null ? leaveRequest.getApprover()
+                : assignedApprover(leaveRequest, request, "reject");
 
         leaveRequest.setApprover(approver);
+        leaveRequest.setDecidedBySupport(support);
         leaveRequest.setApprovedAt(LocalDateTime.now());
         leaveRequest.setStatus("REJECTED");
         leaveRequest.setApproverComments(request.getApproverRemarks());
@@ -228,9 +213,27 @@ public class LeaveRequestService {
         updateLeaveBalance(leaveRequest, "REJECTED");
 
         leaveRequest = leaveRequestRepository.save(leaveRequest);
-        log.info("Leave request {} rejected by {}", leaveRequestId, request.getApproverEmpNo());
+        log.info("Leave request {} rejected by {}", leaveRequestId,
+                support != null ? support : request.getApproverEmpNo());
 
         return mapToResponseDTO(leaveRequest);
+    }
+
+    /** The employee assigned to this request, when that is who the caller says they are. */
+    private EmpMaster assignedApprover(EmpLeaveRequest leaveRequest, LeaveApprovalRequest request, String verb) {
+        if (leaveRequest.getApprover() == null) {
+            throw new ValidationException("No approver assigned to this leave request");
+        }
+
+        if (!leaveRequest.getApprover().getEmpNo().equals(request.getApproverEmpNo())) {
+            throw new ValidationException(
+                    "You are not authorized to " + verb + " this request. Assigned approver: " +
+                            leaveRequest.getApprover().getEmpName() + " (" + leaveRequest.getApprover().getEmpNo()
+                            + ")");
+        }
+
+        return empMasterRepository.findById(request.getApproverEmpNo())
+                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", request.getApproverEmpNo()));
     }
 
     // ==================== Cancel Leave ====================
@@ -752,8 +755,10 @@ public class LeaveRequestService {
                 .toDayPortion(entity.getToDayPortion())
                 .numberOfDays(entity.getNumberOfDays())
                 .reason(entity.getReason())
-                .approverEmpNo(entity.getApprover() != null ? entity.getApprover().getEmpNo() : null)
-                .approverName(entity.getApprover() != null ? entity.getApprover().getEmpName() : null)
+                .approverEmpNo(entity.getDecidedBySupport() == null && entity.getApprover() != null
+                        ? entity.getApprover().getEmpNo() : null)
+                .approverName(entity.getDecidedBySupport() != null ? entity.getDecidedBySupport()
+                        : entity.getApprover() != null ? entity.getApprover().getEmpName() : null)
                 .approvedAt(entity.getApprovedAt())
                 .status(entity.getStatus())
                 .approverComments(entity.getApproverComments())

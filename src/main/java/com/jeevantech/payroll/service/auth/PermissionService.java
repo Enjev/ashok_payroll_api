@@ -159,10 +159,11 @@ public class PermissionService {
             throw new ValidationException("Permission request is not in PENDING status");
         }
 
-        EmpMaster approver = empMasterRepository.findById(request.getApproverEmpNo())
-                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", request.getApproverEmpNo()));
+        String support = com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature();
+        EmpMaster approver = support != null ? permission.getApprover() : namedApprover(request);
 
         permission.setApprover(approver);
+        permission.setDecidedBySupport(support);
         permission.setApprovedAt(LocalDateTime.now());
         permission.setStatus("APPROVED");
         permission.setComments(request.getComments());
@@ -190,16 +191,25 @@ public class PermissionService {
             throw new ValidationException("Permission request is not in PENDING status");
         }
 
-        EmpMaster approver = empMasterRepository.findById(request.getApproverEmpNo())
-                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", request.getApproverEmpNo()));
+        String support = com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature();
+        EmpMaster approver = support != null ? permission.getApprover() : namedApprover(request);
 
         permission.setApprover(approver);
+        permission.setDecidedBySupport(support);
         permission.setApprovedAt(LocalDateTime.now());
         permission.setStatus("REJECTED");
         permission.setComments(request.getComments());
 
         permission = permissionRepository.save(permission);
         return mapToPermissionResponse(permission);
+    }
+
+    private EmpMaster namedApprover(PermissionApprovalRequest request) {
+        if (request.getApproverEmpNo() == null || request.getApproverEmpNo().isBlank()) {
+            throw new ValidationException("Approver employee number is required");
+        }
+        return empMasterRepository.findById(request.getApproverEmpNo())
+                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", request.getApproverEmpNo()));
     }
 
     @Transactional
@@ -380,8 +390,10 @@ public class PermissionService {
                 .clientLocation(permission.getClientLocation())
                 .alternateEmpName(permission.getAlternateEmpName())
                 .reason(permission.getReason())
-                .approverEmpNo(permission.getApprover() != null ? permission.getApprover().getEmpNo() : null)
-                .approverName(permission.getApprover() != null ? permission.getApprover().getEmpName() : null)
+                .approverEmpNo(permission.getDecidedBySupport() == null && permission.getApprover() != null
+                        ? permission.getApprover().getEmpNo() : null)
+                .approverName(permission.getDecidedBySupport() != null ? permission.getDecidedBySupport()
+                        : permission.getApprover() != null ? permission.getApprover().getEmpName() : null)
                 .approvedAt(permission.getApprovedAt())
                 .status(permission.getStatus())
                 .comments(permission.getComments())

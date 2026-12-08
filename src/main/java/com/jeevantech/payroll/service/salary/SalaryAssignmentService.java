@@ -312,6 +312,7 @@ public class SalaryAssignmentService {
                     assignmentRepository.saveAndFlush(open);
                 });
         SecurityUtils.currentEmpNo().map(empMasterRepository::getReferenceById).ifPresent(entity::setApprovedBy);
+        entity.setApprovedBySupport(SecurityUtils.currentSupportSignature());
         entity.setApprovedAt(LocalDateTime.now());
         entity.setStatus("ACTIVE");
         EmpSalaryAssignment saved = assignmentRepository.save(entity);
@@ -328,6 +329,7 @@ public class SalaryAssignmentService {
         }
         
         SecurityUtils.currentEmpNo().map(empMasterRepository::getReferenceById).ifPresent(entity::setApprovedBy);
+        entity.setApprovedBySupport(SecurityUtils.currentSupportSignature());
         entity.setApprovedAt(LocalDateTime.now());
         entity.setStatus("REJECTED");
         entity.setRejectionReason(req.getRejectionReason());
@@ -473,7 +475,7 @@ public class SalaryAssignmentService {
                 .effectiveTo(a.getEffectiveTo())
                 .status(a.getStatus())
                 .approvedByEmpNo(a.getApprovedBy() != null ? a.getApprovedBy().getEmpNo() : null)
-                .approvedByName(a.getApprovedBy() != null ? a.getApprovedBy().getEmpName() : null)
+                .approvedByName(a.getApprovedBy() != null ? a.getApprovedBy().getEmpName() : a.getApprovedBySupport())
                 .approvedAt(a.getApprovedAt())
                 .rejectionReason(a.getRejectionReason())
                 .isPercentageMode(a.getIsPercentageMode())

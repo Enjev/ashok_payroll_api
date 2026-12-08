@@ -36,6 +36,9 @@ public class JobRun extends BaseAuditEntity {
     @JoinColumn(name = "triggered_by", referencedColumnName = "emp_no")
     private EmpMaster triggeredBy;
 
+    @Column(name = "triggered_by_support", length = 200)
+    private String triggeredBySupport;
+
     @Column(name = "started_at", nullable = false)
     private LocalDateTime startedAt;
 

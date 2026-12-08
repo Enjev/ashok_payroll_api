@@ -133,6 +133,7 @@ public class PayrollRunService {
                 .status("DRAFT")
                 .remarks(request.getRemarks())
                 .triggeredBy(triggeredBy)
+                .triggeredBySupport(user.supportSignature())
                 .triggeredAt(LocalDateTime.now())
                 .attemptNo(attemptNo)
                 .isActive(true)
@@ -311,8 +312,11 @@ public class PayrollRunService {
                 .orElseThrow(() -> new ResourceNotFoundException("AuthUser", "username", approverEmpNo));
         EmpMaster approver = user.getEmployee();
 
-        // 2-person integrity check: the run creator cannot also approve it
-        if (run.getTriggeredBy().getEmpNo().equals(approver.getEmpNo())) {
+        // 2-person integrity check: the run creator cannot also approve it. The login name covers a
+        // creator with no employee number; the employee number covers a login renamed since.
+        boolean sameEmployee = run.getTriggeredBy() != null && approver != null
+                && run.getTriggeredBy().getEmpNo().equals(approver.getEmpNo());
+        if (sameEmployee || user.getUsername() != null && user.getUsername().equals(run.getCreatedBy())) {
             throw new PayrollRunStateException(
                     "The person who created PayrollRun #" + runId
                     + " cannot also approve it (2-person integrity check).");
@@ -320,6 +324,7 @@ public class PayrollRunService {
 
         run.setStatus("APPROVED");
         run.setApprovedBy(approver);
+        run.setApprovedBySupport(user.supportSignature());
         run.setApprovedAt(LocalDateTime.now());
 
         PayrollRun saved = payrollRunRepository.save(run);
@@ -349,6 +354,7 @@ public class PayrollRunService {
 
         run.setStatus("COMPUTED");
         run.setApprovedBy(null);
+        run.setApprovedBySupport(null);
         run.setApprovedAt(null);
         PayrollRun saved = payrollRunRepository.save(run);
 
@@ -593,6 +599,7 @@ public class PayrollRunService {
 
         run.setStatus("PUBLISHED");
         run.setPublishedBy(publisher);
+        run.setPublishedBySupport(user.supportSignature());
         run.setPublishedAt(now);
         run.setRemarks((run.getRemarks() != null ? run.getRemarks() + "\n" : "") + runSummary);
         PayrollRun saved = payrollRunRepository.save(run);
@@ -684,6 +691,8 @@ public class PayrollRunService {
         run.setStatus("REVERTED");
         run.setIsActive(false);        // frees the month, so the next attempt can be created
         run.setRevertedBy(reverter);
+        run.setRevertedBySupport(authUserRepository.findByUsername(reverterEmpNo)
+                .map(AuthUser::supportSignature).orElse(null));
         run.setRevertedAt(LocalDateTime.now());
         PayrollRun saved = payrollRunRepository.save(run);
 
@@ -847,6 +856,7 @@ public class PayrollRunService {
                 .fromStatus(fromStatus)
                 .toStatus(toStatus)
                 .actorEmpNo(actor != null ? actor.getEmpNo() : null)
+                .actorUsername(com.jeevantech.payroll.audit.ActorContext.current().usernameOrSystem())
                 .actionAt(LocalDateTime.now())
                 .reason(reason)
                 .engineVersion(SalaryCalculationService.ENGINE_VERSION)
@@ -923,15 +933,16 @@ public class PayrollRunService {
                 .status(run.getStatus())
                 .remarks(run.getRemarks())
                 .triggeredBy(run.getTriggeredBy() != null ? run.getTriggeredBy().getEmpNo() : null)
-                .triggeredByName(run.getTriggeredBy() != null ? run.getTriggeredBy().getEmpName() : null)
+                .triggeredByName(run.getTriggeredBy() != null ? run.getTriggeredBy().getEmpName() : run.getTriggeredBySupport())
                 .triggeredAt(run.getTriggeredAt())
                 .approvedBy(run.getApprovedBy() != null ? run.getApprovedBy().getEmpNo() : null)
-                .approvedByName(run.getApprovedBy() != null ? run.getApprovedBy().getEmpName() : null)
+                .approvedByName(run.getApprovedBy() != null ? run.getApprovedBy().getEmpName() : run.getApprovedBySupport())
                 .approvedAt(run.getApprovedAt())
                 .publishedBy(run.getPublishedBy() != null ? run.getPublishedBy().getEmpNo() : null)
-                .publishedByName(run.getPublishedBy() != null ? run.getPublishedBy().getEmpName() : null)
+                .publishedByName(run.getPublishedBy() != null ? run.getPublishedBy().getEmpName() : run.getPublishedBySupport())
                 .publishedAt(run.getPublishedAt())
                 .revertedBy(run.getRevertedBy() != null ? run.getRevertedBy().getEmpNo() : null)
+                .revertedByName(run.getRevertedBy() != null ? run.getRevertedBy().getEmpName() : run.getRevertedBySupport())
                 .revertedAt(run.getRevertedAt())
                 .attemptNo(run.getAttemptNo())
                 .isActive(run.getIsActive())

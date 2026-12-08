@@ -67,6 +67,9 @@ public class EmpSalaryAssignment extends BaseAuditEntity {
     @JoinColumn(name = "approved_by", referencedColumnName = "emp_no")
     private EmpMaster approvedBy;
 
+    @Column(name = "approved_by_support", length = 200)
+    private String approvedBySupport;
+
     @Column(name = "approved_at")
     private LocalDateTime approvedAt;
 

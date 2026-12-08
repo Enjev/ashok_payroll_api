@@ -25,6 +25,7 @@ public class UserPrincipal implements UserDetails {
     private Collection<? extends GrantedAuthority> authorities;
     private UserType userType = UserType.EMPLOYEE;
     private boolean fullSupport;
+    private String supportSignature;
 
     public UserPrincipal(Integer userId, String username, String password, String empNo, boolean isActive,
             boolean canLogin, Integer sessionVersion, Collection<? extends GrantedAuthority> authorities) {
@@ -86,6 +87,7 @@ public class UserPrincipal implements UserDetails {
                 authorities);
         principal.setUserType(user.getUserType());
         principal.setFullSupport(user.isFullSupport());
+        principal.setSupportSignature(user.supportSignature());
         return principal;
     }
 

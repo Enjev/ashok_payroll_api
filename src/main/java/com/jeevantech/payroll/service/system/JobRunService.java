@@ -104,10 +104,12 @@ public class JobRunService {
         });
 
         EmpMaster triggeredBy = null;
+        String triggeredBySupport = null;
         if (empNo != null && !"SYSTEM".equals(empNo)) {
             Optional<AuthUser> userOpt = authUserRepository.findByUsername(empNo);
             if (userOpt.isPresent()) {
                 triggeredBy = userOpt.get().getEmployee();
+                triggeredBySupport = userOpt.get().supportSignature();
             }
         }
 
@@ -117,6 +119,7 @@ public class JobRunService {
                 .status("RUNNING")
                 .triggerType(triggerType)
                 .triggeredBy(triggeredBy)
+                .triggeredBySupport(triggeredBySupport)
                 .startedAt(LocalDateTime.now())
                 .employeesTotal(0)
                 .employeesOk(0)
@@ -354,6 +357,8 @@ public class JobRunService {
             triggeredByName = run.getTriggeredBy().getEmpName() != null 
                     ? run.getTriggeredBy().getEmpName() + " (" + run.getTriggeredBy().getEmpNo() + ")"
                     : run.getTriggeredBy().getEmpNo();
+        } else if (run.getTriggeredBySupport() != null) {
+            triggeredByName = run.getTriggeredBySupport();
         }
 
         return JobRunResponseDTO.builder()

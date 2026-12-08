@@ -109,6 +109,14 @@ public class AuthUser extends BaseAuditEntity {
     @Builder.Default
     private Set<AuthRole> roles = new HashSet<>();
 
+    /** How this account is named on records it acts on, or null for an employee. */
+    public String supportSignature() {
+        if (!isSupport()) {
+            return null;
+        }
+        return (fullName != null && !fullName.isBlank() ? fullName : username) + " (Support)";
+    }
+
     public boolean isSupport() {
         return userType == UserType.SUPPORT;
     }

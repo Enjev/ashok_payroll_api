@@ -15,7 +15,6 @@ import lombok.NoArgsConstructor;
 @Schema(description = "Request object for approving/rejecting leave")
 public class LeaveApprovalRequest {
 
-    @NotBlank(message = "Approver employee number is required")
     @Schema(description = "Approver employee number", example = "EMP002", requiredMode = Schema.RequiredMode.REQUIRED)
     private String approverEmpNo;
 

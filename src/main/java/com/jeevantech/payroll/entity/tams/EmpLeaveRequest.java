@@ -86,6 +86,9 @@ public class EmpLeaveRequest extends BaseAuditEntity {
     @JoinColumn(name = "approver_emp_no")
     private EmpMaster approver;
 
+    @Column(name = "decided_by_support", length = 200)
+    private String decidedBySupport;
+
     @Column(name = "approved_at")
     private LocalDateTime approvedAt;
 

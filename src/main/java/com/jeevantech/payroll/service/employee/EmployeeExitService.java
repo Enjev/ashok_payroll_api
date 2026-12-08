@@ -73,7 +73,9 @@ public class EmployeeExitService {
         }
 
         exitDetail.setStatus("APPROVED");
-        exitDetail.setApproverEmpNo(request.getApproverEmpNo());
+        String support = com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature();
+        exitDetail.setApproverEmpNo(support == null ? request.getApproverEmpNo() : null);
+        exitDetail.setDecidedBySupport(support);
         exitDetail.setApproverRemarks(request.getApproverRemarks());
         exitDetail.setApprovalDate(LocalDate.now());
 
@@ -134,7 +136,9 @@ public class EmployeeExitService {
         }
 
         exitDetail.setStatus("REJECTED");
-        exitDetail.setApproverEmpNo(request.getApproverEmpNo());
+        String support = com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature();
+        exitDetail.setApproverEmpNo(support == null ? request.getApproverEmpNo() : null);
+        exitDetail.setDecidedBySupport(support);
         exitDetail.setApproverRemarks(request.getApproverRemarks());
         exitDetail.setApprovalDate(LocalDate.now());
 
@@ -301,6 +305,7 @@ public class EmployeeExitService {
                 .resignationLetter(fileStorageService.toPresignedUrl(exitDetail.getResignationLetterPath()))
                 .status(exitDetail.getStatus())
                 .approverEmpNo(exitDetail.getApproverEmpNo())
+                .approverName(exitDetail.getDecidedBySupport())
                 .approverRemarks(exitDetail.getApproverRemarks())
                 .approvalDate(exitDetail.getApprovalDate())
                 .createdAt(exitDetail.getCreatedDateTime())
