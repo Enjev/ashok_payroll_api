@@ -173,7 +173,7 @@ public class LeaveRequestService {
 
         leaveRequest = leaveRequestRepository.save(leaveRequest);
         log.info("Leave request {} approved by {}", leaveRequestId,
-                support != null ? support : request.getApproverEmpNo());
+                support != null ? support : approver.getEmpNo());
         markLeaveMonthsChanged(leaveRequest);
 
         try {
@@ -214,26 +214,27 @@ public class LeaveRequestService {
 
         leaveRequest = leaveRequestRepository.save(leaveRequest);
         log.info("Leave request {} rejected by {}", leaveRequestId,
-                support != null ? support : request.getApproverEmpNo());
+                support != null ? support : approver.getEmpNo());
 
         return mapToResponseDTO(leaveRequest);
     }
 
-    /** The employee assigned to this request, when that is who the caller says they are. */
+    /** The employee assigned to this request, when that is who is signed in. */
     private EmpMaster assignedApprover(EmpLeaveRequest leaveRequest, LeaveApprovalRequest request, String verb) {
         if (leaveRequest.getApprover() == null) {
             throw new ValidationException("No approver assigned to this leave request");
         }
 
-        if (!leaveRequest.getApprover().getEmpNo().equals(request.getApproverEmpNo())) {
+        String actingEmpNo = com.jeevantech.payroll.security.ActingApprover.empNo(request.getApproverEmpNo());
+        if (!leaveRequest.getApprover().getEmpNo().equals(actingEmpNo)) {
             throw new ValidationException(
                     "You are not authorized to " + verb + " this request. Assigned approver: " +
                             leaveRequest.getApprover().getEmpName() + " (" + leaveRequest.getApprover().getEmpNo()
                             + ")");
         }
 
-        return empMasterRepository.findById(request.getApproverEmpNo())
-                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", request.getApproverEmpNo()));
+        return empMasterRepository.findById(actingEmpNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", actingEmpNo));
     }
 
     // ==================== Cancel Leave ====================

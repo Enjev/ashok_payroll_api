@@ -160,7 +160,7 @@ public class PermissionService {
         }
 
         String support = com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature();
-        EmpMaster approver = support != null ? permission.getApprover() : namedApprover(request);
+        EmpMaster approver = support != null ? permission.getApprover() : signedInApprover(request);
 
         permission.setApprover(approver);
         permission.setDecidedBySupport(support);
@@ -192,7 +192,7 @@ public class PermissionService {
         }
 
         String support = com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature();
-        EmpMaster approver = support != null ? permission.getApprover() : namedApprover(request);
+        EmpMaster approver = support != null ? permission.getApprover() : signedInApprover(request);
 
         permission.setApprover(approver);
         permission.setDecidedBySupport(support);
@@ -204,12 +204,10 @@ public class PermissionService {
         return mapToPermissionResponse(permission);
     }
 
-    private EmpMaster namedApprover(PermissionApprovalRequest request) {
-        if (request.getApproverEmpNo() == null || request.getApproverEmpNo().isBlank()) {
-            throw new ValidationException("Approver employee number is required");
-        }
-        return empMasterRepository.findById(request.getApproverEmpNo())
-                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", request.getApproverEmpNo()));
+    private EmpMaster signedInApprover(PermissionApprovalRequest request) {
+        String actingEmpNo = com.jeevantech.payroll.security.ActingApprover.empNo(request.getApproverEmpNo());
+        return empMasterRepository.findById(actingEmpNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", actingEmpNo));
     }
 
     @Transactional

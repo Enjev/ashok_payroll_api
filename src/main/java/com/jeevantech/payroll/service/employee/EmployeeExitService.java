@@ -63,7 +63,7 @@ public class EmployeeExitService {
 
     @Transactional
     public ResignationResponse approveResignation(Integer exitId, ResignationApprovalRequest request) {
-        log.info("Approving resignation with ID: {} by approver: {}", exitId, request.getApproverEmpNo());
+        log.info("Approving resignation with ID: {}", exitId);
 
         EmpExitDetail exitDetail = empExitDetailRepository.findById(exitId)
                 .orElseThrow(() -> new RuntimeException("Resignation not found with ID: " + exitId));
@@ -72,9 +72,10 @@ public class EmployeeExitService {
             throw new RuntimeException("Resignation cannot be approved. Current status: " + exitDetail.getStatus());
         }
 
-        exitDetail.setStatus("APPROVED");
         String support = com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature();
-        exitDetail.setApproverEmpNo(support == null ? request.getApproverEmpNo() : null);
+        String approverEmpNo = support != null ? null : com.jeevantech.payroll.security.ActingApprover.empNo(request.getApproverEmpNo());
+        exitDetail.setStatus("APPROVED");
+        exitDetail.setApproverEmpNo(approverEmpNo);
         exitDetail.setDecidedBySupport(support);
         exitDetail.setApproverRemarks(request.getApproverRemarks());
         exitDetail.setApprovalDate(LocalDate.now());
@@ -126,7 +127,7 @@ public class EmployeeExitService {
 
     @Transactional
     public ResignationResponse rejectResignation(Integer exitId, ResignationApprovalRequest request) {
-        log.info("Rejecting resignation with ID: {} by approver: {}", exitId, request.getApproverEmpNo());
+        log.info("Rejecting resignation with ID: {}", exitId);
 
         EmpExitDetail exitDetail = empExitDetailRepository.findById(exitId)
                 .orElseThrow(() -> new RuntimeException("Resignation not found with ID: " + exitId));
@@ -135,9 +136,10 @@ public class EmployeeExitService {
             throw new RuntimeException("Resignation cannot be rejected. Current status: " + exitDetail.getStatus());
         }
 
-        exitDetail.setStatus("REJECTED");
         String support = com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature();
-        exitDetail.setApproverEmpNo(support == null ? request.getApproverEmpNo() : null);
+        String approverEmpNo = support != null ? null : com.jeevantech.payroll.security.ActingApprover.empNo(request.getApproverEmpNo());
+        exitDetail.setStatus("REJECTED");
+        exitDetail.setApproverEmpNo(approverEmpNo);
         exitDetail.setDecidedBySupport(support);
         exitDetail.setApproverRemarks(request.getApproverRemarks());
         exitDetail.setApprovalDate(LocalDate.now());
