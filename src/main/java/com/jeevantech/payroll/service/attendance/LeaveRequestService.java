@@ -156,15 +156,16 @@ public class LeaveRequestService {
             throw new ValidationException("No approver assigned to this leave request");
         }
 
-        if (!leaveRequest.getApprover().getEmpNo().equals(request.getApproverEmpNo())) {
+        String actingEmpNo = com.jeevantech.payroll.security.ActingApprover.empNo(request.getApproverEmpNo());
+        if (!leaveRequest.getApprover().getEmpNo().equals(actingEmpNo)) {
             throw new ValidationException(
                     "You are not authorized to approve this request. Assigned approver: " +
                             leaveRequest.getApprover().getEmpName() + " (" + leaveRequest.getApprover().getEmpNo()
                             + ")");
         }
 
-        EmpMaster approver = empMasterRepository.findById(request.getApproverEmpNo())
-                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", request.getApproverEmpNo()));
+        EmpMaster approver = empMasterRepository.findById(actingEmpNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", actingEmpNo));
 
         // Approving writes leave onto the attendance for these dates: refuse if that month is locked.
         attendanceLockService.assertEditable(leaveRequest.getEmployee().getEmpNo(),
@@ -180,7 +181,7 @@ public class LeaveRequestService {
         updateLeaveBalance(leaveRequest, "APPROVED");
 
         leaveRequest = leaveRequestRepository.save(leaveRequest);
-        log.info("Leave request {} approved by {}", leaveRequestId, request.getApproverEmpNo());
+        log.info("Leave request {} approved by {}", leaveRequestId, actingEmpNo);
         markLeaveMonthsChanged(leaveRequest);
 
         try {
@@ -209,15 +210,16 @@ public class LeaveRequestService {
             throw new ValidationException("No approver assigned to this leave request");
         }
 
-        if (!leaveRequest.getApprover().getEmpNo().equals(request.getApproverEmpNo())) {
+        String actingEmpNo = com.jeevantech.payroll.security.ActingApprover.empNo(request.getApproverEmpNo());
+        if (!leaveRequest.getApprover().getEmpNo().equals(actingEmpNo)) {
             throw new ValidationException(
                     "You are not authorized to reject this request. Assigned approver: " +
                             leaveRequest.getApprover().getEmpName() + " (" + leaveRequest.getApprover().getEmpNo()
                             + ")");
         }
 
-        EmpMaster approver = empMasterRepository.findById(request.getApproverEmpNo())
-                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", request.getApproverEmpNo()));
+        EmpMaster approver = empMasterRepository.findById(actingEmpNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", actingEmpNo));
 
         leaveRequest.setApprover(approver);
         leaveRequest.setApprovedAt(LocalDateTime.now());
@@ -228,7 +230,7 @@ public class LeaveRequestService {
         updateLeaveBalance(leaveRequest, "REJECTED");
 
         leaveRequest = leaveRequestRepository.save(leaveRequest);
-        log.info("Leave request {} rejected by {}", leaveRequestId, request.getApproverEmpNo());
+        log.info("Leave request {} rejected by {}", leaveRequestId, actingEmpNo);
 
         return mapToResponseDTO(leaveRequest);
     }

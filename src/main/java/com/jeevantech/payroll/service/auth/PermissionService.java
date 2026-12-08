@@ -159,8 +159,9 @@ public class PermissionService {
             throw new ValidationException("Permission request is not in PENDING status");
         }
 
-        EmpMaster approver = empMasterRepository.findById(request.getApproverEmpNo())
-                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", request.getApproverEmpNo()));
+        String actingEmpNo = com.jeevantech.payroll.security.ActingApprover.empNo(request.getApproverEmpNo());
+        EmpMaster approver = empMasterRepository.findById(actingEmpNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", actingEmpNo));
 
         permission.setApprover(approver);
         permission.setApprovedAt(LocalDateTime.now());
@@ -190,8 +191,9 @@ public class PermissionService {
             throw new ValidationException("Permission request is not in PENDING status");
         }
 
-        EmpMaster approver = empMasterRepository.findById(request.getApproverEmpNo())
-                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", request.getApproverEmpNo()));
+        String actingEmpNo = com.jeevantech.payroll.security.ActingApprover.empNo(request.getApproverEmpNo());
+        EmpMaster approver = empMasterRepository.findById(actingEmpNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", actingEmpNo));
 
         permission.setApprover(approver);
         permission.setApprovedAt(LocalDateTime.now());
