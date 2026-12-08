@@ -25,4 +25,6 @@ public class TravelDeductionAssignmentResponse {
     private LocalDate effectiveFrom;
     private LocalDate effectiveTo;
     private String status;
+    private String ruleName;
+    private java.math.BigDecimal amountPerDay;
 }

@@ -9,6 +9,7 @@ import com.jeevantech.payroll.entity.employee.EmpTravelDeductionAssignment;
 import com.jeevantech.payroll.entity.master.MasterAttendanceReward;
 import com.jeevantech.payroll.entity.master.MasterFoodDeduction;
 import com.jeevantech.payroll.entity.master.MasterVariable;
+import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import com.jeevantech.payroll.entity.tams.EmpAttendMonthlySummary;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.exception.ValidationException;
@@ -88,6 +89,7 @@ public class AllowanceDeductionPreviewService {
     private final MasterFoodDeductionRepository foodDeductionRepository;
     private final MasterAttendanceRewardRepository attendanceRewardRepository;
     private final EmpTravelDeductionAssignmentRepository travelAssignmentRepository;
+    private final com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository dailySummaryRepository;
     private final com.jeevantech.payroll.repository.salary.EmpSalaryAssignmentRepository salaryAssignmentRepository;
 
     @Transactional(readOnly = true)
@@ -172,6 +174,7 @@ public class AllowanceDeductionPreviewService {
                 : Map.of();
 
         int calendarDays = ym.lengthOfMonth();
+        Map<String, List<EmpAttendDailySummary>> travelDailyByEmp = partMonthTravelAttendance(travelByEmp, ym);
 
         // 5. Per-employee calculation, preserving the DB sort order.
         List<AllowanceDeductionPreviewResponse> eligible = new ArrayList<>();
@@ -189,7 +192,8 @@ public class AllowanceDeductionPreviewService {
                 amount = r.amount;
                 detail = r.detail;
             } else if (isTravel) {
-                TravelResult r = calculateTravel(emp.getEmpNo(), attend, travelByEmp);
+                TravelResult r = calculateTravel(emp.getEmpNo(), attend, travelByEmp,
+                        travelDailyByEmp.getOrDefault(emp.getEmpNo(), List.of()), ym);
                 amount = r.amount;
                 detail = r.detail;
             } else {
@@ -257,6 +261,22 @@ public class AllowanceDeductionPreviewService {
                 .collect(Collectors.groupingBy(a -> a.getEmployee().getEmpNo()));
     }
 
+    /** Daily attendance, only for employees whose travel covers part of the month. */
+    private Map<String, List<EmpAttendDailySummary>> partMonthTravelAttendance(
+            Map<String, List<EmpTravelDeductionAssignment>> travelByEmp, YearMonth ym) {
+        List<String> empNos = travelByEmp.entrySet().stream()
+                .filter(e -> e.getValue().stream().anyMatch(
+                        a -> !TravelChargeDays.coversWholePeriod(a, ym.atDay(1), ym.atEndOfMonth())))
+                .map(Map.Entry::getKey)
+                .toList();
+        if (empNos.isEmpty()) {
+            return Map.of();
+        }
+        return dailySummaryRepository.findByEmployeeInAndMonth(empNos, ym.getYear(), ym.getMonthValue())
+                .stream()
+                .collect(Collectors.groupingBy(s -> s.getEmployee().getEmpNo()));
+    }
+
     // ── Calculation (mirrors SalaryCalculationService engine semantics) ──────
 
     /**
@@ -313,31 +333,28 @@ public class AllowanceDeductionPreviewService {
 
     /**
      * Bus / Travel Fee: only employees with an ACTIVE route assignment covering the pay month.
-     * Mirrors the engine: {@code days = present + holidayWorked}, summed across assignments.
+     * Mirrors the engine: each assignment charges {@code present + holidayWorked} days that fall
+     * inside its travel period.
      */
     private TravelResult calculateTravel(String empNo, EmpAttendMonthlySummary attend,
-                                         Map<String, List<EmpTravelDeductionAssignment>> travelByEmp) {
-        List<EmpTravelDeductionAssignment> assignments = travelByEmp.getOrDefault(empNo, List.of());
-        if (assignments.isEmpty()) {
-            return new TravelResult(BigDecimal.ZERO, null);
-        }
-
-        BigDecimal days = nz(attend.getPresentDays())
+                                         Map<String, List<EmpTravelDeductionAssignment>> travelByEmp,
+                                         List<EmpAttendDailySummary> daily, YearMonth ym) {
+        BigDecimal worked = nz(attend.getPresentDays())
                 .add(BigDecimal.valueOf(attend.getHolidayWorkedDays() == null ? 0 : attend.getHolidayWorkedDays()));
-        if (days.signum() <= 0) {
-            return new TravelResult(BigDecimal.ZERO, null);
-        }
 
         BigDecimal amount = BigDecimal.ZERO;
-        for (EmpTravelDeductionAssignment a : assignments) {
+        BigDecimal chargedDays = BigDecimal.ZERO;
+        for (EmpTravelDeductionAssignment a : travelByEmp.getOrDefault(empNo, List.of())) {
             if (a.getTravelDeduction() != null && a.getTravelDeduction().getDeductionAmountPerDay() != null) {
+                BigDecimal days = TravelChargeDays.chargeable(a, ym.atDay(1), ym.atEndOfMonth(), worked, daily);
+                chargedDays = chargedDays.add(days);
                 amount = amount.add(a.getTravelDeduction().getDeductionAmountPerDay().multiply(days));
             }
         }
         if (amount.signum() <= 0) {
             return new TravelResult(BigDecimal.ZERO, null);
         }
-        return new TravelResult(amount, days.stripTrailingZeros().toPlainString() + " days × assigned route rate");
+        return new TravelResult(amount, chargedDays.stripTrailingZeros().toPlainString() + " days × assigned route rate");
     }
 
     /**
