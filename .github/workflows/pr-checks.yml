@@ -61,7 +61,7 @@ jobs:
           FAIL=0
           DUPES=$(ls "$MIG"/*.sql | sed -E 's#.*/(V[0-9]+(_[0-9]+)+)__.*#\1#' | sort | uniq -d)
           if [ -n "$DUPES" ]; then echo "::error::Duplicate migration versions:"; echo "$DUPES"; FAIL=1; fi
-          BAD=$(ls "$MIG" | grep -vE '^V[0-9]+(_[0-9]+)+__[a-z0-9_]+\.sql$' || true)
+          BAD=$(ls "$MIG" | grep -vE '^(V[0-9]+(_[0-9]+)+__[a-z0-9_]+|afterMigrate)\.sql$' || true)
           if [ -n "$BAD" ]; then echo "::error::Migration files Flyway will not recognise:"; echo "$BAD"; FAIL=1; fi
           BOM=$(grep -rlP '\xEF\xBB\xBF' "$MIG" 2>/dev/null || true)
           if [ -n "$BOM" ]; then echo "::error::Migration files with a UTF-8 BOM:"; echo "$BOM"; FAIL=1; fi
