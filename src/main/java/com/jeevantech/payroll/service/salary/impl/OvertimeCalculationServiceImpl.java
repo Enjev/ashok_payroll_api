@@ -295,13 +295,6 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
 
             // Rate Multiplier
             String rateMultiplierStr = request.getRateMultiplierOverride();
-            // A calculated payment keeps the multiplier chosen for it: the list reload that follows
-            // Calculate runs this sync, and Save would otherwise store the default rate.
-            EmpOvertimeCalculation existing = existingMap.get(empNo);
-            if ((rateMultiplierStr == null || rateMultiplierStr.isBlank())
-                    && existing != null && "CALCULATED".equals(existing.getStatus())) {
-                rateMultiplierStr = existing.getRateMultiplier();
-            }
             if (rateMultiplierStr == null || rateMultiplierStr.isBlank()) {
                 Integer catId = salaryCat != null ? salaryCat.getId() : null;
                 rateMultiplierStr = catId != null && catMultiplierMap.containsKey(catId)
@@ -603,7 +596,7 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
                 .map(r -> r.getEmployee().getEmpNo())
                 .collect(Collectors.joining(", "));
         if (!saved.isEmpty()) {
-            throw new ValidationException("Overtime payment is already saved for " + saved + ". Reset it before deleting.");
+            throw new ValidationException("Overtime payment is already saved for " + saved + ". It cannot be deleted.");
         }
     }
 
