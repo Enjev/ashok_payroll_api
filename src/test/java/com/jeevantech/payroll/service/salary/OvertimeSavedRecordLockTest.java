@@ -125,13 +125,39 @@ class OvertimeSavedRecordLockTest {
     }
 
     @Test
+    void deleteKeepsTheRowSoThatSyncDoesNotBringItBack() {
+        EmpOvertimeCalculation record = savedAtDoubleRate();
+        record.setIsSaved(false);
+        when(overtimeCalculationRepository.findAllById(List.of(1L))).thenReturn(List.of(record));
+        OvertimeDeleteRequest request = new OvertimeDeleteRequest();
+        request.setIds(List.of(1L));
+
+        service.deleteOvertimeCalculationsBatch(request);
+
+        assertEquals(true, record.getIsRemoved());
+        verify(overtimeCalculationRepository, never()).deleteAll(anyList());
+    }
+
+    @Test
+    void restorePutsARemovedEmployeeBack() {
+        EmpOvertimeCalculation record = savedAtDoubleRate();
+        record.setIsRemoved(true);
+        when(overtimeCalculationRepository.findByCompany_CompanyIdAndCalculationYearAndCalculationMonth(1, 2026, 11))
+                .thenReturn(List.of(record));
+
+        service.restoreRemoved(1, 2026, 11);
+
+        assertEquals(false, record.getIsRemoved());
+    }
+
+    @Test
     void aSavedPaymentCannotBeDeleted() {
         EmpOvertimeCalculation record = savedAtDoubleRate();
         when(overtimeCalculationRepository.findById(1L)).thenReturn(Optional.of(record));
 
         assertThrows(ValidationException.class, () -> service.deleteOvertimeCalculation(1L));
 
-        verify(overtimeCalculationRepository, never()).delete(record);
+        assertEquals(false, record.getIsRemoved());
     }
 
     @Test
@@ -142,6 +168,6 @@ class OvertimeSavedRecordLockTest {
 
         assertThrows(ValidationException.class, () -> service.deleteOvertimeCalculationsBatch(request));
 
-        verify(overtimeCalculationRepository, never()).deleteAll(anyList());
+        verify(overtimeCalculationRepository, never()).saveAll(anyList());
     }
 }

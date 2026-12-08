@@ -27,6 +27,9 @@ public interface OvertimeCalculationService {
 
     int calculateOrSyncOvertime(OvertimeCalculationRequest request);
 
+    /** Puts the employees deleted from this month's list back on it. */
+    void restoreRemoved(Integer companyId, Integer year, Integer month);
+
     List<OvertimeCalculationResponse> calculateSelectedPayout(OvertimePayoutRequest request);
 
     List<OvertimeCalculationResponse> saveCalculatedOvertime(OvertimeSaveRequest request);

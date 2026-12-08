@@ -36,7 +36,7 @@ public class AttendanceRevertGuard {
                 .addValue("mo", month).addValue("m", payMonth);
 
         add(out, "Overtime pay calculated", "/overtime/payment",
-                "SELECT COUNT(*) FROM emp_overtime_calculation WHERE emp_no = :e AND calculation_year = :y AND calculation_month = :mo", p);
+                "SELECT COUNT(*) FROM emp_overtime_calculation WHERE emp_no = :e AND calculation_year = :y AND calculation_month = :mo AND is_removed = FALSE", p);
         add(out, "Allowance / deduction lines for this month", "/salary/allowance-deduction",
                 "SELECT COUNT(*) FROM emp_allowance_deduction WHERE emp_no = :e AND pay_month = :m", p);
         add(out, "EL grant for this month", "/attendance/earned-leave",

@@ -62,7 +62,7 @@ public class StepReviewService {
                 cols.add(new Column("status", "Status", false));
                 fill(rows, emps, "SELECT emp_no, SUM(overtime_hours) AS hours, SUM(overtime_amount) AS amount, "
                         + "MAX(status) AS status FROM emp_overtime_calculation WHERE emp_no IN (:e) "
-                        + "AND calculation_year = :y AND calculation_month = :mo GROUP BY emp_no", ym);
+                        + "AND calculation_year = :y AND calculation_month = :mo AND is_removed = FALSE GROUP BY emp_no", ym);
             }
             case ProcessSteps.INCENTIVES -> {
                 editPath = "/salary/allowance-deduction";
@@ -116,7 +116,7 @@ public class StepReviewService {
                 cols.add(new Column("emi", "Loan instalment", true));
                 cols.add(new Column("elAmount", "EL on payslip", true));
                 fill(rows, emps, "SELECT emp_no, SUM(overtime_amount) AS overtime FROM emp_overtime_calculation "
-                        + "WHERE emp_no IN (:e) AND calculation_year = :y AND calculation_month = :mo GROUP BY emp_no", ym);
+                        + "WHERE emp_no IN (:e) AND calculation_year = :y AND calculation_month = :mo AND is_removed = FALSE GROUP BY emp_no", ym);
                 fill(rows, emps, "SELECT emp_no, "
                         + "SUM(CASE WHEN UPPER(variable_type) IN ('ALLOWANCE', 'INCENTIVE') THEN amount ELSE 0 END) AS allowances, "
                         + "SUM(CASE WHEN UPPER(variable_type) = 'DEDUCTION' THEN amount ELSE 0 END) AS deductions "

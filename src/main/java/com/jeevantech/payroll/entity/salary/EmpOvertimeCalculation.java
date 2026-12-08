@@ -103,6 +103,11 @@ public class EmpOvertimeCalculation extends BaseAuditEntity {
     @Builder.Default
     private Boolean isSaved = false;
 
+    /** Taken off this month's overtime list by Delete. */
+    @Column(name = "is_removed", nullable = false)
+    @Builder.Default
+    private Boolean isRemoved = false;
+
     @Column(name = "calculation_date")
     private LocalDateTime calculationDate;
 
