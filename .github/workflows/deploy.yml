@@ -166,7 +166,7 @@ jobs:
 
           # Flyway silently ignores anything it cannot parse as Vx_y__description.sql,
           # so a typo means the migration never runs and nobody is told.
-          BAD=$(ls "$MIG" | grep -vE '^V[0-9]+(_[0-9]+)+__[a-z0-9_]+\.sql$' || true)
+          BAD=$(ls "$MIG" | grep -vE '^(V[0-9]+(_[0-9]+)+__[a-z0-9_]+|afterMigrate)\.sql$' || true)
           if [ -n "$BAD" ]; then
             echo "::error::Migration files Flyway will not recognise:"; echo "$BAD"; FAIL=1
           fi
