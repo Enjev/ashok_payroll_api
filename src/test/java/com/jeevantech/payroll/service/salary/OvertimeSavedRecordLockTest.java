@@ -6,6 +6,8 @@ import com.jeevantech.payroll.dto.salary.overtime.OvertimePayoutRequest;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.master.MasterCompany;
 import com.jeevantech.payroll.entity.salary.EmpOvertimeCalculation;
+import com.jeevantech.payroll.entity.salary.EmpSalaryAssignment;
+import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.master.MasterCompanyRepository;
@@ -29,6 +31,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -99,6 +102,28 @@ class OvertimeSavedRecordLockTest {
         assertEquals("2X", record.getRateMultiplier());
         assertEquals(new BigDecimal("500.00"), record.getOvertimeAmount());
         assertEquals(new BigDecimal("500.00"), record.getPaidAmount());
+    }
+
+    @Test
+    void syncKeepsTheMultiplierAPaymentWasCalculatedAt() {
+        EmpOvertimeCalculation record = savedAtDoubleRate();
+        record.setIsSaved(false);
+        record.setStatus("CALCULATED");
+        when(companyRepository.findById(1)).thenReturn(Optional.of(new MasterCompany()));
+        when(empMasterRepository.findActiveByCompanyIdForBonus(1)).thenReturn(List.of(employee));
+        when(overtimeCalculationRepository.findByCompany_CompanyIdAndCalculationYearAndCalculationMonth(1, 2026, 11))
+                .thenReturn(List.of(record));
+        when(salaryAssignmentRepository.findActiveForPayroll(List.of("E1"), "ACTIVE")).thenReturn(List.of(
+                EmpSalaryAssignment.builder().employee(employee).basicSalary(new BigDecimal("500")).build()));
+        when(dailySummaryRepository.findByEmployeeInAndMonth(List.of("E1"), 2026, 11)).thenReturn(List.of(
+                EmpAttendDailySummary.builder().employee(employee).overtimeMins(240).build()));
+        when(overtimeEligibility.earnsOvertime(org.mockito.ArgumentMatchers.<com.jeevantech.payroll.entity.master.MasterSalaryCategory>any(), any(), any())).thenReturn(true);
+
+        service.calculateOrSyncOvertime(OvertimeCalculationRequest.builder()
+                .companyId(1).calculationYear(2026).calculationMonth(11).build());
+
+        assertEquals("2X", record.getRateMultiplier());
+        assertEquals(new BigDecimal("500.00"), record.getOvertimeAmount());
     }
 
     @Test
