@@ -9,7 +9,6 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
-import java.util.Optional;
 
 @Repository
 public interface EmpTravelDeductionAssignmentRepository extends JpaRepository<EmpTravelDeductionAssignment, Long> {
@@ -25,7 +24,10 @@ public interface EmpTravelDeductionAssignmentRepository extends JpaRepository<Em
            "AND (:searchPattern IS NULL OR LOWER(e.empName) LIKE :searchPattern OR LOWER(e.empNo) LIKE :searchPattern) " +
            "AND (:departmentId IS NULL OR j.department.lookupId = :departmentId) " +
            "AND (:branchId IS NULL OR j.branch.branchId = :branchId) " +
-           "AND (:status IS NULL OR a.status = :status)")
+           "AND (:status IS NULL " +
+           "     OR (:status = 'ACTIVE' AND a.status = 'ACTIVE' AND (a.effectiveTo IS NULL OR a.effectiveTo >= CURRENT_DATE)) " +
+           "     OR (:status = 'ENDED' AND a.status = 'ACTIVE' AND a.effectiveTo < CURRENT_DATE) " +
+           "     OR (:status NOT IN ('ACTIVE', 'ENDED') AND a.status = :status))")
     Page<EmpTravelDeductionAssignment> searchAssignments(
             @Param("travelDeductionId") Integer travelDeductionId,
             @Param("searchPattern") String searchPattern,
@@ -34,16 +36,26 @@ public interface EmpTravelDeductionAssignmentRepository extends JpaRepository<Em
             @Param("status") String status,
             Pageable pageable);
 
-    Optional<EmpTravelDeductionAssignment> findByTravelDeduction_IdAndEmployee_EmpNo(Integer travelDeductionId, String empNo);
+    /** Periods that can charge (ACTIVE, on a live rule), for overlap checks. */
+    @Query("SELECT a FROM EmpTravelDeductionAssignment a "
+         + "WHERE a.employee.empNo IN :empNos AND a.status = 'ACTIVE' AND a.travelDeduction.status = 1")
+    List<EmpTravelDeductionAssignment> findLivePeriods(@Param("empNos") List<String> empNos);
 
-    List<EmpTravelDeductionAssignment> findByTravelDeduction_IdAndEmployee_EmpNoIn(Integer travelDeductionId, List<String> empNos);
+    /** Every travel period of one employee, newest first. */
+    @Query("SELECT a FROM EmpTravelDeductionAssignment a JOIN FETCH a.travelDeduction td "
+         + "LEFT JOIN FETCH td.variable LEFT JOIN FETCH td.salaryCategory "
+         + "WHERE a.employee.empNo = :empNo ORDER BY a.effectiveFrom DESC, a.id DESC")
+    List<EmpTravelDeductionAssignment> findHistory(@Param("empNo") String empNo);
 
     @Query("SELECT a.employee.empNo FROM EmpTravelDeductionAssignment a WHERE a.travelDeduction.id = :travelDeductionId")
     List<String> findAssignedEmpNos(@Param("travelDeductionId") Integer travelDeductionId);
 
-    /** Employees already on a live travel rule. Assignments under a soft-deleted rule (status 0) do not count. */
+    /**
+     * Employees on a live travel rule with no till date. Assignments under a soft-deleted rule
+     * (status 0) do not count, and a period with a till date can be followed by a new one.
+     */
     @Query("SELECT DISTINCT a.employee.empNo FROM EmpTravelDeductionAssignment a "
-         + "WHERE a.status = 'ACTIVE' AND a.travelDeduction.status = 1")
+         + "WHERE a.status = 'ACTIVE' AND a.travelDeduction.status = 1 AND a.effectiveTo IS NULL")
     List<String> findAllAssignedEmpNos();
 
     void deleteByTravelDeduction_IdAndId(Integer travelDeductionId, Long id);

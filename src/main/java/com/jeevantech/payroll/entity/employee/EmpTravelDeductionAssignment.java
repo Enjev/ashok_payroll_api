@@ -8,9 +8,7 @@ import lombok.*;
 import java.time.LocalDate;
 
 @Entity
-@Table(name = "emp_travel_deduction_assignment", uniqueConstraints = {
-    @UniqueConstraint(name = "uk_emp_travel_deduction", columnNames = {"travel_deduction_id", "emp_no"})
-})
+@Table(name = "emp_travel_deduction_assignment")
 @Getter
 @Setter
 @NoArgsConstructor

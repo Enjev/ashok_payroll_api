@@ -12,6 +12,7 @@ import com.jeevantech.payroll.entity.salary.EmpSalaryAssignment;
 import com.jeevantech.payroll.entity.salary.PayrollRunEntry;
 import com.jeevantech.payroll.entity.salary.PayrollRunEntryLine;
 import com.jeevantech.payroll.entity.salary.SalaryAssignmentVariable;
+import com.jeevantech.payroll.entity.tams.EmpAttendDailySummary;
 import com.jeevantech.payroll.entity.tams.EmpAttendMonthlySummary;
 import com.jeevantech.payroll.repository.employee.EmpBenefitDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpExitDetailRepository;
@@ -184,6 +185,55 @@ class SalaryTravelDeductionTest {
         // Expected: 22 days * 40.00 = 880.00
         assertEquals(0, new BigDecimal("880.00").compareTo(travelAmount),
                 "Travel deduction must equal presentDays * rate when no holidays are worked");
+    }
+
+    @Test
+    @DisplayName("Bus stopped on the 8th: only worked days up to the 8th are charged")
+    void testTravelChargedOnlyUpToTillDate() {
+        ctx.travelDeductionsByEmp.get(EMP_NO).get(0).setEffectiveTo(PAY_MONTH.atDay(8));
+        assertTravelAmount("320.00"); // 8 days x 40
+    }
+
+    @Test
+    @DisplayName("Stopped and rejoined in the same month: each period charges its own days")
+    void testTwoTravelPeriodsInOneMonth() {
+        EmpTravelDeductionAssignment first = ctx.travelDeductionsByEmp.get(EMP_NO).get(0);
+        first.setEffectiveTo(PAY_MONTH.atDay(8));
+        EmpTravelDeductionAssignment second = new EmpTravelDeductionAssignment();
+        second.setEmployee(emp);
+        second.setTravelDeduction(first.getTravelDeduction());
+        second.setEffectiveFrom(PAY_MONTH.atDay(21));
+        ctx.travelDeductionsByEmp.put(EMP_NO, List.of(first, second));
+        assertTravelAmount("720.00"); // (8 + 10 days) x 40, the 25th is absent
+    }
+
+    /** Present every day of the 31 except the 25th. */
+    private void assertTravelAmount(String expected) {
+        ctx.monthlyAttendanceByEmp.put(EMP_NO, EmpAttendMonthlySummary.builder()
+                .presentDays(new BigDecimal("30.00"))
+                .holidayWorkedDays(0)
+                .holidayDays(0)
+                .weekOffDays(0)
+                .leaveDays(BigDecimal.ZERO)
+                .build());
+        ctx.travelDailyByEmp.put(EMP_NO, java.util.stream.IntStream.rangeClosed(1, 31)
+                .mapToObj(d -> {
+                    EmpAttendDailySummary day = new EmpAttendDailySummary();
+                    day.setAttendDate(PAY_MONTH.atDay(d));
+                    day.setStatus(d == 25 ? "ABSENT" : "PRESENT");
+                    return day;
+                })
+                .toList());
+
+        PayrollRunEntry entry = salaryCalculationService.computeForEmployee(
+                emp, PAY_MONTH.toString(), PAY_MONTH, null, ctx);
+
+        BigDecimal travelAmount = entry.getLines().stream()
+                .filter(l -> "Travel Deduction".equals(l.getVariableName()))
+                .map(PayrollRunEntryLine::getAmount)
+                .findFirst()
+                .orElse(BigDecimal.ZERO);
+        assertEquals(0, new BigDecimal(expected).compareTo(travelAmount), "was " + travelAmount);
     }
 
     @Test

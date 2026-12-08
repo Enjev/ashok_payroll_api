@@ -17,11 +17,13 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.format.annotation.DateTimeFormat;
 import com.jeevantech.payroll.dto.response.PagedResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -123,6 +125,26 @@ public class TravelDeductionController {
                 id, searchTerm, departmentId, branchId, status, pageable);
 
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(assignments)));
+    }
+
+    @PutMapping("/{id}/assignments/{assignmentId}/end")
+    @Operation(summary = "Set the last travel date of an employee's travel period")
+    @PreAuthorize("hasAnyAuthority('PAYROLL_SETTINGS:UPDATE', 'PAYROLL_SETTINGS:DELETE')")
+    public ResponseEntity<ApiResponse<TravelDeductionAssignmentResponse>> endAssignment(
+            @PathVariable(name = "id") Integer id,
+            @PathVariable(name = "assignmentId") Long assignmentId,
+            @RequestParam(name = "lastTravelDate")
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate lastTravelDate) {
+        return ResponseEntity.ok(ApiResponse.success("Travel end date saved",
+                assignmentService.endAssignment(id, assignmentId, lastTravelDate)));
+    }
+
+    @GetMapping("/employee-history/{empNo}")
+    @Operation(summary = "Get an employee's bus travel periods")
+    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL') or hasAuthority('EMPLOYEE:VIEW_ALL') or hasAuthority('EMPLOYEE:VIEW_DETAIL') or (hasAuthority('EMPLOYEE:VIEW_OWN') and #empNo == authentication.principal.empNo) or @employeeScopeResolver.canView(#empNo)")
+    public ResponseEntity<ApiResponse<List<TravelDeductionAssignmentResponse>>> getEmployeeHistory(
+            @PathVariable(name = "empNo") String empNo) {
+        return ResponseEntity.ok(ApiResponse.success(assignmentService.getEmployeeHistory(empNo)));
     }
 
     @DeleteMapping("/{id}/assignments/{assignmentId}")

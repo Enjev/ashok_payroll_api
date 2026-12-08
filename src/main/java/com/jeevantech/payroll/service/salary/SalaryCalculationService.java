@@ -177,6 +177,8 @@ public class SalaryCalculationService {
 
         /** PF norms in force for the pay month, by effective date. */
         public BenefitNormsSnapshot pfNorms;
+        /** Daily attendance of employees whose bus travel covers only part of the month. */
+        public Map<String, List<EmpAttendDailySummary>> travelDailyByEmp = new HashMap<>();
         /** Every ACTIVE assignment applying in the pay month, oldest first, by employee. A mid-month
          *  increment or promotion gives two; payroll blends them by days. */
         public Map<String, List<EmpSalaryAssignment>> assignmentsByEmp = new HashMap<>();
@@ -361,6 +363,16 @@ public class SalaryCalculationService {
                         empNos, "ACTIVE", yearMonth.atDay(1), yearMonth.atEndOfMonth());
         ctx.travelDeductionsByEmp = travelAssignments.stream()
                 .collect(Collectors.groupingBy(a -> a.getEmployee().getEmpNo()));
+        List<String> partMonthTravellers = travelAssignments.stream()
+                .filter(a -> !TravelChargeDays.coversWholePeriod(a, yearMonth.atDay(1), yearMonth.atEndOfMonth()))
+                .map(a -> a.getEmployee().getEmpNo())
+                .distinct()
+                .toList();
+        if (!partMonthTravellers.isEmpty()) {
+            ctx.travelDailyByEmp = attendDailySummaryRepository
+                    .findByEmployeeInAndMonth(partMonthTravellers, year, month).stream()
+                    .collect(Collectors.groupingBy(s -> s.getEmployee().getEmpNo()));
+        }
 
         // 8a. SALARY_TYPE lookup labels. master_salary_category.salary_type is an FK to this, and
         //     it is the authoritative fallback when no calculation-settings row exists.
@@ -678,8 +690,10 @@ public class SalaryCalculationService {
             List<EmpTravelDeductionAssignment> travelAssignmentsForEmp = ctx.travelDeductionsByEmp.getOrDefault(empNo, List.of());
             for (EmpTravelDeductionAssignment ta : travelAssignmentsForEmp) {
                 if (ta.getTravelDeduction() != null && ta.getTravelDeduction().getDeductionAmountPerDay() != null) {
-                    // Determine payable days
-                    BigDecimal deductDays = days.worked().add(days.holidayWorked());
+                    // Only the worked days inside this travel period (from .. till).
+                    BigDecimal deductDays = TravelChargeDays.chargeable(ta, periodStart, periodEnd,
+                            days.worked().add(days.holidayWorked()),
+                            ctx.travelDailyByEmp.getOrDefault(empNo, List.of()));
                     // For travel deduction we don't have deductOnLeave/deductOnAbsent flags in the master,
                     // so we just deduct for worked days as standard practice for travel allowance/deductions.
                     travelDeduction = travelDeduction.add(ta.getTravelDeduction().getDeductionAmountPerDay().multiply(deductDays));
