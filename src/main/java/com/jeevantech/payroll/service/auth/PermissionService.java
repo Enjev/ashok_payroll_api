@@ -252,14 +252,18 @@ public class PermissionService {
 
     @Transactional(readOnly = true)
     public List<PermissionResponse> getPendingApprovals(String approverEmpNo) {
-        return permissionRepository.findPendingByApprover(approverEmpNo).stream()
+        return (com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature() != null
+                        ? permissionRepository.findAllPending()
+                        : permissionRepository.findPendingByApprover(approverEmpNo)).stream()
                 .map(this::mapToPermissionResponse)
                 .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public List<PermissionResponse> getAllApprovals(String approverEmpNo) {
-        return permissionRepository.findAllByApprover(approverEmpNo).stream()
+        return (com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature() != null
+                        ? permissionRepository.findAllForReview()
+                        : permissionRepository.findAllByApprover(approverEmpNo)).stream()
                 .map(this::mapToPermissionResponse)
                 .collect(Collectors.toList());
     }

@@ -384,6 +384,7 @@ public class AuthService {
                                 .userType(user.getUserType())
                                 .supportLevel(user.getSupportLevel())
                                 .fullName(user.getFullName())
+                                .forcePwChange(user.getForcePwChange())
                                 .employeePhotoId(user.getEmployee() != null
                                                 ? fileStorageService.toPresignedUrl(user.getEmployee().getPhoto())
                                                 : null)

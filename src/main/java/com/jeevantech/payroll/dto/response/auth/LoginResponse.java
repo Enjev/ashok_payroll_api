@@ -33,6 +33,7 @@ public class LoginResponse {
         private com.jeevantech.payroll.entity.auth.UserType userType;
         private com.jeevantech.payroll.entity.auth.SupportLevel supportLevel;
         private String fullName;
+        private Boolean forcePwChange;
         private String employeePhotoId;
         private List<String> roles;
     }

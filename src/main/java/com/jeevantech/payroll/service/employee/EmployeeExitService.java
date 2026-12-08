@@ -179,10 +179,14 @@ public class EmployeeExitService {
     public List<ResignationResponse> getPendingResignationsForApprover(String approverEmpNo) {
         log.info("Fetching pending resignations for approver: {}", approverEmpNo);
 
-        empMasterRepository.findById(approverEmpNo)
-                .orElseThrow(() -> new EmployeeNotFoundException(approverEmpNo, "emp_no"));
-
-        List<EmpExitDetail> pendingResignations = empExitDetailRepository.findPendingResignationsByApprover(approverEmpNo, "PENDING_APPROVAL");
+        List<EmpExitDetail> pendingResignations;
+        if (com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature() != null) {
+            pendingResignations = empExitDetailRepository.findAllByStatus("PENDING_APPROVAL");
+        } else {
+            empMasterRepository.findById(approverEmpNo)
+                    .orElseThrow(() -> new EmployeeNotFoundException(approverEmpNo, "emp_no"));
+            pendingResignations = empExitDetailRepository.findPendingResignationsByApprover(approverEmpNo, "PENDING_APPROVAL");
+        }
 
         log.info("Found {} pending resignations for approver: {}", pendingResignations.size(), approverEmpNo);
         return pendingResignations.stream()

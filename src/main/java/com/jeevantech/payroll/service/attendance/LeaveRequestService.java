@@ -365,7 +365,9 @@ public class LeaveRequestService {
 
     @Transactional(readOnly = true)
     public List<LeaveRequestResponseDTO> getPendingApprovals(String approverEmpNo) {
-        return leaveRequestRepository.findPendingByApprover(approverEmpNo)
+        return (com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature() != null
+                        ? leaveRequestRepository.findAllPending()
+                        : leaveRequestRepository.findPendingByApprover(approverEmpNo))
                 .stream()
                 .map(this::mapToResponseDTO)
                 .collect(Collectors.toList());
@@ -387,7 +389,8 @@ public class LeaveRequestService {
             LocalDate endDate,
             String search,
             Integer leaveTypeId) {
-        return leaveRequestRepository.findAllByApproverWithFilters(approverEmpNo, departmentId, startDate, endDate, search, leaveTypeId)
+        String assignedTo = com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature() != null ? null : approverEmpNo;
+        return leaveRequestRepository.findAllByApproverWithFilters(assignedTo, departmentId, startDate, endDate, search, leaveTypeId)
                 .stream()
                 .map(this::mapToResponseDTO)
                 .collect(Collectors.toList());
