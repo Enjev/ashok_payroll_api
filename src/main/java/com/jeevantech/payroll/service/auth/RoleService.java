@@ -1,6 +1,8 @@
 package com.jeevantech.payroll.service.auth;
 
 import com.jeevantech.payroll.security.CachedUserPrincipalLoader;
+import com.jeevantech.payroll.security.SupportProtection;
+import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.dto.request.auth.AssignPermissionRequest;
 import com.jeevantech.payroll.dto.request.auth.RoleRequest;
 import com.jeevantech.payroll.dto.request.auth.UpdateRolePermissionRequest;
@@ -48,6 +50,11 @@ public class RoleService {
         if (request.getRoleId() != null) {
             role = roleRepository.findById(request.getRoleId())
                     .orElseThrow(() -> new ResourceNotFoundException("Role", "id", request.getRoleId()));
+            SupportProtection.requireVisible(role);
+            if (SupportProtection.isSupportRole(role)
+                    && !SupportProtection.RESTRICTED_ROLE.equals(request.getRoleCode())) {
+                throw new ValidationException("The " + SupportProtection.RESTRICTED_ROLE + " role cannot be renamed.");
+            }
             log.info("Updating role: {}", request.getRoleId());
         } else {
             if (roleRepository.findByRoleCode(request.getRoleCode()).isPresent()) {
@@ -78,6 +85,7 @@ public class RoleService {
     @Transactional(readOnly = true)
     public List<RoleResponse> getAllRoles() {
         return roleRepository.findAll().stream()
+                .filter(SupportProtection::canSee)
                 .map(this::mapToRoleResponse)
                 .collect(Collectors.toList());
     }
@@ -90,7 +98,8 @@ public class RoleService {
 
         log.info("Searching roles with term: {}", normalizedSearchTerm);
 
-        Page<AuthRole> roles = roleRepository.searchRoles(normalizedSearchTerm, pageable);
+        Page<AuthRole> roles = roleRepository.searchRoles(normalizedSearchTerm,
+                SupportProtection.callerIsFullSupport(), pageable);
         return roles.map(this::mapToRoleResponse);
     }
 
@@ -98,13 +107,17 @@ public class RoleService {
     public RoleResponse getRoleById(Integer roleId) {
         AuthRole role = roleRepository.findByIdWithPermissions(roleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Role", "id", roleId));
+        SupportProtection.requireVisible(role);
         return mapToRoleResponse(role);
     }
 
     @Transactional
     public void deleteRole(Integer roleId) {
-        if (!roleRepository.existsById(roleId)) {
-            throw new ResourceNotFoundException("Role", "id", roleId);
+        AuthRole role = roleRepository.findById(roleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Role", "id", roleId));
+        SupportProtection.requireVisible(role);
+        if (SupportProtection.isSupportRole(role)) {
+            throw new ValidationException("The " + SupportProtection.RESTRICTED_ROLE + " role cannot be deleted.");
         }
         roleRepository.deleteById(roleId);
         principalLoader.evictAll();
@@ -119,6 +132,7 @@ public class RoleService {
 
         AuthRole role = roleRepository.findById(roleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Role", "id", roleId));
+        SupportProtection.requireVisible(role);
 
         Set<AuthPermission> permissions = new HashSet<>(
                 permissionRepository.findAllById(request.getPermissionIds()));
@@ -133,6 +147,7 @@ public class RoleService {
     public List<PermissionResponse> getPermissionsForRole(Integer roleId) {
         AuthRole role = roleRepository.findByIdWithPermissions(roleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Role", "id", roleId));
+        SupportProtection.requireVisible(role);
         return role.getPermissions().stream()
                 .map(this::mapToPermissionResponse)
                 .collect(Collectors.toList());
@@ -142,6 +157,7 @@ public class RoleService {
     public void updateRolePermission(Integer roleId, Integer permId, boolean grant) {
         AuthRole role = roleRepository.findByIdWithPermissions(roleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Role", "id", roleId));
+        SupportProtection.requireVisible(role);
 
         AuthPermission permission = permissionRepository.findById(permId)
                 .orElseThrow(() -> new ResourceNotFoundException("Permission", "id", permId));
@@ -181,7 +197,9 @@ public class RoleService {
         int toIndex = Math.min(fromIndex + size, total);
         List<AuthEntityOperation> pagedEntityOperations = allEntityOperations.subList(fromIndex, toIndex);
 
-        List<AuthRole> roles = roleRepository.findAll();
+        List<AuthRole> roles = roleRepository.findAll().stream()
+                .filter(SupportProtection::canSee)
+                .collect(Collectors.toList());
 
         List<Map<String, Object>> rows = pagedEntityOperations.stream()
                 .map(entityOperation -> {
@@ -207,6 +225,7 @@ public class RoleService {
     public void updateRolePermission(UpdateRolePermissionRequest request) {
         AuthRole role = roleRepository.findById(request.getRoleId())
                 .orElseThrow(() -> new ResourceNotFoundException("Role", "id", request.getRoleId()));
+        SupportProtection.requireVisible(role);
 
         AuthEntityOperation entityOperation = entityOperationRepository.findById(request.getEntityOperationId())
                 .orElseThrow(

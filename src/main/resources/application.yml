@@ -196,6 +196,15 @@ app:
       # unresolved; it must stay on in production. Defaults to true so an unset or
       # mistyped value can never silently weaken authentication.
       enabled: ${APP_SECURITY_TWO_FACTOR_ENABLED:true}
+      # The same switch for our support team's accounts, independent of the one above.
+      support-enabled: ${APP_SECURITY_TWO_FACTOR_SUPPORT_ENABLED:true}
+  support:
+    # Creates the first full support account at startup when none exists. Remove afterwards.
+    bootstrap:
+      username: ${APP_SUPPORT_BOOTSTRAP_USERNAME:}
+      password: ${APP_SUPPORT_BOOTSTRAP_PASSWORD:}
+      email: ${APP_SUPPORT_BOOTSTRAP_EMAIL:}
+      full-name: ${APP_SUPPORT_BOOTSTRAP_FULL_NAME:}
 
 # eSSL Sync Agent — pre-shared secret used by the Windows sync agent
 sync:

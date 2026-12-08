@@ -30,6 +30,10 @@ public class LoginResponse {
         private Integer userId;
         private String username;
         private String empNo;
+        private com.jeevantech.payroll.entity.auth.UserType userType;
+        private com.jeevantech.payroll.entity.auth.SupportLevel supportLevel;
+        private String fullName;
+        private Boolean forcePwChange;
         private String employeePhotoId;
         private List<String> roles;
     }

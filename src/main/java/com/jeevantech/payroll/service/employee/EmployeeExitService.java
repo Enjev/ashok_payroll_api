@@ -63,7 +63,7 @@ public class EmployeeExitService {
 
     @Transactional
     public ResignationResponse approveResignation(Integer exitId, ResignationApprovalRequest request) {
-        log.info("Approving resignation with ID: {} by approver: {}", exitId, request.getApproverEmpNo());
+        log.info("Approving resignation with ID: {}", exitId);
 
         EmpExitDetail exitDetail = empExitDetailRepository.findById(exitId)
                 .orElseThrow(() -> new RuntimeException("Resignation not found with ID: " + exitId));
@@ -72,8 +72,11 @@ public class EmployeeExitService {
             throw new RuntimeException("Resignation cannot be approved. Current status: " + exitDetail.getStatus());
         }
 
+        String support = com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature();
+        String approverEmpNo = support != null ? null : com.jeevantech.payroll.security.ActingApprover.empNo(request.getApproverEmpNo());
         exitDetail.setStatus("APPROVED");
-        exitDetail.setApproverEmpNo(request.getApproverEmpNo());
+        exitDetail.setApproverEmpNo(approverEmpNo);
+        exitDetail.setDecidedBySupport(support);
         exitDetail.setApproverRemarks(request.getApproverRemarks());
         exitDetail.setApprovalDate(LocalDate.now());
 
@@ -124,7 +127,7 @@ public class EmployeeExitService {
 
     @Transactional
     public ResignationResponse rejectResignation(Integer exitId, ResignationApprovalRequest request) {
-        log.info("Rejecting resignation with ID: {} by approver: {}", exitId, request.getApproverEmpNo());
+        log.info("Rejecting resignation with ID: {}", exitId);
 
         EmpExitDetail exitDetail = empExitDetailRepository.findById(exitId)
                 .orElseThrow(() -> new RuntimeException("Resignation not found with ID: " + exitId));
@@ -133,8 +136,11 @@ public class EmployeeExitService {
             throw new RuntimeException("Resignation cannot be rejected. Current status: " + exitDetail.getStatus());
         }
 
+        String support = com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature();
+        String approverEmpNo = support != null ? null : com.jeevantech.payroll.security.ActingApprover.empNo(request.getApproverEmpNo());
         exitDetail.setStatus("REJECTED");
-        exitDetail.setApproverEmpNo(request.getApproverEmpNo());
+        exitDetail.setApproverEmpNo(approverEmpNo);
+        exitDetail.setDecidedBySupport(support);
         exitDetail.setApproverRemarks(request.getApproverRemarks());
         exitDetail.setApprovalDate(LocalDate.now());
 
@@ -175,10 +181,14 @@ public class EmployeeExitService {
     public List<ResignationResponse> getPendingResignationsForApprover(String approverEmpNo) {
         log.info("Fetching pending resignations for approver: {}", approverEmpNo);
 
-        empMasterRepository.findById(approverEmpNo)
-                .orElseThrow(() -> new EmployeeNotFoundException(approverEmpNo, "emp_no"));
-
-        List<EmpExitDetail> pendingResignations = empExitDetailRepository.findPendingResignationsByApprover(approverEmpNo, "PENDING_APPROVAL");
+        List<EmpExitDetail> pendingResignations;
+        if (com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature() != null) {
+            pendingResignations = empExitDetailRepository.findAllByStatus("PENDING_APPROVAL");
+        } else {
+            empMasterRepository.findById(approverEmpNo)
+                    .orElseThrow(() -> new EmployeeNotFoundException(approverEmpNo, "emp_no"));
+            pendingResignations = empExitDetailRepository.findPendingResignationsByApprover(approverEmpNo, "PENDING_APPROVAL");
+        }
 
         log.info("Found {} pending resignations for approver: {}", pendingResignations.size(), approverEmpNo);
         return pendingResignations.stream()
@@ -301,6 +311,7 @@ public class EmployeeExitService {
                 .resignationLetter(fileStorageService.toPresignedUrl(exitDetail.getResignationLetterPath()))
                 .status(exitDetail.getStatus())
                 .approverEmpNo(exitDetail.getApproverEmpNo())
+                .approverName(exitDetail.getDecidedBySupport())
                 .approverRemarks(exitDetail.getApproverRemarks())
                 .approvalDate(exitDetail.getApprovalDate())
                 .createdAt(exitDetail.getCreatedDateTime())

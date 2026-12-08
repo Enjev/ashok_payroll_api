@@ -28,6 +28,7 @@ public class PayrollRunResponse {
     private LocalDateTime publishedAt;
     
     private String revertedBy;
+    private String revertedByName;
     private LocalDateTime revertedAt;
 
     /**

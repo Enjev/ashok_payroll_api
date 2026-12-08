@@ -1,8 +1,7 @@
 package com.jeevantech.payroll.entity.audit;
 
+import com.jeevantech.payroll.audit.ActorContext;
 import org.hibernate.envers.RevisionListener;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -15,13 +14,7 @@ public class CustomRevisionListener implements RevisionListener {
     public void newRevision(Object revisionEntity) {
         CustomRevisionEntity revision = (CustomRevisionEntity) revisionEntity;
         
-        // Get username from security context
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication != null && authentication.isAuthenticated()) {
-            revision.setUsername(authentication.getName());
-        } else {
-            revision.setUsername("SYSTEM");
-        }
+        revision.setUsername(ActorContext.current().usernameOrSystem());
 
         // Get IP address from request
         try {

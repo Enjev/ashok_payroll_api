@@ -159,10 +159,11 @@ public class PermissionService {
             throw new ValidationException("Permission request is not in PENDING status");
         }
 
-        EmpMaster approver = empMasterRepository.findById(request.getApproverEmpNo())
-                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", request.getApproverEmpNo()));
+        String support = com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature();
+        EmpMaster approver = support != null ? permission.getApprover() : signedInApprover(request);
 
         permission.setApprover(approver);
+        permission.setDecidedBySupport(support);
         permission.setApprovedAt(LocalDateTime.now());
         permission.setStatus("APPROVED");
         permission.setComments(request.getComments());
@@ -190,16 +191,23 @@ public class PermissionService {
             throw new ValidationException("Permission request is not in PENDING status");
         }
 
-        EmpMaster approver = empMasterRepository.findById(request.getApproverEmpNo())
-                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", request.getApproverEmpNo()));
+        String support = com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature();
+        EmpMaster approver = support != null ? permission.getApprover() : signedInApprover(request);
 
         permission.setApprover(approver);
+        permission.setDecidedBySupport(support);
         permission.setApprovedAt(LocalDateTime.now());
         permission.setStatus("REJECTED");
         permission.setComments(request.getComments());
 
         permission = permissionRepository.save(permission);
         return mapToPermissionResponse(permission);
+    }
+
+    private EmpMaster signedInApprover(PermissionApprovalRequest request) {
+        String actingEmpNo = com.jeevantech.payroll.security.ActingApprover.empNo(request.getApproverEmpNo());
+        return empMasterRepository.findById(actingEmpNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Approver", "empNo", actingEmpNo));
     }
 
     @Transactional
@@ -242,14 +250,18 @@ public class PermissionService {
 
     @Transactional(readOnly = true)
     public List<PermissionResponse> getPendingApprovals(String approverEmpNo) {
-        return permissionRepository.findPendingByApprover(approverEmpNo).stream()
+        return (com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature() != null
+                        ? permissionRepository.findAllPending()
+                        : permissionRepository.findPendingByApprover(approverEmpNo)).stream()
                 .map(this::mapToPermissionResponse)
                 .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public List<PermissionResponse> getAllApprovals(String approverEmpNo) {
-        return permissionRepository.findAllByApprover(approverEmpNo).stream()
+        return (com.jeevantech.payroll.security.SecurityUtils.currentSupportSignature() != null
+                        ? permissionRepository.findAllForReview()
+                        : permissionRepository.findAllByApprover(approverEmpNo)).stream()
                 .map(this::mapToPermissionResponse)
                 .collect(Collectors.toList());
     }
@@ -380,8 +392,10 @@ public class PermissionService {
                 .clientLocation(permission.getClientLocation())
                 .alternateEmpName(permission.getAlternateEmpName())
                 .reason(permission.getReason())
-                .approverEmpNo(permission.getApprover() != null ? permission.getApprover().getEmpNo() : null)
-                .approverName(permission.getApprover() != null ? permission.getApprover().getEmpName() : null)
+                .approverEmpNo(permission.getDecidedBySupport() == null && permission.getApprover() != null
+                        ? permission.getApprover().getEmpNo() : null)
+                .approverName(permission.getDecidedBySupport() != null ? permission.getDecidedBySupport()
+                        : permission.getApprover() != null ? permission.getApprover().getEmpName() : null)
                 .approvedAt(permission.getApprovedAt())
                 .status(permission.getStatus())
                 .comments(permission.getComments())

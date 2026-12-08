@@ -15,6 +15,9 @@ import java.util.List;
 public class UserResponse {
     private Integer userId;
     private String empNo;
+    private com.jeevantech.payroll.entity.auth.UserType userType;
+    private com.jeevantech.payroll.entity.auth.SupportLevel supportLevel;
+    private String fullName;
     private String username;
     private Boolean isActive;
     private Boolean canLogin;

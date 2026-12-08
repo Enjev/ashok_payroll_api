@@ -20,4 +20,21 @@ public final class SecurityUtils {
         }
         return Optional.empty();
     }
+
+    /** "<name> (Support)" when a support account is signed in, otherwise null. */
+    public static String currentSupportSignature() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getPrincipal() instanceof UserPrincipal principal
+                ? principal.getSupportSignature() : null;
+    }
+
+    /** For actor columns that hold text: the employee number, or the login name of a support account. */
+    public static Optional<String> currentActorId() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof UserPrincipal principal
+                && principal.getSupportSignature() != null) {
+            return Optional.of(principal.getUsername());
+        }
+        return currentEmpNo();
+    }
 }

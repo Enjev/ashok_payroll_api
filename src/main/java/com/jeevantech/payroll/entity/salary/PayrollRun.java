@@ -67,8 +67,11 @@ public class PayrollRun extends BaseAuditEntity {
     private String remarks;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "triggered_by", referencedColumnName = "emp_no", nullable = false)
+    @JoinColumn(name = "triggered_by", referencedColumnName = "emp_no")
     private EmpMaster triggeredBy;
+
+    @Column(name = "triggered_by_support", length = 200)
+    private String triggeredBySupport;
 
     @Column(name = "triggered_at", nullable = false)
     private LocalDateTime triggeredAt;
@@ -77,6 +80,9 @@ public class PayrollRun extends BaseAuditEntity {
     @JoinColumn(name = "approved_by", referencedColumnName = "emp_no")
     private EmpMaster approvedBy;
 
+    @Column(name = "approved_by_support", length = 200)
+    private String approvedBySupport;
+
     @Column(name = "approved_at")
     private LocalDateTime approvedAt;
 
@@ -84,12 +90,18 @@ public class PayrollRun extends BaseAuditEntity {
     @JoinColumn(name = "published_by", referencedColumnName = "emp_no")
     private EmpMaster publishedBy;
 
+    @Column(name = "published_by_support", length = 200)
+    private String publishedBySupport;
+
     @Column(name = "published_at")
     private LocalDateTime publishedAt;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reverted_by", referencedColumnName = "emp_no")
     private EmpMaster revertedBy;
+
+    @Column(name = "reverted_by_support", length = 200)
+    private String revertedBySupport;
 
     @Column(name = "reverted_at")
     private LocalDateTime revertedAt;

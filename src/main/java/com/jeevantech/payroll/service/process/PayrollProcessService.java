@@ -622,7 +622,8 @@ public class PayrollProcessService {
 
     private RunInfo runInfo(Long runId) {
         if (runId == null) return null;
-        List<RunInfo> r = jdbc.query("SELECT r.id, r.status, r.approved_by, r.triggered_by FROM payroll_run r WHERE r.id = :id",
+        List<RunInfo> r = jdbc.query("SELECT r.id, r.status, COALESCE(r.approved_by, r.approved_by_support), "
+                        + "COALESCE(r.triggered_by, r.triggered_by_support) FROM payroll_run r WHERE r.id = :id",
                 new MapSqlParameterSource("id", runId),
                 (rs, i) -> new RunInfo(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4)));
         return r.isEmpty() ? null : r.get(0);

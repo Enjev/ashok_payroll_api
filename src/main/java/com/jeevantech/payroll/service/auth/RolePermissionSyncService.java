@@ -1,6 +1,7 @@
 package com.jeevantech.payroll.service.auth;
 
 import com.jeevantech.payroll.security.CachedUserPrincipalLoader;
+import com.jeevantech.payroll.security.SupportProtection;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -96,6 +97,7 @@ public class RolePermissionSyncService {
     public RoleSyncBundle export(Collection<String> roleCodes, String exportedBy) {
         Set<String> wanted = roleCodes == null ? Set.of() : new HashSet<>(roleCodes);
         List<AuthRole> roles = roleRepository.findAll().stream()
+                .filter(SupportProtection::canSee)
                 .sorted(Comparator.comparing(AuthRole::getRoleCode))
                 .collect(Collectors.toList());
         Set<String> known = roles.stream().map(AuthRole::getRoleCode).collect(Collectors.toSet());
@@ -313,6 +315,14 @@ public class RolePermissionSyncService {
                 warnings.add(unknown.size() + " grant(s) do not exist in this environment and are skipped");
             }
 
+            if (SupportProtection.RESTRICTED_ROLE.equalsIgnoreCase(entry.code())
+                    && !SupportProtection.callerIsFullSupport()) {
+                warnings.add("This role is reserved and cannot be imported");
+                plan.roles.add(new Planned(entry, new RolePlan(entry.code(), "SKIPPED", List.of(), List.of(),
+                        List.of(), List.of(), List.of(), warnings)));
+                continue;
+            }
+
             AuthRole target = exact.get(entry.code());
             if (target == null) {
                 String clash = byLowerCase.get(entry.code().toLowerCase(Locale.ROOT));
@@ -354,7 +364,8 @@ public class RolePermissionSyncService {
     /** An import must never leave the person running it unable to manage roles. */
     private void checkLockOut(Plan plan, Set<String> callerRoleCodes, Map<String, AuthRole> exact,
             Map<String, Set<String>> currentGrants, Map<String, Set<String>> finalGrants) {
-        if (callerRoleCodes == null || callerRoleCodes.isEmpty()) {
+        // A full support account holds everything without a role, so no import can lock it out.
+        if (callerRoleCodes == null || callerRoleCodes.isEmpty() || SupportProtection.callerIsFullSupport()) {
             return;
         }
         Set<String> held = new HashSet<>();

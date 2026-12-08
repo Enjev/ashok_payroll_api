@@ -57,7 +57,7 @@ public class PromotionController {
     @Operation(summary = "Promotions waiting at my stage", description = "Promotions waiting for the caller's approval stage (HOD, GM or MD)")
     public ResponseEntity<ApiResponse<List<PromotionResponseDTO>>> getPendingPromotions(Authentication auth) {
         return ResponseEntity.ok(ApiResponse.success("Pending promotions fetched successfully",
-                promotionService.getAwaitingMyStage(SecurityUtils.currentEmpNo().orElse(null), authorities(auth))));
+                promotionService.getAwaitingMyStage(SecurityUtils.currentActorId().orElse(null), authorities(auth))));
     }
 
     @GetMapping("/in-progress")
@@ -65,7 +65,7 @@ public class PromotionController {
     @Operation(summary = "All promotions in the approval chain", description = "HR overview of every promotion still waiting for HOD, GM or MD")
     public ResponseEntity<ApiResponse<List<PromotionResponseDTO>>> getInProgress(Authentication auth) {
         return ResponseEntity.ok(ApiResponse.success("Promotions in progress fetched successfully",
-                promotionService.getAllInProgress(SecurityUtils.currentEmpNo().orElse(null), authorities(auth))));
+                promotionService.getAllInProgress(SecurityUtils.currentActorId().orElse(null), authorities(auth))));
     }
 
     @PutMapping("/{id}/approve")
@@ -75,7 +75,7 @@ public class PromotionController {
             @PathVariable Integer id, @Valid @RequestBody(required = false) PromotionDecisionDTO decision, Authentication auth) {
         PromotionResponseDTO result = promotionService.approvePromotion(id,
                 decision != null ? decision.getStage() : null, decision != null ? decision.getRemarks() : null,
-                SecurityUtils.currentEmpNo().orElse(null), authorities(auth));
+                SecurityUtils.currentActorId().orElse(null), authorities(auth));
         String message = result.getCurrentStage() != null
                 ? "Approved. Now waiting for " + result.getCurrentStageLabel()
                 : "Approved. The promotion will apply on its effective date";
@@ -89,7 +89,7 @@ public class PromotionController {
             @PathVariable Integer id, @Valid @RequestBody(required = false) PromotionDecisionDTO decision, Authentication auth) {
         PromotionResponseDTO result = promotionService.rejectPromotion(id,
                 decision != null ? decision.getStage() : null, decision != null ? decision.getRemarks() : null,
-                SecurityUtils.currentEmpNo().orElse(null), authorities(auth));
+                SecurityUtils.currentActorId().orElse(null), authorities(auth));
         return ResponseEntity.ok(ApiResponse.success("Promotion rejected", result));
     }
 }

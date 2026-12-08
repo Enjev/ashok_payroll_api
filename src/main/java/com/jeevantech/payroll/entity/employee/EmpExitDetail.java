@@ -47,6 +47,9 @@ public class EmpExitDetail extends BaseAuditEntity {
     @Column(name = "approver_emp_no", length = 10)
     private String approverEmpNo;
 
+    @Column(name = "decided_by_support", length = 200)
+    private String decidedBySupport;
+
     @Column(name = "approver_remarks", columnDefinition = "TEXT")
     private String approverRemarks;
 
