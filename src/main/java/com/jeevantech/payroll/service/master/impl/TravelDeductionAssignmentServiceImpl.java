@@ -152,8 +152,16 @@ public class TravelDeductionAssignmentServiceImpl implements TravelDeductionAssi
 
     @Override
     @Transactional(readOnly = true)
-    public List<TravelDeductionAssignmentResponse> getEmployeeHistory(String empNo) {
-        return assignmentRepository.findHistory(empNo).stream().map(this::mapToResponse).toList();
+    public Page<TravelDeductionAssignmentResponse> getReport(
+            String searchTerm, Integer departmentId, Integer branchId, String status,
+            LocalDate from, LocalDate to, Pageable pageable) {
+        String searchPattern = StringUtils.hasText(searchTerm) ? "%" + searchTerm.trim().toLowerCase() + "%" : null;
+        return assignmentRepository.searchReport(
+                searchPattern, departmentId, branchId,
+                StringUtils.hasText(status) ? status.trim() : null,
+                from != null ? from : LocalDate.of(1900, 1, 1),
+                to != null ? to : LocalDate.of(9999, 12, 31),
+                pageable).map(this::mapToResponse);
     }
 
     private EmpTravelDeductionAssignment findInRule(Integer travelDeductionId, Long assignmentId) {
