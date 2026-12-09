@@ -163,35 +163,36 @@ public class StandardReadinessChecks {
 
             List<ReadinessIssue> out = new ArrayList<>();
             byEmp.forEach((emp, w) -> {
-                if (w.weekOffs.isEmpty() && w.holidays.isEmpty()) return;
-                out.add(ReadinessIssue.warning(emp, OFF_DAY_AREA, "WORKED_OFF_DAY",
-                        offDayMessage(ctx.month(), LocalDate.now(), w.joined, w.weekOffDay, w.weekOffs, w.holidays),
-                        "/attendance/details/" + emp + "?month=" + ctx.payMonth()));
+                String fix = "/attendance/details/" + emp + "?month=" + ctx.payMonth();
+                if (!w.weekOffs.isEmpty()) {
+                    out.add(ReadinessIssue.warning(emp, OFF_DAY_AREA, "WORKED_WEEK_OFF",
+                            weekOffMessage(ctx.month(), LocalDate.now(), w.joined, w.weekOffDay, w.weekOffs, w.holidays), fix));
+                }
+                if (!w.holidays.isEmpty()) {
+                    out.add(ReadinessIssue.warning(emp, OFF_DAY_AREA, "WORKED_HOLIDAY", holidayMessage(w.holidays), fix));
+                }
             });
             return out;
         });
     }
 
     /**
-     * "Took 2 of 4 week off(s), worked on 06 Dec, 13 Dec. Worked on 1 holiday(s): 25 Dec."
+     * "Took 2 of 4 week off(s), worked on 06 Dec, 13 Dec."
      * The total counts only week offs that have arrived and fall on or after the joining date.
      */
-    static String offDayMessage(YearMonth month, LocalDate today, LocalDate joined, String weekOffDay,
-                                List<LocalDate> workedWeekOffs, List<LocalDate> workedHolidays) {
-        List<String> parts = new ArrayList<>();
-        if (!workedWeekOffs.isEmpty()) {
-            long scheduled = month.atDay(1).datesUntil(month.atEndOfMonth().plusDays(1))
-                    .filter(d -> !d.isAfter(today) && (joined == null || !d.isBefore(joined)))
-                    .filter(d -> LeaveDayCounter.isWeekOff(d, weekOffDay) && !workedHolidays.contains(d))
-                    .count();
-            long total = Math.max(scheduled, workedWeekOffs.size());
-            parts.add("Took " + (total - workedWeekOffs.size()) + " of " + total + " week off(s), worked on "
-                    + days(workedWeekOffs) + ".");
-        }
-        if (!workedHolidays.isEmpty()) {
-            parts.add("Worked on " + workedHolidays.size() + " holiday(s): " + days(workedHolidays) + ".");
-        }
-        return String.join(" ", parts);
+    static String weekOffMessage(YearMonth month, LocalDate today, LocalDate joined, String weekOffDay,
+                                 List<LocalDate> workedWeekOffs, List<LocalDate> workedHolidays) {
+        long scheduled = month.atDay(1).datesUntil(month.atEndOfMonth().plusDays(1))
+                .filter(d -> !d.isAfter(today) && (joined == null || !d.isBefore(joined)))
+                .filter(d -> LeaveDayCounter.isWeekOff(d, weekOffDay) && !workedHolidays.contains(d))
+                .count();
+        long total = Math.max(scheduled, workedWeekOffs.size());
+        return "Took " + (total - workedWeekOffs.size()) + " of " + total + " week off(s), worked on "
+                + days(workedWeekOffs) + ".";
+    }
+
+    static String holidayMessage(List<LocalDate> workedHolidays) {
+        return "Worked on " + workedHolidays.size() + " holiday(s): " + days(workedHolidays) + ".";
     }
 
     private static String days(List<LocalDate> dates) {

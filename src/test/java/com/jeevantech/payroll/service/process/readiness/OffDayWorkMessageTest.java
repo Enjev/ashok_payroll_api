@@ -21,7 +21,7 @@ class OffDayWorkMessageTest {
     @Test
     @DisplayName("says how many week offs were actually taken and which were worked")
     void weekOffsTaken() {
-        assertThat(StandardReadinessChecks.offDayMessage(NOV, AFTER, null, "Sunday",
+        assertThat(StandardReadinessChecks.weekOffMessage(NOV, AFTER, null, "Sunday",
                 List.of(nov(8), nov(15)), List.of()))
                 .isEqualTo("Took 3 of 5 week off(s), worked on 08 Nov, 15 Nov.");
     }
@@ -29,7 +29,7 @@ class OffDayWorkMessageTest {
     @Test
     @DisplayName("week offs before joining or still to come are not counted")
     void onlyWeekOffsThatApply() {
-        assertThat(StandardReadinessChecks.offDayMessage(NOV, nov(23), nov(10), "Sunday",
+        assertThat(StandardReadinessChecks.weekOffMessage(NOV, nov(23), nov(10), "Sunday",
                 List.of(nov(15)), List.of()))
                 .isEqualTo("Took 1 of 2 week off(s), worked on 15 Nov.");
     }
@@ -37,8 +37,9 @@ class OffDayWorkMessageTest {
     @Test
     @DisplayName("a worked holiday is listed separately and a holiday Sunday is not counted as a week off")
     void holidays() {
-        assertThat(StandardReadinessChecks.offDayMessage(NOV, AFTER, null, "Sunday",
-                List.of(nov(1)), List.of(nov(8))))
-                .isEqualTo("Took 3 of 4 week off(s), worked on 01 Nov. Worked on 1 holiday(s): 08 Nov.");
+        assertThat(StandardReadinessChecks.weekOffMessage(NOV, AFTER, null, "Sunday", List.of(nov(1)), List.of(nov(8))))
+                .isEqualTo("Took 3 of 4 week off(s), worked on 01 Nov.");
+        assertThat(StandardReadinessChecks.holidayMessage(List.of(nov(8))))
+                .isEqualTo("Worked on 1 holiday(s): 08 Nov.");
     }
 }
