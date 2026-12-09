@@ -21,7 +21,14 @@ public interface TravelDeductionAssignmentService {
             String status,
             Pageable pageable);
 
+    /** Sets (or corrects) the last travel date. The period is kept as history. */
+    TravelDeductionAssignmentResponse endAssignment(Integer travelDeductionId, Long assignmentId,
+                                                    java.time.LocalDate lastTravelDate);
+
+    /** Deletes a period entered by mistake. */
     void removeAssignment(Integer travelDeductionId, Long assignmentId);
+
+    List<TravelDeductionAssignmentResponse> getEmployeeHistory(String empNo);
 
     List<String> getAssignedEmpNos(Integer travelDeductionId);
 

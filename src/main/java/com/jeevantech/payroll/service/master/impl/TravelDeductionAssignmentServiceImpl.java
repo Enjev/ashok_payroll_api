@@ -7,6 +7,7 @@ import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.employee.EmpTravelDeductionAssignment;
 import com.jeevantech.payroll.entity.master.MasterTravelDeduction;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.employee.EmpTravelDeductionAssignmentRepository;
 import com.jeevantech.payroll.repository.master.MasterTravelDeductionRepository;
@@ -20,13 +21,14 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Slf4j
 @Service
@@ -69,32 +71,26 @@ public class TravelDeductionAssignmentServiceImpl implements TravelDeductionAssi
             throw new ResourceNotFoundException("Employees not found: " + String.join(", ", missing));
         }
 
-        // H-20: 2. Bulk fetch existing assignments for this rule to eliminate N individual lookups
-        Map<String, EmpTravelDeductionAssignment> existingMap = assignmentRepository
-                .findByTravelDeduction_IdAndEmployee_EmpNoIn(travelDeductionId, trimmedEmpNos).stream()
-                .collect(Collectors.toMap(a -> a.getEmployee().getEmpNo(), Function.identity()));
-
         LocalDate effectiveFrom = request.getEffectiveFrom() != null ? request.getEffectiveFrom() : LocalDate.now();
+        LocalDate effectiveTo = request.getEffectiveTo();
         String status = StringUtils.hasText(request.getStatus()) ? request.getStatus() : "ACTIVE";
+        if (effectiveTo != null && effectiveTo.isBefore(effectiveFrom)) {
+            throw new ValidationException("Travel till date cannot be before the travel from date");
+        }
+        if ("ACTIVE".equals(status)) {
+            rejectOverlap(assignmentRepository.findLivePeriods(trimmedEmpNos), null, effectiveFrom, effectiveTo);
+        }
 
+        // Always a new row: earlier periods stay as the employee's travel history.
         List<EmpTravelDeductionAssignment> toSave = new ArrayList<>();
         for (String empNo : trimmedEmpNos) {
-            EmpMaster emp = employeeMap.get(empNo);
-            EmpTravelDeductionAssignment assignment = existingMap.get(empNo);
-            if (assignment != null) {
-                assignment.setEffectiveFrom(effectiveFrom);
-                assignment.setEffectiveTo(request.getEffectiveTo());
-                assignment.setStatus(status);
-            } else {
-                assignment = EmpTravelDeductionAssignment.builder()
-                        .travelDeduction(tdRule)
-                        .employee(emp)
-                        .effectiveFrom(effectiveFrom)
-                        .effectiveTo(request.getEffectiveTo())
-                        .status(status)
-                        .build();
-            }
-            toSave.add(assignment);
+            toSave.add(EmpTravelDeductionAssignment.builder()
+                    .travelDeduction(tdRule)
+                    .employee(employeeMap.get(empNo))
+                    .effectiveFrom(effectiveFrom)
+                    .effectiveTo(effectiveTo)
+                    .status(status)
+                    .build());
         }
 
         // H-20: 3. Batch persist in a single bulk operation
@@ -130,16 +126,70 @@ public class TravelDeductionAssignmentServiceImpl implements TravelDeductionAssi
 
     @Override
     @Transactional
+    public TravelDeductionAssignmentResponse endAssignment(Integer travelDeductionId, Long assignmentId,
+                                                           LocalDate lastTravelDate) {
+        EmpTravelDeductionAssignment assignment = findInRule(travelDeductionId, assignmentId);
+        LocalDate from = assignment.getEffectiveFrom();
+        if (from != null && lastTravelDate.isBefore(from)) {
+            throw new ValidationException("Travel till date cannot be before the travel from date (" + from
+                    + "). If this entry was added by mistake, delete it instead.");
+        }
+        if ("ACTIVE".equals(assignment.getStatus())) {
+            rejectOverlap(assignmentRepository.findLivePeriods(List.of(assignment.getEmployee().getEmpNo())),
+                    assignmentId, from, lastTravelDate);
+        }
+        assignment.setEffectiveTo(lastTravelDate);
+        log.info("Travel assignment {} of rule {} ends on {}", assignmentId, travelDeductionId, lastTravelDate);
+        return mapToResponse(assignmentRepository.save(assignment));
+    }
+
+    @Override
+    @Transactional
     public void removeAssignment(Integer travelDeductionId, Long assignmentId) {
+        assignmentRepository.delete(findInRule(travelDeductionId, assignmentId));
+        log.info("Deleted travel deduction assignment: {} for rule {}", assignmentId, travelDeductionId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TravelDeductionAssignmentResponse> getEmployeeHistory(String empNo) {
+        return assignmentRepository.findHistory(empNo).stream().map(this::mapToResponse).toList();
+    }
+
+    private EmpTravelDeductionAssignment findInRule(Integer travelDeductionId, Long assignmentId) {
         EmpTravelDeductionAssignment assignment = assignmentRepository.findById(assignmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Assignment not found: " + assignmentId));
-
         if (!assignment.getTravelDeduction().getId().equals(travelDeductionId)) {
-            throw new com.jeevantech.payroll.exception.ValidationException("Assignment does not belong to travel deduction rule: " + travelDeductionId);
+            throw new ValidationException("Assignment does not belong to travel deduction rule: " + travelDeductionId);
         }
+        return assignment;
+    }
 
-        assignmentRepository.delete(assignment);
-        log.info("Deleted travel deduction assignment: {} for rule {}", assignmentId, travelDeductionId);
+    /** An employee can be on only one bus rule on any given day (null date = open ended). */
+    private void rejectOverlap(List<EmpTravelDeductionAssignment> existing, Long ignoreId,
+                               LocalDate from, LocalDate to) {
+        List<String> clashes = existing.stream()
+                .filter(a -> ignoreId == null || !ignoreId.equals(a.getId()))
+                .filter(a -> to == null || a.getEffectiveFrom() == null || !a.getEffectiveFrom().isAfter(to))
+                .filter(a -> from == null || a.getEffectiveTo() == null || !a.getEffectiveTo().isBefore(from))
+                .map(a -> a.getEmployee().getEmpNo() + " (" + describe(a) + ")")
+                .toList();
+        if (!clashes.isEmpty()) {
+            throw new ValidationException("Travel dates overlap an existing travel period for: "
+                    + String.join(", ", clashes));
+        }
+    }
+
+    private static String describe(EmpTravelDeductionAssignment a) {
+        DateTimeFormatter f = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        String from = a.getEffectiveFrom() == null ? "start" : a.getEffectiveFrom().format(f);
+        return a.getEffectiveTo() == null ? "from " + from : from + " to " + a.getEffectiveTo().format(f);
+    }
+
+    private static String ruleName(MasterTravelDeduction rule) {
+        String category = rule.getSalaryCategory() != null ? rule.getSalaryCategory().getCategoryName() : null;
+        String variable = rule.getVariable() != null ? rule.getVariable().getVariableName() : null;
+        return Stream.of(category, variable).filter(StringUtils::hasText).collect(Collectors.joining(" - "));
     }
 
     @Override
@@ -196,6 +246,8 @@ public class TravelDeductionAssignmentServiceImpl implements TravelDeductionAssi
                 .effectiveFrom(entity.getEffectiveFrom())
                 .effectiveTo(entity.getEffectiveTo())
                 .status(entity.getStatus())
+                .ruleName(ruleName(entity.getTravelDeduction()))
+                .amountPerDay(entity.getTravelDeduction().getDeductionAmountPerDay())
                 .build();
     }
 }

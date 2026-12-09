@@ -181,7 +181,7 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String>,
                         "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) "
                         +
                         "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status IN ('ACTIVE', 'PENDING_APPROVAL'))) " +
-                        "AND ((:unassignedTravelDeductionOnly IS NULL OR :unassignedTravelDeductionOnly = false) AND :unassignedTravelDeductionRuleId IS NULL OR NOT EXISTS (SELECT 1 FROM EmpTravelDeductionAssignment tda WHERE tda.employee = e AND tda.status = 'ACTIVE' AND tda.travelDeduction.status = 1)) " +
+                        "AND ((:unassignedTravelDeductionOnly IS NULL OR :unassignedTravelDeductionOnly = false) AND :unassignedTravelDeductionRuleId IS NULL OR NOT EXISTS (SELECT 1 FROM EmpTravelDeductionAssignment tda WHERE tda.employee = e AND tda.status = 'ACTIVE' AND tda.travelDeduction.status = 1 AND tda.effectiveTo IS NULL)) " +
                         "AND (:excludeVariableId IS NULL OR :excludePayMonth IS NULL OR NOT EXISTS (SELECT 1 FROM EmpAllowanceDeduction ad WHERE ad.employee = e AND ad.variableId = :excludeVariableId AND ad.payMonth = :excludePayMonth AND ad.status = 'ACTIVE')) ")
         Page<EmpMaster> searchEmployees(
                         @Param("searchTerm") String searchTerm,
@@ -240,7 +240,7 @@ public interface EmpMasterRepository extends JpaRepository<EmpMaster, String>,
                         "AND (:unassignedSalaryOnly IS NULL OR :unassignedSalaryOnly = false OR NOT EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) " +
                         "AND (:assignedSalaryOnly IS NULL OR :assignedSalaryOnly = false OR EXISTS (SELECT 1 FROM EmpSalaryAssignment sa WHERE sa.employee = e AND sa.status IN ('ACTIVE', 'PENDING_APPROVAL') AND sa.effectiveTo IS NULL)) " +
                         "AND (:unassignedGradeOnly IS NULL OR :unassignedGradeOnly = false OR e.empNo NOT IN (SELECT ga.employee.empNo FROM EmpWorkGradeAssignment ga WHERE ga.status IN ('ACTIVE', 'PENDING_APPROVAL'))) " +
-                        "AND ((:unassignedTravelDeductionOnly IS NULL OR :unassignedTravelDeductionOnly = false) AND :unassignedTravelDeductionRuleId IS NULL OR NOT EXISTS (SELECT 1 FROM EmpTravelDeductionAssignment tda WHERE tda.employee = e AND tda.status = 'ACTIVE' AND tda.travelDeduction.status = 1)) " +
+                        "AND ((:unassignedTravelDeductionOnly IS NULL OR :unassignedTravelDeductionOnly = false) AND :unassignedTravelDeductionRuleId IS NULL OR NOT EXISTS (SELECT 1 FROM EmpTravelDeductionAssignment tda WHERE tda.employee = e AND tda.status = 'ACTIVE' AND tda.travelDeduction.status = 1 AND tda.effectiveTo IS NULL)) " +
                         "AND (:excludeVariableId IS NULL OR :excludePayMonth IS NULL OR NOT EXISTS (SELECT 1 FROM EmpAllowanceDeduction ad WHERE ad.employee = e AND ad.variableId = :excludeVariableId AND ad.payMonth = :excludePayMonth AND ad.status = 'ACTIVE')) ")
         List<String> searchEmployeeIds(
                         @Param("searchTerm") String searchTerm,

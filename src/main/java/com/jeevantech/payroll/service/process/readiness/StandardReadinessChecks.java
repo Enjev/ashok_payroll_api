@@ -1,18 +1,25 @@
 package com.jeevantech.payroll.service.process.readiness;
 
+import com.jeevantech.payroll.service.attendance.LeaveDayCounter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
 
 /**
  * The rules checked at Step 1, before anything is calculated.
@@ -99,6 +106,97 @@ public class StandardReadinessChecks {
 
             return out;
         });
+    }
+
+    // ── Week off & holiday work ──────────────────────────────────────────────
+
+    private static final String OFF_DAY_AREA = "Week off & holiday work";
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH);
+
+    /** One employee's worked off days in the month, gathered before the message is written. */
+    private static final class OffDayWork {
+        final List<LocalDate> weekOffs = new ArrayList<>();
+        final List<LocalDate> holidays = new ArrayList<>();
+        String weekOffDay;
+        LocalDate joined;
+    }
+
+    /**
+     * Employees who punched in on a week off or a holiday, so HR can look before the month is locked.
+     * Warnings only: working an off day is legitimate, it just deserves a second look.
+     */
+    @Bean
+    ReadinessCheck offDayWorkChecks() {
+        return ReadinessCheck.of(OFF_DAY_AREA, ctx -> {
+            Map<String, OffDayWork> byEmp = new LinkedHashMap<>();
+            forEachRow(ctx,
+                    "SELECT d.emp_no, d.attend_date, d.status, j.week_off_day, j.date_of_joining, "
+                  + "EXISTS (SELECT 1 FROM master_holiday h WHERE h.branch_id = d.branch_id "
+                  + "AND h.holiday_date = d.attend_date AND h.is_active = TRUE) AS is_holiday "
+                  + "FROM emp_attend_daily_summary d LEFT JOIN emp_job_detail j ON j.emp_no = d.emp_no "
+                  + "WHERE d.emp_no IN (:e) AND d.attend_date BETWEEN :start AND :end "
+                  + "AND (d.first_in_time IS NOT NULL OR d.last_out_time IS NOT NULL OR d.status = 'HOLIDAY_WORKED') "
+                  // keeps ordinary working days out of the result
+                  + "AND (d.status IN ('WEEK_OFF', 'HOLIDAY', 'HOLIDAY_WORKED') "
+                  + "OR POSITION(UPPER(TO_CHAR(d.attend_date, 'FMDay')) IN UPPER(j.week_off_day)) > 0 "
+                  + "OR EXISTS (SELECT 1 FROM master_holiday h WHERE h.branch_id = d.branch_id "
+                  + "AND h.holiday_date = d.attend_date AND h.is_active = TRUE)) "
+                  + "ORDER BY d.emp_no, d.attend_date",
+                    (emp, rs) -> {
+                        try {
+                            OffDayWork w = byEmp.computeIfAbsent(emp, k -> new OffDayWork());
+                            w.weekOffDay = rs.getString("week_off_day");
+                            java.sql.Date doj = rs.getDate("date_of_joining");
+                            w.joined = doj == null ? null : doj.toLocalDate();
+                            LocalDate date = rs.getDate("attend_date").toLocalDate();
+                            String status = rs.getString("status");
+                            // A holiday outranks a week off, as it does when attendance is marked.
+                            if (rs.getBoolean("is_holiday") || "HOLIDAY".equals(status) || "HOLIDAY_WORKED".equals(status)) {
+                                w.holidays.add(date);
+                            } else if ("WEEK_OFF".equals(status) || LeaveDayCounter.isWeekOff(date, w.weekOffDay)) {
+                                w.weekOffs.add(date);
+                            }
+                        } catch (java.sql.SQLException e) {
+                            throw new IllegalStateException(e);
+                        }
+                    });
+
+            List<ReadinessIssue> out = new ArrayList<>();
+            byEmp.forEach((emp, w) -> {
+                String fix = "/attendance/details/" + emp + "?month=" + ctx.payMonth();
+                if (!w.weekOffs.isEmpty()) {
+                    out.add(ReadinessIssue.warning(emp, OFF_DAY_AREA, "WORKED_WEEK_OFF",
+                            weekOffMessage(ctx.month(), LocalDate.now(), w.joined, w.weekOffDay, w.weekOffs, w.holidays), fix));
+                }
+                if (!w.holidays.isEmpty()) {
+                    out.add(ReadinessIssue.warning(emp, OFF_DAY_AREA, "WORKED_HOLIDAY", holidayMessage(w.holidays), fix));
+                }
+            });
+            return out;
+        });
+    }
+
+    /**
+     * "Took 2 of 4 week off(s), worked on 06 Dec, 13 Dec."
+     * The total counts only week offs that have arrived and fall on or after the joining date.
+     */
+    static String weekOffMessage(YearMonth month, LocalDate today, LocalDate joined, String weekOffDay,
+                                 List<LocalDate> workedWeekOffs, List<LocalDate> workedHolidays) {
+        long scheduled = month.atDay(1).datesUntil(month.atEndOfMonth().plusDays(1))
+                .filter(d -> !d.isAfter(today) && (joined == null || !d.isBefore(joined)))
+                .filter(d -> LeaveDayCounter.isWeekOff(d, weekOffDay) && !workedHolidays.contains(d))
+                .count();
+        long total = Math.max(scheduled, workedWeekOffs.size());
+        return "Took " + (total - workedWeekOffs.size()) + " of " + total + " week off(s), worked on "
+                + days(workedWeekOffs) + ".";
+    }
+
+    static String holidayMessage(List<LocalDate> workedHolidays) {
+        return "Worked on " + workedHolidays.size() + " holiday(s): " + days(workedHolidays) + ".";
+    }
+
+    private static String days(List<LocalDate> dates) {
+        return dates.stream().map(DAY::format).collect(Collectors.joining(", "));
     }
 
     /** Employees who join after the pay month ends: they belong to a later month, never to this one. */
