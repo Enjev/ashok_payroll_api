@@ -30,9 +30,10 @@ public class WeekOffReportController {
             @RequestParam(required = false) Integer branchId,
             @RequestParam(required = false) Integer divisionId,
             @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer salaryCategoryId,
             @RequestParam(required = false) String day,
             @RequestParam(required = false) String searchTerm) {
         return ResponseEntity.ok(ApiResponse.success("Week off report retrieved successfully",
-                weekOffReportService.getReport(branchId, divisionId, departmentId, day, searchTerm)));
+                weekOffReportService.getReport(branchId, divisionId, departmentId, salaryCategoryId, day, searchTerm)));
     }
 }

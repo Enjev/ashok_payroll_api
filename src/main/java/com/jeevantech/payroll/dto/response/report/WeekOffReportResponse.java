@@ -51,6 +51,7 @@ public class WeekOffReportResponse {
         private String divisionName;
         private String departmentName;
         private String designationName;
+        /** Salary category name (e.g. Staff, Worker). */
         private String categoryName;
         /** Assigned week off as stored, e.g. "Saturday,Sunday"; null when not assigned. */
         private String weekOff;
