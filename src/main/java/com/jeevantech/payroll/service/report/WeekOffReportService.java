@@ -34,9 +34,9 @@ public class WeekOffReportService {
      */
     @Transactional(readOnly = true)
     public WeekOffReportResponse getReport(Integer branchId, Integer divisionId, Integer departmentId,
-                                           String day, String searchTerm) {
+                                           Integer salaryCategoryId, String day, String searchTerm) {
         String pattern = StringUtils.hasText(searchTerm) ? "%" + searchTerm.trim().toLowerCase(Locale.ROOT) + "%" : null;
-        List<EmpJobDetail> jobs = jobDetailRepository.findActiveForWeekOffReport(branchId, divisionId, departmentId, pattern);
+        List<EmpJobDetail> jobs = jobDetailRepository.findActiveForWeekOffReport(branchId, divisionId, departmentId, salaryCategoryId, pattern);
 
         Map<String, Integer> counts = new LinkedHashMap<>();
         DAYS.forEach(d -> counts.put(d, 0));
@@ -60,7 +60,7 @@ public class WeekOffReportService {
                     .divisionName(job.getDivision() != null ? job.getDivision().getLookupValue() : null)
                     .departmentName(job.getDepartment() != null ? job.getDepartment().getLookupValue() : null)
                     .designationName(job.getDesignation() != null ? job.getDesignation().getLookupValue() : null)
-                    .categoryName(job.getCategory() != null ? job.getCategory().getLookupValue() : null)
+                    .categoryName(job.getSalaryCategory() != null ? job.getSalaryCategory().getCategoryName() : null)
                     .weekOff(StringUtils.hasText(job.getWeekOffDay()) ? job.getWeekOffDay().trim() : null)
                     .weekOffDays(days)
                     .build());

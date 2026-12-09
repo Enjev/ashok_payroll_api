@@ -26,15 +26,18 @@ public interface EmpJobDetailRepository extends JpaRepository<EmpJobDetail, Inte
            "LEFT JOIN FETCH j.division dv " +
            "LEFT JOIN FETCH j.department dp " +
            "LEFT JOIN FETCH j.designation dg " +
+           "LEFT JOIN FETCH j.salaryCategory sc " +
            "WHERE (e.status = 'ACTIVE' OR e.status IS NULL) " +
            "AND (:branchId IS NULL OR b.branchId = :branchId) " +
            "AND (:divisionId IS NULL OR dv.lookupId = :divisionId) " +
            "AND (:departmentId IS NULL OR dp.lookupId = :departmentId) " +
+           "AND (:salaryCategoryId IS NULL OR sc.id = :salaryCategoryId) " +
            "AND (:searchPattern IS NULL OR LOWER(e.empNo) LIKE :searchPattern OR LOWER(e.empName) LIKE :searchPattern) " +
            "ORDER BY e.empNo")
     List<EmpJobDetail> findActiveForWeekOffReport(@Param("branchId") Integer branchId,
                                                   @Param("divisionId") Integer divisionId,
                                                   @Param("departmentId") Integer departmentId,
+                                                  @Param("salaryCategoryId") Integer salaryCategoryId,
                                                   @Param("searchPattern") String searchPattern);
 
     /**
