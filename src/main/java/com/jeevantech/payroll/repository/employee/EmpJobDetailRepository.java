@@ -17,6 +17,27 @@ public interface EmpJobDetailRepository extends JpaRepository<EmpJobDetail, Inte
     Optional<EmpJobDetail> findByEmployee_EmpNo(String empNo);
 
     /**
+     * Active employees with their org units, for the Week Off report. Filtering by branch / division /
+     * department is optional; the search matches employee number or name.
+     */
+    @Query("SELECT j FROM EmpJobDetail j " +
+           "JOIN FETCH j.employee e " +
+           "LEFT JOIN FETCH j.branch b " +
+           "LEFT JOIN FETCH j.division dv " +
+           "LEFT JOIN FETCH j.department dp " +
+           "LEFT JOIN FETCH j.designation dg " +
+           "WHERE (e.status = 'ACTIVE' OR e.status IS NULL) " +
+           "AND (:branchId IS NULL OR b.branchId = :branchId) " +
+           "AND (:divisionId IS NULL OR dv.lookupId = :divisionId) " +
+           "AND (:departmentId IS NULL OR dp.lookupId = :departmentId) " +
+           "AND (:searchPattern IS NULL OR LOWER(e.empNo) LIKE :searchPattern OR LOWER(e.empName) LIKE :searchPattern) " +
+           "ORDER BY e.empNo")
+    List<EmpJobDetail> findActiveForWeekOffReport(@Param("branchId") Integer branchId,
+                                                  @Param("divisionId") Integer divisionId,
+                                                  @Param("departmentId") Integer departmentId,
+                                                  @Param("searchPattern") String searchPattern);
+
+    /**
      * Bulk org-unit lookup for visibility scoping of punch / assignment lists
      * (Work Management). Org relations are fetch-joined so the scope check can
      * read branch / division / department ids outside a transaction.
