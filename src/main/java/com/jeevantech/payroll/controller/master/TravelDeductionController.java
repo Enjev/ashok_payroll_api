@@ -139,12 +139,22 @@ public class TravelDeductionController {
                 assignmentService.endAssignment(id, assignmentId, lastTravelDate)));
     }
 
-    @GetMapping("/employee-history/{empNo}")
-    @Operation(summary = "Get an employee's bus travel periods")
-    @PreAuthorize("hasAuthority('PAYROLL_SETTINGS:VIEW_ALL') or hasAuthority('EMPLOYEE:VIEW_ALL') or hasAuthority('EMPLOYEE:VIEW_DETAIL') or (hasAuthority('EMPLOYEE:VIEW_OWN') and #empNo == authentication.principal.empNo) or @employeeScopeResolver.canView(#empNo)")
-    public ResponseEntity<ApiResponse<List<TravelDeductionAssignmentResponse>>> getEmployeeHistory(
-            @PathVariable(name = "empNo") String empNo) {
-        return ResponseEntity.ok(ApiResponse.success(assignmentService.getEmployeeHistory(empNo)));
+    @GetMapping("/report")
+    @Operation(summary = "Bus travel report: travel periods of all employees")
+    @PreAuthorize("hasAnyAuthority('REPORT_ALLOWANCE_DEDUCTION:VIEW_ALL', 'PAYROLL_SETTINGS:VIEW_ALL')")
+    public ResponseEntity<ApiResponse<PagedResponse<TravelDeductionAssignmentResponse>>> report(
+            @RequestParam(name = "searchTerm", required = false) String searchTerm,
+            @RequestParam(name = "departmentId", required = false) Integer departmentId,
+            @RequestParam(name = "branchId", required = false) Integer branchId,
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(name = "to", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "20") int size) {
+        Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size),
+                Sort.by(Sort.Order.asc("employee.empNo"), Sort.Order.desc("effectiveFrom")));
+        return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(
+                assignmentService.getReport(searchTerm, departmentId, branchId, status, from, to, pageable))));
     }
 
     @DeleteMapping("/{id}/assignments/{assignmentId}")

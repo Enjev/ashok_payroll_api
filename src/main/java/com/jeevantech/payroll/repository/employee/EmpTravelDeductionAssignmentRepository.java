@@ -41,11 +41,35 @@ public interface EmpTravelDeductionAssignmentRepository extends JpaRepository<Em
          + "WHERE a.employee.empNo IN :empNos AND a.status = 'ACTIVE' AND a.travelDeduction.status = 1")
     List<EmpTravelDeductionAssignment> findLivePeriods(@Param("empNos") List<String> empNos);
 
-    /** Every travel period of one employee, newest first. */
-    @Query("SELECT a FROM EmpTravelDeductionAssignment a JOIN FETCH a.travelDeduction td "
-         + "LEFT JOIN FETCH td.variable LEFT JOIN FETCH td.salaryCategory "
-         + "WHERE a.employee.empNo = :empNo ORDER BY a.effectiveFrom DESC, a.id DESC")
-    List<EmpTravelDeductionAssignment> findHistory(@Param("empNo") String empNo);
+    /** Bus travel report: travel periods of all employees on live rules that touch {@code from..to}. */
+    @Query("SELECT a FROM EmpTravelDeductionAssignment a " +
+           "JOIN FETCH a.employee e " +
+           "JOIN FETCH a.travelDeduction td " +
+           "LEFT JOIN FETCH td.variable " +
+           "LEFT JOIN FETCH td.salaryCategory " +
+           "LEFT JOIN FETCH e.jobDetail j " +
+           "LEFT JOIN FETCH j.department " +
+           "LEFT JOIN FETCH j.branch " +
+           "LEFT JOIN FETCH j.designation " +
+           "LEFT JOIN FETCH j.accommodation " +
+           "WHERE td.status = 1 " +
+           "AND (:searchPattern IS NULL OR LOWER(e.empName) LIKE :searchPattern OR LOWER(e.empNo) LIKE :searchPattern) " +
+           "AND (:departmentId IS NULL OR j.department.lookupId = :departmentId) " +
+           "AND (:branchId IS NULL OR j.branch.branchId = :branchId) " +
+           "AND (a.effectiveFrom IS NULL OR a.effectiveFrom <= :to) " +
+           "AND (a.effectiveTo IS NULL OR a.effectiveTo >= :from) " +
+           "AND (:status IS NULL " +
+           "     OR (:status = 'ACTIVE' AND a.status = 'ACTIVE' AND (a.effectiveTo IS NULL OR a.effectiveTo >= CURRENT_DATE)) " +
+           "     OR (:status = 'ENDED' AND a.status = 'ACTIVE' AND a.effectiveTo < CURRENT_DATE) " +
+           "     OR (:status NOT IN ('ACTIVE', 'ENDED') AND a.status = :status))")
+    Page<EmpTravelDeductionAssignment> searchReport(
+            @Param("searchPattern") String searchPattern,
+            @Param("departmentId") Integer departmentId,
+            @Param("branchId") Integer branchId,
+            @Param("status") String status,
+            @Param("from") java.time.LocalDate from,
+            @Param("to") java.time.LocalDate to,
+            Pageable pageable);
 
     @Query("SELECT a.employee.empNo FROM EmpTravelDeductionAssignment a WHERE a.travelDeduction.id = :travelDeductionId")
     List<String> findAssignedEmpNos(@Param("travelDeductionId") Integer travelDeductionId);
