@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.service.employee;
 
+import com.jeevantech.payroll.dto.request.employee.WorkValidationGroupBy;
 import com.jeevantech.payroll.dto.response.employee.WorkValidationGroupedResponse;
 import com.jeevantech.payroll.dto.response.employee.WorkValidationGroupedResponse.Group;
 import com.jeevantech.payroll.dto.response.employee.WorkValidationResponse;
@@ -31,7 +32,7 @@ class WorkValidationGroupingTest {
     @Test
     @DisplayName("nests the three levels with totals, Unassigned last")
     void nestsWithTotals() {
-        WorkValidationGroupedResponse out = WorkValidationGrouping.group(rows);
+        WorkValidationGroupedResponse out = WorkValidationGrouping.group(rows, WorkValidationGroupBy.OVERALL);
 
         assertThat(out.getSummary().getTotal()).isEqualTo(6);
         assertThat(out.getGroups()).extracting(Group::getLabel).containsExactly("Spinning", "Weaving", "Unassigned");
@@ -59,15 +60,50 @@ class WorkValidationGroupingTest {
     @Test
     @DisplayName("a row with no division or department sits under Unassigned")
     void unassigned() {
-        Group last = WorkValidationGrouping.group(rows).getGroups().get(2);
+        Group last = WorkValidationGrouping.group(rows, null).getGroups().get(2);
         assertThat(last.getChildren().get(0).getLabel()).isEqualTo("Unassigned");
         assertThat(last.getStats().getGood()).isEqualTo(1);
     }
 
     @Test
+    @DisplayName("by shift is a single level holding the rows of every division")
+    void byShift() {
+        WorkValidationGroupedResponse out = WorkValidationGrouping.group(rows, WorkValidationGroupBy.SHIFT);
+
+        assertThat(out.getGroups()).extracting(Group::getLabel).containsExactly("Shift-1", "Shift-2");
+        assertThat(out.getGroups().get(0).getChildren()).isNull();
+        assertThat(out.getGroups().get(0).getRows()).extracting(WorkValidationResponse::getEmpNo)
+                .containsExactly("9", "10", "12", "13", "14");
+    }
+
+    @Test
+    @DisplayName("by salary category puts rows without one under Unassigned, last")
+    void byCategory() {
+        WorkValidationGroupedResponse out = WorkValidationGrouping.group(
+                List.of(categorised("1", null), categorised("2", "Staff"), categorised("3", "Labour")),
+                WorkValidationGroupBy.CATEGORY);
+
+        assertThat(out.getGroups()).extracting(Group::getLabel).containsExactly("Labour", "Staff", "Unassigned");
+        assertThat(out.getGroups().get(0).getLevel()).isEqualTo("CATEGORY");
+    }
+
+    @Test
+    @DisplayName("the flat order follows the groups, so a page of the table matches them")
+    void ordered() {
+        assertThat(WorkValidationGrouping.ordered(rows, WorkValidationGroupBy.OVERALL))
+                .extracting(WorkValidationResponse::getEmpNo).containsExactly("9", "10", "11", "12", "13", "14");
+        assertThat(WorkValidationGrouping.ordered(rows, WorkValidationGroupBy.SHIFT))
+                .extracting(WorkValidationResponse::getEmpNo).containsExactly("9", "10", "12", "13", "14", "11");
+    }
+
+    private static WorkValidationResponse categorised(String empNo, String category) {
+        return WorkValidationResponse.builder().empNo(empNo).attendDate("2026-11-14").categoryName(category).build();
+    }
+
+    @Test
     @DisplayName("no rows gives an empty tree, not an error")
     void empty() {
-        WorkValidationGroupedResponse out = WorkValidationGrouping.group(List.of());
+        WorkValidationGroupedResponse out = WorkValidationGrouping.group(List.of(), WorkValidationGroupBy.OVERALL);
         assertThat(out.getGroups()).isEmpty();
         assertThat(out.getSummary().getTotal()).isZero();
     }

@@ -134,6 +134,10 @@ public class EmpAttendDailySummary extends BaseAuditEntity {
     @Column(name = "unworked_gap_mins")
     private Integer unworkedGapMins;
 
+    /** Minutes a day is short because of time out in the middle of it; null when it is not. */
+    @Column(name = "midday_short_mins")
+    private Integer middayShortMins;
+
     @Column(name = "requires_action", nullable = false)
     @Builder.Default
     private Boolean requiresAction = false;

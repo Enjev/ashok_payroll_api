@@ -25,6 +25,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class SalaryPayslipService {
 
+    private final com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard prerequisiteGuard;
     private final EmpPayslipRepository payslipRepository;
     private final EmpMasterRepository empMasterRepository;
     private final MasterVariableRepository variableRepository;
@@ -71,6 +72,7 @@ public class SalaryPayslipService {
                                              List<Map<String, Object>> lines) {
         EmpMaster emp = empMasterRepository.findById(empNo)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee", "empNo", empNo));
+        prerequisiteGuard.assertNotInPayrollRun(payMonth, java.util.List.of(empNo), "payslips");
         if (payslipRepository.findByEmployee_EmpNoAndPayMonthAndIsActiveTrue(empNo, payMonth).isPresent()) {
             throw new com.jeevantech.payroll.exception.ValidationException("Payslip already exists for this month");
         }
@@ -112,6 +114,10 @@ public class SalaryPayslipService {
     public Map<String, Object> publish(Long id) {
         EmpPayslip p = payslipRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Payslip", "id", id));
+        if (Boolean.FALSE.equals(p.getIsActive())) {
+            throw new com.jeevantech.payroll.exception.ValidationException(
+                    "This payslip was withdrawn when its payroll run was recalled; it cannot be published.");
+        }
         p.setStatus("PUBLISHED");
         p.setPublishedAt(LocalDateTime.now());
         SecurityUtils.currentEmpNo().map(empMasterRepository::getReferenceById).ifPresent(p::setPublishedBy);

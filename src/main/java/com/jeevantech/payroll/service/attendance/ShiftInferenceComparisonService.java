@@ -249,7 +249,8 @@ public class ShiftInferenceComparisonService {
         LocalDateTime outAbs = date.atTime(out);
         if (outAbs.isBefore(inAbs)) outAbs = outAbs.plusDays(1);
 
-        long raw = java.time.Duration.between(inAbs, outAbs).toMinutes();
+        long raw = java.time.Duration.between(inAbs.truncatedTo(java.time.temporal.ChronoUnit.MINUTES),
+                outAbs.truncatedTo(java.time.temporal.ChronoUnit.MINUTES)).toMinutes();
         int brk = s.getBreakDurationMins() != null ? s.getBreakDurationMins() : 0;
         long actual = Math.max(0, raw - brk);
 
@@ -260,7 +261,9 @@ public class ShiftInferenceComparisonService {
         double ratio = expected > 0 ? (double) effective / expected : 1.0;
         boolean clearsHalfDay = attended >= HALF_DAY_MIN_ATTENDED_MINS && ratio >= 0.5;
 
-        if (ratio >= 1.0)      return odMins > 0 ? "ON_DUTY" : "PRESENT";
+        if (ratio >= 1.0
+                || effective + AttendanceService.graceForgivenMins(s, date, inAbs, outAbs) >= expected)
+                               return odMins > 0 ? "ON_DUTY" : "PRESENT";
         if (clearsHalfDay)     return odMins > 0 ? "HALF_DAY_ON_DUTY" : "HALF_DAY";
         return "ANOMALY";
     }

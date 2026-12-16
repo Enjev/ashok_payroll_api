@@ -51,6 +51,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ShiftRotationService {
 
+    private final com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard prerequisiteGuard;
     private final MasterShiftRepository shiftRepository;
     private final EmpShiftRosterRepository rosterRepository;
 
@@ -252,6 +253,12 @@ public class ShiftRotationService {
             if (!roster.getEffectiveFrom().isBefore(date)) {
                 skipped.add(skip(empNo, empName, from,
                         "assigned to this shift on " + roster.getEffectiveFrom() + ", not rotated yet"));
+                continue;
+            }
+
+            // Running for a past date must not rewrite a month that has already been paid.
+            if (date.isBefore(LocalDate.now()) && prerequisiteGuard.hasRunBetween(empNo, date, null)) {
+                skipped.add(skip(empNo, empName, from, "already in a payroll run from " + date));
                 continue;
             }
 

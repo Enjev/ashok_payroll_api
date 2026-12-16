@@ -47,6 +47,8 @@ public class PayrollRunController {
         // employee skipped, leaving a zero entry that still locked their attendance.
         prerequisiteGuard.assertAttendanceFinalized(request.getPayMonth(), request.getEmpIds(), "a payroll run");
 
+        prerequisiteGuard.assertNoPendingSalaryRevision(request.getPayMonth(), request.getEmpIds());
+
         // 1. Create the run synchronously (returns DRAFT)
         PayrollRunResponse runResponse = payrollRunService.createRun(request, currentUser);
         

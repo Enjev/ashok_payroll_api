@@ -43,7 +43,8 @@ class SalaryAssignmentValueTypeTest {
         EmpMasterRepository employees = mock(EmpMasterRepository.class);
         MasterSalaryCategoryRepository categories = mock(MasterSalaryCategoryRepository.class);
         MasterVariableRepository variables = mock(MasterVariableRepository.class);
-        service = new SalaryAssignmentService(assignments, employees, categories, variables,
+        service = new SalaryAssignmentService(
+                mock(com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard.class), assignments, employees, categories, variables,
                 mock(EmpJobDetailRepository.class), mock(EntityManager.class));
 
         EmpJobDetail job = new EmpJobDetail();

@@ -1,6 +1,7 @@
 package com.jeevantech.payroll.controller.employee;
 
 import com.jeevantech.payroll.config.PaginationConfig;
+import com.jeevantech.payroll.dto.request.employee.WorkValidationGroupBy;
 import com.jeevantech.payroll.dto.response.employee.WorkValidationGroupedResponse;
 import com.jeevantech.payroll.dto.response.employee.WorkValidationResponse;
 import com.jeevantech.payroll.service.employee.WorkValidationService;
@@ -23,7 +24,8 @@ import com.jeevantech.payroll.dto.response.ApiResponse;
  * <p>GET /api/v1/dashboard/work-validation/data
  *
  * <p>Required params: startDate, endDate
- * <p>Optional params: includeAbsent (default false), departmentId, shiftId, categoryName
+ * <p>Optional params: includeAbsent (default false), departmentId, shiftId, categoryName,
+ * groupBy (OVERALL, CATEGORY or SHIFT)
  */
 @RestController
 @RequestMapping("/api/v1/dashboard/work-validation")
@@ -46,6 +48,7 @@ public class WorkValidationController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String attendanceStatus,
             @RequestParam(required = false) String searchTerm,
+            @RequestParam(required = false) WorkValidationGroupBy groupBy,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size) {
 
@@ -54,12 +57,12 @@ public class WorkValidationController {
                 : PageRequest.of(0, Integer.MAX_VALUE);
 
         Page<WorkValidationResponse> data = workValidationService.getWorkValidationReport(
-                startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId, categoryName, status, attendanceStatus, searchTerm, pageable);
+                startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId, categoryName, status, attendanceStatus, searchTerm, groupBy, pageable);
 
         return ResponseEntity.ok(ApiResponse.success("Work validation report retrieved successfully", data));
     }
     
-    /** The report grouped Division > Department > Shift with totals at every level; same filters, not paged. */
+    /** The report in groups with totals at every level; same filters, not paged. */
     @GetMapping("/grouped")
     @PreAuthorize("hasAuthority('REPORT_WORK_VALIDATION:VIEW_ALL')")
     public ResponseEntity<ApiResponse<WorkValidationGroupedResponse>> getWorkValidationReportGrouped(
@@ -73,12 +76,13 @@ public class WorkValidationController {
             @RequestParam(required = false) String categoryName,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String attendanceStatus,
-            @RequestParam(required = false) String searchTerm) {
+            @RequestParam(required = false) String searchTerm,
+            @RequestParam(required = false) WorkValidationGroupBy groupBy) {
 
         return ResponseEntity.ok(ApiResponse.success("Work validation report retrieved successfully",
                 workValidationService.getWorkValidationReportGrouped(
                         startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId,
-                        categoryName, status, attendanceStatus, searchTerm)));
+                        categoryName, status, attendanceStatus, searchTerm, groupBy)));
     }
 
     @GetMapping("/data/all")
@@ -94,10 +98,11 @@ public class WorkValidationController {
             @RequestParam(required = false) String categoryName,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String attendanceStatus,
-            @RequestParam(required = false) String searchTerm) {
+            @RequestParam(required = false) String searchTerm,
+            @RequestParam(required = false) WorkValidationGroupBy groupBy) {
 
         List<WorkValidationResponse> data = workValidationService.getWorkValidationReportAll(
-                startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId, categoryName, status, attendanceStatus, searchTerm);
+                startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId, categoryName, status, attendanceStatus, searchTerm, groupBy);
 
         return ResponseEntity.ok(ApiResponse.success("Work validation export data retrieved successfully", data));
     }

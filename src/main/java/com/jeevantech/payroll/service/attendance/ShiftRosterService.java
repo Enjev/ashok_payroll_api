@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ShiftRosterService {
 
+    private final com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard prerequisiteGuard;
     private final EmpShiftRosterRepository rosterRepository;
     private final EmpMasterRepository empMasterRepository;
     private final MasterShiftRepository shiftRepository;
@@ -64,6 +65,7 @@ public class ShiftRosterService {
 
         validateDateRange(request.getEffectiveFrom(), request.getEffectiveTo());
         checkOverlap(request.getEmpNo(), request.getEffectiveFrom(), request.getEffectiveTo(), null);
+        prerequisiteGuard.assertNoRunBetween(request.getEmpNo(), request.getEffectiveFrom(), request.getEffectiveTo(), "the shift roster");
 
         EmpShiftRoster roster = EmpShiftRoster.builder()
                 .employee(employee)
@@ -93,6 +95,7 @@ public class ShiftRosterService {
 
         for (EmpMaster employee : employees) {
             checkOverlap(employee.getEmpNo(), request.getEffectiveFrom(), request.getEffectiveTo(), null);
+            prerequisiteGuard.assertNoRunBetween(employee.getEmpNo(), request.getEffectiveFrom(), request.getEffectiveTo(), "the shift roster");
 
             MasterBranch branch = employee.getJobDetail() != null ? employee.getJobDetail().getBranch() : null;
             if (branch == null) {
@@ -130,6 +133,16 @@ public class ShiftRosterService {
 
         validateDateRange(request.getEffectiveFrom(), request.getEffectiveTo());
         checkOverlap(request.getEmpNo(), request.getEffectiveFrom(), request.getEffectiveTo(), id);
+        String oldEmpNo = roster.getEmployee().getEmpNo();
+        if (oldEmpNo.equals(request.getEmpNo()) && roster.getShift().getShiftId().equals(shift.getShiftId())
+                && roster.getBranch().getBranchId().equals(branch.getBranchId())) {
+            // Only the dates move: ending an open period later is fine.
+            prerequisiteGuard.assertPeriodChangeNotInRun(oldEmpNo, roster.getEffectiveFrom(), roster.getEffectiveTo(),
+                    request.getEffectiveFrom(), request.getEffectiveTo(), "the shift roster");
+        } else {
+            prerequisiteGuard.assertNoRunBetween(oldEmpNo, roster.getEffectiveFrom(), roster.getEffectiveTo(), "the shift roster");
+            prerequisiteGuard.assertNoRunBetween(request.getEmpNo(), request.getEffectiveFrom(), request.getEffectiveTo(), "the shift roster");
+        }
 
         roster.setEmployee(employee);
         roster.setShift(shift);
@@ -174,9 +187,10 @@ public class ShiftRosterService {
 
     @Transactional
     public void deleteRoster(Integer id) {
-        if (!rosterRepository.existsById(id)) {
-            throw new ResourceNotFoundException("Shift Roster", "id", id);
-        }
+        EmpShiftRoster roster = rosterRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Shift Roster", "id", id));
+        prerequisiteGuard.assertNoRunBetween(roster.getEmployee().getEmpNo(), roster.getEffectiveFrom(),
+                roster.getEffectiveTo(), "the shift roster");
         rosterRepository.deleteById(id);
     }
 

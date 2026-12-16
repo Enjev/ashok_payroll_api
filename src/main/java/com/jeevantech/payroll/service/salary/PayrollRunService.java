@@ -90,6 +90,7 @@ public class PayrollRunService {
     private final com.jeevantech.payroll.repository.tams.EmpElEncashmentRepository elEncashmentRepository;
     private final PayrollRunAuditRepository auditRepository;
     private final SalaryLoanService loanService;
+    private final com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard prerequisiteGuard;
     private final org.springframework.transaction.support.TransactionTemplate transactionTemplate;
 
     /**
@@ -650,6 +651,13 @@ public class PayrollRunService {
             throw new PayrollRunStateException(runId, run.getStatus(), "PUBLISHED");
         }
         requireReason(reason, "recall");
+
+        // Money already paid cannot be taken back by recalculating, so no override applies here.
+        int paid = prerequisiteGuard.paidEmployeesInRun(runId);
+        if (paid > 0) {
+            throw new PayrollRunStateException("PayrollRun #" + runId + " cannot be recalled: salary is already "
+                    + "marked paid for " + paid + " employee(s). Apply any salary change from a later month.");
+        }
 
         boolean windowExpired = run.getPublishedAt() != null
                 && run.getPublishedAt().plusHours(revertWindowHours).isBefore(LocalDateTime.now());

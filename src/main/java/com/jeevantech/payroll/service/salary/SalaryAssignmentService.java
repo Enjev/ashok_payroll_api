@@ -45,6 +45,7 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class SalaryAssignmentService {
 
+    private final com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard prerequisiteGuard;
     private final EmpSalaryAssignmentRepository assignmentRepository;
     private final EmpMasterRepository empMasterRepository;
     private final MasterSalaryCategoryRepository salaryCategoryRepository;
@@ -186,6 +187,7 @@ public class SalaryAssignmentService {
         
         // Step 4: Validate effective date doesn't overlap with history
         validateEffectiveWindow(req.getEmpNo(), effectiveDate, null);
+        prerequisiteGuard.assertSalaryEffectiveAfterRuns(req.getEmpNo(), effectiveDate);
 
         // Step 6: Create and save assignment entity
         EmpSalaryAssignment entity = EmpSalaryAssignment.builder()
@@ -264,6 +266,7 @@ public class SalaryAssignmentService {
         MasterSalaryCategory cat = salaryCategoryRepository.findById(req.getSalaryCategoryId())
                 .orElseThrow(() -> new ResourceNotFoundException("Salary category", "id", req.getSalaryCategoryId()));
         validateEffectiveWindow(entity.getEmployee().getEmpNo(), req.getEffectiveDate(), id);
+        prerequisiteGuard.assertSalaryEffectiveAfterRuns(entity.getEmployee().getEmpNo(), req.getEffectiveDate());
 
         entity.setSalaryCategory(cat);
         entity.setEffectiveDate(req.getEffectiveDate());
@@ -294,6 +297,8 @@ public class SalaryAssignmentService {
         if (entity.getApprovedAt() != null) {
             return toResponse(entity);
         }
+        // A run may have been made since this was raised.
+        prerequisiteGuard.assertSalaryEffectiveAfterRuns(entity.getEmployee().getEmpNo(), entity.getEffectiveDate());
         // Same effective-from date as any other non-rejected salary of this employee: stop, ask for another date.
         boolean sameDateExists = assignmentRepository.findByEmployee_EmpNoOrderByEffectiveDateDesc(entity.getEmployee().getEmpNo()).stream()
                 .anyMatch(other -> !Objects.equals(other.getId(), id)
@@ -343,6 +348,12 @@ public class SalaryAssignmentService {
         EmpSalaryAssignment entity = assignmentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Salary assignment", "id", id));
                 
+        // An approved salary that covered a month already run is part of that payroll's record.
+        if (entity.getApprovedAt() != null && "ACTIVE".equals(entity.getStatus())) {
+            prerequisiteGuard.assertNoRunBetween(entity.getEmployee().getEmpNo(), entity.getEffectiveDate(),
+                    entity.getEffectiveTo(), "this salary assignment");
+        }
+
         // Sync with job detail if we are deleting the current active assignment
         if (entity.getApprovedAt() != null && "ACTIVE".equals(entity.getStatus()) && entity.getEffectiveTo() == null) {
             EmpJobDetail job = jobDetailRepository.findByEmployee_EmpNo(entity.getEmployee().getEmpNo())

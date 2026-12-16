@@ -229,11 +229,12 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
                 .collect(Collectors.toMap(c -> c.getEmployee().getEmpNo(), c -> c, (a, b) -> a));
 
         List<EmpOvertimeCalculation> toSave = new ArrayList<>();
+        Set<String> inRun = prerequisiteGuard.inPayrollRun(String.format("%04d-%02d", year, month), empNos);
 
         for (EmpMaster emp : employees) {
             String empNo = emp.getEmpNo();
             // A saved payment is what the employee signs for and is paid: nothing recalculates it.
-            if (isLocked(existingMap.get(empNo))) {
+            if (inRun.contains(empNo) || isLocked(existingMap.get(empNo))) {
                 continue;
             }
             EmpSalaryAssignment assignment = assignmentMap.get(empNo);
