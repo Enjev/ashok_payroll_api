@@ -42,6 +42,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -689,6 +690,10 @@ public class AttendanceService {
         }
 
         LocalDate attendDate = request.getAttendDate();
+        if (attendDate.isAfter(LocalDate.now())) {
+            throw new ValidationException("Attendance cannot be entered for a future date");
+        }
+        assertNoAttendanceYet(request.getEmpNo(), attendDate);
 
         Integer holidayBranchId = request.getBranchId();
         if (holidayBranchId == null && request.getEmpNo() != null) {
@@ -720,6 +725,25 @@ public class AttendanceService {
             throw new ValidationException("Overtime minutes cannot be negative");
         }
         return status;
+    }
+
+    /**
+     * One attendance per employee per day, whichever shift the second entry names. A day that already
+     * has both an in and an out time is complete: extra work on it is overtime. A day missing one of
+     * them can still be filled in.
+     */
+    private void assertNoAttendanceYet(String empNo, LocalDate date) {
+        dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(empNo, date)
+                .filter(d -> d.getFirstInTime() != null && d.getLastOutTime() != null)
+                .ifPresent(d -> {
+                    String shiftName = d.getShift() != null ? d.getShift().getShiftName() + ", " : "";
+                    throw new ValidationException(String.format(
+                            "Attendance is already recorded for %s on %s (%s%s to %s). "
+                                    + "For extra work on the same day, add it as overtime.",
+                            empNo, date, shiftName,
+                            d.getFirstInTime().truncatedTo(ChronoUnit.MINUTES),
+                            d.getLastOutTime().truncatedTo(ChronoUnit.MINUTES)));
+                });
     }
 
     /** The branch a manual entry is booked against: the one given, else the employee's own. */
@@ -859,6 +883,15 @@ public class AttendanceService {
 
     private void recordManualPunch(ManualAttendanceRequest request, MasterBranch branch,
                                    String direction, LocalDateTime at) {
+        boolean alreadyStored = dailySummaryRepository
+                .findByEmployeeEmpNoAndAttendDate(request.getEmpNo(), request.getAttendDate())
+                .map(EmpAttendDailySummary::getPunches)
+                .map(punches -> punches.stream().anyMatch(p -> direction.equalsIgnoreCase(p.getPunchDirection())
+                        && p.getPunchTime() != null
+                        && p.getPunchTime().truncatedTo(ChronoUnit.MINUTES)
+                                .equals(at.truncatedTo(ChronoUnit.MINUTES))))
+                .orElse(false);
+        if (alreadyStored) return;
         try {
             recordPunch(PunchRequest.builder()
                     .empNo(request.getEmpNo())
@@ -1153,6 +1186,7 @@ public class AttendanceService {
         summary.setOvertimeMins(0);
         summary.setSessionCount(null);
         summary.setUnworkedGapMins(null);
+        summary.setMiddayShortMins(null);
 
         if (punches == null || punches.isEmpty()) {
             settleStatusWithoutPunches(summary);
@@ -1213,7 +1247,10 @@ public class AttendanceService {
         String preserveHolidayOrWeekOff = resolveCalendarStatus(summary);
 
         if (firstInTime != null && lastOutTime != null) {
-            Duration duration = Duration.between(firstInTime, lastOutTime);
+            // Whole minutes, as the register shows the punches. Measured to the second, a day reading
+            // 08:33 to 17:33 could come out one minute short and be called a half day.
+            Duration duration = Duration.between(firstInTime.truncatedTo(ChronoUnit.MINUTES),
+                    lastOutTime.truncatedTo(ChronoUnit.MINUTES));
             long leaveCreditMins = 0;
             if (leaveOpt.isPresent() && !fullDayLeave) {
                 leaveCreditMins = resolveExpectedWorkMins(summary.getShift()) / 2;
@@ -1338,8 +1375,17 @@ public class AttendanceService {
                 }
             } else if (fullDayLeave) {
                 summary.setStatus("LEAVE");
-            } else if (ratio >= 1.0) {
+            } else if (ratio >= 1.0 || effectiveMins
+                    + graceForgivenMins(summary.getShift(), summary.getAttendDate(), firstInTime, lastOutTime)
+                    >= expectedWorkMins) {
                 summary.setStatus(totalOdMins > 0 ? "ON_DUTY" : "PRESENT");
+                if (sessionsApply(summary) && !workSessions.isSplit()) {
+                    long shortBy = shortAfterMiddayExit(summary.getShift(), punchDirectionResolver.tapsOf(punches),
+                            effectiveMins + graceForgivenMins(summary.getShift(), summary.getAttendDate(),
+                                    firstInTime, lastOutTime),
+                            expectedWorkMins);
+                    if (shortBy > 0) summary.setMiddayShortMins((int) shortBy);
+                }
                 long otMins = workedMins > expectedWorkMins ? (workedMins - expectedWorkMins) : 0;
                 otMins = (otMins >= 60) ? otMins : 0;
                 summary.setOvertimeMins(overtimeTheDayEarns(summary, otMins));
@@ -1444,6 +1490,63 @@ public class AttendanceService {
                 }
             }
         }
+    }
+
+    /**
+     * The minutes a day lost inside the shift's grace windows: an arrival after the start but no later
+     * than grace in, and a departure before the end but no earlier than grace out. They count towards
+     * a full day only. Worked hours, overtime and the half-day line are measured on the real punches.
+     *
+     * <p>Each side stands alone, and a punch outside its window forgives nothing on that side.
+     */
+    static long graceForgivenMins(MasterShift shift, LocalDate date, LocalDateTime in, LocalDateTime out) {
+        if (shift == null || shift.getStartTime() == null || in == null || out == null) return 0;
+        long forgiven = 0;
+        in = in.truncatedTo(ChronoUnit.MINUTES);
+        out = out.truncatedTo(ChronoUnit.MINUTES);
+
+        LocalDateTime start = date.atTime(shift.getStartTime());
+        if (shift.getGraceInTime() != null && in.isAfter(start)
+                && !in.isAfter(date.atTime(shift.getGraceInTime()))) {
+            forgiven += Duration.between(start, in).toMinutes();
+        }
+
+        if (shift.getEndTime() != null && shift.getGraceOutTime() != null) {
+            boolean nextDay = Boolean.TRUE.equals(shift.getIsNextDay())
+                    || shift.getEndTime().isBefore(shift.getStartTime());
+            LocalDate endDate = nextDay ? date.plusDays(1) : date;
+            LocalDateTime end = endDate.atTime(shift.getEndTime());
+            if (out.isBefore(end) && !out.isBefore(endDate.atTime(shift.getGraceOutTime()))) {
+                forgiven += Duration.between(out, end).toMinutes();
+            }
+        }
+        return forgiven;
+    }
+
+    /**
+     * How many minutes short a full-looking day is once the time out in the middle of it is taken
+     * off. The day is still measured first punch to last, so its status does not change; this only
+     * sends it to a reviewer. The shift's break is allowed for, so an ordinary punched lunch counts
+     * nothing. Only an OUT reader followed by an IN reader shows a departure.
+     */
+    static long shortAfterMiddayExit(MasterShift shift, List<WorkSessions.Tap> taps,
+                                     long creditedMins, int expectedMins) {
+        if (taps == null) return 0;
+        List<WorkSessions.Tap> ordered = taps.stream().filter(t -> t.at() != null)
+                .sorted(java.util.Comparator.comparing(WorkSessions.Tap::at)).toList();
+        long away = 0;
+        for (int i = 1; i < ordered.size(); i++) {
+            WorkSessions.Tap left = ordered.get(i - 1);
+            WorkSessions.Tap back = ordered.get(i);
+            if (left.kind() == WorkSessions.Kind.OUT && back.kind() == WorkSessions.Kind.IN) {
+                away += Duration.between(left.at().truncatedTo(ChronoUnit.MINUTES),
+                        back.at().truncatedTo(ChronoUnit.MINUTES)).toMinutes();
+            }
+        }
+        int breakMins = shift != null && shift.getBreakDurationMins() != null ? shift.getBreakDurationMins() : 0;
+        long beyondBreak = Math.max(0, away - breakMins);
+        if (beyondBreak == 0) return 0;
+        return Math.max(0, expectedMins - (creditedMins - beyondBreak));
     }
 
     /**

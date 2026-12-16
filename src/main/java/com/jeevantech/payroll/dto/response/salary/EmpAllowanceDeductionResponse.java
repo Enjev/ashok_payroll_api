@@ -28,6 +28,8 @@ public class EmpAllowanceDeductionResponse {
     private LocalDate effectiveFromDate;
     private String payMonth;
     private String status;
+    /** True when the line's month is already in a payroll run for this employee, so it cannot change. */
+    private boolean locked;
     private String createdBy;
     private LocalDateTime createdDateTime;
     private String updatedBy;

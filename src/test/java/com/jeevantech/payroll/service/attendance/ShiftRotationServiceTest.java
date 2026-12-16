@@ -50,6 +50,7 @@ class ShiftRotationServiceTest {
 
     @Mock private MasterShiftRepository shiftRepository;
     @Mock private EmpShiftRosterRepository rosterRepository;
+    @Mock private com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard prerequisiteGuard;
     @InjectMocks private ShiftRotationService service;
 
     private static final LocalDate MONDAY = LocalDate.of(2026, 9, 7);

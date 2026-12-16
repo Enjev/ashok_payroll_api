@@ -225,6 +225,16 @@ public class AllowanceDeductionService {
 
         var page = assignmentRepository.findAll(spec, pageable);
 
+        // One query per pay month on this page, not one per row.
+        Map<String, List<String>> empNosByMonth = new HashMap<>();
+        for (EmpAllowanceDeduction r : page.getContent()) {
+            if (r.getPayMonth() != null && r.getEmployee() != null) {
+                empNosByMonth.computeIfAbsent(r.getPayMonth(), k -> new ArrayList<>()).add(r.getEmployee().getEmpNo());
+            }
+        }
+        Map<String, Set<String>> lockedByMonth = new HashMap<>();
+        empNosByMonth.forEach((m, emps) -> lockedByMonth.put(m, prerequisiteGuard.inPayrollRun(m, emps)));
+
         var content = page.getContent().stream().map(record -> {
             var emp = record.getEmployee();
             String department = "";
@@ -252,6 +262,8 @@ public class AllowanceDeductionService {
                     .effectiveFromDate(record.getEffectiveFromDate())
                     .payMonth(record.getPayMonth())
                     .status(record.getStatus())
+                    .locked(emp != null && record.getPayMonth() != null
+                            && lockedByMonth.getOrDefault(record.getPayMonth(), Set.of()).contains(emp.getEmpNo()))
                     .createdBy(record.getCreatedBy())
                     .createdDateTime(record.getCreatedDateTime())
                     .updatedBy(record.getUpdatedBy())

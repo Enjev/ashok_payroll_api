@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.service.employee;
 
+import com.jeevantech.payroll.dto.request.employee.WorkValidationGroupBy;
 import com.jeevantech.payroll.dto.response.employee.WorkValidationGroupedResponse;
 import com.jeevantech.payroll.dto.response.employee.WorkValidationResponse;
 import com.jeevantech.payroll.entity.employee.EmpJobDetail;
@@ -70,6 +71,7 @@ public class WorkValidationService {
             String status,
             String attendanceStatus,
             String searchTerm,
+            WorkValidationGroupBy groupBy,
             Pageable pageable) {
 
         // ── 0. Fetch qualifying employees based on org filters ─────────────────
@@ -287,6 +289,11 @@ public class WorkValidationService {
             ).collect(Collectors.toList());
         }
 
+        // Ordered before paging, so a page is a slice of the whole report in the chosen order
+        if (groupBy != null) {
+            responses = WorkValidationGrouping.ordered(responses, groupBy);
+        }
+
         // ── 10. Paginate (In-Memory) ─────────────────────────────────────────
         int start = (int) pageable.getOffset();
         int end = Math.min((start + pageable.getPageSize()), responses.size());
@@ -313,18 +320,19 @@ public class WorkValidationService {
             String categoryName,
             String status,
             String attendanceStatus,
-            String searchTerm) {
+            String searchTerm,
+            WorkValidationGroupBy groupBy) {
             
         // We can just call the paginated version with a huge page size to reuse the logic
         Page<WorkValidationResponse> page = getWorkValidationReport(
                 startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId,
-                categoryName, status, attendanceStatus, searchTerm, PageRequest.of(0, Integer.MAX_VALUE));
+                categoryName, status, attendanceStatus, searchTerm, groupBy, PageRequest.of(0, Integer.MAX_VALUE));
         return page.getContent();
     }
 
     /**
-     * The same report, filtered the same way, arranged Division > Department > Shift > employees with
-     * totals at every level. Not paged: the screen opens the groups it needs.
+     * The same report, filtered the same way, arranged in groups (Division > Department > Shift unless
+     * {@code groupBy} says otherwise) with totals at every level. Not paged: the screen opens the groups it needs.
      */
     @Transactional(readOnly = true)
     public WorkValidationGroupedResponse getWorkValidationReportGrouped(
@@ -338,13 +346,14 @@ public class WorkValidationService {
             String categoryName,
             String status,
             String attendanceStatus,
-            String searchTerm) {
+            String searchTerm,
+            WorkValidationGroupBy groupBy) {
         if (endDate.isBefore(startDate)) {
             throw new IllegalArgumentException("End date cannot be before the start date");
         }
         return WorkValidationGrouping.group(getWorkValidationReportAll(
                 startDate, endDate, includeAbsent, branchId, divisionId, departmentId, shiftId,
-                categoryName, status, attendanceStatus, searchTerm));
+                categoryName, status, attendanceStatus, searchTerm, null), groupBy);
     }
 
     // ── Private Helpers ────────────────────────────────────────────────────────

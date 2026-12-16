@@ -162,6 +162,120 @@ class AttendanceVerdictRulesTest {
         return summary;
     }
 
+    // GENERAL: 09:00-18:00, grace in 09:15, grace out 17:45, 480 expected after the 60m break.
+    @Nested
+    @DisplayName("The grace windows")
+    class GraceWindows {
+
+        @Test
+        @DisplayName("in and out on the grace times is a full day")
+        void bothSidesInsideGrace() {
+            var summary = day(LocalTime.of(9, 15), LocalTime.of(17, 45));
+
+            assertThat(summary.getStatus()).isEqualTo("PRESENT");
+            assertThat(summary.getTotalWorkHours()).isEqualByComparingTo("7.50");
+            assertThat(summary.getOvertimeMins()).isZero();
+            assertThat(summary.getIsLateEntry()).isFalse();
+            assertThat(summary.getIsEarlyExit()).isFalse();
+        }
+
+        @Test
+        @DisplayName("a minute past grace in forgives nothing on the arrival")
+        void arrivalPastGrace() {
+            var summary = day(LocalTime.of(9, 16), LocalTime.of(18, 0));
+
+            assertThat(summary.getStatus()).isEqualTo("HALF_DAY");
+        }
+
+        @Test
+        @DisplayName("a minute before grace out forgives nothing on the departure")
+        void departureBeforeGrace() {
+            var summary = day(LocalTime.of(9, 0), LocalTime.of(17, 44));
+
+            assertThat(summary.getStatus()).isEqualTo("HALF_DAY");
+        }
+    }
+
+    @Nested
+    @DisplayName("One attendance per day")
+    class OneAttendancePerDay {
+
+        private ManualAttendanceRequest entry() {
+            return ManualAttendanceRequest.builder()
+                    .empNo(EMP).branchId(1).attendDate(DAY).status("PRESENT")
+                    .inTime(LocalTime.of(18, 0)).outTime(LocalTime.of(20, 0)).build();
+        }
+
+        @Test
+        @DisplayName("a day with an in and an out refuses a second entry and points to overtime")
+        void secondEntryIsRefused() {
+            when(dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(EMP, DAY))
+                    .thenReturn(Optional.of(EmpAttendDailySummary.builder().shift(GENERAL)
+                            .firstInTime(LocalTime.of(9, 0)).lastOutTime(LocalTime.of(18, 0)).build()));
+
+            assertThatThrownBy(() -> attendanceService.validateManualAttendance(entry()))
+                    .hasMessageContaining("already recorded")
+                    .hasMessageContaining("overtime");
+        }
+
+        @Test
+        @DisplayName("a day missing its out time can still be filled in")
+        void missingPunchCanBeFilled() {
+            when(dailySummaryRepository.findByEmployeeEmpNoAndAttendDate(EMP, DAY))
+                    .thenReturn(Optional.of(EmpAttendDailySummary.builder()
+                            .firstInTime(LocalTime.of(9, 0)).build()));
+
+            assertThat(attendanceService.validateManualAttendance(entry())).isEqualTo("PRESENT");
+        }
+    }
+
+    @Nested
+    @DisplayName("Out in the middle of the day")
+    class MiddayExit {
+
+        private final LocalDate day = DAY;
+
+        private long shortBy(LocalTime out, LocalTime back, long creditedMins) {
+            return AttendanceService.shortAfterMiddayExit(GENERAL, List.of(
+                    new WorkSessions.Tap(day.atTime(9, 0), WorkSessions.Kind.IN),
+                    new WorkSessions.Tap(day.atTime(out), WorkSessions.Kind.OUT),
+                    new WorkSessions.Tap(day.atTime(back), WorkSessions.Kind.IN),
+                    new WorkSessions.Tap(day.atTime(18, 0), WorkSessions.Kind.OUT)), creditedMins, 480);
+        }
+
+        @Test
+        @DisplayName("an exit beyond the break leaves the day short by the difference")
+        void shortByTheTimeBeyondTheBreak() {
+            assertThat(shortBy(LocalTime.of(11, 0), LocalTime.of(12, 30), 480)).isEqualTo(30);
+        }
+
+        @Test
+        @DisplayName("a lunch no longer than the break counts nothing")
+        void lunchCountsNothing() {
+            assertThat(shortBy(LocalTime.of(13, 0), LocalTime.of(14, 0), 480)).isZero();
+        }
+
+        @Test
+        @DisplayName("time made up by staying late is not short")
+        void madeUpTimeIsNotShort() {
+            assertThat(shortBy(LocalTime.of(11, 0), LocalTime.of(12, 30), 510)).isZero();
+        }
+    }
+
+    @Nested
+    @DisplayName("Punch seconds")
+    class PunchSeconds {
+
+        @Test
+        @DisplayName("a day that reads as a full shift in hours and minutes is present")
+        void secondsDoNotCostAMinute() {
+            var summary = day(LocalTime.of(9, 0, 50), LocalTime.of(18, 0, 10));
+
+            assertThat(summary.getStatus()).isEqualTo("PRESENT");
+            assertThat(summary.getTotalWorkHours()).isEqualByComparingTo("8.00");
+        }
+    }
+
     @Nested
     @DisplayName("The four-hour half-day floor")
     class HalfDayFloor {
@@ -609,7 +723,8 @@ class AttendanceVerdictRulesTest {
             // Permission 09:00-11:00 pushes the late threshold out to 11:00, so an 11:00 arrival is
             // not late; leaving at 17:45 is exactly grace-out, so it is not early either. Neither
             // LATE_IN nor EARLY_OUT fires.
-            permissionOf(120, LocalTime.of(9, 0), LocalTime.of(11, 0));
+            // 100 minutes credited: with the 15 forgiven at grace-out the day is still 20 short.
+            permissionOf(100, LocalTime.of(9, 0), LocalTime.of(11, 0));
             EmpAttendDailySummary s = day(LocalTime.of(11, 0), LocalTime.of(17, 45));
 
             assertThat(s.getStatus()).isEqualTo("HALF_DAY");
@@ -617,10 +732,10 @@ class AttendanceVerdictRulesTest {
             assertThat(s.getIsEarlyExit()).isFalse();
 
             // What actually locks the day is overtime — and only because a HALF_DAY measures overtime
-            // against HALF the shift (240 min), so 465 effective minutes report 225 minutes of
+            // against HALF the shift (240 min), so 445 effective minutes report 205 minutes of
             // "overtime" on a day the employee was short. That clears the 60-minute flag threshold,
             // so detectFlags raises OT_ABOVE_THRESHOLD and the day does reach HR.
-            assertThat(s.getOvertimeMins()).isEqualTo(225);
+            assertThat(s.getOvertimeMins()).isEqualTo(205);
             assertThat(s.getOvertimeMins()).isGreaterThanOrEqualTo(60);
         }
 

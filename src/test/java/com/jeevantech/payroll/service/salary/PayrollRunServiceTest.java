@@ -48,6 +48,8 @@ class PayrollRunServiceTest {
     @Mock
     private PayrollRunAuditRepository auditRepository;
 
+    @Mock
+    private com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard prerequisiteGuard;
     @InjectMocks
     private PayrollRunService payrollRunService;
 
@@ -151,6 +153,20 @@ class PayrollRunServiceTest {
 
         assertEquals(3, response.getAttemptNo(),
                 "a month must be rerunnable without limit — this used to throw HTTP 500");
+    }
+
+    @Test
+    void recall_IsRefusedOnceSalaryIsPaid_EvenWithOverride() {
+        PayrollRun run = new PayrollRun();
+        run.setId(1L);
+        run.setStatus("PUBLISHED");
+
+        when(payrollRunRepository.findById(1L)).thenReturn(Optional.of(run));
+        when(prerequisiteGuard.paidEmployeesInRun(1L)).thenReturn(1);
+
+        assertThrows(PayrollRunStateException.class, () ->
+                payrollRunService.revertRun(1L, "admin", "salary revision", true));
+        org.junit.jupiter.api.Assertions.assertEquals("PUBLISHED", run.getStatus());
     }
 
     @Test

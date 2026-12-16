@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
 
 import java.util.List;
 
-/** The Work Validation Report as Division > Department > Shift > employees, with totals at every level. */
+/** The Work Validation Report as a tree of groups > employees, with totals at every level. */
 @Data
 @Builder
 @NoArgsConstructor
@@ -34,14 +34,14 @@ public class WorkValidationGroupedResponse {
         private int bad;
     }
 
-    /** One node. Divisions and departments carry {@code children}; shifts carry the {@code rows}. */
+    /** One node. The innermost groups carry the {@code rows}; the others carry {@code children}. */
     @Data
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
     public static class Group {
         private String key;
-        /** DIVISION, DEPARTMENT or SHIFT. */
+        /** DIVISION, DEPARTMENT, SHIFT or CATEGORY. */
         private String level;
         private String label;
         private Stats stats;
