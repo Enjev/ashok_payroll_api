@@ -10,6 +10,7 @@ import com.jeevantech.payroll.dto.response.tams.OvertimeDayContextResponse;
 import com.jeevantech.payroll.dto.response.tams.OvertimeResponse;
 import com.jeevantech.payroll.entity.auth.AuthUser;
 import com.jeevantech.payroll.entity.master.MasterShift;
+import com.jeevantech.payroll.entity.employee.EmpExitDetail;
 import com.jeevantech.payroll.entity.employee.EmpJobDetail;
 import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.master.MasterBranch;
@@ -19,6 +20,7 @@ import com.jeevantech.payroll.entity.tams.EmpOvertime;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.auth.AuthUserRepository;
+import com.jeevantech.payroll.repository.employee.EmpExitDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpJobDetailRepository;
 import com.jeevantech.payroll.repository.employee.EmpMasterRepository;
 import com.jeevantech.payroll.repository.employee.EmpReportingManagerRepository;
@@ -40,7 +42,10 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -63,6 +68,7 @@ public class OvertimeService {
         private final EmpShiftRosterRepository shiftRosterRepository;
         private final OvertimeEligibilityPolicy overtimeEligibility;
         private final AttendanceLockService attendanceLockService;
+        private final EmpExitDetailRepository exitDetailRepository;
 
         @Transactional
         public OvertimeResponse createOvertimeRequest(OvertimeRequest request) {
@@ -76,6 +82,14 @@ public class OvertimeService {
                 EmpMaster employee = empMasterRepository.findById(request.getEmpNo())
                                 .orElseThrow(() -> new ResourceNotFoundException("Employee", "empNo",
                                                 request.getEmpNo()));
+
+                // Same rule as punches: only an Active employee can have time added.
+                if (!"ACTIVE".equalsIgnoreCase(employee.getStatus())) {
+                        throw new ValidationException("Overtime cannot be added: employee [" + request.getEmpNo()
+                                        + "] is not active (status: " + employee.getStatus() + ")");
+                }
+                // Still Active while serving notice: nothing may be dated after they leave.
+                assertNotAfterLastWorkingDay(request.getEmpNo(), request.getOvertimeDate());
 
                 // Link to daily summary if exists
                 EmpAttendDailySummary dailySummary = dailySummaryRepository
@@ -133,6 +147,7 @@ public class OvertimeService {
 
                 assertNoOverlap(request.getEmpNo(), request.getOvertimeDate(),
                                 request.getOtStartTime(), request.getOtEndTime());
+                assertOutsideRecordedHours(dailySummary, request.getOtStartTime(), request.getOtEndTime());
 
                 // Resolve OT Rate Multiplier
                 BigDecimal otRateMultiplier = request.getOtRateMultiplier();
@@ -176,6 +191,8 @@ public class OvertimeService {
                 // A request raised before the category rule, or before the category was changed, must
                 // not be approvable into pay. Rejecting it stays possible.
                 String empNo = overtime.getEmployee().getEmpNo();
+                // The resignation may have been approved after the request was raised.
+                assertNotAfterLastWorkingDay(empNo, overtime.getOvertimeDate());
                 assertEarnsOvertime(empNo, overtime.getOvertimeDate(), dailySummaryRepository
                                 .findByEmployeeEmpNoAndAttendDate(empNo, overtime.getOvertimeDate())
                                 .map(EmpAttendDailySummary::getStatus)
@@ -310,6 +327,42 @@ public class OvertimeService {
                                                 o.getOtStartTime(), o.getOtEndTime(), empNo, date, o.getStatus()));
                         }
                 }
+        }
+
+        /**
+         * On a working day with attendance, overtime is time outside the shift. Time the punches
+         * already show as overtime is approved in Attendance Correction, not claimed a second time here.
+         * A week off or holiday has no shift hours to protect.
+         */
+        private void assertOutsideRecordedHours(EmpAttendDailySummary day,
+                        java.time.LocalTime start, java.time.LocalTime end) {
+                if (day == null || day.getShift() == null || day.getFirstInTime() == null
+                                || List.of("WEEK_OFF", "HOLIDAY", "HOLIDAY_WORKED").contains(String.valueOf(day.getStatus()))) {
+                        return;
+                }
+                MasterShift shift = day.getShift();
+                if (shift.getStartTime() == null || shift.getEndTime() == null) return;
+                int[] claim = windowMins(start, end);
+                if (overlapsOnTheClock(claim, windowMins(shift.getStartTime(), shift.getEndTime()))) {
+                        throw new ValidationException(String.format(
+                                        "Overtime %s - %s falls inside the %s hours (%s - %s). Overtime starts after the shift ends.",
+                                        start, end, shift.getShiftName(), shift.getStartTime(), shift.getEndTime()));
+                }
+                int counted = day.getOvertimeMins() != null ? day.getOvertimeMins() : 0;
+                int fromPunches = counted - getApprovedManualOtMins(day.getEmployee().getEmpNo(), day.getAttendDate());
+                if (fromPunches >= 60 && day.getLastOutTime() != null
+                                && overlapsOnTheClock(claim, windowMins(day.getFirstInTime(), day.getLastOutTime()))) {
+                        throw new ValidationException(
+                                        "These hours are already counted as overtime from the punches. Approve them in Attendance Correction.");
+                }
+        }
+
+        /** Whether two windows share any time, allowing for either of them running past midnight. */
+        private static boolean overlapsOnTheClock(int[] a, int[] b) {
+                for (int shift : new int[] { -24 * 60, 0, 24 * 60 }) {
+                        if (a[0] < b[1] + shift && b[0] + shift < a[1]) return true;
+                }
+                return false;
         }
 
         /** What the manual overtime form needs for an employee-day: shift, punches, eligibility, what is already booked. */
@@ -669,6 +722,19 @@ public class OvertimeService {
                                 overtime.getEmployee().getEmpNo(), overtime.getOvertimeDate());
         }
 
+        /** No overtime after the last working day of an approved resignation; that day itself counts. */
+        private void assertNotAfterLastWorkingDay(String empNo, LocalDate date) {
+                exitDetailRepository.findByEmployeeEmpNoAndStatus(empNo, "APPROVED").stream()
+                                .map(EmpExitDetail::getLastWorkingDay)
+                                .filter(Objects::nonNull)
+                                .max(Comparator.naturalOrder())
+                                .filter(date::isAfter)
+                                .ifPresent(lastDay -> {
+                                        throw new ValidationException("Overtime cannot be dated after the employee's last working day ("
+                                                        + lastDay.format(DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale.ENGLISH)) + ").");
+                                });
+        }
+
         /** Staff and Trainees earn no overtime on a working day; see OvertimeEligibilityPolicy. */
         private void assertEarnsOvertime(String empNo, LocalDate date, String dayStatus) {
                 if (overtimeEligibility != null && !overtimeEligibility.earnsOvertime(empNo, date, dayStatus)) {
@@ -967,8 +1033,8 @@ public class OvertimeService {
         EmpOvertime overtime = overtimeRepository.findByIdWithDetails(overtimeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Overtime", "overtimeId", overtimeId));
 
+        attendanceLockService.assertEditable(overtime.getEmployee().getEmpNo(), overtime.getOvertimeDate());
         if ("APPROVED".equals(overtime.getStatus())) {
-            attendanceLockService.assertEditable(overtime.getEmployee().getEmpNo(), overtime.getOvertimeDate());
             applyCorrectionOtToSummary(overtime, 0);
             adjustManualOtOnSummary(overtime, -(overtime.getOtMinutes() != null ? overtime.getOtMinutes() : 0));
         }

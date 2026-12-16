@@ -1,9 +1,12 @@
 package com.jeevantech.payroll.service.salary;
 
+import com.jeevantech.payroll.entity.employee.EmpMaster;
 import com.jeevantech.payroll.entity.salary.EmpLoan;
 import com.jeevantech.payroll.entity.salary.EmpLoanRepayment;
+import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.salary.EmpLoanRepaymentRepository;
 import com.jeevantech.payroll.repository.salary.EmpLoanRepository;
+import com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -12,8 +15,10 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
@@ -25,8 +30,9 @@ class SalaryLoanInstalmentsTest {
 
     private final EmpLoanRepository loanRepository = mock(EmpLoanRepository.class);
     private final EmpLoanRepaymentRepository repaymentRepository = mock(EmpLoanRepaymentRepository.class);
+    private final PayrollPrerequisiteGuard guard = mock(PayrollPrerequisiteGuard.class);
     private final SalaryLoanService service = new SalaryLoanService(
-            loanRepository, repaymentRepository, null, null, null);
+            loanRepository, repaymentRepository, null, null, null, guard);
 
     private EmpLoan loanWith(int instalments) {
         EmpLoan loan = EmpLoan.builder()
@@ -94,6 +100,24 @@ class SalaryLoanInstalmentsTest {
         assertEquals(null, only.getPaymentDate());
         assertEquals(0, new BigDecimal("3000").compareTo(loan.getOutstandingBalance()));
         assertEquals("ACTIVE", loan.getStatus());
+    }
+
+    @Test
+    @DisplayName("a loan cannot be closed or repaid while the month's run is calculated but not published")
+    void openRunBlocksCloseAndRepayment() {
+        EmpLoan loan = loanWith(1);
+        loan.setEmployee(EmpMaster.builder().empNo("10212").build());
+        when(loanRepository.findById(5L)).thenReturn(Optional.of(loan));
+        Mockito.doThrow(new ValidationException("run is open"))
+                .when(guard).assertNotInUnpublishedRun("2026-09", "10212", "loan repayments");
+
+        assertThrows(ValidationException.class, () -> service.closeLoan(5L));
+        assertThrows(ValidationException.class, () -> service.recordManualRepayment(
+                5L, "PRE_PAYMENT", null, null, null, LocalDate.of(2026, 9, 15)));
+
+        assertEquals("ACTIVE", loan.getStatus());
+        assertEquals("PENDING", loan.getRepayments().get(0).getStatus());
+        Mockito.verify(loanRepository, Mockito.never()).save(any());
     }
 
     @Test

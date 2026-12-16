@@ -49,6 +49,7 @@ public class SalaryLoanService {
     private final EmpMasterRepository empMasterRepository;
     private final MasterCommonLookupRepository lookupRepository;
     private final MasterBranchRepository branchRepository;
+    private final com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard prerequisiteGuard;
 
     @Transactional(readOnly = true)
     public Page<Map<String, Object>> list(String empNo, String status, Pageable pageable) {
@@ -89,6 +90,14 @@ public class SalaryLoanService {
             branch = branchRepository.findById(branchId)
                     .orElseThrow(() -> new ResourceNotFoundException("Branch", "id", branchId));
         }
+        YearMonth ym = firstPayMonth != null && !firstPayMonth.isBlank()
+                ? YearMonth.parse(firstPayMonth)
+                : YearMonth.now();
+        // An instalment added to a month already run would never come out of that salary.
+        for (int i = 0; i < totalInstallments; i++) {
+            prerequisiteGuard.assertNotInPayrollRun(ym.plusMonths(i).toString(), List.of(empNo), "loan instalments");
+        }
+
         EmpLoan loan = EmpLoan.builder()
                 .employee(emp)
                 .loanType(type)
@@ -104,9 +113,6 @@ public class SalaryLoanService {
                 .build();
         loan = loanRepository.save(loan);
 
-        YearMonth ym = firstPayMonth != null && !firstPayMonth.isBlank()
-                ? YearMonth.parse(firstPayMonth)
-                : YearMonth.now();
         BigDecimal outstanding = principal;
         for (int i = 0; i < totalInstallments; i++) {
             YearMonth m = ym.plusMonths(i);
@@ -143,6 +149,7 @@ public class SalaryLoanService {
     public Map<String, Object> closeLoan(Long loanId) {
         EmpLoan loan = loanRepository.findById(loanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Loan", "id", loanId));
+        assertInstalmentsNotInOpenRun(loan);
         loan.setStatus("CLOSED");
         return toLoanMap(loanRepository.save(loan));
     }
@@ -155,6 +162,7 @@ public class SalaryLoanService {
         if ("CLOSED".equals(loan.getStatus()) || "REPAID".equals(loan.getStatus())) {
             throw new ValidationException("Cannot repay a closed loan.");
         }
+        assertInstalmentsNotInOpenRun(loan);
 
         List<EmpLoanRepayment> pendingRepayments = loan.getRepayments().stream()
                 .filter(r -> "PENDING".equals(r.getStatus()))
@@ -274,6 +282,16 @@ public class SalaryLoanService {
         }
 
         return toLoanMap(loanRepository.save(loan));
+    }
+
+    /** A pending instalment already deducted by an unpublished run must stay as the run saw it. */
+    private void assertInstalmentsNotInOpenRun(EmpLoan loan) {
+        String empNo = loan.getEmployee().getEmpNo();
+        loan.getRepayments().stream()
+                .filter(r -> "PENDING".equals(r.getStatus()))
+                .map(EmpLoanRepayment::getPayMonth)
+                .distinct()
+                .forEach(m -> prerequisiteGuard.assertNotInUnpublishedRun(m, empNo, "loan repayments"));
     }
 
     /**

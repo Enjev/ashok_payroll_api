@@ -19,6 +19,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.*;
 
 /**
@@ -177,5 +178,46 @@ class AttendanceDecideStaleFlagTest {
 
         assertTrue(deleted.isEmpty(),
                 "an approved decision is a record of what a human decided and must survive");
+    }
+
+    @Test
+    @DisplayName("a half day with nothing else against it goes to correction")
+    void aQuietHalfDayIsRaisedForVerification() {
+        EmpAttendDailySummary summary = completePresentDay(shift());
+        summary.setStatus("HALF_DAY");
+        summary.setIsLateEntry(false);
+        when(stagingRepository.findByDailySummarySummaryId(9001L)).thenReturn(new ArrayList<>());
+
+        service.syncStagingForSummary(summary);
+
+        assertTrue(summary.getRequiresAction());
+        assertEquals("INSUFFICIENT_HOURS", summary.getActionType());
+        verify(stagingRepository).save(argThat(r -> "INSUFFICIENT_HOURS".equals(r.getFlagType())));
+    }
+
+    @Test
+    @DisplayName("a half day already flagged late gets no second row")
+    void aFlaggedHalfDayIsNotRaisedTwice() {
+        EmpAttendDailySummary summary = completePresentDay(shift());
+        summary.setStatus("HALF_DAY");
+        when(stagingRepository.findByDailySummarySummaryId(9001L)).thenReturn(new ArrayList<>());
+
+        service.syncStagingForSummary(summary);
+
+        assertEquals("LATE_IN", summary.getActionType());
+        verify(stagingRepository, times(1)).save(any());
+    }
+
+    @Test
+    @DisplayName("a present day short after a mid-day exit goes to correction")
+    void aShortMiddayExitIsRaised() {
+        EmpAttendDailySummary summary = completePresentDay(shift());
+        summary.setIsLateEntry(false);
+        summary.setMiddayShortMins(30);
+        when(stagingRepository.findByDailySummarySummaryId(9001L)).thenReturn(new ArrayList<>());
+
+        service.syncStagingForSummary(summary);
+
+        assertEquals("SHORT_MIDDAY_EXIT", summary.getActionType());
     }
 }

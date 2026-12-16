@@ -28,7 +28,10 @@ public interface TravelDeductionAssignmentService {
     /** Deletes a period entered by mistake. */
     void removeAssignment(Integer travelDeductionId, Long assignmentId);
 
-    List<TravelDeductionAssignmentResponse> getEmployeeHistory(String empNo);
+    /** Bus travel periods of all employees; {@code from}/{@code to} keep periods that touch that range. */
+    Page<TravelDeductionAssignmentResponse> getReport(
+            String searchTerm, Integer departmentId, Integer branchId, String status,
+            java.time.LocalDate from, java.time.LocalDate to, Pageable pageable);
 
     List<String> getAssignedEmpNos(Integer travelDeductionId);
 

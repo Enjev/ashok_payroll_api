@@ -110,6 +110,7 @@ public class StandardReadinessChecks {
 
     // ── Week off & holiday work ──────────────────────────────────────────────
 
+    private static final DateTimeFormatter FULL_DAY = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH);
     private static final String OFF_DAY_AREA = "Week off & holiday work";
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH);
 
@@ -303,17 +304,19 @@ public class StandardReadinessChecks {
                   + "AND a.effective_date <= :end AND (a.effective_to IS NULL OR a.effective_to >= :start)",
                     (emp, rs) -> hasActive.add(emp));
 
-            Set<String> pending = new HashSet<>();
+            // Only revisions that apply to this month or earlier; a later one does not hold this run up.
+            Map<String, LocalDate> pending = new HashMap<>();
             forEachRow(ctx,
-                    "SELECT DISTINCT a.emp_no FROM salary_assignment a WHERE a.emp_no IN (:e) "
-                  + "AND a.status IN ('PENDING', 'PENDING_APPROVAL')",
-                    (emp, rs) -> pending.add(emp));
+                    "SELECT a.emp_no, MIN(a.effective_date) AS eff FROM salary_assignment a WHERE a.emp_no IN (:e) "
+                  + "AND a.status IN ('PENDING', 'PENDING_APPROVAL') AND a.effective_date <= :end GROUP BY a.emp_no",
+                    (emp, rs) -> pending.put(emp, LocalDate.parse(str(rs, "eff"))));
 
             for (String emp : ctx.empNos()) {
                 if (late.contains(emp)) continue;
-                if (pending.contains(emp)) {
+                if (pending.containsKey(emp)) {
                     out.add(ReadinessIssue.blocker(emp, "Salary setup", "SALARY_ASSIGNMENT_PENDING",
-                            "A salary assignment is waiting for approval", "/salary/assignment/approvals?emp=" + emp + "&month=" + ctx.payMonth()));
+                            "A salary revision effective " + pending.get(emp).format(FULL_DAY)
+                            + " is waiting for approval. Approve, reject or delete it.", "/salary/assignment/approvals?emp=" + emp + "&month=" + ctx.payMonth()));
                 }
                 if (!hasActive.contains(emp)) {
                     out.add(ReadinessIssue.blocker(emp, "Salary setup", "NO_SALARY_ASSIGNMENT",

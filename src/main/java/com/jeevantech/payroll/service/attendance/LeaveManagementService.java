@@ -34,6 +34,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class LeaveManagementService {
 
+        private final com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard prerequisiteGuard;
         private final MasterLeaveTypeRepository leaveTypeRepository;
         private final MasterHolidayRepository holidayRepository;
         private final MasterBranchRepository branchRepository;
@@ -141,6 +142,8 @@ public class LeaveManagementService {
         public HolidayResponse createHoliday(HolidayRequest request) {
                 log.info("Creating holiday for branch {} on {}", request.getBranchId(), request.getHolidayDate());
 
+                prerequisiteGuard.assertNoRunForBranch(request.getBranchId(), request.getHolidayDate(), "holidays");
+
                 MasterBranch branch = branchRepository.findById(request.getBranchId())
                                 .orElseThrow(() -> new ResourceNotFoundException("Branch", "branchId",
                                                 request.getBranchId()));
@@ -185,6 +188,9 @@ public class LeaveManagementService {
                                 .orElseThrow(() -> new ResourceNotFoundException("Branch", "branchId",
                                                 request.getBranchId()));
 
+                prerequisiteGuard.assertNoRunForBranch(holiday.getBranch().getBranchId(), holiday.getHolidayDate(), "holidays");
+                prerequisiteGuard.assertNoRunForBranch(request.getBranchId(), request.getHolidayDate(), "holidays");
+
                 holiday.setBranch(branch);
                 holiday.setHolidayDate(request.getHolidayDate());
                 holiday.setHolidayName(request.getHolidayName());
@@ -202,6 +208,7 @@ public class LeaveManagementService {
                 log.info("Deleting holiday with ID: {}", holidayId);
                 MasterHoliday holiday = holidayRepository.findById(holidayId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Holiday", "holidayId", holidayId));
+                prerequisiteGuard.assertNoRunForBranch(holiday.getBranch().getBranchId(), holiday.getHolidayDate(), "holidays");
                 holidayRepository.delete(holiday);
         }
 

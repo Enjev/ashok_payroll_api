@@ -35,6 +35,7 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 public class TravelDeductionAssignmentServiceImpl implements TravelDeductionAssignmentService {
 
+    private final com.jeevantech.payroll.service.process.PayrollPrerequisiteGuard prerequisiteGuard;
     private final MasterTravelDeductionRepository travelDeductionRepository;
     private final EmpTravelDeductionAssignmentRepository assignmentRepository;
     private final EmpMasterRepository empMasterRepository;
@@ -80,6 +81,8 @@ public class TravelDeductionAssignmentServiceImpl implements TravelDeductionAssi
         if ("ACTIVE".equals(status)) {
             rejectOverlap(assignmentRepository.findLivePeriods(trimmedEmpNos), null, effectiveFrom, effectiveTo);
         }
+
+        trimmedEmpNos.forEach(n -> prerequisiteGuard.assertNoRunBetween(n, effectiveFrom, effectiveTo, "travel deductions"));
 
         // Always a new row: earlier periods stay as the employee's travel history.
         List<EmpTravelDeductionAssignment> toSave = new ArrayList<>();
@@ -138,6 +141,8 @@ public class TravelDeductionAssignmentServiceImpl implements TravelDeductionAssi
             rejectOverlap(assignmentRepository.findLivePeriods(List.of(assignment.getEmployee().getEmpNo())),
                     assignmentId, from, lastTravelDate);
         }
+        prerequisiteGuard.assertPeriodChangeNotInRun(assignment.getEmployee().getEmpNo(), from,
+                assignment.getEffectiveTo(), from, lastTravelDate, "travel deductions");
         assignment.setEffectiveTo(lastTravelDate);
         log.info("Travel assignment {} of rule {} ends on {}", assignmentId, travelDeductionId, lastTravelDate);
         return mapToResponse(assignmentRepository.save(assignment));
@@ -146,14 +151,25 @@ public class TravelDeductionAssignmentServiceImpl implements TravelDeductionAssi
     @Override
     @Transactional
     public void removeAssignment(Integer travelDeductionId, Long assignmentId) {
-        assignmentRepository.delete(findInRule(travelDeductionId, assignmentId));
+        EmpTravelDeductionAssignment assignment = findInRule(travelDeductionId, assignmentId);
+        prerequisiteGuard.assertNoRunBetween(assignment.getEmployee().getEmpNo(), assignment.getEffectiveFrom(),
+                assignment.getEffectiveTo(), "travel deductions");
+        assignmentRepository.delete(assignment);
         log.info("Deleted travel deduction assignment: {} for rule {}", assignmentId, travelDeductionId);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<TravelDeductionAssignmentResponse> getEmployeeHistory(String empNo) {
-        return assignmentRepository.findHistory(empNo).stream().map(this::mapToResponse).toList();
+    public Page<TravelDeductionAssignmentResponse> getReport(
+            String searchTerm, Integer departmentId, Integer branchId, String status,
+            LocalDate from, LocalDate to, Pageable pageable) {
+        String searchPattern = StringUtils.hasText(searchTerm) ? "%" + searchTerm.trim().toLowerCase() + "%" : null;
+        return assignmentRepository.searchReport(
+                searchPattern, departmentId, branchId,
+                StringUtils.hasText(status) ? status.trim() : null,
+                from != null ? from : LocalDate.of(1900, 1, 1),
+                to != null ? to : LocalDate.of(9999, 12, 31),
+                pageable).map(this::mapToResponse);
     }
 
     private EmpTravelDeductionAssignment findInRule(Integer travelDeductionId, Long assignmentId) {

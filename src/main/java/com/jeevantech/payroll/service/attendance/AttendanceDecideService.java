@@ -284,8 +284,13 @@ public class AttendanceDecideService {
                 flags.add("EARLY_OUT");
             }
 
+            // Out in the middle of the day and short of the shift because of it
+            if (summary.getMiddayShortMins() != null && summary.getMiddayShortMins() > 0) {
+                flags.add("SHORT_MIDDAY_EXIT");
+            }
+
             // Overtime >= threshold
-            int otMins = summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0;
+            int otMins = punchOtMins(summary);
             if (otMins >= OT_THRESHOLD_MINS) {
                 flags.add("OT_ABOVE_THRESHOLD");
             }
@@ -295,6 +300,14 @@ public class AttendanceDecideService {
             if (gapMins >= SPLIT_SESSION_GAP_MINS) {
                 flags.add("SPLIT_SESSIONS");
             }
+        }
+
+        // A short day must not settle itself. A half day that is neither late nor early (inside grace
+        // at both ends, or covered by permission) and earns no overtime carries none of the flags
+        // above, so it never reached Attendance Correction for anyone to verify.
+        if (flags.isEmpty() && "HALF_DAY".equals(status) && hasPunches(summary)
+                && !Boolean.TRUE.equals(summary.getIsManualOverride())) {
+            flags.add("INSUFFICIENT_HOURS");
         }
 
         // Preserve existing manual punch action types that aren't evaluated here
@@ -396,7 +409,7 @@ public class AttendanceDecideService {
                     .attendDate(summary.getAttendDate())
                     .originalInTime(summary.getFirstInTime())
                     .originalOutTime(summary.getLastOutTime())
-                    .originalOtMins(summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0)
+                    .originalOtMins(punchOtMins(summary))
                     .originalWorkHours(summary.getTotalWorkHours())
                     .originalStatus(summary.getStatus())
                     .flagType(flagType)
@@ -411,7 +424,7 @@ public class AttendanceDecideService {
     private void refreshOriginalValues(EmpAttendDecideStaging record, EmpAttendDailySummary summary) {
         record.setOriginalInTime(summary.getFirstInTime());
         record.setOriginalOutTime(summary.getLastOutTime());
-        record.setOriginalOtMins(summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0);
+        record.setOriginalOtMins(punchOtMins(summary));
         record.setOriginalWorkHours(summary.getTotalWorkHours());
         record.setOriginalStatus(summary.getStatus());
         record.setShiftName(safeShiftName(summary));
@@ -1016,6 +1029,15 @@ public class AttendanceDecideService {
     private int approvedManualOt(EmpAttendDailySummary summary) {
         if (summary.getEmployee() == null || summary.getAttendDate() == null) return 0;
         return overtimeService.getApprovedManualOtMins(summary.getEmployee().getEmpNo(), summary.getAttendDate());
+    }
+
+    /**
+     * The day's overtime that came from its punches. Approved overtime requests are on the day's total
+     * already and are added back by the gate, so a correction that claimed the total would pay them twice.
+     */
+    private int punchOtMins(EmpAttendDailySummary summary) {
+        int total = summary.getOvertimeMins() != null ? summary.getOvertimeMins() : 0;
+        return total > 0 ? Math.max(0, total - approvedManualOt(summary)) : 0;
     }
 
     private boolean earnsOvertime(EmpAttendDailySummary summary) {
