@@ -42,4 +42,8 @@ public class BonusCalculationResponse {
     private LocalDateTime calculationDate;
     private Boolean isManuallyEdited;
     private String remarks;
+
+    /** True when this employee joined after the opening month, so no opening salary can be added for anyone. */
+    private Boolean openingNotAllowed;
+    private String openingNotAllowedReason;
 }

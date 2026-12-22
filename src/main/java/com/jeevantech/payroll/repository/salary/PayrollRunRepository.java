@@ -66,6 +66,10 @@ public interface PayrollRunRepository extends JpaRepository<PayrollRun, Long> {
          + "WHERE r.payMonth = :payMonth AND r.runType = :runType")
     Integer findMaxAttemptNo(@Param("payMonth") String payMonth, @Param("runType") String runType);
 
+    /** The month of the earliest payroll run, or null before any run exists (the system's opening month). */
+    @Query("SELECT MIN(r.payMonth) FROM PayrollRun r WHERE r.isActive = true")
+    String findFirstPayMonth();
+
     @Query("SELECT DISTINCT r.payMonth FROM PayrollRun r WHERE r.isActive = true AND r.status = 'PUBLISHED' ORDER BY r.payMonth DESC")
     List<String> findDistinctPayMonths();
 }
