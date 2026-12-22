@@ -119,7 +119,9 @@
                 <thead>
                     <tr>
                         <th style="width: 10%">Emp ID</th>
-                        <th style="width: 25%">Name</th>
+                        <th style="width: 20%">Name</th>
+                        <th th:if="${showOrgColumns}" style="width: 10%">Division</th>
+                        <th th:if="${showOrgColumns}" style="width: 12%">Department</th>
                         <th th:each="day : ${monthDays}" th:text="${day}" style="width: 2%"></th>
                     </tr>
                 </thead>
@@ -127,13 +129,15 @@
                     <tr th:each="emp : ${entry.value}">
                         <td class="text-center" th:text="${emp.empNo}"></td>
                         <td th:text="${emp.empName}"></td>
+                        <td th:if="${showOrgColumns}" th:text="${emp.divisionName}"></td>
+                        <td th:if="${showOrgColumns}" th:text="${emp.departmentName}"></td>
                         <td class="text-center" th:each="day : ${monthDays}">
                             <span th:if="${exceptionDaysMap.get(emp.empNo) != null and exceptionDaysMap.get(emp.empNo).contains(day)}" class="highlight-abnormal">!</span>
                             <span th:unless="${exceptionDaysMap.get(emp.empNo) != null and exceptionDaysMap.get(emp.empNo).contains(day)}">x</span>
                         </td>
                     </tr>
                     <tr th:if="${entry.value.isEmpty()}">
-                        <td th:colspan="${2 + monthDays.size()}" class="text-center">No records found.</td>
+                        <td th:colspan="${(showOrgColumns ? 4 : 2) + monthDays.size()}" class="text-center">No records found.</td>
                     </tr>
                 </tbody>
             </table>
