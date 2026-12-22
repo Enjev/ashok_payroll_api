@@ -237,7 +237,12 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
             if (row != null) results.add(row);
         }
 
-        results.sort(Comparator.comparing(r -> r.getEmpName().toLowerCase(Locale.ROOT)));
+        // Division, then department, then name: the order every view and the PDF read in.
+        Comparator<String> text = Comparator.nullsLast(Comparator.comparing((String v) -> v.toLowerCase(Locale.ROOT)));
+        results.sort(Comparator
+                .comparing(AbsenteeismReportResponse::getDivisionName, text)
+                .thenComparing(AbsenteeismReportResponse::getDepartmentName, text)
+                .thenComparing(AbsenteeismReportResponse::getEmpName, text));
         log.info("[AbsenteeismReport] computed {} qualifying employees", results.size());
         return results;
     }
@@ -448,7 +453,7 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
                 branchId, divisionId, departmentId, designationId, categoryId, shiftId, searchTerm);
 
         // Group data based on groupType
-        Map<String, List<AbsenteeismReportResponse>> groupedData = new LinkedHashMap<>();
+        Map<String, List<AbsenteeismReportResponse>> groupedData = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (AbsenteeismReportResponse curr : allData) {
             String groupKey = "All Employees";
             if ("division_dept".equals(groupType)) {
@@ -483,6 +488,8 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
         context.setVariable("groupedData",      groupedData);
         context.setVariable("monthDays",        monthDays);
         context.setVariable("exceptionDaysMap", exceptionDaysMap);
+        // Division and department are already in the group heading when grouped by them.
+        context.setVariable("showOrgColumns", !"division_dept".equals(groupType));
         context.setVariable("showGroupHeader",
                 "division_dept".equals(groupType) || "shift".equals(groupType) || "category".equals(groupType));
         context.setVariable("reportTitle",      getReportTitle(queryType));
