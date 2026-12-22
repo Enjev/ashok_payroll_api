@@ -78,10 +78,9 @@ public class MasterTaskServiceImpl implements MasterTaskService {
 
     @Override
     @Transactional(readOnly = true)
-    public Page<TaskResponse> searchTasks(String search, Pageable pageable) {
-        Page<MasterTask> entities = StringUtils.hasText(search)
-                ? repository.search(search.trim(), pageable)
-                : repository.findAll(pageable);
+    public Page<TaskResponse> searchTasks(String search, Long divisionId, Long departmentId, Pageable pageable) {
+        Page<MasterTask> entities = repository.search(
+                StringUtils.hasText(search) ? search.trim() : null, divisionId, departmentId, pageable);
         return entities.map(mapper::toTaskResponse);
     }
 

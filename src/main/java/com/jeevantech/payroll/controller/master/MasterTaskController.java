@@ -66,13 +66,15 @@ public class MasterTaskController {
     @Operation(summary = "Search Tasks")
     public ResponseEntity<ApiResponse<PagedResponse<TaskResponse>>> searchTasks(
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) Long divisionId,
+            @RequestParam(required = false) Long departmentId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(defaultValue = "taskName") String sortBy,
             @RequestParam(defaultValue = "asc") String sortDir) {
         Sort sort = sortDir.equalsIgnoreCase("desc") ? Sort.by(sortBy).descending() : Sort.by(sortBy).ascending();
         Pageable pageable = PageRequest.of(page, PaginationConfig.capSize(size), sort);
-        Page<TaskResponse> results = service.searchTasks(search, pageable);
+        Page<TaskResponse> results = service.searchTasks(search, divisionId, departmentId, pageable);
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(results)));
     }
 

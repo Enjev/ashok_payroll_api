@@ -15,6 +15,7 @@ import com.jeevantech.payroll.repository.master.BonusMasterRepository;
 import com.jeevantech.payroll.repository.master.MasterCompanyRepository;
 import com.jeevantech.payroll.repository.salary.EmpBonusCalculationRepository;
 import com.jeevantech.payroll.repository.salary.PayrollRunEntryRepository;
+import com.jeevantech.payroll.security.SupportProtection;
 import com.jeevantech.payroll.service.salary.BonusCalculationService;
 import com.jeevantech.payroll.util.EmployeeFilterPredicates;
 import jakarta.persistence.criteria.Join;
@@ -420,6 +421,13 @@ Integer designationId,
     public BonusCalculationDetailResponse updateOpeningSalary(Long id, UpdateOpeningSalaryRequest request) {
         EmpBonusCalculation record = bonusCalculationRepository.findWithDetailsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Bonus Calculation", "id", id));
+
+        // An opening salary is entered once; only full support can correct it afterwards.
+        if (record.getOpeningEarningSalary() != null && record.getOpeningEarningSalary().signum() > 0
+                && !SupportProtection.callerIsFullSupport()) {
+            throw new ValidationException("Opening salary is already saved for this employee and cannot be changed. "
+                    + "Contact support to correct it.");
+        }
 
         BigDecimal opening = request.getOpeningEarningSalary() != null ? request.getOpeningEarningSalary() : BigDecimal.ZERO;
         record.setOpeningEarningSalary(opening);
