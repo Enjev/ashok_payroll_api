@@ -108,13 +108,13 @@
 
     <div class="header">
         <div class="company-name">ASHOK TEXTILE MILLS (P) LTD.,</div>
-        <div class="report-title" th:text="">Absenteeism Report</div>
-        <div class="period" th:text="'Period : ' + ">Period : Jan 01, 2024 - Jan 31, 2024</div>
+        <div class="report-title" th:text="${reportTitle}">Absenteeism Report</div>
+        <div class="period" th:text="'Period : ' + ${period}">Period : Jan 01, 2024 - Jan 31, 2024</div>
     </div>
 
     <div class="content">
-        <div th:each="entry : ">
-            <div class="group-header" th:if="" th:text="">Group Name</div>
+        <div th:each="entry : ${groupedData.entrySet()}">
+            <div class="group-header" th:if="${showGroupHeader}" th:text="${entry.key}">Group Name</div>
             <table>
                 <thead>
                     <tr>
@@ -124,7 +124,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <tr th:each="emp : ">
+                    <tr th:each="emp : ${entry.value}">
                         <td class="text-center" th:text="${emp.empNo}"></td>
                         <td th:text="${emp.empName}"></td>
                         <td class="text-center" th:each="day : ${monthDays}">

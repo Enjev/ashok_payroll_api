@@ -25,6 +25,20 @@ public class MasterTask extends BaseAuditEntity {
     @Column(name = "max_persons", nullable = false)
     private Integer maxPersons = 1;
 
+    @Column(name = "division_id")
+    private Long divisionId;
+
+    @Column(name = "department_id")
+    private Long departmentId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "division_id", insertable = false, updatable = false)
+    private MasterCommonLookup division;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "department_id", insertable = false, updatable = false)
+    private MasterCommonLookup department;
+
     @Column(name = "is_active", nullable = false, columnDefinition = "integer default 1")
     private Integer isActive = 1;
 }

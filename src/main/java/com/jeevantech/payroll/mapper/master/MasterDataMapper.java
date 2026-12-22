@@ -170,6 +170,8 @@ public interface MasterDataMapper {
     }
 
     // ==================== Task ====================
+    @Mapping(target = "divisionName", source = "division.lookupValue")
+    @Mapping(target = "departmentName", source = "department.lookupValue")
     TaskResponse toTaskResponse(MasterTask entity);
 
     List<TaskResponse> toTaskResponseList(List<MasterTask> entities);
@@ -179,6 +181,8 @@ public interface MasterDataMapper {
     @Mapping(target = "updatedDateTime", ignore = true)
     @Mapping(target = "createdBy", ignore = true)
     @Mapping(target = "updatedBy", ignore = true)
+    @Mapping(target = "division", ignore = true)
+    @Mapping(target = "department", ignore = true)
     MasterTask toTaskEntity(TaskRequest request);
 
     @Mapping(target = "createdBy", ignore = true)
@@ -186,5 +190,7 @@ public interface MasterDataMapper {
     @Mapping(target = "updatedBy", ignore = true)
     @Mapping(target = "updatedDateTime", ignore = true)
     @Mapping(target = "taskId", ignore = true)
+    @Mapping(target = "division", ignore = true)
+    @Mapping(target = "department", ignore = true)
     void updateTaskFromRequest(TaskRequest request, @MappingTarget MasterTask entity);
 }

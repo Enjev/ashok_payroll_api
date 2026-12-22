@@ -12,6 +12,6 @@ public interface MasterTaskService {
     TaskResponse updateTask(Integer id, TaskRequest request);
     TaskResponse getTaskById(Integer id);
     void deleteTask(Integer id);
-    Page<TaskResponse> searchTasks(String search, Pageable pageable);
+    Page<TaskResponse> searchTasks(String search, Long divisionId, Long departmentId, Pageable pageable);
     List<TaskResponse> getActiveTasks();
 }

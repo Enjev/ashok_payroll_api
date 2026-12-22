@@ -346,6 +346,20 @@ class BonusCalculationServiceTest {
     }
 
     @Test
+    void testSavedOpeningSalaryCannotBeChanged() {
+        EmpBonusCalculation record = EmpBonusCalculation.builder().id(1L).employee(employee).company(company)
+                .calculationYear(2025).openingEarningSalary(new BigDecimal("91002.00")).build();
+        when(bonusCalculationRepository.findWithDetailsById(1L)).thenReturn(Optional.of(record));
+        UpdateOpeningSalaryRequest req = new UpdateOpeningSalaryRequest();
+        req.setOpeningEarningSalary(new BigDecimal("5000.00"));
+
+        assertThrows(com.jeevantech.payroll.exception.ValidationException.class,
+                () -> bonusCalculationService.updateOpeningSalary(1L, req));
+        assertEquals(new BigDecimal("91002.00"), record.getOpeningEarningSalary());
+        verify(bonusCalculationRepository, never()).save(any());
+    }
+
+    @Test
     void testStatusMustBeOneOfTheKnownValues() {
         EmpBonusCalculation record = EmpBonusCalculation.builder().id(1L).employee(employee).company(company)
                 .calculationYear(2025).status("PENDING").isPaid(false).build();
