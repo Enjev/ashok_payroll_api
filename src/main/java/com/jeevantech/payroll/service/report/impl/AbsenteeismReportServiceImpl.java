@@ -483,6 +483,8 @@ public class AbsenteeismReportServiceImpl implements AbsenteeismReportService {
         context.setVariable("groupedData",      groupedData);
         context.setVariable("monthDays",        monthDays);
         context.setVariable("exceptionDaysMap", exceptionDaysMap);
+        context.setVariable("showGroupHeader",
+                "division_dept".equals(groupType) || "shift".equals(groupType) || "category".equals(groupType));
         context.setVariable("reportTitle",      getReportTitle(queryType));
         context.setVariable("period",
                 startDate.format(DateTimeFormatter.ofPattern("MMM dd, yyyy")) +

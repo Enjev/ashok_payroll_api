@@ -20,5 +20,11 @@ public class TaskRequest {
     @Min(value = 1, message = "Maximum persons must be at least 1")
     private Integer maxPersons;
 
+    @NotNull(message = "Division is required")
+    private Long divisionId;
+
+    @NotNull(message = "Department is required")
+    private Long departmentId;
+
     private Integer isActive;
 }
