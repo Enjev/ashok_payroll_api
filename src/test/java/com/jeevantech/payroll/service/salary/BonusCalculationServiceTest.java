@@ -55,6 +55,9 @@ class BonusCalculationServiceTest {
     private PayrollRunEntryRepository payrollRunEntryRepository;
 
     @Mock
+    private com.jeevantech.payroll.repository.salary.PayrollRunRepository payrollRunRepository;
+
+    @Mock
     private org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbc;
 
     @InjectMocks
@@ -356,6 +359,21 @@ class BonusCalculationServiceTest {
         assertThrows(com.jeevantech.payroll.exception.ValidationException.class,
                 () -> bonusCalculationService.updateOpeningSalary(1L, req));
         assertEquals(new BigDecimal("91002.00"), record.getOpeningEarningSalary());
+        verify(bonusCalculationRepository, never()).save(any());
+    }
+
+    @Test
+    void testOpeningSalaryRefusedForEmployeeWhoJoinedAfterTheOpeningMonth() {
+        employee.getJobDetail().setDateOfJoining(LocalDate.of(2026, 9, 1));
+        EmpBonusCalculation record = EmpBonusCalculation.builder().id(1L).employee(employee).company(company)
+                .calculationYear(2026).openingEarningSalary(BigDecimal.ZERO).build();
+        when(bonusCalculationRepository.findWithDetailsById(1L)).thenReturn(Optional.of(record));
+        when(payrollRunRepository.findFirstPayMonth()).thenReturn("2026-08");
+        UpdateOpeningSalaryRequest req = new UpdateOpeningSalaryRequest();
+        req.setOpeningEarningSalary(new BigDecimal("5000.00"));
+
+        assertThrows(com.jeevantech.payroll.exception.ValidationException.class,
+                () -> bonusCalculationService.updateOpeningSalary(1L, req));
         verify(bonusCalculationRepository, never()).save(any());
     }
 
