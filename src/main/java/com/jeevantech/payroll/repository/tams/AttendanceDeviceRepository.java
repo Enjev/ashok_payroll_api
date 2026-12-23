@@ -53,6 +53,51 @@ public interface AttendanceDeviceRepository extends JpaRepository<AttendanceDevi
             + "OR LOWER(COALESCE(b.branchName, '')) LIKE :pattern)")
     Page<AttendanceDevice> search(@Param("pattern") String pattern, Pageable pageable);
 
+    /**
+     * Same filter as {@link #search} plus a status and a kind ({@code ""} for any). Used by the
+     * machines screen, where "waiting for approval" is a tab of its own.
+     */
+    @Query(value = "SELECT d FROM AttendanceDevice d LEFT JOIN d.branch b "
+            + "WHERE (:status = '' OR d.status = :status OR (:status = 'IN_USE' AND d.status IN ('APPROVED', 'SUSPENDED'))) AND (:kind = '' OR d.deviceKind = :kind) "
+            + "AND (:pattern = '' "
+            + "OR LOWER(d.deviceName) LIKE :pattern "
+            + "OR LOWER(COALESCE(d.locationId, '')) LIKE :pattern "
+            + "OR LOWER(COALESCE(d.esslSerial, '')) LIKE :pattern "
+            + "OR LOWER(d.deviceUsername) LIKE :pattern "
+            + "OR CAST(d.deviceNo AS string) LIKE :pattern "
+            + "OR LOWER(COALESCE(b.branchName, '')) LIKE :pattern)",
+            countQuery = "SELECT COUNT(d) FROM AttendanceDevice d LEFT JOIN d.branch b "
+            + "WHERE (:status = '' OR d.status = :status OR (:status = 'IN_USE' AND d.status IN ('APPROVED', 'SUSPENDED'))) AND (:kind = '' OR d.deviceKind = :kind) "
+            + "AND (:pattern = '' "
+            + "OR LOWER(d.deviceName) LIKE :pattern "
+            + "OR LOWER(COALESCE(d.locationId, '')) LIKE :pattern "
+            + "OR LOWER(COALESCE(d.esslSerial, '')) LIKE :pattern "
+            + "OR LOWER(d.deviceUsername) LIKE :pattern "
+            + "OR CAST(d.deviceNo AS string) LIKE :pattern "
+            + "OR LOWER(COALESCE(b.branchName, '')) LIKE :pattern)")
+    Page<AttendanceDevice> searchFiltered(@Param("pattern") String pattern, @Param("status") String status,
+                                          @Param("kind") String kind, Pageable pageable);
+
+    /** Every row for a serial, archived ones included. Callers pick the live one. */
+    List<AttendanceDevice> findByEsslSerialIgnoreCase(String esslSerial);
+
+    /** Machines in use that last called before {@code cutoff} and have not been flagged offline yet. */
+    @Query("SELECT d FROM AttendanceDevice d WHERE d.deviceKind = 'ESSL' "
+            + "AND d.status IN ('APPROVED', 'SUSPENDED') AND d.lastSeenAt IS NOT NULL "
+            + "AND d.lastSeenAt < :cutoff AND d.offlineAlerted = FALSE")
+    List<AttendanceDevice> findNewlyOffline(@Param("cutoff") java.time.ZonedDateTime cutoff);
+
+    /** Approved machines that called recently: the ones worth asking for a nightly resend. */
+    @Query("SELECT d FROM AttendanceDevice d WHERE d.deviceKind = 'ESSL' AND d.status = 'APPROVED' "
+            + "AND d.lastSeenAt IS NOT NULL AND d.lastSeenAt >= :since")
+    List<AttendanceDevice> findRecentlySeenApproved(@Param("since") java.time.ZonedDateTime since);
+
+    long countByStatus(String status);
+
+    long countByDeviceKindAndStatus(String deviceKind, String status);
+
+    List<AttendanceDevice> findByDeviceKindAndStatusIn(String deviceKind, java.util.Collection<String> statuses);
+
     Optional<AttendanceDevice> findByEsslSerial(String esslSerial);
 
     List<AttendanceDevice> findByEsslSerialIn(List<String> esslSerials);

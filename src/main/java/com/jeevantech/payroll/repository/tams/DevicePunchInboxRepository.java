@@ -1,0 +1,61 @@
+package com.jeevantech.payroll.repository.tams;
+
+import com.jeevantech.payroll.entity.tams.DevicePunchInbox;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public interface DevicePunchInboxRepository extends JpaRepository<DevicePunchInbox, Long> {
+
+    /**
+     * Ids of the next punches to turn into attendance: pending rows of machines that are approved,
+     * push-capable and switched on. Suspended machines are skipped, so their punches wait.
+     */
+    @Query(value = "SELECT i.inbox_id FROM device_punch_inbox i "
+            + "JOIN attendance_devices d ON d.device_id = i.device_id "
+            + "WHERE i.processing_status = 'PENDING' AND d.status = 'APPROVED' "
+            + "AND d.device_kind = 'ESSL' AND d.push_processing_enabled = TRUE "
+            + "ORDER BY i.inbox_id LIMIT :limit", nativeQuery = true)
+    List<Long> nextProcessable(@Param("limit") int limit);
+
+    /** Takes the row for processing; a row another worker holds is skipped rather than waited for. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
+    @Query("SELECT i FROM DevicePunchInbox i JOIN FETCH i.device "
+            + "WHERE i.inboxId = :id AND i.processingStatus = 'PENDING'")
+    Optional<DevicePunchInbox> claim(@Param("id") Long id);
+
+    @Query("SELECT i FROM DevicePunchInbox i WHERE i.device.deviceId = :deviceId "
+            + "AND (:status = '' OR i.processingStatus = :status)")
+    Page<DevicePunchInbox> findForDevice(@Param("deviceId") Long deviceId, @Param("status") String status,
+                                         Pageable pageable);
+
+    @Query("SELECT i FROM DevicePunchInbox i JOIN FETCH i.device "
+            + "WHERE i.processingStatus IN ('REVIEW', 'ERROR') ORDER BY i.inboxId DESC")
+    List<DevicePunchInbox> findNeedingReview(Pageable pageable);
+
+    long countByProcessingStatus(String processingStatus);
+
+    long countByDeviceDeviceIdAndProcessingStatus(Long deviceId, String processingStatus);
+
+    @Query("SELECT COUNT(i) FROM DevicePunchInbox i WHERE i.device.deviceId = :deviceId AND i.punchTime >= :from")
+    long countSince(@Param("deviceId") Long deviceId, @Param("from") LocalDateTime from);
+
+    @Modifying
+    @Query("UPDATE DevicePunchInbox i SET i.processingStatus = 'PENDING', i.attempts = 0, i.message = NULL "
+            + "WHERE i.inboxId = :id AND i.processingStatus IN ('REVIEW', 'ERROR')")
+    int resetForRetry(@Param("id") Long id);
+}

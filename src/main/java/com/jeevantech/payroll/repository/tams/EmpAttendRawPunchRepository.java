@@ -51,6 +51,10 @@ public interface EmpAttendRawPunchRepository extends JpaRepository<EmpAttendRawP
      *   "combine employee code + device serial number + punch time into one unique string."
      * Device serial is stored in the device_id column (prefixed with "eSSL-" by the sync service).
      */
+    /** The same tap under any of the ids a machine is known by (serial, numeric machine id, ...). */
+    boolean existsByEmployee_EmpNoAndPunchTimeAndDeviceIdIn(String empNo, java.time.LocalDateTime punchTime,
+                                                           java.util.Collection<String> deviceIds);
+
     boolean existsByEmployee_EmpNoAndDeviceIdAndPunchTime(String empNo, String deviceId, java.time.LocalDateTime punchTime);
 
     /**

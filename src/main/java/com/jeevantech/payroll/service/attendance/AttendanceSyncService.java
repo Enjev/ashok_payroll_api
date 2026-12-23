@@ -99,7 +99,9 @@ public class AttendanceSyncService {
         List<AttendanceDevice> devicesBySerial = deviceRepository.findByEsslSerialIn(deviceSerials);
         Map<String, AttendanceDevice> deviceMap = devicesBySerial.stream()
                 .filter(d -> d.getEsslSerial() != null)
-                .collect(Collectors.toMap(AttendanceDevice::getEsslSerial, Function.identity(), (a, b) -> a));
+                .collect(Collectors.toMap(AttendanceDevice::getEsslSerial, Function.identity(),
+                        // Two rows for one serial (an archived machine and its replacement): use the live one.
+                        (a, b) -> AttendanceDevice.Status.ARCHIVED.equals(a.getStatus()) ? b : a));
 
         // Also index by deviceNo as string (e.g. "6", "8", "9") if device serial is numeric
         for (AttendanceDevice d : devicesBySerial) {
@@ -188,6 +190,12 @@ public class AttendanceSyncService {
 
                 // Resolve Device
                 AttendanceDevice device = deviceMap.get(punch.getDeviceSerial());
+                // A machine that has only called our push endpoint and awaits approval (or was turned
+                // away) is "not registered" as far as this feed goes, not a deactivated device.
+                if (device != null && (AttendanceDevice.Status.DISCOVERED.equals(device.getStatus())
+                        || AttendanceDevice.Status.REJECTED.equals(device.getStatus()))) {
+                    device = null;
+                }
                 
                 // If device is NOT registered, save the raw punch to emp_attend_raw_punch but do NOT calculate daily attendance
                 if (device == null) {
