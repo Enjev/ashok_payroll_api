@@ -1,0 +1,142 @@
+package com.jeevantech.payroll.service.attendance.push;
+
+import com.jeevantech.payroll.service.attendance.push.DevicePushProtocol.AttlogParse;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDateTime;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@DisplayName("Push protocol: reading what a machine sends, and answering it")
+class DevicePushProtocolTest {
+
+    @Test
+    @DisplayName("tab separated punch lines are read with their codes")
+    void tabSeparated() {
+        AttlogParse p = DevicePushProtocol.parseAttlog(
+                "1001\t2026-12-23 09:01:02\t0\t1\t0\t0\t0\n1002\t2026-12-23 17:30:00\t1\t15\t0\n");
+        assertEquals(2, p.lines().size());
+        assertEquals(0, p.rejected());
+        var first = p.lines().get(0);
+        assertEquals("1001", first.pin());
+        assertEquals(LocalDateTime.of(2026, 12, 23, 9, 1, 2), first.deviceTime());
+        assertEquals("0", first.status());
+        assertEquals("1", first.verify());
+        assertEquals("1", p.lines().get(1).status());
+    }
+
+    @Test
+    @DisplayName("space separated lines (some firmware) are read too")
+    void spaceSeparated() {
+        AttlogParse p = DevicePushProtocol.parseAttlog("1001 2026-12-23 09:01:02 0 1 0");
+        assertEquals(1, p.lines().size());
+        assertEquals("1001", p.lines().get(0).pin());
+        assertEquals(LocalDateTime.of(2026, 12, 23, 9, 1, 2), p.lines().get(0).deviceTime());
+    }
+
+    @Test
+    @DisplayName("windows line endings and blank lines are ignored")
+    void lineEndings() {
+        AttlogParse p = DevicePushProtocol.parseAttlog("\r\n1\t2026-12-23 09:01:02\t0\r\n\r\n2\t2026-12-23 09:02:02\t0\r\n");
+        assertEquals(2, p.lines().size());
+    }
+
+    @Test
+    @DisplayName("an unreadable line is counted and sampled, and does not stop the others")
+    void badLines() {
+        AttlogParse p = DevicePushProtocol.parseAttlog(
+                "garbage\n1001\t2026-13-45 99:99:99\t0\n1001\t2026-12-23 09:01:02\t0\n");
+        assertEquals(1, p.lines().size());
+        assertEquals(2, p.rejected());
+        assertFalse(p.rejectedSamples().isEmpty());
+    }
+
+    @Test
+    @DisplayName("a pin with odd characters is refused")
+    void oddPin() {
+        assertEquals(1, DevicePushProtocol.parseAttlog("1001; DROP\t2026-12-23 09:01:02\t0").rejected());
+    }
+
+    @Test
+    @DisplayName("empty or missing bodies give nothing")
+    void empty() {
+        assertTrue(DevicePushProtocol.parseAttlog(null).lines().isEmpty());
+        assertTrue(DevicePushProtocol.parseAttlog("  \n ").lines().isEmpty());
+    }
+
+    @Test
+    @DisplayName("status codes map to IN or OUT; unknown means IN")
+    void directions() {
+        assertEquals("IN", DevicePushProtocol.directionOf("0"));
+        assertEquals("OUT", DevicePushProtocol.directionOf("1"));
+        assertEquals("OUT", DevicePushProtocol.directionOf("2"));
+        assertEquals("IN", DevicePushProtocol.directionOf("3"));
+        assertEquals("IN", DevicePushProtocol.directionOf("4"));
+        assertEquals("OUT", DevicePushProtocol.directionOf("5"));
+        assertEquals("IN", DevicePushProtocol.directionOf("255"));
+        assertEquals("IN", DevicePushProtocol.directionOf(null));
+    }
+
+    @Test
+    @DisplayName("serial numbers must look like serial numbers")
+    void serials() {
+        assertTrue(DevicePushProtocol.isValidSerial("PGG2242200842"));
+        assertTrue(DevicePushProtocol.isValidSerial("abc-123_x"));
+        assertFalse(DevicePushProtocol.isValidSerial(null));
+        assertFalse(DevicePushProtocol.isValidSerial("ab"));
+        assertFalse(DevicePushProtocol.isValidSerial("has space"));
+        assertFalse(DevicePushProtocol.isValidSerial("a;b'c"));
+        assertFalse(DevicePushProtocol.isValidSerial("x".repeat(65)));
+    }
+
+    @Test
+    @DisplayName("the handshake names the machine, asks for live pushes and sets no time zone")
+    void handshake() {
+        String r = DevicePushProtocol.handshakeResponse("SN123", 10);
+        assertTrue(r.startsWith("GET OPTION FROM: SN123\n"));
+        assertTrue(r.contains("Delay=10\n"));
+        assertTrue(r.contains("Realtime=1\n"));
+        assertFalse(r.contains("TimeZone"), "we do not change the machine's own clock setting");
+    }
+
+    @Test
+    @DisplayName("the INFO parameter is read leniently")
+    void info() {
+        var i = DevicePushProtocol.parseInfo("Ver 6.60 Jun 30 2020,12,3,456,192.168.1.5");
+        assertEquals("Ver 6.60 Jun 30 2020", i.firmware());
+        assertEquals(12, i.userCount());
+        assertEquals(456, i.logCount());
+        var none = DevicePushProtocol.parseInfo(null);
+        assertNull(none.firmware());
+        var odd = DevicePushProtocol.parseInfo("V1,abc,,x");
+        assertEquals("V1", odd.firmware());
+        assertNull(odd.userCount());
+        assertNull(odd.logCount());
+    }
+
+    @Test
+    @DisplayName("commands are formatted for the machine, and only the allowed ones")
+    void commands() {
+        assertEquals("C:7:REBOOT", DevicePushProtocol.formatCommand(7, "REBOOT", null));
+        assertEquals("C:8:INFO", DevicePushProtocol.formatCommand(8, "INFO", null));
+        assertEquals("C:9:DATA QUERY ATTLOG StartTime=2026-12-20 00:00:00\tEndTime=2026-12-23 00:00:00",
+                DevicePushProtocol.formatCommand(9, "SYNC_LOGS", "2026-12-20 00:00:00|2026-12-23 00:00:00"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(1, "SYNC_LOGS", "bad"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(1, "SYNC_LOGS", null));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(1, "FORMAT", null));
+        assertThrows(IllegalArgumentException.class,
+                () -> DevicePushProtocol.formatCommand(1, "SYNC_LOGS", "2026-12-20 00:00:00|x; rm"));
+    }
+
+    @Test
+    @DisplayName("command results are read, and noise is skipped")
+    void commandResults() {
+        var r = DevicePushProtocol.parseCommandResults("ID=12&Return=0&CMD=DATA\nID=13&Return=-1002&CMD=REBOOT\nnot a result\n");
+        assertEquals(2, r.size());
+        assertEquals(12, r.get(0).commandId());
+        assertEquals(0, r.get(0).returnCode());
+        assertEquals(-1002, r.get(1).returnCode());
+        assertEquals("REBOOT", r.get(1).command());
+    }
+}

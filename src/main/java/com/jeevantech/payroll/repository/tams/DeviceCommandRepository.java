@@ -1,0 +1,25 @@
+package com.jeevantech.payroll.repository.tams;
+
+import com.jeevantech.payroll.entity.tams.DeviceCommand;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.time.ZonedDateTime;
+import java.util.List;
+
+@Repository
+public interface DeviceCommandRepository extends JpaRepository<DeviceCommand, Long> {
+
+    List<DeviceCommand> findByDeviceDeviceIdAndStatusOrderByCommandIdAsc(Long deviceId, String status, Pageable pageable);
+
+    List<DeviceCommand> findByDeviceDeviceIdOrderByCommandIdDesc(Long deviceId, Pageable pageable);
+
+    boolean existsByDeviceDeviceIdAndCommandTypeAndStatusIn(Long deviceId, String commandType,
+                                                            java.util.Collection<String> statuses);
+
+    @Query("SELECT c FROM DeviceCommand c WHERE c.status = 'SENT' AND c.sentAt < :before")
+    List<DeviceCommand> findSentBefore(@Param("before") ZonedDateTime before);
+}

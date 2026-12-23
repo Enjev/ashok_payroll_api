@@ -1,0 +1,420 @@
+package com.jeevantech.payroll.service.attendance.push;
+
+import com.jeevantech.payroll.entity.tams.AttendanceDevice;
+import com.jeevantech.payroll.entity.tams.DeviceCommand;
+import com.jeevantech.payroll.entity.tams.DeviceHeartbeat;
+import com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository;
+import com.jeevantech.payroll.repository.tams.DeviceCommandRepository;
+import com.jeevantech.payroll.repository.tams.DeviceHeartbeatRepository;
+import com.jeevantech.payroll.service.attendance.push.DevicePushProtocol.AttLine;
+import com.jeevantech.payroll.service.attendance.push.DevicePushProtocol.AttlogParse;
+import com.jeevantech.payroll.service.attendance.push.DevicePushProtocol.CommandResult;
+import com.jeevantech.payroll.service.attendance.push.DevicePushProtocol.DeviceInfo;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * What happens when a machine calls us.
+ *
+ * <p>The rules, in one place:
+ * <ul>
+ *   <li>A serial we have never seen becomes a DISCOVERED row. Nothing it sends is kept as a punch,
+ *       and its uploads are <b>refused, not acknowledged</b>: a machine only forgets a punch once we
+ *       say OK, so after an administrator approves it the whole backlog arrives.</li>
+ *   <li>APPROVED and SUSPENDED machines have their punches stored in the inbox untouched. Turning
+ *       them into attendance is a separate step, so a payroll-side fault cannot lose a punch.</li>
+ *   <li>REJECTED and ARCHIVED machines are told no.</li>
+ * </ul>
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class DevicePushService {
+
+    /** Status line meaning "I did not store this": the machine keeps the punch and tries again. */
+    public static final int REFUSED = 403;
+
+    private static final int MAX_DISCOVERED = 50;
+    private static final long TOUCH_EVERY_MS = 15_000L;
+    private static final long HEARTBEAT_SAMPLE_EVERY_MS = 300_000L;
+    private static final int MAX_COMMANDS_PER_CALL = 5;
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private final AttendanceDeviceRepository deviceRepository;
+    private final DeviceCommandRepository commandRepository;
+    private final DeviceHeartbeatRepository heartbeatRepository;
+    private final DeviceEventLog eventLog;
+    private final JdbcTemplate jdbcTemplate;
+
+    @Value("${biometric.push.heartbeat-seconds:10}")
+    private int heartbeatSeconds = 10;
+
+    private final Map<Long, Long> lastTouch = new ConcurrentHashMap<>();
+    private final Map<Long, Long> lastHeartbeatSample = new ConcurrentHashMap<>();
+
+    /** A reply for the controller to send: HTTP status and plain-text body. */
+    public record Reply(int status, String body) {
+        static Reply ok() {
+            return new Reply(200, "OK");
+        }
+
+        static Reply text(String body) {
+            return new Reply(200, body);
+        }
+
+        static Reply refused(String why) {
+            return new Reply(REFUSED, why);
+        }
+    }
+
+    // ── the calls a machine makes ────────────────────────────────────────────────────────────
+
+    /** First request after power-on or a settings change: the machine asks how we want it to behave. */
+    @Transactional
+    public Reply handshake(String serial, String ip, String model) {
+        AttendanceDevice device = contact(serial, ip);
+        if (device == null) {
+            return Reply.refused("TOO MANY UNAPPROVED MACHINES");
+        }
+        if (isClosed(device)) {
+            return Reply.refused("NOT ACCEPTED");
+        }
+        if (model != null && !model.isBlank() && !model.strip().equals(device.getModel())) {
+            device.setModel(model.strip().length() > 100 ? model.strip().substring(0, 100) : model.strip());
+            deviceRepository.save(device);
+        }
+        return Reply.text(DevicePushProtocol.handshakeResponse(device.getEsslSerial(), heartbeatSeconds));
+    }
+
+    /** Newer firmware asks for settings this way instead of (or as well as) {@link #handshake}. */
+    @Transactional
+    public Reply pushConfig(String serial, String ip) {
+        AttendanceDevice device = contact(serial, ip);
+        if (device == null) {
+            return Reply.refused("TOO MANY UNAPPROVED MACHINES");
+        }
+        if (isClosed(device)) {
+            return Reply.refused("NOT ACCEPTED");
+        }
+        return Reply.text(DevicePushProtocol.pushConfigResponse(heartbeatSeconds));
+    }
+
+    @Transactional
+    public Reply registry(String serial, String ip) {
+        AttendanceDevice device = contact(serial, ip);
+        if (device == null || isClosed(device)) {
+            return Reply.refused("NOT ACCEPTED");
+        }
+        byte[] code = new byte[8];
+        RANDOM.nextBytes(code);
+        return Reply.text("RegistryCode=" + HexFormat.of().formatHex(code));
+    }
+
+    /**
+     * The machine's regular "anything for me?" call. Doubles as its heartbeat. The answer is OK, or
+     * the commands waiting for it.
+     */
+    @Transactional
+    public Reply heartbeat(String serial, String ip, String info) {
+        AttendanceDevice device = contact(serial, ip);
+        if (device == null) {
+            return Reply.refused("TOO MANY UNAPPROVED MACHINES");
+        }
+        if (isClosed(device)) {
+            return Reply.refused("NOT ACCEPTED");
+        }
+        applyInfo(device, DevicePushProtocol.parseInfo(info));
+
+        if (!device.acceptsPunches()) {
+            return Reply.ok();
+        }
+        List<DeviceCommand> queued = commandRepository.findByDeviceDeviceIdAndStatusOrderByCommandIdAsc(
+                device.getDeviceId(), DeviceCommand.QUEUED, PageRequest.of(0, MAX_COMMANDS_PER_CALL));
+        if (queued.isEmpty()) {
+            return Reply.ok();
+        }
+        StringBuilder out = new StringBuilder();
+        for (DeviceCommand c : queued) {
+            try {
+                out.append(DevicePushProtocol.formatCommand(c.getCommandId(), c.getCommandType(), c.getPayload()))
+                        .append('\n');
+                c.setStatus(DeviceCommand.SENT);
+                c.setSentAt(ZonedDateTime.now());
+            } catch (IllegalArgumentException e) {
+                c.setStatus(DeviceCommand.FAILED);
+                c.setCompletedAt(ZonedDateTime.now());
+                c.setResultText(e.getMessage());
+            }
+        }
+        commandRepository.saveAll(queued);
+        return out.length() == 0 ? Reply.ok() : Reply.text(out.toString());
+    }
+
+    /** A table upload. Only ATTLOG (punches) matters to us; the rest is acknowledged and ignored. */
+    @Transactional
+    public Reply upload(String serial, String ip, String table, String body) {
+        if (!"ATTLOG".equalsIgnoreCase(table)) {
+            AttendanceDevice device = contact(serial, ip);
+            return device == null || isClosed(device) ? Reply.refused("NOT ACCEPTED") : Reply.ok();
+        }
+        return receiveAttlog(serial, ip, body);
+    }
+
+    /** The machine reporting how a command went. */
+    @Transactional
+    public Reply commandResult(String serial, String ip, String body) {
+        AttendanceDevice device = contact(serial, ip);
+        if (device == null || isClosed(device)) {
+            return Reply.refused("NOT ACCEPTED");
+        }
+        for (CommandResult r : DevicePushProtocol.parseCommandResults(body)) {
+            commandRepository.findById(r.commandId())
+                    .filter(c -> c.getDevice().getDeviceId().equals(device.getDeviceId()))
+                    .ifPresent(c -> {
+                        c.setStatus(r.returnCode() >= 0 ? DeviceCommand.DONE : DeviceCommand.FAILED);
+                        c.setCompletedAt(ZonedDateTime.now());
+                        c.setResultCode(String.valueOf(r.returnCode()));
+                        c.setResultText(r.command());
+                        commandRepository.save(c);
+                    });
+        }
+        return Reply.ok();
+    }
+
+    // ── punches ──────────────────────────────────────────────────────────────────────────────
+
+    private Reply receiveAttlog(String serial, String ip, String body) {
+        AttendanceDevice device = contact(serial, ip);
+        if (device == null) {
+            return Reply.refused("TOO MANY UNAPPROVED MACHINES");
+        }
+        if (!device.acceptsPunches()) {
+            // Not acknowledged on purpose: the machine keeps these punches and resends once approved.
+            return Reply.refused("NOT APPROVED");
+        }
+
+        AttlogParse parsed = DevicePushProtocol.parseAttlog(body);
+        ZoneId deviceZone = zoneOf(device);
+        ZoneId serverZone = ZoneId.systemDefault();
+        LocalDateTime now = LocalDateTime.now();
+
+        int stored = 0;
+        int late = 0;
+        LocalDateTime newest = null;
+        LocalDateTime newestOfLastLine = null;
+        for (AttLine line : parsed.lines()) {
+            LocalDateTime punchTime = line.deviceTime().atZone(deviceZone)
+                    .withZoneSameInstant(serverZone).toLocalDateTime();
+            boolean future = punchTime.isAfter(now.plusHours(1));
+            int rows = jdbcTemplate.update(
+                    "INSERT INTO device_punch_inbox (device_id, pin, device_time, punch_time, status_code, "
+                            + "verify_code, work_code, raw_line, source_ip, processing_status, message) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                            + "ON CONFLICT (device_id, pin, device_time) DO NOTHING",
+                    device.getDeviceId(), line.pin(), line.deviceTime(), punchTime, line.status(),
+                    line.verify(), line.workCode(), line.raw(), ip,
+                    future ? "REVIEW" : "PENDING",
+                    future ? "Punch time is in the future; the machine clock may be wrong" : null);
+            if (rows > 0) {
+                stored++;
+                if (punchTime.isBefore(now.minusMinutes(30))) {
+                    late++;
+                }
+                if (newest == null || punchTime.isAfter(newest)) {
+                    newest = punchTime;
+                }
+                newestOfLastLine = punchTime;
+            }
+        }
+
+        if (newest != null) {
+            if (device.getLastPunchAt() == null || newest.isAfter(device.getLastPunchAt())) {
+                device.setLastPunchAt(newest);
+            }
+            // A single fresh punch is a live push, so its age is a fair read of the machine's clock.
+            if (parsed.lines().size() == 1 && newestOfLastLine != null) {
+                long drift = Duration.between(newestOfLastLine, now).getSeconds();
+                if (Math.abs(drift) < 86_400) {
+                    device.setClockDriftSeconds((int) drift);
+                }
+            }
+            deviceRepository.save(device);
+        }
+        if (stored > 0 || parsed.rejected() > 0) {
+            Map<String, Object> data = new java.util.LinkedHashMap<>();
+            data.put("received", parsed.lines().size());
+            data.put("new", stored);
+            data.put("duplicates", parsed.lines().size() - stored);
+            data.put("late", late);
+            if (parsed.rejected() > 0) {
+                data.put("unreadable", parsed.rejected());
+                data.put("samples", parsed.rejectedSamples());
+            }
+            eventLog.record(device, "PUNCH_BATCH", data);
+        }
+        return Reply.ok();
+    }
+
+    // ── who is calling ───────────────────────────────────────────────────────────────────────
+
+    /**
+     * Finds the machine behind a serial (creating a DISCOVERED row for a new one) and notes that it
+     * just called. Returns null when too many unapproved machines are already waiting.
+     *
+     * @throws IllegalArgumentException when the serial is not shaped like a serial number
+     */
+    AttendanceDevice contact(String serial, String ip) {
+        if (!DevicePushProtocol.isValidSerial(serial)) {
+            throw new IllegalArgumentException("Invalid serial number");
+        }
+        AttendanceDevice device = findBySerial(serial);
+        if (device == null) {
+            device = discover(serial, ip);
+            if (device == null) {
+                return null;
+            }
+        }
+        noteContact(device, ip);
+        return device;
+    }
+
+    private AttendanceDevice findBySerial(String serial) {
+        List<AttendanceDevice> rows = deviceRepository.findByEsslSerialIgnoreCase(serial);
+        return rows.stream()
+                .filter(d -> !AttendanceDevice.Status.ARCHIVED.equals(d.getStatus()))
+                .findFirst()
+                .orElse(rows.isEmpty() ? null : rows.get(0));
+    }
+
+    private AttendanceDevice discover(String serial, String ip) {
+        // Two first calls from the same machine must not make two rows.
+        jdbcTemplate.queryForObject("SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(?))) x",
+                Integer.class, "device-serial:" + serial.toLowerCase(Locale.ROOT));
+        AttendanceDevice existing = findBySerial(serial);
+        if (existing != null) {
+            return existing;
+        }
+        if (deviceRepository.countByStatus(AttendanceDevice.Status.DISCOVERED) >= MAX_DISCOVERED) {
+            log.warn("Push: {} machines already wait for approval; ignoring new serial from {}",
+                    MAX_DISCOVERED, ip);
+            return null;
+        }
+        String username = "essl_" + serial.toLowerCase(Locale.ROOT);
+        if (deviceRepository.existsByDeviceUsername(username)) {
+            username = username + "_" + (System.currentTimeMillis() % 100_000);
+        }
+        AttendanceDevice device = deviceRepository.save(AttendanceDevice.builder()
+                .deviceName("New machine " + serial)
+                .deviceUsername(username)
+                .esslSerial(serial)
+                .deviceKind(AttendanceDevice.Kind.ESSL)
+                .deviceType("IN_AND_OUT")
+                .status(AttendanceDevice.Status.DISCOVERED)
+                .isActive(false)
+                .firstSeenAt(ZonedDateTime.now())
+                .firstSeenIp(ip)
+                .build());
+        eventLog.record(device, "DISCOVERED", Map.of("ip", String.valueOf(ip)));
+        log.info("Push: new machine discovered, serial={} ip={}", serial, ip);
+        return device;
+    }
+
+    private void noteContact(AttendanceDevice device, String ip) {
+        long nowMs = System.currentTimeMillis();
+        Long previous = lastTouch.get(device.getDeviceId());
+        boolean ipChanged = ip != null && !ip.equals(device.getLastSeenIp());
+        boolean first = device.getFirstSeenAt() == null;
+        boolean back = Boolean.TRUE.equals(device.getOfflineAlerted());
+        if (!first && !ipChanged && !back && previous != null && nowMs - previous < TOUCH_EVERY_MS) {
+            return;
+        }
+        lastTouch.put(device.getDeviceId(), nowMs);
+
+        if (first) {
+            device.setFirstSeenAt(ZonedDateTime.now());
+            device.setFirstSeenIp(ip);
+            eventLog.record(device, "FIRST_CONTACT", Map.of("ip", String.valueOf(ip)));
+        }
+        if (ipChanged && device.getLastSeenIp() != null && device.getKnownIp() != null
+                && !ip.equals(device.getKnownIp())) {
+            Map<String, Object> data = new java.util.LinkedHashMap<>();
+            data.put("from", device.getLastSeenIp());
+            data.put("to", ip);
+            eventLog.record(device, "IP_CHANGED", data);
+        }
+        if (device.getKnownIp() == null && AttendanceDevice.Status.APPROVED.equals(device.getStatus())) {
+            device.setKnownIp(ip);
+        }
+        if (back) {
+            device.setOfflineAlerted(false);
+            eventLog.record(device, "CAME_ONLINE");
+        }
+        device.setLastSeenAt(ZonedDateTime.now());
+        device.setLastSeenIp(ip);
+        deviceRepository.save(device);
+
+        Long sampled = lastHeartbeatSample.get(device.getDeviceId());
+        if (sampled == null || nowMs - sampled >= HEARTBEAT_SAMPLE_EVERY_MS) {
+            lastHeartbeatSample.put(device.getDeviceId(), nowMs);
+            heartbeatRepository.save(DeviceHeartbeat.builder()
+                    .deviceId(device.getDeviceId())
+                    .sourceIp(ip)
+                    .driftSeconds(device.getClockDriftSeconds())
+                    .build());
+        }
+    }
+
+    private void applyInfo(AttendanceDevice device, DeviceInfo info) {
+        boolean changed = false;
+        if (info.firmware() != null && !info.firmware().equals(device.getFirmware())) {
+            device.setFirmware(info.firmware());
+            changed = true;
+        }
+        if (info.userCount() != null && !info.userCount().equals(device.getUserCount())) {
+            device.setUserCount(info.userCount());
+            changed = true;
+        }
+        if (info.logCount() != null && !info.logCount().equals(device.getLogCount())) {
+            device.setLogCount(info.logCount());
+            changed = true;
+        }
+        if (changed) {
+            deviceRepository.save(device);
+        }
+    }
+
+    private static boolean isClosed(AttendanceDevice device) {
+        return AttendanceDevice.Status.REJECTED.equals(device.getStatus())
+                || AttendanceDevice.Status.ARCHIVED.equals(device.getStatus());
+    }
+
+    static ZoneId zoneOf(AttendanceDevice device) {
+        try {
+            return ZoneId.of(device.getDeviceTimezone());
+        } catch (Exception e) {
+            return ZoneId.systemDefault();
+        }
+    }
+
+    /** Test hook and admin helper: forget cached "last touched" times. */
+    void resetThrottles() {
+        lastTouch.clear();
+        lastHeartbeatSample.clear();
+    }
+}

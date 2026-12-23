@@ -40,6 +40,10 @@ public class DeviceUpdateRequest {
     @Schema(description = "Branch ID to reassign device to", example = "2")
     private Integer branchId;
 
+    @Size(max = 60, message = "Time zone must not exceed 60 characters")
+    @Schema(description = "Time zone the machine's own clock is set to", example = "Asia/Kolkata")
+    private String deviceTimezone;
+
     @Schema(description = "Whether the device is active")
     private Boolean isActive;
 }

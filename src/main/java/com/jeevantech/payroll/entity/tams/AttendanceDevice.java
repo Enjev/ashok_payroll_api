@@ -5,6 +5,7 @@ import com.jeevantech.payroll.entity.master.MasterBranch;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
 
 @Entity
@@ -36,10 +37,12 @@ public class AttendanceDevice extends BaseAuditEntity {
     @Column(name = "device_username", nullable = false, unique = true, length = 100)
     private String deviceUsername;
 
-    @Column(name = "password_hash", nullable = false, length = 255)
+    /** Null for a machine that dials in: it has no kiosk login. */
+    @Column(name = "password_hash", length = 255)
     private String passwordHash;
 
-    @Column(name = "pin_hash", nullable = false, length = 255)
+    /** Null for a machine that dials in: it has no kiosk exit PIN. */
+    @Column(name = "pin_hash", length = 255)
     private String pinHash;
 
     @Column(name = "android_device_id", length = 255)
@@ -65,4 +68,98 @@ public class AttendanceDevice extends BaseAuditEntity {
 
     @Column(name = "last_login_at")
     private ZonedDateTime lastLoginAt;
+
+    // ── Machines that connect to us (eSSL / ZKTeco push) ─────────────────────────────────────
+
+    /** DISCOVERED, APPROVED, SUSPENDED, REJECTED or ARCHIVED. See {@link Status}. */
+    @Column(name = "status", nullable = false, length = 20)
+    @Builder.Default
+    private String status = Status.APPROVED;
+
+    /** KIOSK (Android face kiosk) or ESSL (terminal that pushes punches to us). */
+    @Column(name = "device_kind", nullable = false, length = 20)
+    @Builder.Default
+    private String deviceKind = Kind.KIOSK;
+
+    @Column(name = "model", length = 100)
+    private String model;
+
+    @Column(name = "firmware", length = 100)
+    private String firmware;
+
+    /** Zone the machine's own clock is set to; its punch times are converted from it. */
+    @Column(name = "device_timezone", nullable = false, length = 60)
+    @Builder.Default
+    private String deviceTimezone = "Asia/Kolkata";
+
+    @Column(name = "first_seen_at")
+    private ZonedDateTime firstSeenAt;
+
+    @Column(name = "first_seen_ip", length = 64)
+    private String firstSeenIp;
+
+    @Column(name = "last_seen_at")
+    private ZonedDateTime lastSeenAt;
+
+    @Column(name = "last_seen_ip", length = 64)
+    private String lastSeenIp;
+
+    /** The public IP the machine had when it was approved; a different last_seen_ip is flagged. */
+    @Column(name = "known_ip", length = 64)
+    private String knownIp;
+
+    @Column(name = "last_punch_at")
+    private LocalDateTime lastPunchAt;
+
+    @Column(name = "clock_drift_seconds")
+    private Integer clockDriftSeconds;
+
+    @Column(name = "user_count")
+    private Integer userCount;
+
+    @Column(name = "log_count")
+    private Integer logCount;
+
+    @Column(name = "approved_by", length = 100)
+    private String approvedBy;
+
+    @Column(name = "approved_at")
+    private ZonedDateTime approvedAt;
+
+    @Column(name = "status_reason", length = 255)
+    private String statusReason;
+
+    /** While false the machine's punches are stored in the inbox but never become attendance. */
+    @Column(name = "push_processing_enabled", nullable = false)
+    @Builder.Default
+    private Boolean pushProcessingEnabled = false;
+
+    /** True once an "offline" alert has been raised, so it is raised once per outage. */
+    @Column(name = "offline_alerted", nullable = false)
+    @Builder.Default
+    private Boolean offlineAlerted = false;
+
+    public static final class Status {
+        public static final String DISCOVERED = "DISCOVERED";
+        public static final String APPROVED = "APPROVED";
+        public static final String SUSPENDED = "SUSPENDED";
+        public static final String REJECTED = "REJECTED";
+        public static final String ARCHIVED = "ARCHIVED";
+
+        private Status() {
+        }
+    }
+
+    public static final class Kind {
+        public static final String KIOSK = "KIOSK";
+        public static final String ESSL = "ESSL";
+
+        private Kind() {
+        }
+    }
+
+    /** A machine whose punches we keep: approved, or suspended (held until resumed). */
+    public boolean acceptsPunches() {
+        return Status.APPROVED.equals(status) || Status.SUSPENDED.equals(status);
+    }
 }

@@ -30,4 +30,30 @@ public class DeviceResponse {
     private ZonedDateTime lastLoginAt;
     private LocalDateTime createdDateTime;
     private LocalDateTime updatedDateTime;
+
+    // ── machines that connect to us ──
+    /** DISCOVERED, APPROVED, SUSPENDED, REJECTED or ARCHIVED. */
+    private String status;
+    /** KIOSK or ESSL. */
+    private String deviceKind;
+    private String model;
+    private String firmware;
+    private String deviceTimezone;
+    private ZonedDateTime firstSeenAt;
+    private String firstSeenIp;
+    private ZonedDateTime lastSeenAt;
+    private String lastSeenIp;
+    private String knownIp;
+    /** True when the machine is calling from a different address than the one it was approved at. */
+    private Boolean ipChanged;
+    private LocalDateTime lastPunchAt;
+    private Integer clockDriftSeconds;
+    private Integer userCount;
+    private Integer logCount;
+    private String approvedBy;
+    private ZonedDateTime approvedAt;
+    private String statusReason;
+    private Boolean pushProcessingEnabled;
+    /** ONLINE, OFFLINE or NEVER_CONNECTED for a machine in use; null otherwise. */
+    private String connectionState;
 }
