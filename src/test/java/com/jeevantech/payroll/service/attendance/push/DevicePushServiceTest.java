@@ -42,8 +42,18 @@ class DevicePushServiceTest {
     private JdbcTemplate jdbc;
     private DevicePushService service;
 
+    private java.util.TimeZone originalZone;
+
+    @org.junit.jupiter.api.AfterEach
+    void restoreZone() {
+        java.util.TimeZone.setDefault(originalZone);
+    }
+
     @BeforeEach
     void setUp() {
+        // The app runs on India time; pin it so the test does not depend on the machine it runs on.
+        originalZone = java.util.TimeZone.getDefault();
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Kolkata"));
         devices = mock(AttendanceDeviceRepository.class);
         commands = mock(DeviceCommandRepository.class);
         heartbeats = mock(DeviceHeartbeatRepository.class);
