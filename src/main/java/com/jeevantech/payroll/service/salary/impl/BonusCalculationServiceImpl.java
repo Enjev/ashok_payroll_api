@@ -15,6 +15,7 @@ import com.jeevantech.payroll.repository.master.BonusMasterRepository;
 import com.jeevantech.payroll.repository.master.MasterCompanyRepository;
 import com.jeevantech.payroll.repository.salary.EmpBonusCalculationRepository;
 import com.jeevantech.payroll.repository.salary.PayrollRunEntryRepository;
+import com.jeevantech.payroll.repository.salary.PayrollRunRepository;
 import com.jeevantech.payroll.security.SupportProtection;
 import com.jeevantech.payroll.service.salary.BonusCalculationService;
 import com.jeevantech.payroll.util.EmployeeFilterPredicates;
@@ -47,6 +48,7 @@ public class BonusCalculationServiceImpl implements BonusCalculationService {
     private final MasterCompanyRepository companyRepository;
     private final BonusMasterRepository bonusMasterRepository;
     private final PayrollRunEntryRepository payrollRunEntryRepository;
+    private final PayrollRunRepository payrollRunRepository;
     private final org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbc;
 
     @Override
@@ -144,8 +146,9 @@ Integer designationId,
         };
 
         Page<EmpBonusCalculation> page = bonusCalculationRepository.findAll(spec, pageable);
+        String openingMonth = payrollRunRepository.findFirstPayMonth();
         List<BonusCalculationResponse> content = page.getContent().stream()
-                .map(this::mapToResponse)
+                .map(r -> mapToResponse(r, openingMonth))
                 .collect(Collectors.toList());
 
         return PagedResponse.<BonusCalculationResponse>builder()
@@ -422,6 +425,13 @@ Integer designationId,
         EmpBonusCalculation record = bonusCalculationRepository.findWithDetailsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Bonus Calculation", "id", id));
 
+        // Opening salary is a one-time fill for employees who existed in the opening month. Anyone who
+        // joined later has every month in the system, so nobody can add one for them.
+        String notAllowed = openingNotAllowedReason(record.getEmployee(), payrollRunRepository.findFirstPayMonth());
+        if (notAllowed != null) {
+            throw new ValidationException(notAllowed);
+        }
+
         // An opening salary is entered once; only full support can correct it afterwards.
         if (record.getOpeningEarningSalary() != null && record.getOpeningEarningSalary().signum() > 0
                 && !SupportProtection.callerIsFullSupport()) {
@@ -612,7 +622,33 @@ Integer designationId,
         return months;
     }
 
+    /**
+     * Why no opening salary can be added for this employee, or null when one can. The opening month is
+     * the month of the first payroll run; an employee who joined after it has no earnings outside the system.
+     */
+    private String openingNotAllowedReason(EmpMaster emp, String openingMonth) {
+        if (emp == null || openingMonth == null || emp.getJobDetail() == null
+                || emp.getJobDetail().getDateOfJoining() == null) {
+            return null;
+        }
+        try {
+            if (YearMonth.from(emp.getJobDetail().getDateOfJoining()).isAfter(YearMonth.parse(openingMonth))) {
+                return "Opening salary can be added only for employees who were in the system in the opening month ("
+                        + openingMonth + "). This employee joined later.";
+            }
+        } catch (Exception e) {
+            log.warn("Could not compare joining date with opening month {}: {}", openingMonth, e.getMessage());
+        }
+        return null;
+    }
+
     private BonusCalculationResponse mapToResponse(EmpBonusCalculation entity) {
+        return mapToResponse(entity, null);
+    }
+
+    /** openingMonth is passed in so a page of rows asks for it once; null leaves the lock fields unset. */
+    private BonusCalculationResponse mapToResponse(EmpBonusCalculation entity, String openingMonth) {
+        String notAllowed = openingNotAllowedReason(entity.getEmployee(), openingMonth);
         EmpMaster emp = entity.getEmployee();
         String empName = emp != null ? (emp.getFirstName() != null ? emp.getFirstName() : "") + " " + (emp.getLastName() != null ? emp.getLastName() : "") : "";
         String doj = (emp != null && emp.getJobDetail() != null && emp.getJobDetail().getDateOfJoining() != null) ? emp.getJobDetail().getDateOfJoining().toString() : "-";
@@ -649,6 +685,8 @@ Integer designationId,
                 .calculationDate(entity.getCalculationDate())
                 .isManuallyEdited(entity.getIsManuallyEdited())
                 .remarks(entity.getRemarks())
+                .openingNotAllowed(notAllowed != null)
+                .openingNotAllowedReason(notAllowed)
                 .build();
     }
 
