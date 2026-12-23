@@ -41,6 +41,9 @@ public class AttendanceDeviceService {
     private final RateLimitService rateLimitService;
     private final DeviceAuthThrottle deviceAuthThrottle;
 
+    @org.springframework.beans.factory.annotation.Value("${biometric.push.offline-minutes:5}")
+    private int offlineMinutes = 5;
+
     // ==================== Device CRUD ====================
 
     @Transactional
@@ -59,6 +62,14 @@ public class AttendanceDeviceService {
         if (deviceRepository.existsByDeviceUsername(username)) {
             throw new DuplicateResourceException(
                     "Device with username '" + username + "' already exists");
+        }
+        boolean isEssl = (request.getEsslSerial() != null && !request.getEsslSerial().isBlank())
+                || request.getDeviceNo() != null;
+        if (request.getEsslSerial() != null && !request.getEsslSerial().isBlank()
+                && deviceRepository.findByEsslSerialIgnoreCase(request.getEsslSerial().trim()).stream()
+                .anyMatch(o -> !AttendanceDevice.Status.ARCHIVED.equals(o.getStatus()))) {
+            throw new DuplicateResourceException(
+                    "A machine with serial '" + request.getEsslSerial().trim() + "' already exists");
         }
 
         MasterBranch branch = branchRepository.findById(request.getBranchId())
@@ -84,6 +95,10 @@ public class AttendanceDeviceService {
                 .pinHash(passwordEncoder.encode(rawPin))
                 .branch(branch)
                 .isActive(true)
+                .deviceKind(isEssl ? AttendanceDevice.Kind.ESSL : AttendanceDevice.Kind.KIOSK)
+                .status(AttendanceDevice.Status.APPROVED)
+                .approvedBy(com.jeevantech.payroll.security.SecurityUtils.currentActorId().orElse(null))
+                .approvedAt(ZonedDateTime.now())
                 .build();
 
         device = deviceRepository.save(device);
@@ -108,7 +123,7 @@ public class AttendanceDeviceService {
     }
 
     /** Lower-cased {@code %term%} LIKE pattern, or "" when there is nothing to search for. */
-    static String toSearchPattern(String search) {
+    public static String toSearchPattern(String search) {
         if (search == null || search.isBlank()) {
             return "";
         }
@@ -143,8 +158,21 @@ public class AttendanceDeviceService {
                             "Branch not found with ID: " + request.getBranchId()));
             device.setBranch(branch);
         }
-        if (request.getIsActive() != null) {
+        if (request.getDeviceTimezone() != null && !request.getDeviceTimezone().isBlank()) {
+            try {
+                device.setDeviceTimezone(java.time.ZoneId.of(request.getDeviceTimezone().strip()).getId());
+            } catch (Exception e) {
+                throw new com.jeevantech.payroll.exception.ValidationException(
+                        "Unknown time zone: " + request.getDeviceTimezone());
+            }
+        }
+        // A machine's state is changed with approve / suspend / resume / archive, which keep the
+        // status and the flag together. Only a kiosk is switched on and off here.
+        if (request.getIsActive() != null && AttendanceDevice.Kind.KIOSK.equals(device.getDeviceKind())
+                && !AttendanceDevice.Status.ARCHIVED.equals(device.getStatus())) {
             device.setIsActive(request.getIsActive());
+            device.setStatus(request.getIsActive() ? AttendanceDevice.Status.APPROVED
+                    : AttendanceDevice.Status.SUSPENDED);
         }
 
         device = deviceRepository.save(device);
@@ -154,13 +182,18 @@ public class AttendanceDeviceService {
         return mapToResponse(device);
     }
 
+    /**
+     * "Delete" archives the device: it leaves service and keeps its history. Nothing is ever removed.
+     */
     @Transactional
     public void deactivateDevice(Long deviceId) {
         AttendanceDevice device = findDeviceById(deviceId);
         device.setIsActive(false);
+        device.setStatus(AttendanceDevice.Status.ARCHIVED);
+        device.setPushProcessingEnabled(false);
         deviceRepository.save(device);
-        log.info("Device deactivated: id={}, username={}", device.getDeviceId(), device.getDeviceUsername());
-        logDeviceEvent(device, "DEACTIVATED", null);
+        log.info("Device archived: id={}, username={}", device.getDeviceId(), device.getDeviceUsername());
+        logDeviceEvent(device, "ARCHIVED", null);
     }
 
     // ==================== Device Authentication ====================
@@ -179,6 +212,12 @@ public class AttendanceDeviceService {
 
         if (!device.getIsActive()) {
             throw new InvalidCredentialsException("Device is deactivated. Contact administrator.");
+        }
+
+        // Biometric machines have no kiosk login; a missing hash must never be tried against a password.
+        if (!AttendanceDevice.Kind.KIOSK.equals(device.getDeviceKind()) || device.getPasswordHash() == null) {
+            deviceAuthThrottle.recordFailure(throttleKey);
+            throw new InvalidCredentialsException("Invalid device credentials");
         }
 
         if (!passwordEncoder.matches(request.getPassword(), device.getPasswordHash())) {
@@ -247,7 +286,8 @@ public class AttendanceDeviceService {
             throw new ResourceNotFoundException("Device not found");
         }
 
-        boolean valid = passwordEncoder.matches(request.getPin(), device.getPinHash());
+        boolean valid = device.getPinHash() != null
+                && passwordEncoder.matches(request.getPin(), device.getPinHash());
 
         logDeviceEvent(device, "PIN_ATTEMPT",
                 valid ? "{\"result\": \"success\"}" : "{\"result\": \"failed\"}");
@@ -314,21 +354,6 @@ public class AttendanceDeviceService {
     }
 
     private DeviceResponse mapToResponse(AttendanceDevice device) {
-        return DeviceResponse.builder()
-                .deviceId(device.getDeviceId())
-                .deviceNo(device.getDeviceNo())
-                .deviceName(device.getDeviceName())
-                .deviceType(device.getDeviceType())
-                .esslSerial(device.getEsslSerial())
-                .locationId(device.getLocationId())
-                .deviceUsername(device.getDeviceUsername())
-                .androidDeviceId(device.getAndroidDeviceId())
-                .isActive(device.getIsActive())
-                .branchId(device.getBranch() != null ? device.getBranch().getBranchId() : null)
-                .branchName(device.getBranch() != null ? device.getBranch().getBranchName() : null)
-                .lastLoginAt(device.getLastLoginAt())
-                .createdDateTime(device.getCreatedDateTime())
-                .updatedDateTime(device.getUpdatedDateTime())
-                .build();
+        return com.jeevantech.payroll.service.attendance.push.MachineMapper.toResponse(device, offlineMinutes);
     }
 }

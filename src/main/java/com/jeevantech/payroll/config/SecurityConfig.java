@@ -112,6 +112,9 @@ public class SecurityConfig {
             "/api/v1/auth/validate-reset-token", "/api/v1/auth/reset-password",
             "/api/v1/auth/refresh",
             "/api/v1/device-auth/**",
+            // Biometric machines calling in (eSSL / ZKTeco push). Open to the network by necessity;
+            // the service behind them only trusts serial numbers an administrator has approved.
+            "/iclock/**", "/cdata", "/getrequest", "/devicecmd", "/registry", "/push", "/ping", "/fdata",
             // Public job board — candidates can browse without login
             "/api/v1/mobile/jobs",
             "/api/v1/mobile/jobs/{id}",
