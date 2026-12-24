@@ -249,7 +249,17 @@ public class AttendanceMachineService {
         }
         d.setKnownIp(d.getLastSeenIp());
         deviceRepository.save(d);
-        eventLog.record(d, "IP_ACCEPTED", Map.of("ip", d.getLastSeenIp(), "by", actor()));
+        // Punches held because they came from this address are released; those older than the
+        // count-from date are set aside as usual.
+        int released = inboxRepository.releaseHeldFromAddress(d.getDeviceId(), d.getLastSeenIp());
+        if (released > 0 && d.getPushCountFrom() != null) {
+            inboxRepository.skipPendingBefore(d.getDeviceId(), d.getPushCountFrom().atStartOfDay());
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("ip", d.getLastSeenIp());
+        data.put("by", actor());
+        data.put("released", released);
+        eventLog.record(d, "IP_ACCEPTED", data);
         return respond(d);
     }
 

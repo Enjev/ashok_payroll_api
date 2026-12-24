@@ -303,6 +303,20 @@ class DevicePushServiceTest {
     }
 
     @Test
+    @DisplayName("punches from an address other than the approved one are stored for review, not counted")
+    void punchFromUnknownAddressHeld() {
+        AttendanceDevice d = machine(AttendanceDevice.Status.APPROVED);
+        existing(d);
+        Reply r = service.upload("SN100", "8.8.8.8", "ATTLOG", ONE_PUNCH);
+        assertEquals("OK", r.body(), "still acknowledged, so the machine does not resend forever");
+        var args = org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).update(startsWith("INSERT INTO device_punch_inbox"), args.capture());
+        var list = java.util.Arrays.asList(args.getValue());
+        assertTrue(list.contains("REVIEW"));
+        assertTrue(list.stream().anyMatch(o -> o instanceof String s && s.startsWith("Sent from an unrecognised address")));
+    }
+
+    @Test
     @DisplayName("a machine that was flagged offline is marked online again on its next call")
     void cameBack() {
         AttendanceDevice d = machine(AttendanceDevice.Status.APPROVED);

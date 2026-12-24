@@ -55,6 +55,13 @@ public interface DevicePunchInboxRepository extends JpaRepository<DevicePunchInb
     @Query("SELECT COUNT(i) FROM DevicePunchInbox i WHERE i.device.deviceId = :deviceId AND i.punchTime >= :from")
     long countSince(@Param("deviceId") Long deviceId, @Param("from") LocalDateTime from);
 
+    /** Frees punches held because they came from {@code ip}, once someone has accepted that address. */
+    @Modifying
+    @Query("UPDATE DevicePunchInbox i SET i.processingStatus = 'PENDING', i.message = NULL, i.attempts = 0 "
+            + "WHERE i.device.deviceId = :deviceId AND i.processingStatus = 'REVIEW' AND i.sourceIp = :ip "
+            + "AND i.message LIKE 'Sent from an unrecognised address%'")
+    int releaseHeldFromAddress(@Param("deviceId") Long deviceId, @Param("ip") String ip);
+
     /** Sets aside waiting punches older than the date a machine starts counting from. */
     @Modifying
     @Query("UPDATE DevicePunchInbox i SET i.processingStatus = 'SKIPPED', i.message = 'Before the count-from date' "

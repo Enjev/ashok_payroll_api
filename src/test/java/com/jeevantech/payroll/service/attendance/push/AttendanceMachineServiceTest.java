@@ -251,6 +251,7 @@ class AttendanceMachineServiceTest {
         d.setKnownIp("1.1.1.1");
         d.setLastSeenIp("2.2.2.2");
         service.acceptCurrentIp(7L);
+        verify(inbox).releaseHeldFromAddress(7L, "2.2.2.2");
         assertEquals("2.2.2.2", d.getKnownIp());
         assertFalse(MachineMapper.ipChanged(d));
     }

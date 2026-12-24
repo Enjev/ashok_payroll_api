@@ -3,6 +3,7 @@ package com.jeevantech.payroll.service.attendance.push;
 import com.jeevantech.payroll.entity.tams.AttendanceDevice;
 import com.jeevantech.payroll.entity.tams.DeviceCommand;
 import com.jeevantech.payroll.entity.tams.DeviceHeartbeat;
+import com.jeevantech.payroll.entity.tams.DevicePunchInbox;
 import com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository;
 import com.jeevantech.payroll.repository.tams.DeviceCommandRepository;
 import com.jeevantech.payroll.repository.tams.DeviceHeartbeatRepository;
@@ -218,6 +219,11 @@ public class DevicePushService {
         ZoneId serverZone = ZoneId.systemDefault();
         LocalDateTime now = LocalDateTime.now();
 
+        // A punch from an address other than the approved one is kept but not counted until a person
+        // accepts that address. The machine is still told OK: holding must not make it resend forever.
+        String known = device.getKnownIp();
+        boolean foreign = known != null && ip != null && !ip.equals(known);
+        int heldForAddress = 0;
         int stored = 0;
         int late = 0;
         LocalDateTime newest = null;
@@ -235,11 +241,15 @@ public class DevicePushService {
                             + "ON CONFLICT (device_id, pin, device_time) DO NOTHING",
                     device.getDeviceId(), line.pin(), line.deviceTime(), punchTime, line.status(),
                     line.verify(), line.workCode(), line.raw(), ip,
-                    future ? "REVIEW" : (beforeCountFrom ? "SKIPPED" : "PENDING"),
+                    future || foreign ? "REVIEW" : (beforeCountFrom ? "SKIPPED" : "PENDING"),
                     future ? "Punch time is in the future; the machine clock may be wrong"
+                            : foreign ? DevicePunchInbox.UNKNOWN_ADDRESS_PREFIX + " " + ip + " (approved address is " + known + ")"
                             : (beforeCountFrom ? "Before the count-from date" : null));
             if (rows > 0) {
                 stored++;
+                if (foreign) {
+                    heldForAddress++;
+                }
                 if (punchTime.isBefore(now.minusMinutes(30))) {
                     late++;
                 }
@@ -274,6 +284,10 @@ public class DevicePushService {
             data.put("new", stored);
             data.put("duplicates", parsed.lines().size() - stored);
             data.put("late", late);
+            if (heldForAddress > 0) {
+                data.put("heldUnknownAddress", heldForAddress);
+                data.put("address", ip);
+            }
             if (parsed.rejected() > 0) {
                 data.put("unreadable", parsed.rejected());
                 data.put("samples", parsed.rejectedSamples());
