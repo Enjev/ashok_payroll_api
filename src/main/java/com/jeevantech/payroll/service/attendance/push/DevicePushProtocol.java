@@ -22,7 +22,7 @@ public final class DevicePushProtocol {
     private DevicePushProtocol() {
     }
 
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd H:mm:ss");
 
     /** Serial numbers are short and plain. Anything else is not a machine we want a row for. */
     private static final Pattern SERIAL = Pattern.compile("^[A-Za-z0-9_\\-]{3,64}$");
@@ -113,7 +113,9 @@ public final class DevicePushProtocol {
     }
 
     private static boolean looksLikeTime(String s) {
-        return s.length() == 19 && s.charAt(4) == '-' && s.charAt(10) == ' ' && s.charAt(13) == ':';
+        // 18 or 19 characters: some firmware writes the hour without a leading zero (9:01:00).
+        return (s.length() == 18 || s.length() == 19) && s.charAt(4) == '-' && s.charAt(10) == ' '
+                && s.indexOf(':') > 10;
     }
 
     private static String field(String[] f, int i) {

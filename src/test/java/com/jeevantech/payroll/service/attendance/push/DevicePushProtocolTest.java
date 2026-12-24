@@ -139,4 +139,14 @@ class DevicePushProtocolTest {
         assertEquals(-1002, r.get(1).returnCode());
         assertEquals("REBOOT", r.get(1).command());
     }
+
+    @Test
+    @DisplayName("an hour without a leading zero is read, not rejected")
+    void hourWithoutLeadingZero() {
+        AttlogParse r = DevicePushProtocol.parseAttlog("101\t2026-12-23 9:01:00\t0\t1\t0\n102 2026-12-23 9:02:03 0 1 0");
+        assertEquals(0, r.rejected());
+        assertEquals(2, r.lines().size());
+        assertEquals(LocalDateTime.of(2026, 12, 23, 9, 1, 0), r.lines().get(0).deviceTime());
+        assertEquals(LocalDateTime.of(2026, 12, 23, 9, 2, 3), r.lines().get(1).deviceTime());
+    }
 }
