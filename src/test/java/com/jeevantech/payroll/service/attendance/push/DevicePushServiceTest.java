@@ -142,7 +142,17 @@ class DevicePushServiceTest {
     @DisplayName("once fifty machines wait for approval, new serials are ignored")
     void discoveryCap() {
         when(devices.findByEsslSerialIgnoreCase("SN100")).thenReturn(List.of());
-        when(devices.countByStatus(AttendanceDevice.Status.DISCOVERED)).thenReturn(50L);
+        when(devices.countRecentDiscovered(any())).thenReturn(50L);
+        assertEquals(DevicePushService.REFUSED, service.handshake("SN100", "1.1.1.1", null).status());
+        verify(devices, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("one address cannot put more than ten unapproved machines on the list")
+    void discoveryCapPerAddress() {
+        when(devices.findByEsslSerialIgnoreCase("SN100")).thenReturn(List.of());
+        when(devices.countRecentDiscovered(any())).thenReturn(10L);
+        when(devices.countRecentDiscoveredFromIp(eq("1.1.1.1"), any())).thenReturn(10L);
         assertEquals(DevicePushService.REFUSED, service.handshake("SN100", "1.1.1.1", null).status());
         verify(devices, never()).save(any());
     }

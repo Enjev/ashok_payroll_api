@@ -51,6 +51,10 @@ public class DevicePushService {
     public static final int REFUSED = 403;
 
     private static final int MAX_DISCOVERED = 50;
+    /** One address may not put more than this many unapproved machines on the list. */
+    private static final int MAX_DISCOVERED_PER_IP = 10;
+    /** An unapproved machine that has not called for this long no longer counts towards the limits. */
+    private static final int DISCOVERED_STALE_DAYS = 7;
     private static final long TOUCH_EVERY_MS = 15_000L;
     private static final long HEARTBEAT_SAMPLE_EVERY_MS = 300_000L;
     private static final int MAX_COMMANDS_PER_CALL = 5;
@@ -310,9 +314,15 @@ public class DevicePushService {
         if (existing != null) {
             return existing;
         }
-        if (deviceRepository.countByStatus(AttendanceDevice.Status.DISCOVERED) >= MAX_DISCOVERED) {
+        ZonedDateTime recent = ZonedDateTime.now().minusDays(DISCOVERED_STALE_DAYS);
+        if (deviceRepository.countRecentDiscovered(recent) >= MAX_DISCOVERED) {
             log.warn("Push: {} machines already wait for approval; ignoring new serial from {}",
                     MAX_DISCOVERED, ip);
+            return null;
+        }
+        if (ip != null && deviceRepository.countRecentDiscoveredFromIp(ip, recent) >= MAX_DISCOVERED_PER_IP) {
+            log.warn("Push: {} unapproved machines already came from {}; ignoring new serial", 
+                    MAX_DISCOVERED_PER_IP, ip);
             return null;
         }
         String username = "essl_" + serial.toLowerCase(Locale.ROOT);

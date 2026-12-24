@@ -94,6 +94,16 @@ public interface AttendanceDeviceRepository extends JpaRepository<AttendanceDevi
 
     long countByStatus(String status);
 
+    /** Unapproved machines that have called since {@code since}; older ones no longer take a place in the waiting list. */
+    @Query("SELECT COUNT(d) FROM AttendanceDevice d WHERE d.status = 'DISCOVERED' "
+            + "AND COALESCE(d.lastSeenAt, d.firstSeenAt) >= :since")
+    long countRecentDiscovered(@Param("since") java.time.ZonedDateTime since);
+
+    /** The same, for machines first seen from one address. */
+    @Query("SELECT COUNT(d) FROM AttendanceDevice d WHERE d.status = 'DISCOVERED' AND d.firstSeenIp = :ip "
+            + "AND COALESCE(d.lastSeenAt, d.firstSeenAt) >= :since")
+    long countRecentDiscoveredFromIp(@Param("ip") String ip, @Param("since") java.time.ZonedDateTime since);
+
     long countByDeviceKindAndStatus(String deviceKind, String status);
 
     List<AttendanceDevice> findByDeviceKindAndStatusIn(String deviceKind, java.util.Collection<String> statuses);
