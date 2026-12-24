@@ -237,6 +237,34 @@ class DevicePushServiceTest {
     }
 
     @Test
+    @DisplayName("a single live punch that is already half an hour old is held: the clock may be slow")
+    void slowClockHeld() {
+        existing(machine(AttendanceDevice.Status.APPROVED));
+        String t = LocalDateTime.now().minusMinutes(30).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        service.upload("SN100", "1.2.3.4", "ATTLOG", "1001\t" + t + "\t0\t1\t0\n");
+        var args = org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).update(startsWith("INSERT INTO device_punch_inbox"), args.capture());
+        var list = java.util.Arrays.asList(args.getValue());
+        assertTrue(list.contains("REVIEW"));
+        assertTrue(list.stream().anyMatch(o -> o instanceof String m && m.contains("clock may be slow")));
+    }
+
+    @Test
+    @DisplayName("a punch a few minutes old, and a batch of older punches, are not held for the clock")
+    void normalDelayNotHeld() {
+        existing(machine(AttendanceDevice.Status.APPROVED));
+        java.time.format.DateTimeFormatter f = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+        String recent = LocalDateTime.now().minusMinutes(2).format(f);
+        String older1 = LocalDateTime.now().minusHours(3).format(f);
+        String older2 = LocalDateTime.now().minusHours(2).format(f);
+        service.upload("SN100", "1.2.3.4", "ATTLOG", "1001\t" + recent + "\t0\t1\t0\n");
+        service.upload("SN100", "1.2.3.4", "ATTLOG", "1002\t" + older1 + "\t0\t1\t0\n1003\t" + older2 + "\t0\t1\t0\n");
+        var args = org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc, times(3)).update(startsWith("INSERT INTO device_punch_inbox"), args.capture());
+        args.getAllValues().forEach(a -> assertTrue(java.util.Arrays.asList(a).contains("PENDING")));
+    }
+
+    @Test
     @DisplayName("a punch dated in the future is stored but held for review")
     void futurePunch() {
         existing(machine(AttendanceDevice.Status.APPROVED));

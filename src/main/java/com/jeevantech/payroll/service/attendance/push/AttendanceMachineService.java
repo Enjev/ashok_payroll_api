@@ -409,8 +409,14 @@ public class AttendanceMachineService {
     /** Puts a refused or failed punch back in the queue, for example after a locked month is reopened. */
     @Transactional
     public void retryPunch(Long inboxId) {
+        DevicePunchInbox row = inboxRepository.findById(inboxId).orElse(null);
         if (inboxRepository.resetForRetry(inboxId) == 0) {
             throw new ValidationException("That punch is not waiting for review");
+        }
+        // A punch from before the machine's count-from date is set aside, not left waiting forever.
+        if (row != null && row.getDevice().getPushCountFrom() != null) {
+            inboxRepository.skipPendingBefore(row.getDevice().getDeviceId(),
+                    row.getDevice().getPushCountFrom().atStartOfDay());
         }
     }
 
