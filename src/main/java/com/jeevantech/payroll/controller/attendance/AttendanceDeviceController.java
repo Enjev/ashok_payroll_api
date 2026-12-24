@@ -186,7 +186,7 @@ public class AttendanceDeviceController {
     public ResponseEntity<ApiResponse<DeviceResponse>> processing(@PathVariable Long deviceId,
                                                                   @Valid @RequestBody MachineProcessingRequest request) {
         return ResponseEntity.ok(ApiResponse.success("Punch processing updated",
-                machineService.setProcessing(deviceId, request.getEnabled())));
+                machineService.setProcessing(deviceId, request.getEnabled(), request.getCountFrom())));
     }
 
     @PostMapping("/{deviceId}/commands")
@@ -234,6 +234,22 @@ public class AttendanceDeviceController {
     @Operation(summary = "Punches waiting for a person", description = "Refused by a rule (locked month, inactive employee) or failed repeatedly")
     public ResponseEntity<ApiResponse<List<InboxPunchResponse>>> needingReview(@RequestParam(defaultValue = "100") int limit) {
         return ResponseEntity.ok(ApiResponse.success("Punches retrieved", machineService.needingReview(limit)));
+    }
+
+    @GetMapping("/inbox/unreadable")
+    @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:VIEW')")
+    @Operation(summary = "Lines a machine sent that could not be read", description = "Kept as received so none is lost")
+    public ResponseEntity<ApiResponse<List<com.jeevantech.payroll.dto.response.tams.RejectedLineResponse>>> unreadable(
+            @RequestParam(defaultValue = "100") int limit) {
+        return ResponseEntity.ok(ApiResponse.success("Lines retrieved", machineService.unreadableLines(limit)));
+    }
+
+    @PostMapping("/inbox/unreadable/{lineId}/dismiss")
+    @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:UPDATE')")
+    @Operation(summary = "Mark an unreadable line as looked at")
+    public ResponseEntity<ApiResponse<Void>> dismissUnreadable(@PathVariable Long lineId) {
+        machineService.dismissUnreadable(lineId);
+        return ResponseEntity.ok(ApiResponse.success("Line marked as looked at", null));
     }
 
     @PostMapping("/inbox/{inboxId}/retry")

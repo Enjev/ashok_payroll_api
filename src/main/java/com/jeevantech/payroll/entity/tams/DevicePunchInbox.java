@@ -25,6 +25,8 @@ public class DevicePunchInbox {
     public static final String UNMATCHED = "UNMATCHED";
     public static final String REVIEW = "REVIEW";
     public static final String ERROR = "ERROR";
+    /** Older than the machine's "count from" date: stored, never counted. */
+    public static final String SKIPPED = "SKIPPED";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

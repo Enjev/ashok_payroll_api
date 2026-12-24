@@ -28,6 +28,7 @@ public interface DevicePunchInboxRepository extends JpaRepository<DevicePunchInb
             + "JOIN attendance_devices d ON d.device_id = i.device_id "
             + "WHERE i.processing_status = 'PENDING' AND d.status = 'APPROVED' "
             + "AND d.device_kind = 'ESSL' AND d.push_processing_enabled = TRUE "
+            + "AND d.push_count_from IS NOT NULL AND i.punch_time >= d.push_count_from "
             + "ORDER BY i.inbox_id LIMIT :limit", nativeQuery = true)
     List<Long> nextProcessable(@Param("limit") int limit);
 
@@ -53,6 +54,12 @@ public interface DevicePunchInboxRepository extends JpaRepository<DevicePunchInb
 
     @Query("SELECT COUNT(i) FROM DevicePunchInbox i WHERE i.device.deviceId = :deviceId AND i.punchTime >= :from")
     long countSince(@Param("deviceId") Long deviceId, @Param("from") LocalDateTime from);
+
+    /** Sets aside waiting punches older than the date a machine starts counting from. */
+    @Modifying
+    @Query("UPDATE DevicePunchInbox i SET i.processingStatus = 'SKIPPED', i.message = 'Before the count-from date' "
+            + "WHERE i.device.deviceId = :deviceId AND i.processingStatus = 'PENDING' AND i.punchTime < :before")
+    int skipPendingBefore(@Param("deviceId") Long deviceId, @Param("before") LocalDateTime before);
 
     @Modifying
     @Query("UPDATE DevicePunchInbox i SET i.processingStatus = 'PENDING', i.attempts = 0, i.message = NULL "

@@ -22,6 +22,8 @@ public final class DevicePushProtocol {
     private DevicePushProtocol() {
     }
 
+    /** Most unreadable lines kept from one upload; the count still covers all of them. */
+    private static final int MAX_REJECTED_KEPT = 500;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd H:mm:ss");
 
     /** Serial numbers are short and plain. Anything else is not a machine we want a row for. */
@@ -34,7 +36,8 @@ public final class DevicePushProtocol {
     }
 
     /** The lines that parsed, and how many did not (and a few examples, for the device log). */
-    public record AttlogParse(List<AttLine> lines, int rejected, List<String> rejectedSamples) {
+    public record AttlogParse(List<AttLine> lines, int rejected, List<String> rejectedSamples,
+                              List<String> rejectedLines) {
     }
 
     /** What a machine reports about itself in its "INFO=" parameter. All parts may be absent. */
@@ -57,9 +60,10 @@ public final class DevicePushProtocol {
     public static AttlogParse parseAttlog(String body) {
         List<AttLine> lines = new ArrayList<>();
         List<String> samples = new ArrayList<>();
+        List<String> rejectedLines = new ArrayList<>();
         int rejected = 0;
         if (body == null || body.isBlank()) {
-            return new AttlogParse(lines, 0, samples);
+            return new AttlogParse(lines, 0, samples, List.of());
         }
         for (String rawLine : body.split("\\r?\\n")) {
             String line = rawLine.strip();
@@ -69,6 +73,9 @@ public final class DevicePushProtocol {
             AttLine parsed = parseAttLine(line);
             if (parsed == null) {
                 rejected++;
+                if (rejectedLines.size() < MAX_REJECTED_KEPT) {
+                    rejectedLines.add(line.length() > 500 ? line.substring(0, 500) : line);
+                }
                 if (samples.size() < 3) {
                     samples.add(line.length() > 120 ? line.substring(0, 120) : line);
                 }
@@ -76,7 +83,7 @@ public final class DevicePushProtocol {
                 lines.add(parsed);
             }
         }
-        return new AttlogParse(lines, rejected, samples);
+        return new AttlogParse(lines, rejected, samples, rejectedLines);
     }
 
     static AttLine parseAttLine(String line) {

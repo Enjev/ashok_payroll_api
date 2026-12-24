@@ -68,7 +68,7 @@ public final class MachineMapper {
                 .approvedBy(d.getApprovedBy())
                 .approvedAt(d.getApprovedAt())
                 .statusReason(d.getStatusReason())
-                .pushProcessingEnabled(d.getPushProcessingEnabled())
+                .pushProcessingEnabled(d.getPushProcessingEnabled()).pushCountFrom(d.getPushCountFrom())
                 .connectionState(connectionState(d, offlineMinutes, ZonedDateTime.now()))
                 .build();
     }

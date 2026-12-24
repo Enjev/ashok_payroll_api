@@ -226,6 +226,8 @@ public class DevicePushService {
             LocalDateTime punchTime = line.deviceTime().atZone(deviceZone)
                     .withZoneSameInstant(serverZone).toLocalDateTime();
             boolean future = punchTime.isAfter(now.plusHours(1));
+            boolean beforeCountFrom = !future && device.getPushCountFrom() != null
+                    && punchTime.isBefore(device.getPushCountFrom().atStartOfDay());
             int rows = jdbcTemplate.update(
                     "INSERT INTO device_punch_inbox (device_id, pin, device_time, punch_time, status_code, "
                             + "verify_code, work_code, raw_line, source_ip, processing_status, message) "
@@ -233,8 +235,9 @@ public class DevicePushService {
                             + "ON CONFLICT (device_id, pin, device_time) DO NOTHING",
                     device.getDeviceId(), line.pin(), line.deviceTime(), punchTime, line.status(),
                     line.verify(), line.workCode(), line.raw(), ip,
-                    future ? "REVIEW" : "PENDING",
-                    future ? "Punch time is in the future; the machine clock may be wrong" : null);
+                    future ? "REVIEW" : (beforeCountFrom ? "SKIPPED" : "PENDING"),
+                    future ? "Punch time is in the future; the machine clock may be wrong"
+                            : (beforeCountFrom ? "Before the count-from date" : null));
             if (rows > 0) {
                 stored++;
                 if (punchTime.isBefore(now.minusMinutes(30))) {
@@ -259,6 +262,11 @@ public class DevicePushService {
                 }
             }
             deviceRepository.save(device);
+        }
+        for (String bad : parsed.rejectedLines()) {
+            jdbcTemplate.update("INSERT INTO device_rejected_line (device_id, raw_line, line_hash, source_ip) "
+                    + "VALUES (?, ?, md5(?), ?) ON CONFLICT (device_id, line_hash) DO NOTHING",
+                    device.getDeviceId(), bad, bad, ip);
         }
         if (stored > 0 || parsed.rejected() > 0) {
             Map<String, Object> data = new java.util.LinkedHashMap<>();

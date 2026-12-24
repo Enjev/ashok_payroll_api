@@ -56,7 +56,8 @@ class AttendanceMachineServiceTest {
         events = mock(DeviceEventLog.class);
         resolver = mock(PunchDirectionResolver.class);
         service = new AttendanceMachineService(devices, branches, inbox, commands,
-                mock(DeviceHeartbeatRepository.class), mock(AttendanceDeviceLogRepository.class), events, resolver);
+                mock(DeviceHeartbeatRepository.class), mock(AttendanceDeviceLogRepository.class), events, resolver,
+                mock(com.jeevantech.payroll.repository.tams.DeviceRejectedLineRepository.class));
         branch = new MasterBranch();
         branch.setBranchId(2);
         branch.setBranchName("Main Plant");
@@ -220,18 +221,24 @@ class AttendanceMachineServiceTest {
     @DisplayName("punch processing can only be switched on for an approved machine that has a branch")
     void processingSwitch() {
         AttendanceDevice d = machine(AttendanceDevice.Status.DISCOVERED);
-        assertThrows(ValidationException.class, () -> service.setProcessing(7L, true));
+        assertThrows(ValidationException.class, () -> service.setProcessing(7L, true, java.time.LocalDate.now()));
 
         d.setStatus(AttendanceDevice.Status.APPROVED);
-        assertThrows(ValidationException.class, () -> service.setProcessing(7L, true), "no branch yet");
+        assertThrows(ValidationException.class, () -> service.setProcessing(7L, true, java.time.LocalDate.now()), "no branch yet");
 
         d.setBranch(branch);
-        service.setProcessing(7L, true);
+        assertThrows(ValidationException.class, () -> service.setProcessing(7L, true, null), "needs a date");
+        assertThrows(ValidationException.class,
+                () -> service.setProcessing(7L, true, java.time.LocalDate.now().plusDays(5)), "not in the future");
+        java.time.LocalDate from = java.time.LocalDate.now().minusDays(3);
+        service.setProcessing(7L, true, from);
         assertTrue(d.getPushProcessingEnabled());
+        assertEquals(from, d.getPushCountFrom());
+        verify(inbox).skipPendingBefore(7L, from.atStartOfDay());
         verify(events).record(eq(d), eq("PROCESSING_ON"), any());
 
         d.setStatus(AttendanceDevice.Status.SUSPENDED);
-        service.setProcessing(7L, false);
+        service.setProcessing(7L, false, null);
         assertFalse(d.getPushProcessingEnabled(), "switching off is always allowed");
     }
 

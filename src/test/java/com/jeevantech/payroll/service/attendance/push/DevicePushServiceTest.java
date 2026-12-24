@@ -175,6 +175,29 @@ class DevicePushServiceTest {
     }
 
     @Test
+    @DisplayName("every unreadable line is kept, not just a few samples")
+    void unreadableLinesKept() {
+        existing(machine(AttendanceDevice.Status.APPROVED));
+        Reply r = service.upload("SN100", "1.2.3.4", "ATTLOG",
+                "garbage one\nnot a punch\n1001\t2026-12-23 09:01:02\t0\t1\t0\nfour\nfive\n");
+        assertEquals("OK", r.body());
+        verify(jdbc, times(4)).update(startsWith("INSERT INTO device_rejected_line"), any(Object[].class));
+        verify(jdbc, times(1)).update(startsWith("INSERT INTO device_punch_inbox"), any(Object[].class));
+    }
+
+    @Test
+    @DisplayName("a punch older than the machine's count-from date is stored as skipped")
+    void beforeCountFromIsSkipped() {
+        AttendanceDevice d = machine(AttendanceDevice.Status.APPROVED);
+        d.setPushCountFrom(LocalDateTime.of(2026, 12, 24, 0, 0).toLocalDate());
+        existing(d);
+        service.upload("SN100", "1.2.3.4", "ATTLOG", "1001\t2026-12-23 09:01:02\t0\t1\t0\n");
+        var status = org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).update(startsWith("INSERT INTO device_punch_inbox"), status.capture());
+        assertTrue(java.util.Arrays.asList(status.getValue()).contains("SKIPPED"));
+    }
+
+    @Test
     @DisplayName("a suspended machine's punches are still stored, to be processed on resume")
     void suspendedStores() {
         existing(machine(AttendanceDevice.Status.SUSPENDED));
@@ -233,7 +256,8 @@ class DevicePushServiceTest {
         existing(machine(AttendanceDevice.Status.APPROVED));
         Reply r = service.upload("SN100", "1.2.3.4", "ATTLOG", "junk line\n" + ONE_PUNCH);
         assertEquals("OK", r.body());
-        verify(jdbc, times(1)).update(startsWith("INSERT"), any(Object[].class));
+        verify(jdbc, times(1)).update(startsWith("INSERT INTO device_punch_inbox"), any(Object[].class));
+        verify(jdbc, times(1)).update(startsWith("INSERT INTO device_rejected_line"), any(Object[].class));
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> data = ArgumentCaptor.forClass(Map.class);
         verify(events).record(any(), eq("PUNCH_BATCH"), data.capture());

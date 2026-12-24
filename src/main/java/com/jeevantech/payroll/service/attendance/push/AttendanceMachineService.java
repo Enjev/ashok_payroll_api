@@ -67,6 +67,7 @@ public class AttendanceMachineService {
     private final AttendanceDeviceLogRepository logRepository;
     private final DeviceEventLog eventLog;
     private final PunchDirectionResolver directionResolver;
+    private final com.jeevantech.payroll.repository.tams.DeviceRejectedLineRepository rejectedLineRepository;
 
     @Value("${biometric.push.offline-minutes:5}")
     private int offlineMinutes = 5;
@@ -110,6 +111,7 @@ public class AttendanceMachineService {
                 .suspended(suspended).ipChanged(ipChanged)
                 .punchesNeedingReview(inboxRepository.countByProcessingStatus(DevicePunchInbox.REVIEW)
                         + inboxRepository.countByProcessingStatus(DevicePunchInbox.ERROR))
+                .unreadableLines(rejectedLineRepository.countByDismissedFalse())
                 .build();
     }
 
@@ -253,7 +255,7 @@ public class AttendanceMachineService {
 
     /** Switches on (or off) turning this machine's stored punches into attendance. */
     @Transactional
-    public DeviceResponse setProcessing(Long id, boolean enabled) {
+    public DeviceResponse setProcessing(Long id, boolean enabled, java.time.LocalDate countFrom) {
         AttendanceDevice d = find(id);
         requireKind(d);
         if (enabled && !AttendanceDevice.Status.APPROVED.equals(d.getStatus())) {
@@ -262,9 +264,25 @@ public class AttendanceMachineService {
         if (enabled && d.getBranch() == null) {
             throw new ValidationException("Give the machine a branch before switching punch processing on");
         }
+        if (enabled) {
+            if (countFrom == null) {
+                throw new ValidationException("Choose the date this machine's punches start counting from");
+            }
+            if (countFrom.isAfter(java.time.LocalDate.now().plusDays(1))) {
+                throw new ValidationException("The count-from date cannot be in the future");
+            }
+            d.setPushCountFrom(countFrom);
+            // Anything already waiting from before that date is set aside, never counted.
+            inboxRepository.skipPendingBefore(d.getDeviceId(), countFrom.atStartOfDay());
+        }
         d.setPushProcessingEnabled(enabled);
         deviceRepository.save(d);
-        eventLog.record(d, enabled ? "PROCESSING_ON" : "PROCESSING_OFF", Map.of("by", actor()));
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("by", actor());
+        if (enabled) {
+            data.put("countFrom", countFrom.toString());
+        }
+        eventLog.record(d, enabled ? "PROCESSING_ON" : "PROCESSING_OFF", data);
         return respond(d);
     }
 
@@ -358,6 +376,24 @@ public class AttendanceMachineService {
     public List<InboxPunchResponse> needingReview(int limit) {
         return inboxRepository.findNeedingReview(PageRequest.of(0, clamp(limit))).stream()
                 .map(this::toResponse).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<com.jeevantech.payroll.dto.response.tams.RejectedLineResponse> unreadableLines(int limit) {
+        return rejectedLineRepository.findOpen(PageRequest.of(0, clamp(limit))).stream()
+                .map(l -> com.jeevantech.payroll.dto.response.tams.RejectedLineResponse.builder()
+                        .lineId(l.getLineId()).deviceId(l.getDevice().getDeviceId())
+                        .deviceName(l.getDevice().getDeviceName()).rawLine(l.getRawLine())
+                        .receivedAt(l.getReceivedAt()).build())
+                .toList();
+    }
+
+    /** Marks an unreadable line as looked at. The line itself stays on record. */
+    @Transactional
+    public void dismissUnreadable(Long lineId) {
+        if (rejectedLineRepository.dismiss(lineId) == 0) {
+            throw new ValidationException("That line is not waiting to be looked at");
+        }
     }
 
     /** Puts a refused or failed punch back in the queue, for example after a locked month is reopened. */
