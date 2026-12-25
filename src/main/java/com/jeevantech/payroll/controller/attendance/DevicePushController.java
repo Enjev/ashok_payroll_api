@@ -26,7 +26,8 @@ import java.util.Map;
  * trusts serial numbers an administrator has approved.
  *
  * <p>Each path is served both with and without the {@code /iclock} prefix, because a reverse proxy
- * may or may not strip it before the request reaches us. The machines speak plain text, not JSON,
+ * may or may not strip it before the request reaches us, and with a {@code .aspx} ending as well:
+ * some eSSL firmware (seen on the X2008) calls {@code /iclock/cdata.aspx}. The machines speak plain text, not JSON,
  * so none of this uses the usual response wrapper.
  */
 @Slf4j
@@ -41,7 +42,7 @@ public class DevicePushController {
     private final PushRateLimiter rateLimiter;
 
     /** GET = the machine asking for its settings; POST = a table upload (punches, users, ...). */
-    @RequestMapping(value = {"/iclock/cdata", "/cdata"}, method = {RequestMethod.GET, RequestMethod.POST})
+    @RequestMapping(value = {"/iclock/cdata", "/cdata", "/iclock/cdata.aspx", "/cdata.aspx"}, method = {RequestMethod.GET, RequestMethod.POST})
     public ResponseEntity<String> cdata(HttpServletRequest request) {
         return handle(request, (serial, ip, query, body) -> {
             if ("POST".equals(request.getMethod())) {
@@ -52,12 +53,12 @@ public class DevicePushController {
         });
     }
 
-    @RequestMapping(value = {"/iclock/getrequest", "/getrequest"}, method = {RequestMethod.GET, RequestMethod.POST})
+    @RequestMapping(value = {"/iclock/getrequest", "/getrequest", "/iclock/getrequest.aspx", "/getrequest.aspx"}, method = {RequestMethod.GET, RequestMethod.POST})
     public ResponseEntity<String> getRequest(HttpServletRequest request) {
         return handle(request, (serial, ip, query, body) -> pushService.heartbeat(serial, ip, query.get("INFO")));
     }
 
-    @RequestMapping(value = {"/iclock/devicecmd", "/devicecmd"}, method = {RequestMethod.GET, RequestMethod.POST})
+    @RequestMapping(value = {"/iclock/devicecmd", "/devicecmd", "/iclock/devicecmd.aspx", "/devicecmd.aspx"}, method = {RequestMethod.GET, RequestMethod.POST})
     public ResponseEntity<String> deviceCmd(HttpServletRequest request) {
         return handle(request, (serial, ip, query, body) -> {
             String text = "POST".equals(request.getMethod()) ? body.get() : request.getQueryString();
@@ -65,24 +66,24 @@ public class DevicePushController {
         });
     }
 
-    @RequestMapping(value = {"/iclock/registry", "/registry"}, method = {RequestMethod.GET, RequestMethod.POST})
+    @RequestMapping(value = {"/iclock/registry", "/registry", "/iclock/registry.aspx", "/registry.aspx"}, method = {RequestMethod.GET, RequestMethod.POST})
     public ResponseEntity<String> registry(HttpServletRequest request) {
         return handle(request, (serial, ip, query, body) -> pushService.registry(serial, ip));
     }
 
-    @RequestMapping(value = {"/iclock/push", "/push"}, method = {RequestMethod.GET, RequestMethod.POST})
+    @RequestMapping(value = {"/iclock/push", "/push", "/iclock/push.aspx", "/push.aspx"}, method = {RequestMethod.GET, RequestMethod.POST})
     public ResponseEntity<String> push(HttpServletRequest request) {
         return handle(request, (serial, ip, query, body) -> pushService.pushConfig(serial, ip));
     }
 
     /** Some firmware pings before anything else. No serial needed, nothing is recorded. */
-    @RequestMapping(value = {"/iclock/ping", "/ping"}, method = {RequestMethod.GET, RequestMethod.POST})
+    @RequestMapping(value = {"/iclock/ping", "/ping", "/iclock/ping.aspx", "/ping.aspx"}, method = {RequestMethod.GET, RequestMethod.POST})
     public ResponseEntity<String> ping() {
         return reply(new Reply(200, "OK"));
     }
 
     /** Photo uploads are not stored; the machine is told it went through so it stops retrying. */
-    @RequestMapping(value = {"/iclock/fdata", "/fdata"}, method = {RequestMethod.GET, RequestMethod.POST})
+    @RequestMapping(value = {"/iclock/fdata", "/fdata", "/iclock/fdata.aspx", "/fdata.aspx"}, method = {RequestMethod.GET, RequestMethod.POST})
     public ResponseEntity<String> fdata() {
         return reply(new Reply(200, "OK"));
     }
