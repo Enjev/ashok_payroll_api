@@ -151,7 +151,17 @@ public final class DevicePushProtocol {
 
     /** The reply to a machine's first request (the "options" exchange). */
     public static String handshakeResponse(String serial, int heartbeatSeconds) {
+        return handshakeResponse(serial, heartbeatSeconds, null);
+    }
+
+    /**
+     * As above, with a TimeZone line when {@code timeZone} is set. The value is passed through as
+     * configured (it must be a short number, possibly signed or with a decimal point); anything else
+     * is left out rather than sent to a machine.
+     */
+    public static String handshakeResponse(String serial, int heartbeatSeconds, String timeZone) {
         return "GET OPTION FROM: " + serial + "\n"
+                + timeZoneLine(timeZone)
                 + "ATTLOGStamp=None\n"
                 + "OPERLOGStamp=9999\n"
                 + "ATTPHOTOStamp=None\n"
@@ -166,7 +176,12 @@ public final class DevicePushProtocol {
 
     /** Newer firmware asks for its settings with {@code GET /iclock/push}; same idea, other keys. */
     public static String pushConfigResponse(int heartbeatSeconds) {
+        return pushConfigResponse(heartbeatSeconds, null);
+    }
+
+    public static String pushConfigResponse(int heartbeatSeconds, String timeZone) {
         return "ServerVersion=3.0.1\n"
+                + timeZoneLine(timeZone)
                 + "ServerName=ADMS\n"
                 + "PushVersion=3.0.1\n"
                 + "ErrorDelay=60\n"
@@ -176,6 +191,15 @@ public final class DevicePushProtocol {
                 + "TransTables=User Transaction\n"
                 + "Realtime=1\n"
                 + "TimeoutSec=10\n";
+    }
+
+    private static final Pattern TIME_ZONE = Pattern.compile("^[+-]?\\d{1,5}(\\.\\d{1,2})?$");
+
+    static String timeZoneLine(String timeZone) {
+        if (timeZone == null || !TIME_ZONE.matcher(timeZone.strip()).matches()) {
+            return "";
+        }
+        return "TimeZone=" + timeZone.strip() + "\n";
     }
 
     /** Parses {@code INFO=firmware,users,fingerprints,logs,ip,...}. Tolerant of short or odd values. */

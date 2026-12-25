@@ -12,6 +12,19 @@ import static org.junit.jupiter.api.Assertions.*;
 class DevicePushProtocolTest {
 
     @Test
+    @DisplayName("TimeZone is sent only when set, and only as a plain number")
+    void timeZoneLine() {
+        assertFalse(DevicePushProtocol.handshakeResponse("SN1", 10).contains("TimeZone"));
+        assertFalse(DevicePushProtocol.handshakeResponse("SN1", 10, "").contains("TimeZone"));
+        assertTrue(DevicePushProtocol.handshakeResponse("SN1", 10, "330").contains("\nTimeZone=330\n"));
+        assertTrue(DevicePushProtocol.handshakeResponse("SN1", 10, " 5.5 ").contains("\nTimeZone=5.5\n"));
+        assertTrue(DevicePushProtocol.pushConfigResponse(10, "+5.5").contains("\nTimeZone=+5.5\n"));
+        assertFalse(DevicePushProtocol.handshakeResponse("SN1", 10, "5\nRealtime=0").contains("TimeZone"));
+        assertFalse(DevicePushProtocol.handshakeResponse("SN1", 10, "Asia/Kolkata").contains("TimeZone"));
+        assertTrue(DevicePushProtocol.handshakeResponse("SN1", 10, "330").startsWith("GET OPTION FROM: SN1\n"));
+    }
+
+    @Test
     @DisplayName("tab separated punch lines are read with their codes")
     void tabSeparated() {
         AttlogParse p = DevicePushProtocol.parseAttlog(

@@ -74,8 +74,28 @@ public class DevicePushService {
     @Value("${biometric.push.heartbeat-seconds:10}")
     private int heartbeatSeconds = 10;
 
+    /**
+     * The TimeZone value sent to machines in the settings reply, for machines that set their clock
+     * from the server. Empty (the default) sends no TimeZone line at all. eSSL has not confirmed the
+     * format for India, so this is set per environment while it is tested on a real machine.
+     */
+    @Value("${biometric.push.timezone:}")
+    private String machineTimeZone = "";
+
     private final Map<Long, Long> lastTouch = new ConcurrentHashMap<>();
     private final Map<Long, Long> lastHeartbeatSample = new ConcurrentHashMap<>();
+    private final Map<Long, Long> lastSettingsLog = new ConcurrentHashMap<>();
+
+    /** A machine that keeps asking for its settings is logged once every ten minutes, not every call. */
+    private boolean shouldLogSettings(Long deviceId) {
+        long now = System.currentTimeMillis();
+        Long before = lastSettingsLog.get(deviceId);
+        if (before != null && now - before < 600_000L) {
+            return false;
+        }
+        lastSettingsLog.put(deviceId, now);
+        return true;
+    }
 
     /** A reply for the controller to send: HTTP status and plain-text body. */
     public record Reply(int status, String body) {
@@ -108,7 +128,12 @@ public class DevicePushService {
             device.setModel(model.strip().length() > 100 ? model.strip().substring(0, 100) : model.strip());
             deviceRepository.save(device);
         }
-        return Reply.text(DevicePushProtocol.handshakeResponse(device.getEsslSerial(), heartbeatSeconds));
+        if (shouldLogSettings(device.getDeviceId())) {
+            log.info("Push: settings sent to serial={} model={} ip={} timezone={}", device.getEsslSerial(),
+                    model, ip, machineTimeZone.isBlank() ? "(none)" : machineTimeZone);
+        }
+        return Reply.text(DevicePushProtocol.handshakeResponse(device.getEsslSerial(), heartbeatSeconds,
+                machineTimeZone));
     }
 
     /** Newer firmware asks for settings this way instead of (or as well as) {@link #handshake}. */
@@ -121,7 +146,11 @@ public class DevicePushService {
         if (isClosed(device)) {
             return Reply.refused("NOT ACCEPTED");
         }
-        return Reply.text(DevicePushProtocol.pushConfigResponse(heartbeatSeconds));
+        if (shouldLogSettings(device.getDeviceId())) {
+            log.info("Push: push settings sent to serial={} ip={} timezone={}", device.getEsslSerial(), ip,
+                    machineTimeZone.isBlank() ? "(none)" : machineTimeZone);
+        }
+        return Reply.text(DevicePushProtocol.pushConfigResponse(heartbeatSeconds, machineTimeZone));
     }
 
     @Transactional
@@ -401,6 +430,15 @@ public class DevicePushService {
             return;
         }
         lastTouch.put(device.getDeviceId(), nowMs);
+
+        // Ordinary machine calls write no log line, so a working machine would be invisible in the
+        // log. Say so when one connects: first contact, back after being offline, a new address, or
+        // its first call since this server started.
+        if (first || back || ipChanged || previous == null) {
+            String why = first ? "first contact" : back ? "back online" : ipChanged ? "new address" : "first call since restart";
+            log.info("Push: machine connected ({}): serial={} name={} status={} ip={}",
+                    why, device.getEsslSerial(), device.getDeviceName(), device.getStatus(), ip);
+        }
 
         if (first) {
             device.setFirstSeenAt(ZonedDateTime.now());
