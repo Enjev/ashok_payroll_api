@@ -62,6 +62,16 @@ class DevicePushControllerTest {
     }
 
     @Test
+    @DisplayName("firmware that adds .aspx to the path (X2008) is answered like any other")
+    void aspxSuffix() throws Exception {
+        when(service.handshake(eq("ABC1234567"), any(), any())).thenReturn(new Reply(200, "GET OPTION FROM: ABC1234567"));
+        when(service.heartbeat(eq("ABC1234567"), any(), any())).thenReturn(new Reply(200, "OK"));
+        mvc.perform(get("/iclock/cdata.aspx").queryParam("SN", "ABC1234567")).andExpect(status().isOk());
+        mvc.perform(get("/iclock/getrequest.aspx").queryParam("SN", "ABC1234567")).andExpect(status().isOk());
+        mvc.perform(get("/cdata.aspx").queryParam("SN", "ABC1234567")).andExpect(status().isOk());
+    }
+
+    @Test
     @DisplayName("parameter names are matched in any letter case, and values are decoded")
     void queryParsing() throws Exception {
         when(service.heartbeat(any(), any(), any())).thenReturn(new Reply(200, "OK"));
