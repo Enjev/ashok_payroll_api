@@ -134,6 +134,10 @@ public class AttendanceDevice extends BaseAuditEntity {
     @Builder.Default
     private Boolean pushProcessingEnabled = false;
 
+    /** Punches before this date are stored but never counted. Required while processing is on. */
+    @Column(name = "push_count_from")
+    private java.time.LocalDate pushCountFrom;
+
     /** True once an "offline" alert has been raised, so it is raised once per outage. */
     @Column(name = "offline_alerted", nullable = false)
     @Builder.Default

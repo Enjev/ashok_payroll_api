@@ -142,7 +142,17 @@ class DevicePushServiceTest {
     @DisplayName("once fifty machines wait for approval, new serials are ignored")
     void discoveryCap() {
         when(devices.findByEsslSerialIgnoreCase("SN100")).thenReturn(List.of());
-        when(devices.countByStatus(AttendanceDevice.Status.DISCOVERED)).thenReturn(50L);
+        when(devices.countRecentDiscovered(any())).thenReturn(50L);
+        assertEquals(DevicePushService.REFUSED, service.handshake("SN100", "1.1.1.1", null).status());
+        verify(devices, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("one address cannot put more than ten unapproved machines on the list")
+    void discoveryCapPerAddress() {
+        when(devices.findByEsslSerialIgnoreCase("SN100")).thenReturn(List.of());
+        when(devices.countRecentDiscovered(any())).thenReturn(10L);
+        when(devices.countRecentDiscoveredFromIp(eq("1.1.1.1"), any())).thenReturn(10L);
         assertEquals(DevicePushService.REFUSED, service.handshake("SN100", "1.1.1.1", null).status());
         verify(devices, never()).save(any());
     }
@@ -162,6 +172,29 @@ class DevicePushServiceTest {
         verify(jdbc, times(2)).update(startsWith("INSERT INTO device_punch_inbox"), any(Object[].class));
         assertEquals(LocalDateTime.of(2026, 12, 23, 9, 2, 0), d.getLastPunchAt());
         verify(events).record(eq(d), eq("PUNCH_BATCH"), any());
+    }
+
+    @Test
+    @DisplayName("every unreadable line is kept, not just a few samples")
+    void unreadableLinesKept() {
+        existing(machine(AttendanceDevice.Status.APPROVED));
+        Reply r = service.upload("SN100", "1.2.3.4", "ATTLOG",
+                "garbage one\nnot a punch\n1001\t2026-12-23 09:01:02\t0\t1\t0\nfour\nfive\n");
+        assertEquals("OK", r.body());
+        verify(jdbc, times(4)).update(startsWith("INSERT INTO device_rejected_line"), any(Object[].class));
+        verify(jdbc, times(1)).update(startsWith("INSERT INTO device_punch_inbox"), any(Object[].class));
+    }
+
+    @Test
+    @DisplayName("a punch older than the machine's count-from date is stored as skipped")
+    void beforeCountFromIsSkipped() {
+        AttendanceDevice d = machine(AttendanceDevice.Status.APPROVED);
+        d.setPushCountFrom(LocalDateTime.of(2026, 12, 24, 0, 0).toLocalDate());
+        existing(d);
+        service.upload("SN100", "1.2.3.4", "ATTLOG", "1001\t2026-12-23 09:01:02\t0\t1\t0\n");
+        var status = org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).update(startsWith("INSERT INTO device_punch_inbox"), status.capture());
+        assertTrue(java.util.Arrays.asList(status.getValue()).contains("SKIPPED"));
     }
 
     @Test
@@ -204,6 +237,34 @@ class DevicePushServiceTest {
     }
 
     @Test
+    @DisplayName("a single live punch that is already half an hour old is held: the clock may be slow")
+    void slowClockHeld() {
+        existing(machine(AttendanceDevice.Status.APPROVED));
+        String t = LocalDateTime.now().minusMinutes(30).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        service.upload("SN100", "1.2.3.4", "ATTLOG", "1001\t" + t + "\t0\t1\t0\n");
+        var args = org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).update(startsWith("INSERT INTO device_punch_inbox"), args.capture());
+        var list = java.util.Arrays.asList(args.getValue());
+        assertTrue(list.contains("REVIEW"));
+        assertTrue(list.stream().anyMatch(o -> o instanceof String m && m.contains("clock may be slow")));
+    }
+
+    @Test
+    @DisplayName("a punch a few minutes old, and a batch of older punches, are not held for the clock")
+    void normalDelayNotHeld() {
+        existing(machine(AttendanceDevice.Status.APPROVED));
+        java.time.format.DateTimeFormatter f = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+        String recent = LocalDateTime.now().minusMinutes(2).format(f);
+        String older1 = LocalDateTime.now().minusHours(3).format(f);
+        String older2 = LocalDateTime.now().minusHours(2).format(f);
+        service.upload("SN100", "1.2.3.4", "ATTLOG", "1001\t" + recent + "\t0\t1\t0\n");
+        service.upload("SN100", "1.2.3.4", "ATTLOG", "1002\t" + older1 + "\t0\t1\t0\n1003\t" + older2 + "\t0\t1\t0\n");
+        var args = org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc, times(3)).update(startsWith("INSERT INTO device_punch_inbox"), args.capture());
+        args.getAllValues().forEach(a -> assertTrue(java.util.Arrays.asList(a).contains("PENDING")));
+    }
+
+    @Test
     @DisplayName("a punch dated in the future is stored but held for review")
     void futurePunch() {
         existing(machine(AttendanceDevice.Status.APPROVED));
@@ -223,7 +284,8 @@ class DevicePushServiceTest {
         existing(machine(AttendanceDevice.Status.APPROVED));
         Reply r = service.upload("SN100", "1.2.3.4", "ATTLOG", "junk line\n" + ONE_PUNCH);
         assertEquals("OK", r.body());
-        verify(jdbc, times(1)).update(startsWith("INSERT"), any(Object[].class));
+        verify(jdbc, times(1)).update(startsWith("INSERT INTO device_punch_inbox"), any(Object[].class));
+        verify(jdbc, times(1)).update(startsWith("INSERT INTO device_rejected_line"), any(Object[].class));
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> data = ArgumentCaptor.forClass(Map.class);
         verify(events).record(any(), eq("PUNCH_BATCH"), data.capture());
@@ -266,6 +328,20 @@ class DevicePushServiceTest {
         assertEquals("8.8.8.8", d.getLastSeenIp());
         assertEquals("1.2.3.4", d.getKnownIp(), "the approved address is kept until someone accepts the new one");
         verify(events).record(eq(d), eq("IP_CHANGED"), any());
+    }
+
+    @Test
+    @DisplayName("punches from an address other than the approved one are stored for review, not counted")
+    void punchFromUnknownAddressHeld() {
+        AttendanceDevice d = machine(AttendanceDevice.Status.APPROVED);
+        existing(d);
+        Reply r = service.upload("SN100", "8.8.8.8", "ATTLOG", ONE_PUNCH);
+        assertEquals("OK", r.body(), "still acknowledged, so the machine does not resend forever");
+        var args = org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).update(startsWith("INSERT INTO device_punch_inbox"), args.capture());
+        var list = java.util.Arrays.asList(args.getValue());
+        assertTrue(list.contains("REVIEW"));
+        assertTrue(list.stream().anyMatch(o -> o instanceof String s && s.startsWith("Sent from an unrecognised address")));
     }
 
     @Test

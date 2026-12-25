@@ -19,4 +19,6 @@ public class MachineSummaryResponse {
     private long ipChanged;
     /** Inbox punches a rule refused or that failed repeatedly, waiting for a person. */
     private long punchesNeedingReview;
+    /** Lines a machine sent that could not be read, not yet looked at. */
+    private long unreadableLines;
 }

@@ -11,4 +11,7 @@ import lombok.NoArgsConstructor;
 public class MachineProcessingRequest {
     @NotNull(message = "Say whether processing should be on or off")
     private Boolean enabled;
+
+    /** Required when switching on: punches before this date are never counted. */
+    private java.time.LocalDate countFrom;
 }

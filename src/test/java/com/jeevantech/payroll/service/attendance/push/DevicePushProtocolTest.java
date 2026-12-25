@@ -12,6 +12,19 @@ import static org.junit.jupiter.api.Assertions.*;
 class DevicePushProtocolTest {
 
     @Test
+    @DisplayName("TimeZone is sent only when set, and only as a plain number")
+    void timeZoneLine() {
+        assertFalse(DevicePushProtocol.handshakeResponse("SN1", 10).contains("TimeZone"));
+        assertFalse(DevicePushProtocol.handshakeResponse("SN1", 10, "").contains("TimeZone"));
+        assertTrue(DevicePushProtocol.handshakeResponse("SN1", 10, "330").contains("\nTimeZone=330\n"));
+        assertTrue(DevicePushProtocol.handshakeResponse("SN1", 10, " 5.5 ").contains("\nTimeZone=5.5\n"));
+        assertTrue(DevicePushProtocol.pushConfigResponse(10, "+5.5").contains("\nTimeZone=+5.5\n"));
+        assertFalse(DevicePushProtocol.handshakeResponse("SN1", 10, "5\nRealtime=0").contains("TimeZone"));
+        assertFalse(DevicePushProtocol.handshakeResponse("SN1", 10, "Asia/Kolkata").contains("TimeZone"));
+        assertTrue(DevicePushProtocol.handshakeResponse("SN1", 10, "330").startsWith("GET OPTION FROM: SN1\n"));
+    }
+
+    @Test
     @DisplayName("tab separated punch lines are read with their codes")
     void tabSeparated() {
         AttlogParse p = DevicePushProtocol.parseAttlog(
@@ -138,5 +151,15 @@ class DevicePushProtocolTest {
         assertEquals(0, r.get(0).returnCode());
         assertEquals(-1002, r.get(1).returnCode());
         assertEquals("REBOOT", r.get(1).command());
+    }
+
+    @Test
+    @DisplayName("an hour without a leading zero is read, not rejected")
+    void hourWithoutLeadingZero() {
+        AttlogParse r = DevicePushProtocol.parseAttlog("101\t2026-12-23 9:01:00\t0\t1\t0\n102 2026-12-23 9:02:03 0 1 0");
+        assertEquals(0, r.rejected());
+        assertEquals(2, r.lines().size());
+        assertEquals(LocalDateTime.of(2026, 12, 23, 9, 1, 0), r.lines().get(0).deviceTime());
+        assertEquals(LocalDateTime.of(2026, 12, 23, 9, 2, 3), r.lines().get(1).deviceTime());
     }
 }

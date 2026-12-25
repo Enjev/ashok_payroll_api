@@ -22,7 +22,9 @@ public final class DevicePushProtocol {
     private DevicePushProtocol() {
     }
 
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    /** Most unreadable lines kept from one upload; the count still covers all of them. */
+    private static final int MAX_REJECTED_KEPT = 500;
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd H:mm:ss");
 
     /** Serial numbers are short and plain. Anything else is not a machine we want a row for. */
     private static final Pattern SERIAL = Pattern.compile("^[A-Za-z0-9_\\-]{3,64}$");
@@ -34,7 +36,8 @@ public final class DevicePushProtocol {
     }
 
     /** The lines that parsed, and how many did not (and a few examples, for the device log). */
-    public record AttlogParse(List<AttLine> lines, int rejected, List<String> rejectedSamples) {
+    public record AttlogParse(List<AttLine> lines, int rejected, List<String> rejectedSamples,
+                              List<String> rejectedLines) {
     }
 
     /** What a machine reports about itself in its "INFO=" parameter. All parts may be absent. */
@@ -57,9 +60,10 @@ public final class DevicePushProtocol {
     public static AttlogParse parseAttlog(String body) {
         List<AttLine> lines = new ArrayList<>();
         List<String> samples = new ArrayList<>();
+        List<String> rejectedLines = new ArrayList<>();
         int rejected = 0;
         if (body == null || body.isBlank()) {
-            return new AttlogParse(lines, 0, samples);
+            return new AttlogParse(lines, 0, samples, List.of());
         }
         for (String rawLine : body.split("\\r?\\n")) {
             String line = rawLine.strip();
@@ -69,6 +73,9 @@ public final class DevicePushProtocol {
             AttLine parsed = parseAttLine(line);
             if (parsed == null) {
                 rejected++;
+                if (rejectedLines.size() < MAX_REJECTED_KEPT) {
+                    rejectedLines.add(line.length() > 500 ? line.substring(0, 500) : line);
+                }
                 if (samples.size() < 3) {
                     samples.add(line.length() > 120 ? line.substring(0, 120) : line);
                 }
@@ -76,7 +83,7 @@ public final class DevicePushProtocol {
                 lines.add(parsed);
             }
         }
-        return new AttlogParse(lines, rejected, samples);
+        return new AttlogParse(lines, rejected, samples, rejectedLines);
     }
 
     static AttLine parseAttLine(String line) {
@@ -113,7 +120,9 @@ public final class DevicePushProtocol {
     }
 
     private static boolean looksLikeTime(String s) {
-        return s.length() == 19 && s.charAt(4) == '-' && s.charAt(10) == ' ' && s.charAt(13) == ':';
+        // 18 or 19 characters: some firmware writes the hour without a leading zero (9:01:00).
+        return (s.length() == 18 || s.length() == 19) && s.charAt(4) == '-' && s.charAt(10) == ' '
+                && s.indexOf(':') > 10;
     }
 
     private static String field(String[] f, int i) {
@@ -142,7 +151,17 @@ public final class DevicePushProtocol {
 
     /** The reply to a machine's first request (the "options" exchange). */
     public static String handshakeResponse(String serial, int heartbeatSeconds) {
+        return handshakeResponse(serial, heartbeatSeconds, null);
+    }
+
+    /**
+     * As above, with a TimeZone line when {@code timeZone} is set. The value is passed through as
+     * configured (it must be a short number, possibly signed or with a decimal point); anything else
+     * is left out rather than sent to a machine.
+     */
+    public static String handshakeResponse(String serial, int heartbeatSeconds, String timeZone) {
         return "GET OPTION FROM: " + serial + "\n"
+                + timeZoneLine(timeZone)
                 + "ATTLOGStamp=None\n"
                 + "OPERLOGStamp=9999\n"
                 + "ATTPHOTOStamp=None\n"
@@ -157,7 +176,12 @@ public final class DevicePushProtocol {
 
     /** Newer firmware asks for its settings with {@code GET /iclock/push}; same idea, other keys. */
     public static String pushConfigResponse(int heartbeatSeconds) {
+        return pushConfigResponse(heartbeatSeconds, null);
+    }
+
+    public static String pushConfigResponse(int heartbeatSeconds, String timeZone) {
         return "ServerVersion=3.0.1\n"
+                + timeZoneLine(timeZone)
                 + "ServerName=ADMS\n"
                 + "PushVersion=3.0.1\n"
                 + "ErrorDelay=60\n"
@@ -167,6 +191,15 @@ public final class DevicePushProtocol {
                 + "TransTables=User Transaction\n"
                 + "Realtime=1\n"
                 + "TimeoutSec=10\n";
+    }
+
+    private static final Pattern TIME_ZONE = Pattern.compile("^[+-]?\\d{1,5}(\\.\\d{1,2})?$");
+
+    static String timeZoneLine(String timeZone) {
+        if (timeZone == null || !TIME_ZONE.matcher(timeZone.strip()).matches()) {
+            return "";
+        }
+        return "TimeZone=" + timeZone.strip() + "\n";
     }
 
     /** Parses {@code INFO=firmware,users,fingerprints,logs,ip,...}. Tolerant of short or odd values. */

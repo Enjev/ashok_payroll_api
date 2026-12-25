@@ -25,6 +25,11 @@ public class DevicePunchInbox {
     public static final String UNMATCHED = "UNMATCHED";
     public static final String REVIEW = "REVIEW";
     public static final String ERROR = "ERROR";
+    /** Start of the message on a punch held because it came from an address other than the approved one. */
+    public static final String UNKNOWN_ADDRESS_PREFIX = "Sent from an unrecognised address";
+
+    /** Older than the machine's "count from" date: stored, never counted. */
+    public static final String SKIPPED = "SKIPPED";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

@@ -54,6 +54,7 @@ public class DeviceResponse {
     private ZonedDateTime approvedAt;
     private String statusReason;
     private Boolean pushProcessingEnabled;
+    private java.time.LocalDate pushCountFrom;
     /** ONLINE, OFFLINE or NEVER_CONNECTED for a machine in use; null otherwise. */
     private String connectionState;
 }

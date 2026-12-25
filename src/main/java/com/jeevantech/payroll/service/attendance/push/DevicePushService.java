@@ -3,6 +3,7 @@ package com.jeevantech.payroll.service.attendance.push;
 import com.jeevantech.payroll.entity.tams.AttendanceDevice;
 import com.jeevantech.payroll.entity.tams.DeviceCommand;
 import com.jeevantech.payroll.entity.tams.DeviceHeartbeat;
+import com.jeevantech.payroll.entity.tams.DevicePunchInbox;
 import com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository;
 import com.jeevantech.payroll.repository.tams.DeviceCommandRepository;
 import com.jeevantech.payroll.repository.tams.DeviceHeartbeatRepository;
@@ -51,6 +52,10 @@ public class DevicePushService {
     public static final int REFUSED = 403;
 
     private static final int MAX_DISCOVERED = 50;
+    /** One address may not put more than this many unapproved machines on the list. */
+    private static final int MAX_DISCOVERED_PER_IP = 10;
+    /** An unapproved machine that has not called for this long no longer counts towards the limits. */
+    private static final int DISCOVERED_STALE_DAYS = 7;
     private static final long TOUCH_EVERY_MS = 15_000L;
     private static final long HEARTBEAT_SAMPLE_EVERY_MS = 300_000L;
     private static final int MAX_COMMANDS_PER_CALL = 5;
@@ -62,11 +67,35 @@ public class DevicePushService {
     private final DeviceEventLog eventLog;
     private final JdbcTemplate jdbcTemplate;
 
+    /** How far a punch time may differ from the server clock before it is held for review. */
+    @Value("${biometric.push.clock-tolerance-minutes:10}")
+    private int clockToleranceMinutes = 10;
+
     @Value("${biometric.push.heartbeat-seconds:10}")
     private int heartbeatSeconds = 10;
 
+    /**
+     * The TimeZone value sent to machines in the settings reply, for machines that set their clock
+     * from the server. Empty (the default) sends no TimeZone line at all. eSSL has not confirmed the
+     * format for India, so this is set per environment while it is tested on a real machine.
+     */
+    @Value("${biometric.push.timezone:}")
+    private String machineTimeZone = "";
+
     private final Map<Long, Long> lastTouch = new ConcurrentHashMap<>();
     private final Map<Long, Long> lastHeartbeatSample = new ConcurrentHashMap<>();
+    private final Map<Long, Long> lastSettingsLog = new ConcurrentHashMap<>();
+
+    /** A machine that keeps asking for its settings is logged once every ten minutes, not every call. */
+    private boolean shouldLogSettings(Long deviceId) {
+        long now = System.currentTimeMillis();
+        Long before = lastSettingsLog.get(deviceId);
+        if (before != null && now - before < 600_000L) {
+            return false;
+        }
+        lastSettingsLog.put(deviceId, now);
+        return true;
+    }
 
     /** A reply for the controller to send: HTTP status and plain-text body. */
     public record Reply(int status, String body) {
@@ -99,7 +128,12 @@ public class DevicePushService {
             device.setModel(model.strip().length() > 100 ? model.strip().substring(0, 100) : model.strip());
             deviceRepository.save(device);
         }
-        return Reply.text(DevicePushProtocol.handshakeResponse(device.getEsslSerial(), heartbeatSeconds));
+        if (shouldLogSettings(device.getDeviceId())) {
+            log.info("Push: settings sent to serial={} model={} ip={} timezone={}", device.getEsslSerial(),
+                    model, ip, machineTimeZone.isBlank() ? "(none)" : machineTimeZone);
+        }
+        return Reply.text(DevicePushProtocol.handshakeResponse(device.getEsslSerial(), heartbeatSeconds,
+                machineTimeZone));
     }
 
     /** Newer firmware asks for settings this way instead of (or as well as) {@link #handshake}. */
@@ -112,7 +146,11 @@ public class DevicePushService {
         if (isClosed(device)) {
             return Reply.refused("NOT ACCEPTED");
         }
-        return Reply.text(DevicePushProtocol.pushConfigResponse(heartbeatSeconds));
+        if (shouldLogSettings(device.getDeviceId())) {
+            log.info("Push: push settings sent to serial={} ip={} timezone={}", device.getEsslSerial(), ip,
+                    machineTimeZone.isBlank() ? "(none)" : machineTimeZone);
+        }
+        return Reply.text(DevicePushProtocol.pushConfigResponse(heartbeatSeconds, machineTimeZone));
     }
 
     @Transactional
@@ -214,6 +252,11 @@ public class DevicePushService {
         ZoneId serverZone = ZoneId.systemDefault();
         LocalDateTime now = LocalDateTime.now();
 
+        // A punch from an address other than the approved one is kept but not counted until a person
+        // accepts that address. The machine is still told OK: holding must not make it resend forever.
+        String known = device.getKnownIp();
+        boolean foreign = known != null && ip != null && !ip.equals(known);
+        int heldForAddress = 0;
         int stored = 0;
         int late = 0;
         LocalDateTime newest = null;
@@ -221,7 +264,10 @@ public class DevicePushService {
         for (AttLine line : parsed.lines()) {
             LocalDateTime punchTime = line.deviceTime().atZone(deviceZone)
                     .withZoneSameInstant(serverZone).toLocalDateTime();
-            boolean future = punchTime.isAfter(now.plusHours(1));
+            String hold = clockHold(punchTime, now, parsed.lines().size() == 1);
+            boolean future = hold != null;
+            boolean beforeCountFrom = !future && !foreign && device.getPushCountFrom() != null
+                    && punchTime.isBefore(device.getPushCountFrom().atStartOfDay());
             int rows = jdbcTemplate.update(
                     "INSERT INTO device_punch_inbox (device_id, pin, device_time, punch_time, status_code, "
                             + "verify_code, work_code, raw_line, source_ip, processing_status, message) "
@@ -229,10 +275,15 @@ public class DevicePushService {
                             + "ON CONFLICT (device_id, pin, device_time) DO NOTHING",
                     device.getDeviceId(), line.pin(), line.deviceTime(), punchTime, line.status(),
                     line.verify(), line.workCode(), line.raw(), ip,
-                    future ? "REVIEW" : "PENDING",
-                    future ? "Punch time is in the future; the machine clock may be wrong" : null);
+                    future || foreign ? "REVIEW" : (beforeCountFrom ? "SKIPPED" : "PENDING"),
+                    future ? hold
+                            : foreign ? DevicePunchInbox.UNKNOWN_ADDRESS_PREFIX + " " + ip + " (approved address is " + known + ")"
+                            : (beforeCountFrom ? "Before the count-from date" : null));
             if (rows > 0) {
                 stored++;
+                if (foreign) {
+                    heldForAddress++;
+                }
                 if (punchTime.isBefore(now.minusMinutes(30))) {
                     late++;
                 }
@@ -256,12 +307,21 @@ public class DevicePushService {
             }
             deviceRepository.save(device);
         }
+        for (String bad : parsed.rejectedLines()) {
+            jdbcTemplate.update("INSERT INTO device_rejected_line (device_id, raw_line, line_hash, source_ip) "
+                    + "VALUES (?, ?, md5(?), ?) ON CONFLICT (device_id, line_hash) DO NOTHING",
+                    device.getDeviceId(), bad, bad, ip);
+        }
         if (stored > 0 || parsed.rejected() > 0) {
             Map<String, Object> data = new java.util.LinkedHashMap<>();
             data.put("received", parsed.lines().size());
             data.put("new", stored);
             data.put("duplicates", parsed.lines().size() - stored);
             data.put("late", late);
+            if (heldForAddress > 0) {
+                data.put("heldUnknownAddress", heldForAddress);
+                data.put("address", ip);
+            }
             if (parsed.rejected() > 0) {
                 data.put("unreadable", parsed.rejected());
                 data.put("samples", parsed.rejectedSamples());
@@ -269,6 +329,25 @@ public class DevicePushService {
             eventLog.record(device, "PUNCH_BATCH", data);
         }
         return Reply.ok();
+    }
+
+    /**
+     * A reason to hold a punch whose time does not agree with the server clock, or null when it is fine.
+     * Ahead of the server by more than the tolerance means the machine clock is fast. A single punch
+     * pushed live that is already older than the tolerance means the clock is slow, or the machine was
+     * offline; older than a day is a resent record, not a clock sign, so it is left alone.
+     */
+    private String clockHold(LocalDateTime punchTime, LocalDateTime now, boolean liveSingle) {
+        long ageSeconds = Duration.between(punchTime, now).getSeconds();
+        long tolerance = clockToleranceMinutes * 60L;
+        if (ageSeconds < -tolerance) {
+            return "Punch time is " + (-ageSeconds / 60) + " minutes ahead of the server; the machine clock may be fast";
+        }
+        if (liveSingle && ageSeconds > tolerance && ageSeconds < 86_400) {
+            return "Punch arrived " + (ageSeconds / 60) + " minutes after it was made; the machine clock may be slow, "
+                    + "or the machine was offline";
+        }
+        return null;
     }
 
     // ── who is calling ───────────────────────────────────────────────────────────────────────
@@ -310,9 +389,15 @@ public class DevicePushService {
         if (existing != null) {
             return existing;
         }
-        if (deviceRepository.countByStatus(AttendanceDevice.Status.DISCOVERED) >= MAX_DISCOVERED) {
+        ZonedDateTime recent = ZonedDateTime.now().minusDays(DISCOVERED_STALE_DAYS);
+        if (deviceRepository.countRecentDiscovered(recent) >= MAX_DISCOVERED) {
             log.warn("Push: {} machines already wait for approval; ignoring new serial from {}",
                     MAX_DISCOVERED, ip);
+            return null;
+        }
+        if (ip != null && deviceRepository.countRecentDiscoveredFromIp(ip, recent) >= MAX_DISCOVERED_PER_IP) {
+            log.warn("Push: {} unapproved machines already came from {}; ignoring new serial", 
+                    MAX_DISCOVERED_PER_IP, ip);
             return null;
         }
         String username = "essl_" + serial.toLowerCase(Locale.ROOT);
@@ -345,6 +430,15 @@ public class DevicePushService {
             return;
         }
         lastTouch.put(device.getDeviceId(), nowMs);
+
+        // Ordinary machine calls write no log line, so a working machine would be invisible in the
+        // log. Say so when one connects: first contact, back after being offline, a new address, or
+        // its first call since this server started.
+        if (first || back || ipChanged || previous == null) {
+            String why = first ? "first contact" : back ? "back online" : ipChanged ? "new address" : "first call since restart";
+            log.info("Push: machine connected ({}): serial={} name={} status={} ip={}",
+                    why, device.getEsslSerial(), device.getDeviceName(), device.getStatus(), ip);
+        }
 
         if (first) {
             device.setFirstSeenAt(ZonedDateTime.now());
