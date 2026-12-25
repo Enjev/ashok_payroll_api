@@ -41,6 +41,10 @@ public class DevicePushController {
     private final DevicePushService pushService;
     private final PushRateLimiter rateLimiter;
 
+    /** Last time each machine's refusal was logged, so a machine retrying every 15 seconds is one line, not hundreds. */
+    private final Map<String, Long> lastRefusalLog = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long REFUSAL_LOG_EVERY_MS = 10 * 60 * 1000L;
+
     /** GET = the machine asking for its settings; POST = a table upload (punches, users, ...). */
     @RequestMapping(value = {"/iclock/cdata", "/cdata", "/iclock/cdata.aspx", "/cdata.aspx"}, method = {RequestMethod.GET, RequestMethod.POST})
     public ResponseEntity<String> cdata(HttpServletRequest request) {
@@ -141,6 +145,7 @@ public class DevicePushController {
         Map<String, String> query = parseQuery(request.getQueryString());
         String serial = query.get("SN");
         if (serial == null) {
+            logRefusal("(none)", ip, request, HttpStatus.BAD_REQUEST.value());
             return reply(new Reply(HttpStatus.BAD_REQUEST.value(), "SN REQUIRED"));
         }
         Body body = new Body(request);
@@ -148,6 +153,9 @@ public class DevicePushController {
             Reply result = call.run(serial.strip(), ip, query, body);
             if (body.tooLarge) {
                 return reply(new Reply(HttpStatus.PAYLOAD_TOO_LARGE.value(), "TOO LARGE"));
+            }
+            if (result.status() != HttpStatus.OK.value()) {
+                logRefusal(serial.strip(), ip, request, result.status());
             }
             return reply(result);
         } catch (IllegalArgumentException e) {
@@ -157,6 +165,27 @@ public class DevicePushController {
             log.error("Push: call from {} failed: {}", ip, e.getMessage(), e);
             return reply(new Reply(HttpStatus.INTERNAL_SERVER_ERROR.value(), "ERROR"));
         }
+    }
+
+    /**
+     * One line per machine every ten minutes when we turn it away (not approved yet, bad request, ...),
+     * so an administrator can see in the server log that a machine is calling and what it was told.
+     */
+    private void logRefusal(String serial, String ip, HttpServletRequest request, int status) {
+        long now = System.currentTimeMillis();
+        String key = serial + "|" + status;
+        Long last = lastRefusalLog.get(key);
+        if (last != null && now - last < REFUSAL_LOG_EVERY_MS) {
+            return;
+        }
+        if (lastRefusalLog.size() > 1000) {
+            lastRefusalLog.clear();
+        }
+        lastRefusalLog.put(key, now);
+        String query = request.getQueryString();
+        log.info("Push: machine call turned away: serial={} ip={} {} {} -> {} query={}", serial, ip,
+                request.getMethod(), request.getRequestURI(), status,
+                query == null ? "" : query.substring(0, Math.min(query.length(), 200)));
     }
 
     private static ResponseEntity<String> reply(Reply r) {
