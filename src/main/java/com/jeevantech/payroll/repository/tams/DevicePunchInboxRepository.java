@@ -23,13 +23,19 @@ public interface DevicePunchInboxRepository extends JpaRepository<DevicePunchInb
     /**
      * Ids of the next punches to turn into attendance: pending rows of machines that are approved,
      * push-capable and switched on. Suspended machines are skipped, so their punches wait.
+     *
+     * <p>Starts from the machines that are switched on and reads only their pending rows (through
+     * {@code idx_device_punch_inbox_pending_device}). A machine with counting off can hold tens of
+     * thousands of uploaded history rows; this pass, which runs every few seconds, never reads them.
      */
-    @Query(value = "SELECT i.inbox_id FROM device_punch_inbox i "
-            + "JOIN attendance_devices d ON d.device_id = i.device_id "
-            + "WHERE i.processing_status = 'PENDING' AND d.status = 'APPROVED' "
-            + "AND d.device_kind = 'ESSL' AND d.push_processing_enabled = TRUE "
-            + "AND d.push_count_from IS NOT NULL AND i.punch_time >= d.push_count_from "
-            + "ORDER BY i.inbox_id LIMIT :limit", nativeQuery = true)
+    @Query(value = "SELECT x.inbox_id FROM attendance_devices d "
+            + "CROSS JOIN LATERAL (SELECT i.inbox_id FROM device_punch_inbox i "
+            + "    WHERE i.device_id = d.device_id AND i.processing_status = 'PENDING' "
+            + "    AND i.punch_time >= d.push_count_from "
+            + "    ORDER BY i.inbox_id LIMIT :limit) x "
+            + "WHERE d.status = 'APPROVED' AND d.device_kind = 'ESSL' "
+            + "AND d.push_processing_enabled = TRUE AND d.push_count_from IS NOT NULL "
+            + "ORDER BY x.inbox_id LIMIT :limit", nativeQuery = true)
     List<Long> nextProcessable(@Param("limit") int limit);
 
     /** Takes the row for processing; a row another worker holds is skipped rather than waited for. */
