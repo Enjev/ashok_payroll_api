@@ -2,6 +2,7 @@ package com.jeevantech.payroll.controller.report;
 
 import com.jeevantech.payroll.dto.response.ApiResponse;
 import com.jeevantech.payroll.dto.response.report.AutomaticReportResponse;
+import com.jeevantech.payroll.dto.response.report.ReportDeviceOption;
 import com.jeevantech.payroll.service.report.AutomaticReportService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -40,7 +41,8 @@ public class AutomaticReportController {
             @RequestParam(required = false) Integer salaryCategoryId,
             @RequestParam(required = false) Integer shiftId,
             @RequestParam(required = false) String punchDirection,
-            @RequestParam(required = false) String searchTerm) {
+            @RequestParam(required = false) String searchTerm,
+            @RequestParam(required = false) Long deviceId) {
 
         List<AutomaticReportResponse> data = automaticReportService.getAutomaticReport(
                 startDate,
@@ -52,8 +54,16 @@ public class AutomaticReportController {
                 salaryCategoryId,
                 shiftId,
                 punchDirection,
-                searchTerm);
+                searchTerm,
+                deviceId);
 
         return ResponseEntity.ok(ApiResponse.success("Automatic report retrieved successfully", data));
+    }
+
+    @GetMapping("/devices")
+    @Operation(summary = "Machines the biometric report can be filtered by")
+    @PreAuthorize("hasAuthority('REPORT_AUTOMATIC:VIEW_ALL')")
+    public ResponseEntity<ApiResponse<List<ReportDeviceOption>>> devices() {
+        return ResponseEntity.ok(ApiResponse.success("Machines retrieved", automaticReportService.deviceOptions()));
     }
 }
