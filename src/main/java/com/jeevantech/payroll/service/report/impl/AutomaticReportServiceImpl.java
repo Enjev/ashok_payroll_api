@@ -1,6 +1,10 @@
 package com.jeevantech.payroll.service.report.impl;
 
 import com.jeevantech.payroll.dto.response.report.AutomaticReportResponse;
+import com.jeevantech.payroll.dto.response.report.ReportDeviceOption;
+import com.jeevantech.payroll.entity.tams.AttendanceDevice;
+import com.jeevantech.payroll.exception.ResourceNotFoundException;
+import com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository;
 import com.jeevantech.payroll.repository.tams.AutomaticReportRepository;
 import com.jeevantech.payroll.repository.tams.projection.AutomaticReportRowProjection;
 import com.jeevantech.payroll.service.report.AutomaticReportService;
@@ -11,7 +15,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -19,6 +26,7 @@ import java.util.List;
 public class AutomaticReportServiceImpl implements AutomaticReportService {
 
     private final AutomaticReportRepository automaticReportRepository;
+    private final AttendanceDeviceRepository attendanceDeviceRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -32,7 +40,8 @@ public class AutomaticReportServiceImpl implements AutomaticReportService {
             Integer salaryCategoryId,
             Integer shiftId,
             String punchDirection,
-            String searchTerm) {
+            String searchTerm,
+            Long deviceId) {
 
         if (startDate == null) {
             startDate = LocalDate.now();
@@ -60,6 +69,15 @@ public class AutomaticReportServiceImpl implements AutomaticReportService {
             }
         }
 
+        boolean deviceFilter = deviceId != null;
+        // The IN list may not be empty even when it is not used.
+        List<String> deviceKeys = List.of("");
+        if (deviceFilter) {
+            AttendanceDevice device = attendanceDeviceRepository.findById(deviceId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Device not found with ID: " + deviceId));
+            deviceKeys = List.copyOf(punchDeviceKeys(device));
+        }
+
         List<AutomaticReportRowProjection> projections = automaticReportRepository.findRawPunchesForReport(
                 startDate,
                 endDate,
@@ -70,7 +88,9 @@ public class AutomaticReportServiceImpl implements AutomaticReportService {
                 salaryCategoryId,
                 shiftId,
                 punchDirection,
-                searchTerm);
+                searchTerm,
+                deviceFilter,
+                deviceKeys);
 
         List<AutomaticReportResponse> results = new ArrayList<>(projections.size());
         for (AutomaticReportRowProjection p : projections) {
@@ -96,5 +116,46 @@ public class AutomaticReportServiceImpl implements AutomaticReportService {
         }
 
         return results;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ReportDeviceOption> deviceOptions() {
+        return attendanceDeviceRepository.findAll().stream()
+                .filter(d -> !AttendanceDevice.Status.DISCOVERED.equals(d.getStatus())
+                        && !AttendanceDevice.Status.REJECTED.equals(d.getStatus()))
+                .sorted(Comparator.comparing((AttendanceDevice d) -> AttendanceDevice.Status.ARCHIVED.equals(d.getStatus()))
+                        .thenComparing(d -> d.getDeviceName() == null ? "" : d.getDeviceName(), String.CASE_INSENSITIVE_ORDER))
+                .map(d -> ReportDeviceOption.builder()
+                        .deviceId(d.getDeviceId())
+                        .deviceName(d.getDeviceName())
+                        .deviceNo(d.getDeviceNo())
+                        .esslSerial(d.getEsslSerial())
+                        .status(d.getStatus())
+                        .build())
+                .toList();
+    }
+
+    /**
+     * What a punch's device_id holds when it came from this machine: the old sync and the machine's own
+     * push write "eSSL-" plus the serial or the machine number; a kiosk writes its login name. Bare numbers
+     * are left out: they could be another machine's number.
+     */
+    static Set<String> punchDeviceKeys(AttendanceDevice device) {
+        Set<String> keys = new LinkedHashSet<>();
+        if (device.getEsslSerial() != null && !device.getEsslSerial().isBlank()) {
+            keys.add("eSSL-" + device.getEsslSerial());
+            keys.add(device.getEsslSerial());
+        }
+        if (device.getDeviceNo() != null) {
+            keys.add("eSSL-" + device.getDeviceNo());
+        }
+        if (device.getDeviceUsername() != null && !device.getDeviceUsername().isBlank()) {
+            keys.add(device.getDeviceUsername());
+        }
+        if (keys.isEmpty()) {
+            keys.add(String.valueOf(device.getDeviceId()));
+        }
+        return keys;
     }
 }
