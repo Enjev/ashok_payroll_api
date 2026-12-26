@@ -489,13 +489,50 @@ public class AttendanceMachineService {
         return Math.max(1, Math.min(limit, 200));
     }
 
-    private static DeviceCommandResponse toResponse(DeviceCommand c) {
+    static DeviceCommandResponse toResponse(DeviceCommand c) {
         return DeviceCommandResponse.builder()
-                .commandId(c.getCommandId()).commandType(c.getCommandType()).payload(c.getPayload())
+                .commandId(c.getCommandId()).commandType(c.getCommandType()).label(label(c)).payload(c.getPayload())
                 .status(c.getStatus()).createdBy(c.getCreatedBy()).createdAt(c.getCreatedAt())
                 .sentAt(c.getSentAt()).completedAt(c.getCompletedAt())
                 .resultCode(c.getResultCode()).resultText(c.getResultText())
                 .build();
+    }
+
+    /** What a command does, in words, for the command history. */
+    static String label(DeviceCommand c) {
+        String p = c.getPayload();
+        return switch (c.getCommandType()) {
+            case DeviceCommand.SYNC_LOGS -> {
+                String[] r = p == null ? new String[0] : p.split("\\|");
+                yield r.length == 2 ? "Send punches again, " + shortTime(r[0]) + " to " + shortTime(r[1])
+                        : "Send punches again";
+            }
+            case DeviceCommand.INFO -> "Report machine details";
+            case DeviceCommand.CHECK -> "Check the connection";
+            case DeviceCommand.REBOOT -> "Restart the machine";
+            case DeviceCommand.QUERY_USERS -> "Read the list of people";
+            case DeviceCommand.QUERY_FINGERPRINTS -> "Read fingerprints of " + p;
+            case DeviceCommand.DELETE_USER -> "Remove " + p;
+            case DeviceCommand.SET_USER -> {
+                String[] u = p == null ? new String[]{"?"} : p.split("\\|", -1);
+                yield "Add " + u[0] + (u.length > 1 && !u[1].isBlank() ? " (" + u[1] + ")" : "");
+            }
+            case DeviceCommand.PUT_FINGERPRINT -> {
+                String[] f = p == null ? new String[0] : p.split(":");
+                yield f.length == 4 ? "Write fingerprint of " + f[2] + " (finger " + f[3] + ")" : "Write fingerprint";
+            }
+            default -> c.getCommandType();
+        };
+    }
+
+    private static String shortTime(String t) {
+        // 2026-12-01 00:00:00 -> 01-12-2026 12:00 AM, as the pages show times
+        try {
+            return LocalDateTime.parse(t.strip(), java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd H:mm:ss"))
+                    .format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy hh:mm a", Locale.ENGLISH));
+        } catch (java.time.format.DateTimeParseException e) {
+            return t;
+        }
     }
 
     private InboxPunchResponse toResponse(DevicePunchInbox i) {

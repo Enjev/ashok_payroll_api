@@ -58,7 +58,7 @@ public class DevicePushService {
     private static final int DISCOVERED_STALE_DAYS = 7;
     private static final long TOUCH_EVERY_MS = 15_000L;
     private static final long HEARTBEAT_SAMPLE_EVERY_MS = 300_000L;
-    private static final int MAX_COMMANDS_PER_CALL = 5;
+    private static final int MAX_COMMANDS_PER_CALL = 10;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final AttendanceDeviceRepository deviceRepository;
@@ -66,6 +66,7 @@ public class DevicePushService {
     private final DeviceHeartbeatRepository heartbeatRepository;
     private final DeviceEventLog eventLog;
     private final JdbcTemplate jdbcTemplate;
+    private final MachineUserService machineUserService;
 
     /** How far a punch time may differ from the server clock before it is held for review. */
     @Value("${biometric.push.clock-tolerance-minutes:10}")
@@ -190,8 +191,11 @@ public class DevicePushService {
         StringBuilder out = new StringBuilder();
         for (DeviceCommand c : queued) {
             try {
-                out.append(DevicePushProtocol.formatCommand(c.getCommandId(), c.getCommandType(), c.getPayload()))
-                        .append('\n');
+                String line = DeviceCommand.PUT_FINGERPRINT.equals(c.getCommandType())
+                        ? DevicePushProtocol.formatResolved(c.getCommandId(),
+                                machineUserService.fingerprintCommandText(c.getPayload()))
+                        : DevicePushProtocol.formatCommand(c.getCommandId(), c.getCommandType(), c.getPayload());
+                out.append(line).append('\n');
                 c.setStatus(DeviceCommand.SENT);
                 c.setSentAt(ZonedDateTime.now());
             } catch (IllegalArgumentException e) {
@@ -204,14 +208,41 @@ public class DevicePushService {
         return out.length() == 0 ? Reply.ok() : Reply.text(out.toString());
     }
 
-    /** A table upload. Only ATTLOG (punches) matters to us; the rest is acknowledged and ignored. */
+    /**
+     * A table upload. ATTLOG is punches; anything else may carry the people and fingerprints on the
+     * machine (OPERLOG, USERINFO, FINGERTMP, BIODATA, ...), which are kept for approved machines.
+     */
     @Transactional
     public Reply upload(String serial, String ip, String table, String body) {
         if (!"ATTLOG".equalsIgnoreCase(table)) {
             AttendanceDevice device = contact(serial, ip);
-            return device == null || isClosed(device) ? Reply.refused("NOT ACCEPTED") : Reply.ok();
+            if (device == null || isClosed(device)) {
+                return Reply.refused("NOT ACCEPTED");
+            }
+            if (device.acceptsPunches()) {
+                machineUserService.ingest(device, table, body);
+            }
+            return Reply.ok();
         }
         return receiveAttlog(serial, ip, body);
+    }
+
+    /**
+     * Newer firmware answers a query (the people on the machine, their fingerprints) here instead of
+     * as a table upload. The reply names the table and how many lines were received.
+     */
+    @Transactional
+    public Reply queryData(String serial, String ip, String tableName, String body) {
+        AttendanceDevice device = contact(serial, ip);
+        if (device == null || isClosed(device)) {
+            return Reply.refused("NOT ACCEPTED");
+        }
+        if (!device.acceptsPunches()) {
+            return Reply.refused("NOT APPROVED");
+        }
+        int lines = machineUserService.ingest(device, tableName, body);
+        String table = tableName == null || !tableName.matches("[A-Za-z_]{1,30}") ? "data" : tableName;
+        return Reply.text(table + "=" + lines);
     }
 
     /** The machine reporting how a command went. */
@@ -225,12 +256,22 @@ public class DevicePushService {
             commandRepository.findById(r.commandId())
                     .filter(c -> c.getDevice().getDeviceId().equals(device.getDeviceId()))
                     .ifPresent(c -> {
-                        c.setStatus(r.returnCode() >= 0 ? DeviceCommand.DONE : DeviceCommand.FAILED);
+                        boolean ok = r.returnCode() >= 0;
+                        c.setStatus(ok ? DeviceCommand.DONE : DeviceCommand.FAILED);
                         c.setCompletedAt(ZonedDateTime.now());
                         c.setResultCode(String.valueOf(r.returnCode()));
                         c.setResultText(r.command());
                         commandRepository.save(c);
+                        if (!ok) {
+                            log.info("Push: command refused by serial={} id={} type={} return={}",
+                                    device.getEsslSerial(), c.getCommandId(), c.getCommandType(), r.returnCode());
+                        }
+                        machineUserService.onResult(device, c, ok);
                     });
+        }
+        // Some firmware puts the answer to a query in the same message as the result.
+        if (body != null && (body.contains("PIN=") || body.contains("pin=") || body.contains("Pin="))) {
+            machineUserService.ingest(device, "devicecmd", body);
         }
         return Reply.ok();
     }

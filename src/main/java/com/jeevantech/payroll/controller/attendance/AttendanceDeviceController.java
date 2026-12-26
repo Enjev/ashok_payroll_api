@@ -13,6 +13,11 @@ import com.jeevantech.payroll.dto.response.tams.InboxPunchResponse;
 import com.jeevantech.payroll.dto.response.tams.MachineDetailResponse;
 import com.jeevantech.payroll.dto.response.tams.MachineSummaryResponse;
 import com.jeevantech.payroll.service.attendance.push.AttendanceMachineService;
+import com.jeevantech.payroll.service.attendance.push.MachineUserService;
+import com.jeevantech.payroll.dto.request.tams.FingerprintCopyRequest;
+import com.jeevantech.payroll.dto.request.tams.MachinePeopleRequest;
+import com.jeevantech.payroll.dto.response.tams.FingerprintCopyResponse;
+import com.jeevantech.payroll.dto.response.tams.MachineUsersResponse;
 import java.util.List;
 import com.jeevantech.payroll.dto.request.tams.DeviceUpdateRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
@@ -39,6 +44,7 @@ public class AttendanceDeviceController {
 
     private final AttendanceDeviceService deviceService;
     private final AttendanceMachineService machineService;
+    private final MachineUserService machineUserService;
 
     @PostMapping
     @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:CREATE')")
@@ -204,6 +210,59 @@ public class AttendanceDeviceController {
     public ResponseEntity<ApiResponse<List<DeviceCommandResponse>>> commands(
             @PathVariable Long deviceId, @RequestParam(defaultValue = "50") int limit) {
         return ResponseEntity.ok(ApiResponse.success("Commands retrieved", machineService.commands(deviceId, limit)));
+    }
+
+    // ── people on a machine ─────────────────────────────────────────────────────────────────
+
+    @GetMapping("/{deviceId}/people")
+    @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:VIEW')")
+    @Operation(summary = "People on a machine", description = "As last read from the machine, matched against payroll, plus active employees not on it")
+    public ResponseEntity<ApiResponse<MachineUsersResponse>> people(@PathVariable Long deviceId) {
+        return ResponseEntity.ok(ApiResponse.success("People retrieved", machineUserService.machineUsers(deviceId)));
+    }
+
+    @PostMapping("/{deviceId}/people/read")
+    @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:UPDATE')")
+    @Operation(summary = "Ask the machine for its list of people")
+    public ResponseEntity<ApiResponse<DeviceCommandResponse>> readPeople(@PathVariable Long deviceId) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Asked the machine for its list", machineUserService.refreshUsers(deviceId)));
+    }
+
+    @PostMapping("/{deviceId}/people/add")
+    @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:UPDATE')")
+    @Operation(summary = "Add employees to the machine", description = "Puts each employee's number and payroll name on the machine")
+    public ResponseEntity<ApiResponse<Integer>> addPeople(@PathVariable Long deviceId,
+                                                          @Valid @RequestBody MachinePeopleRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("Queued",
+                machineUserService.addEmployees(deviceId, request.getEmpNos())));
+    }
+
+    @PostMapping("/{deviceId}/people/remove")
+    @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:UPDATE')")
+    @Operation(summary = "Remove people from the machine", description = "Administrators on the machine are refused")
+    public ResponseEntity<ApiResponse<Integer>> removePeople(@PathVariable Long deviceId,
+                                                             @Valid @RequestBody MachinePeopleRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("Queued",
+                machineUserService.removeUsers(deviceId, request.getEmpNos())));
+    }
+
+    @PostMapping("/{deviceId}/people/read-fingerprints")
+    @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:UPDATE')")
+    @Operation(summary = "Read people's fingerprints from the machine", description = "Needed before they can be copied to other machines")
+    public ResponseEntity<ApiResponse<Integer>> readFingerprints(@PathVariable Long deviceId,
+                                                                 @Valid @RequestBody MachinePeopleRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("Queued",
+                machineUserService.readFingerprints(deviceId, request.getEmpNos())));
+    }
+
+    @PostMapping("/machine-people/copy-fingerprints")
+    @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:UPDATE')")
+    @Operation(summary = "Copy fingerprints from one machine to others")
+    public ResponseEntity<ApiResponse<FingerprintCopyResponse>> copyFingerprints(
+            @Valid @RequestBody FingerprintCopyRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("Queued",
+                machineUserService.copyFingerprints(request)));
     }
 
     @GetMapping("/{deviceId}/events")

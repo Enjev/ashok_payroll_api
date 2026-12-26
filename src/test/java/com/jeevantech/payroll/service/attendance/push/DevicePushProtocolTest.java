@@ -162,4 +162,89 @@ class DevicePushProtocolTest {
         assertEquals(LocalDateTime.of(2026, 12, 23, 9, 1, 0), r.lines().get(0).deviceTime());
         assertEquals(LocalDateTime.of(2026, 12, 23, 9, 2, 3), r.lines().get(1).deviceTime());
     }
+
+    @Test
+    @DisplayName("people commands are formatted for the machine")
+    void peopleCommands() {
+        assertEquals("C:1:DATA QUERY USERINFO", DevicePushProtocol.formatCommand(1, "QUERY_USERS", null));
+        assertEquals("C:2:DATA QUERY FINGERTMP PIN=11506", DevicePushProtocol.formatCommand(2, "QUERY_FINGERPRINTS", "11506"));
+        assertEquals("C:3:DATA DELETE USERINFO PIN=240", DevicePushProtocol.formatCommand(3, "DELETE_USER", "240"));
+        assertEquals("C:4:DATA UPDATE USERINFO PIN=240\tName=RAVI KUMAR\tPri=0",
+                DevicePushProtocol.formatCommand(4, "SET_USER", DevicePushProtocol.setUserPayload("240", "RAVI KUMAR", 0, null)));
+        assertEquals("C:5:DATA UPDATE USERINFO PIN=240\tName=A B\tPri=14\tCard=12345678",
+                DevicePushProtocol.formatCommand(5, "SET_USER", DevicePushProtocol.setUserPayload("240", "A\tB", 14, "12345678")));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "DELETE_USER", "1\nREBOOT"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "QUERY_FINGERPRINTS", null));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "SET_USER", "1|x"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "SET_USER", "1|x|99|"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "PUT_FINGERPRINT", "fp:1:2:3"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatResolved(6, "A\nB"));
+    }
+
+    @Test
+    @DisplayName("names are cut to what a machine holds, and cannot break the command line")
+    void machineNames() {
+        assertEquals("ABCDEFGHIJKLMNOPQRSTUVWX", DevicePushProtocol.machineName("ABCDEFGHIJKLMNOPQRSTUVWXYZ"));
+        assertEquals("A B C", DevicePushProtocol.machineName(" A\t B|C\r\n"));
+        assertEquals("A B", DevicePushProtocol.machineName("A=B"));
+        assertEquals("", DevicePushProtocol.machineName(null));
+        assertEquals("1|x|0|", DevicePushProtocol.setUserPayload("1", "x", -3, "12ab"));
+    }
+
+    @Test
+    @DisplayName("a fingerprint is written back in the dialect it was read in, with its real size")
+    void fingerprintWrite() {
+        String tmp = java.util.Base64.getEncoder().encodeToString(new byte[600]);
+        assertEquals("DATA UPDATE FINGERTMP PIN=240\tFID=6\tSize=600\tValid=1\tTMP=" + tmp,
+                DevicePushProtocol.fingerprintText("240", 6, tmp, 0, null, "FP", null, null));
+        assertEquals("DATA UPDATE BIODATA Pin=240\tNo=2\tIndex=0\tValid=1\tDuress=0\tType=1\tMajorVer=12\tMinorVer=0"
+                        + "\tFormat=0\tTmp=" + tmp,
+                DevicePushProtocol.fingerprintText("240", 2, tmp, null, 1, "BIODATA", "12", null));
+        assertThrows(IllegalArgumentException.class,
+                () -> DevicePushProtocol.fingerprintText("240", 10, tmp, null, 1, "FP", null, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> DevicePushProtocol.fingerprintText("240", 1, "abc\tdef", null, 1, "FP", null, null));
+    }
+
+    @Test
+    @DisplayName("people and fingerprints are read in every dialect machines use")
+    void parsePeople() {
+        byte[] raw = new byte[40];
+        java.util.Arrays.fill(raw, (byte) 0xFB);
+        String tmp = java.util.Base64.getEncoder().encodeToString(raw);
+        assertTrue(tmp.contains("+"));
+        String body = String.join("\n",
+                "USER PIN=240\tName=Ravi Kumar\tPri=0\tPasswd=\tCard=[0012345678]\tGrp=1\tTZ=0000000000000000",
+                "PIN=241\tName=Meena\tPrivilege=14\tCard=\tPassword=1234",
+                "user uid=3\tcardno=0\tpin=242\tpassword=\tgroup=1\tname=Arun\tprivilege=0",
+                "USER PIN=243 Name=Two Words Pri=0 Passwd= Card=",
+                "FP PIN=240\tFID=6\tSize=40\tValid=1\tTMP=" + tmp,
+                "BIODATA Pin=241\tNo=1\tIndex=0\tValid=1\tDuress=0\tType=1\tMajorVer=12\tMinorVer=0\tFormat=0\tTmp=" + tmp,
+                "BIODATA Pin=241\tNo=0\tIndex=0\tValid=1\tDuress=0\tType=9\tMajorVer=5\tTmp=" + tmp,
+                "FACE PIN=240\tFID=50\tSize=40\tValid=1\tTMP=" + tmp,
+                "OPLOG 4\t0\t2026-12-26 10:00:00\t0\t0\t0\t0",
+                "PIN=244\tFID=2\tSize=40\tValid=1\tTMP=" + tmp.replace('+', ' '),
+                "garbage");
+        var r = DevicePushProtocol.parseUserData(body);
+        assertEquals(4, r.users().size());
+        assertEquals("240", r.users().get(0).pin());
+        assertEquals("Ravi Kumar", r.users().get(0).name());
+        assertEquals(0, r.users().get(0).privilege());
+        assertEquals("0012345678", r.users().get(0).card());
+        assertFalse(r.users().get(0).hasPassword());
+        assertEquals(14, r.users().get(1).privilege());
+        assertTrue(r.users().get(1).hasPassword());
+        assertEquals("Arun", r.users().get(2).name());
+        assertNull(r.users().get(2).card());
+        assertEquals("Two Words", r.users().get(3).name());
+
+        assertEquals(3, r.fingerprints().size());
+        assertEquals("FP", r.fingerprints().get(0).format());
+        assertEquals(6, r.fingerprints().get(0).finger());
+        assertEquals("BIODATA", r.fingerprints().get(1).format());
+        assertEquals("12", r.fingerprints().get(1).majorVer());
+        assertEquals("244", r.fingerprints().get(2).pin());
+        assertEquals(tmp, r.fingerprints().get(2).template());
+        assertEquals(4, r.otherLines());
+    }
 }
