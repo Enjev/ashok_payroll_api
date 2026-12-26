@@ -40,6 +40,7 @@ class DevicePushServiceTest {
     private DeviceHeartbeatRepository heartbeats;
     private DeviceEventLog events;
     private JdbcTemplate jdbc;
+    private MachineUserService people;
     private DevicePushService service;
 
     private java.util.TimeZone originalZone;
@@ -59,7 +60,8 @@ class DevicePushServiceTest {
         heartbeats = mock(DeviceHeartbeatRepository.class);
         events = mock(DeviceEventLog.class);
         jdbc = mock(JdbcTemplate.class);
-        service = new DevicePushService(devices, commands, heartbeats, events, jdbc);
+        people = mock(MachineUserService.class);
+        service = new DevicePushService(devices, commands, heartbeats, events, jdbc, people);
         when(devices.save(any(AttendanceDevice.class))).thenAnswer(inv -> {
             AttendanceDevice d = inv.getArgument(0);
             if (d.getDeviceId() == null) {
@@ -447,5 +449,58 @@ class DevicePushServiceTest {
         service.commandResult("SN100", "1.2.3.4", "ID=31&Return=-1002&CMD=DATA");
         assertEquals(DeviceCommand.FAILED, c.getStatus());
         assertEquals("-1002", c.getResultCode());
+    }
+
+    @Test
+    @DisplayName("people uploaded by an approved machine are stored; an unapproved machine's are not")
+    void peopleUploads() {
+        AttendanceDevice d = machine(AttendanceDevice.Status.APPROVED);
+        existing(d);
+        assertEquals("OK", service.upload("SN100", "1.2.3.4", "OPERLOG", "USER PIN=5\tName=A").body());
+        verify(people).ingest(d, "OPERLOG", "USER PIN=5\tName=A");
+
+        AttendanceDevice waiting = machine(AttendanceDevice.Status.DISCOVERED);
+        existing(waiting);
+        service.upload("SN100", "1.2.3.4", "USERINFO", "PIN=5");
+        verify(people, never()).ingest(eq(waiting), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("newer firmware's query answer is stored and acknowledged with the table and count")
+    void queryData() {
+        AttendanceDevice d = machine(AttendanceDevice.Status.APPROVED);
+        existing(d);
+        when(people.ingest(d, "user", "user pin=1\tname=A\nuser pin=2\tname=B")).thenReturn(2);
+        Reply r = service.queryData("SN100", "1.2.3.4", "user", "user pin=1\tname=A\nuser pin=2\tname=B");
+        assertEquals(200, r.status());
+        assertEquals("user=2", r.body());
+        assertEquals("data=0", service.queryData("SN100", "1.2.3.4", "x;y", "").body());
+    }
+
+    @Test
+    @DisplayName("a fingerprint command is built from the stored template when it is sent")
+    void fingerprintCommandSent() {
+        AttendanceDevice d = machine(AttendanceDevice.Status.APPROVED);
+        existing(d);
+        DeviceCommand c = DeviceCommand.builder().commandId(41L).device(d)
+                .commandType(DeviceCommand.PUT_FINGERPRINT).payload("fp:9:11506:3").status("QUEUED").build();
+        when(commands.findByDeviceDeviceIdAndStatusOrderByCommandIdAsc(eq(7L), eq("QUEUED"), any(Pageable.class)))
+                .thenReturn(List.of(c));
+        when(people.fingerprintCommandText("fp:9:11506:3")).thenReturn("DATA UPDATE FINGERTMP PIN=11506\tFID=3");
+        String body = service.heartbeat("SN100", "1.2.3.4", null).body();
+        assertEquals("C:41:DATA UPDATE FINGERTMP PIN=11506\tFID=3\n", body);
+        assertEquals(DeviceCommand.SENT, c.getStatus());
+    }
+
+    @Test
+    @DisplayName("a command result is passed on, so the people list follows what the machine did")
+    void resultPassedOn() {
+        AttendanceDevice d = machine(AttendanceDevice.Status.APPROVED);
+        existing(d);
+        DeviceCommand c = DeviceCommand.builder().commandId(51L).device(d).commandType(DeviceCommand.DELETE_USER)
+                .payload("240").status("SENT").build();
+        when(commands.findById(51L)).thenReturn(java.util.Optional.of(c));
+        service.commandResult("SN100", "1.2.3.4", "ID=51&Return=0&CMD=DATA");
+        verify(people).onResult(d, c, true);
     }
 }

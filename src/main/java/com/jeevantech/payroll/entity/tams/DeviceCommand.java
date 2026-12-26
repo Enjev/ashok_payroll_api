@@ -26,6 +26,16 @@ public class DeviceCommand {
     public static final String REBOOT = "REBOOT";
     public static final String INFO = "INFO";
     public static final String CHECK = "CHECK";
+    /** Ask the machine for everyone enrolled on it. */
+    public static final String QUERY_USERS = "QUERY_USERS";
+    /** Ask the machine for one person's fingerprint templates. Payload: the pin. */
+    public static final String QUERY_FINGERPRINTS = "QUERY_FINGERPRINTS";
+    /** Add a person to the machine, or change their name. Payload: see DevicePushProtocol.setUserPayload. */
+    public static final String SET_USER = "SET_USER";
+    /** Remove a person from the machine. Payload: the pin. */
+    public static final String DELETE_USER = "DELETE_USER";
+    /** Write one stored fingerprint to the machine. Payload: fp:&lt;fingerprintId&gt;:&lt;pin&gt;:&lt;finger&gt;. */
+    public static final String PUT_FINGERPRINT = "PUT_FINGERPRINT";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

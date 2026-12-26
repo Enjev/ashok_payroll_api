@@ -70,6 +70,13 @@ public class DevicePushController {
         });
     }
 
+    /** Newer firmware posts the answer to a query (people, fingerprints) here. */
+    @RequestMapping(value = {"/iclock/querydata", "/querydata", "/iclock/querydata.aspx", "/querydata.aspx"}, method = {RequestMethod.GET, RequestMethod.POST})
+    public ResponseEntity<String> queryData(HttpServletRequest request) {
+        return handle(request, (serial, ip, query, body) -> pushService.queryData(serial, ip,
+                query.get("TABLENAME"), "POST".equals(request.getMethod()) ? body.get() : ""));
+    }
+
     @RequestMapping(value = {"/iclock/registry", "/registry", "/iclock/registry.aspx", "/registry.aspx"}, method = {RequestMethod.GET, RequestMethod.POST})
     public ResponseEntity<String> registry(HttpServletRequest request) {
         return handle(request, (serial, ip, query, body) -> pushService.registry(serial, ip));

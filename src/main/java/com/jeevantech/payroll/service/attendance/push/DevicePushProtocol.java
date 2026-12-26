@@ -255,8 +255,257 @@ public final class DevicePushProtocol {
             case "REBOOT" -> "REBOOT";
             case "INFO" -> "INFO";
             case "CHECK" -> "CHECK";
+            case "QUERY_USERS" -> "DATA QUERY USERINFO";
+            case "QUERY_FINGERPRINTS" -> "DATA QUERY FINGERTMP PIN=" + requirePin(payload);
+            case "DELETE_USER" -> "DATA DELETE USERINFO PIN=" + requirePin(payload);
+            case "SET_USER" -> setUserText(payload);
+            // The template is looked up when the command is sent; see fingerprintText.
+            case "PUT_FINGERPRINT" -> throw new IllegalArgumentException("A fingerprint command needs its template");
             default -> throw new IllegalArgumentException("Unknown command: " + commandType);
         };
+    }
+
+    /** A command whose text was built elsewhere (a fingerprint write), in the machine's line shape. */
+    public static String formatResolved(long commandId, String text) {
+        if (text == null || text.isBlank() || text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0) {
+            throw new IllegalArgumentException("Bad command text");
+        }
+        return "C:" + commandId + ":" + text;
+    }
+
+    // ── people and fingerprints on a machine ────────────────────────────────────────────────
+
+    /** Longest name the machines keep; longer names are cut, as the machine itself would. */
+    public static final int MAX_MACHINE_NAME = 24;
+    private static final Pattern CARD = Pattern.compile("^\\d{1,20}$");
+    private static final Pattern TEMPLATE = Pattern.compile("^[A-Za-z0-9+/=]{16,20000}$");
+
+    static String requirePin(String pin) {
+        if (pin == null || !PIN.matcher(pin.strip()).matches()) {
+            throw new IllegalArgumentException("Bad machine ID: " + pin);
+        }
+        return pin.strip();
+    }
+
+    public static boolean isValidPin(String pin) {
+        return pin != null && PIN.matcher(pin.strip()).matches();
+    }
+
+    /** A name as the machine can hold it: no tabs, line breaks or separators, at most 24 characters. */
+    public static String machineName(String name) {
+        if (name == null) {
+            return "";
+        }
+        String clean = name.replaceAll("[\\t\\r\\n|=]", " ").replaceAll("\\p{Cntrl}", "").replaceAll(" {2,}", " ").strip();
+        return clean.length() > MAX_MACHINE_NAME ? clean.substring(0, MAX_MACHINE_NAME).strip() : clean;
+    }
+
+    /** {@code pin|name|privilege|card}; the card may be empty, and is then left as it is on the machine. */
+    public static String setUserPayload(String pin, String name, int privilege, String card) {
+        String c = card == null ? "" : card.strip();
+        return requirePin(pin) + "|" + machineName(name) + "|" + Math.max(0, privilege) + "|"
+                + (CARD.matcher(c).matches() ? c : "");
+    }
+
+    static String setUserText(String payload) {
+        String[] p = payload == null ? new String[0] : payload.split("\\|", -1);
+        if (p.length != 4) {
+            throw new IllegalArgumentException("SET_USER needs pin|name|privilege|card");
+        }
+        String pin = requirePin(p[0]);
+        int privilege;
+        try {
+            privilege = Integer.parseInt(p[2].strip());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Bad privilege", e);
+        }
+        if (privilege < 0 || privilege > 14) {
+            throw new IllegalArgumentException("Bad privilege");
+        }
+        StringBuilder out = new StringBuilder("DATA UPDATE USERINFO PIN=").append(pin)
+                .append("\tName=").append(machineName(p[1]))
+                .append("\tPri=").append(privilege);
+        String card = p[3].strip();
+        if (!card.isEmpty()) {
+            if (!CARD.matcher(card).matches()) {
+                throw new IllegalArgumentException("Bad card number");
+            }
+            out.append("\tCard=").append(card);
+        }
+        return out.toString();
+    }
+
+    /**
+     * The line that writes a stored fingerprint to a machine, in the same dialect the template was
+     * read in: FINGERTMP for older firmware, BIODATA for newer. Size is the decoded template length,
+     * which is what the machine checks.
+     */
+    public static String fingerprintText(String pin, int finger, String template, Integer size, Integer valid,
+                                         String format, String majorVer, String minorVer) {
+        requirePin(pin);
+        if (finger < 0 || finger > 9) {
+            throw new IllegalArgumentException("Finger must be 0 to 9");
+        }
+        if (template == null || !TEMPLATE.matcher(template).matches()) {
+            throw new IllegalArgumentException("Bad fingerprint template");
+        }
+        int bytes = decodedLength(template, size);
+        int v = valid == null ? 1 : valid;
+        if ("BIODATA".equals(format)) {
+            return "DATA UPDATE BIODATA Pin=" + pin.strip() + "\tNo=" + finger + "\tIndex=0\tValid=" + v
+                    + "\tDuress=0\tType=1\tMajorVer=" + digits(majorVer, "10") + "\tMinorVer=" + digits(minorVer, "0")
+                    + "\tFormat=0\tTmp=" + template;
+        }
+        return "DATA UPDATE FINGERTMP PIN=" + pin.strip() + "\tFID=" + finger + "\tSize=" + bytes + "\tValid=" + v
+                + "\tTMP=" + template;
+    }
+
+    private static int decodedLength(String template, Integer fallback) {
+        try {
+            return java.util.Base64.getDecoder().decode(template).length;
+        } catch (IllegalArgumentException e) {
+            return fallback == null ? template.length() : fallback;
+        }
+    }
+
+    private static String digits(String s, String fallback) {
+        return s != null && s.strip().matches("\\d{1,4}") ? s.strip() : fallback;
+    }
+
+    /** A person a machine reported. */
+    public record MachineUserLine(String pin, String name, Integer privilege, String card, boolean hasPassword) {
+    }
+
+    /** A fingerprint template a machine reported. */
+    public record FingerprintLine(String pin, int finger, String template, Integer size, Integer valid,
+                                  String format, String majorVer, String minorVer) {
+    }
+
+    public record UserDataParse(List<MachineUserLine> users, List<FingerprintLine> fingerprints, int otherLines) {
+    }
+
+    private static final Pattern LEADING_WORD = Pattern.compile("^([A-Za-z_]+)\\s+(?=\\w+=)");
+    private static final Pattern SPACED_PAIR = Pattern.compile("(\\w+)=(.*?)(?=\\s+\\w+=|$)");
+
+    /**
+     * Reads the people and fingerprint templates in an upload. Machines send these in several
+     * dialects, so every one seen in the wild is accepted:
+     * <ul>
+     *   <li>{@code USER PIN=1\tName=Ravi\tPri=0\tPasswd=\tCard=[0012345678]} (operation log, older firmware)</li>
+     *   <li>{@code PIN=1\tName=Ravi\tPrivilege=0\tCard=} (USERINFO table)</li>
+     *   <li>{@code user uid=1\tcardno=\tpin=1\tpassword=\tname=Ravi\tprivilege=0} (newer firmware)</li>
+     *   <li>{@code FP PIN=1\tFID=6\tSize=1184\tValid=1\tTMP=...} (older fingerprint)</li>
+     *   <li>{@code BIODATA Pin=1\tNo=6\tIndex=0\tValid=1\tDuress=0\tType=1\tMajorVer=10\t...\tTmp=...} (newer)</li>
+     * </ul>
+     * Keys are read without regard to case; pairs may be separated by tabs or spaces. Face and palm
+     * templates and operation records are counted as "other" and not kept.
+     */
+    public static UserDataParse parseUserData(String body) {
+        List<MachineUserLine> users = new ArrayList<>();
+        List<FingerprintLine> prints = new ArrayList<>();
+        int other = 0;
+        if (body == null || body.isBlank()) {
+            return new UserDataParse(users, prints, 0);
+        }
+        for (String rawLine : body.split("\\r?\\n")) {
+            String line = rawLine.strip();
+            if (line.isEmpty()) {
+                continue;
+            }
+            String head = "";
+            java.util.regex.Matcher m = LEADING_WORD.matcher(line);
+            if (m.find()) {
+                head = m.group(1).toUpperCase(java.util.Locale.ROOT);
+                line = line.substring(m.end());
+            }
+            Map<String, String> kv = pairs(line);
+            String pin = kv.get("pin");
+            if (pin == null || !PIN.matcher(pin).matches() || head.equals("OPLOG")) {
+                other++;
+                continue;
+            }
+            String tmp = first(kv, "tmp", "template");
+            if (tmp != null) {
+                // Base64 has no spaces: a space here is a '+' that URL decoding turned into one.
+                tmp = tmp.replace(' ', '+');
+                String type = kv.get("type");
+                Integer finger = intOf(first(kv, "fid", "no", "fingerid"));
+                if ((type != null && !type.equals("1")) || finger == null || finger < 0 || finger > 9
+                        || !TEMPLATE.matcher(tmp).matches() || head.equals("FACE")) {
+                    other++;
+                    continue;
+                }
+                String format = head.equals("BIODATA") || kv.containsKey("majorver")
+                        ? "BIODATA" : "FP";
+                prints.add(new FingerprintLine(pin, finger, tmp, intOf(kv.get("size")), intOf(kv.get("valid")),
+                        format, kv.get("majorver"), kv.get("minorver")));
+                continue;
+            }
+            if (!head.isEmpty() && !head.equals("USER") && !head.equals("USERINFO") && !head.equals("ENROLL_USER")) {
+                other++;
+                continue;
+            }
+            String name = first(kv, "name");
+            String password = first(kv, "passwd", "password");
+            users.add(new MachineUserLine(pin, name == null ? null : (name.length() > 100 ? name.substring(0, 100) : name),
+                    intOf(first(kv, "pri", "privilege")), cardOf(first(kv, "card", "cardno")),
+                    password != null && !password.isBlank() && !password.equals("0")));
+        }
+        return new UserDataParse(users, prints, other);
+    }
+
+    private static Map<String, String> pairs(String line) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (line.indexOf('\t') >= 0) {
+            for (String part : line.split("\t")) {
+                int eq = part.indexOf('=');
+                if (eq > 0) {
+                    String key = part.substring(0, eq).strip().toLowerCase(java.util.Locale.ROOT);
+                    String value = part.substring(eq + 1);
+                    // A template keeps its leading spaces: they are '+' signs that URL decoding turned into spaces.
+                    out.putIfAbsent(key, key.equals("tmp") || key.equals("template") ? value.stripTrailing() : value.strip());
+                }
+            }
+            return out;
+        }
+        java.util.regex.Matcher m = SPACED_PAIR.matcher(line);
+        while (m.find()) {
+            out.putIfAbsent(m.group(1).toLowerCase(java.util.Locale.ROOT), m.group(2).strip());
+        }
+        return out;
+    }
+
+    private static String first(Map<String, String> kv, String... keys) {
+        for (String k : keys) {
+            String v = kv.get(k);
+            if (v != null) {
+                return v;
+            }
+        }
+        return null;
+    }
+
+    private static Integer intOf(String s) {
+        if (s == null || s.isBlank()) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(s.strip());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** Card numbers come as 12345678, [0012345678] or 0 (no card). */
+    static String cardOf(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String digits = raw.replaceAll("[\\[\\]\\s]", "");
+        if (!digits.matches("\\d{1,20}") || digits.matches("0+")) {
+            return null;
+        }
+        return digits;
     }
 
     public static String syncLogsPayload(LocalDateTime from, LocalDateTime to) {

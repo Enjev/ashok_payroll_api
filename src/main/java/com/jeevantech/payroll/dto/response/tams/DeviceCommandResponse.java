@@ -14,6 +14,8 @@ import java.time.ZonedDateTime;
 public class DeviceCommandResponse {
     private Long commandId;
     private String commandType;
+    /** What the command does, in words. */
+    private String label;
     private String payload;
     private String status;
     private String createdBy;

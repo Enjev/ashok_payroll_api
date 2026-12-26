@@ -17,6 +17,11 @@ public interface DeviceCommandRepository extends JpaRepository<DeviceCommand, Lo
 
     List<DeviceCommand> findByDeviceDeviceIdOrderByCommandIdDesc(Long deviceId, Pageable pageable);
 
+    List<DeviceCommand> findByDeviceDeviceIdAndStatusIn(Long deviceId, java.util.Collection<String> statuses);
+
+    java.util.Optional<DeviceCommand> findFirstByDeviceDeviceIdAndCommandTypeAndStatusOrderByCommandIdDesc(
+            Long deviceId, String commandType, String status);
+
     boolean existsByDeviceDeviceIdAndCommandTypeAndStatusIn(Long deviceId, String commandType,
                                                             java.util.Collection<String> statuses);
 
