@@ -46,7 +46,8 @@ public interface DevicePunchInboxRepository extends JpaRepository<DevicePunchInb
     Optional<DevicePunchInbox> claim(@Param("id") Long id);
 
     @Query("SELECT i FROM DevicePunchInbox i WHERE i.device.deviceId = :deviceId "
-            + "AND (:status = '' OR i.processingStatus = :status)")
+            + "AND (:status = '' OR i.processingStatus = :status) "
+            + "ORDER BY i.punchTime DESC, i.inboxId DESC")
     Page<DevicePunchInbox> findForDevice(@Param("deviceId") Long deviceId, @Param("status") String status,
                                          Pageable pageable);
 
