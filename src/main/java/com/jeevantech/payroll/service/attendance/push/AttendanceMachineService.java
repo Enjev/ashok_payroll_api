@@ -511,7 +511,10 @@ public class AttendanceMachineService {
             case DeviceCommand.CHECK -> "Check the connection";
             case DeviceCommand.REBOOT -> "Restart the machine";
             case DeviceCommand.QUERY_USERS -> "Read the list of people";
-            case DeviceCommand.QUERY_FINGERPRINTS -> "Read fingerprints of " + p;
+            case DeviceCommand.QUERY_FINGERPRINTS -> {
+                String[] f = p == null ? new String[]{"?"} : p.split("\\|", -1);
+                yield f.length == 2 ? "Read finger " + f[1] + " of " + f[0] : "Read fingerprints of " + f[0];
+            }
             case DeviceCommand.DELETE_USER -> "Remove " + p;
             case DeviceCommand.SET_USER -> {
                 String[] u = p == null ? new String[]{"?"} : p.split("\\|", -1);

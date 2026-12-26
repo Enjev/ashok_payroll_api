@@ -175,6 +175,14 @@ class DevicePushProtocolTest {
                 DevicePushProtocol.formatCommand(5, "SET_USER", DevicePushProtocol.setUserPayload("240", "A\tB", 14, "12345678")));
         assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "DELETE_USER", "1\nREBOOT"));
         assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "QUERY_FINGERPRINTS", null));
+        assertEquals("C:7:DATA QUERY FINGERTMP PIN=240\tFingerID=0",
+                DevicePushProtocol.formatCommand(7, "QUERY_FINGERPRINTS", DevicePushProtocol.fingerprintQueryPayload("240", 0)));
+        assertEquals("C:8:DATA QUERY FINGERTMP PIN=240\tFingerID=9",
+                DevicePushProtocol.formatCommand(8, "QUERY_FINGERPRINTS", "240|9"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "QUERY_FINGERPRINTS", "240|10"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "QUERY_FINGERPRINTS", "240|x"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "QUERY_FINGERPRINTS", "240|1|2"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.fingerprintQueryPayload("240", -1));
         assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "SET_USER", "1|x"));
         assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "SET_USER", "1|x|99|"));
         assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "PUT_FINGERPRINT", "fp:1:2:3"));

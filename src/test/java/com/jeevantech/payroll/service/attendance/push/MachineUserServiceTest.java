@@ -249,5 +249,26 @@ class MachineUserServiceTest {
                 DeviceCommand.builder().commandType(DeviceCommand.DELETE_USER).payload("240").build()));
         assertEquals("Read the list of people", AttendanceMachineService.label(
                 DeviceCommand.builder().commandType(DeviceCommand.QUERY_USERS).build()));
+        assertEquals("Read finger 3 of 240", AttendanceMachineService.label(
+                DeviceCommand.builder().commandType(DeviceCommand.QUERY_FINGERPRINTS).payload("240|3").build()));
+        assertEquals("Read fingerprints of 240", AttendanceMachineService.label(
+                DeviceCommand.builder().commandType(DeviceCommand.QUERY_FINGERPRINTS).payload("240").build()));
+    }
+
+    @Test
+    @DisplayName("reading fingerprints asks for each finger 0 to 9, and skips people already being read")
+    void fingerprintSweep() {
+        when(commands.findByDeviceDeviceIdAndStatusIn(eq(7L), anyCollection())).thenReturn(List.of(
+                DeviceCommand.builder().commandType(DeviceCommand.QUERY_FINGERPRINTS).payload("11506|4")
+                        .status(DeviceCommand.SENT).build(),
+                DeviceCommand.builder().commandType(DeviceCommand.QUERY_FINGERPRINTS).payload("77")
+                        .status(DeviceCommand.QUEUED).build()));
+        assertEquals(1, service.readFingerprints(7L, List.of("240", "11506", "77", "240")));
+        assertEquals(10, queued.size());
+        for (int f = 0; f < 10; f++) {
+            assertEquals(DeviceCommand.QUERY_FINGERPRINTS, queued.get(f).getCommandType());
+            assertEquals("240|" + f, queued.get(f).getPayload());
+        }
+        assertEquals("240", MachineUserService.pinOf(queued.get(3)));
     }
 }

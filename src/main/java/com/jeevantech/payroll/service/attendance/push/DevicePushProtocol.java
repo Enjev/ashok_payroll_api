@@ -256,7 +256,7 @@ public final class DevicePushProtocol {
             case "INFO" -> "INFO";
             case "CHECK" -> "CHECK";
             case "QUERY_USERS" -> "DATA QUERY USERINFO";
-            case "QUERY_FINGERPRINTS" -> "DATA QUERY FINGERTMP PIN=" + requirePin(payload);
+            case "QUERY_FINGERPRINTS" -> fingerprintQueryText(payload);
             case "DELETE_USER" -> "DATA DELETE USERINFO PIN=" + requirePin(payload);
             case "SET_USER" -> setUserText(payload);
             // The template is looked up when the command is sent; see fingerprintText.
@@ -279,6 +279,39 @@ public final class DevicePushProtocol {
     public static final int MAX_MACHINE_NAME = 24;
     private static final Pattern CARD = Pattern.compile("^\\d{1,20}$");
     private static final Pattern TEMPLATE = Pattern.compile("^[A-Za-z0-9+/=]{16,20000}$");
+
+    /** Finger numbers a machine uses: 0 to 9, one for each finger. */
+    public static final int FINGERS = 10;
+
+    /** What a fingerprint read carries: the person, and the finger asked for ({@code "240|3"}). */
+    public static String fingerprintQueryPayload(String pin, int finger) {
+        if (finger < 0 || finger >= FINGERS) {
+            throw new IllegalArgumentException("Finger must be 0 to 9");
+        }
+        return requirePin(pin) + "|" + finger;
+    }
+
+    /**
+     * Asks for one finger by number. Without a finger number some firmware sends only one finger,
+     * so each finger is asked for on its own. A payload with only a person (older reads) still asks
+     * for the person without a number.
+     */
+    static String fingerprintQueryText(String payload) {
+        String[] p = payload == null ? new String[]{null} : payload.split("\\|", -1);
+        if (p.length == 1) {
+            return "DATA QUERY FINGERTMP PIN=" + requirePin(p[0]);
+        }
+        int finger;
+        try {
+            finger = p.length == 2 ? Integer.parseInt(p[1]) : -1;
+        } catch (NumberFormatException e) {
+            finger = -1;
+        }
+        if (finger < 0 || finger >= FINGERS) {
+            throw new IllegalArgumentException("Bad fingerprint read: " + payload);
+        }
+        return "DATA QUERY FINGERTMP PIN=" + requirePin(p[0]) + "\tFingerID=" + finger;
+    }
 
     static String requirePin(String pin) {
         if (pin == null || !PIN.matcher(pin.strip()).matches()) {

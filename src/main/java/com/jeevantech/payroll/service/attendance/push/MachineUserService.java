@@ -317,7 +317,11 @@ public class MachineUserService {
         return pins.size();
     }
 
-    /** Asks the machine for these people's fingerprints, so they can be copied to other machines. */
+    /**
+     * Asks the machine for these people's fingerprints, so they can be copied to other machines.
+     * Each finger (0 to 9) is asked for on its own, because some firmware answers a plain request
+     * with one finger only. Returns how many people were asked about.
+     */
     @Transactional
     public int readFingerprints(Long deviceId, List<String> empNos) {
         AttendanceDevice device = usable(deviceId);
@@ -325,13 +329,15 @@ public class MachineUserService {
         Set<String> alreadyAsked = new java.util.HashSet<>();
         for (DeviceCommand c : commandRepository.findByDeviceDeviceIdAndStatusIn(deviceId, OPEN)) {
             if (DeviceCommand.QUERY_FINGERPRINTS.equals(c.getCommandType())) {
-                alreadyAsked.add(c.getPayload());
+                alreadyAsked.add(pinOf(c));
             }
         }
         int queued = 0;
         for (String pin : pins) {
             if (alreadyAsked.add(pin)) {
-                queue(device, DeviceCommand.QUERY_FINGERPRINTS, pin);
+                for (int finger = 0; finger < DevicePushProtocol.FINGERS; finger++) {
+                    queue(device, DeviceCommand.QUERY_FINGERPRINTS, DevicePushProtocol.fingerprintQueryPayload(pin, finger));
+                }
                 queued++;
             }
         }
@@ -509,8 +515,8 @@ public class MachineUserService {
             return null;
         }
         return switch (c.getCommandType()) {
-            case DeviceCommand.QUERY_FINGERPRINTS, DeviceCommand.DELETE_USER -> p;
-            case DeviceCommand.SET_USER -> p.split("\\|", -1)[0];
+            case DeviceCommand.DELETE_USER -> p;
+            case DeviceCommand.QUERY_FINGERPRINTS, DeviceCommand.SET_USER -> p.split("\\|", -1)[0];
             case DeviceCommand.PUT_FINGERPRINT -> {
                 try {
                     yield FingerprintRef.parse(p).pin();
