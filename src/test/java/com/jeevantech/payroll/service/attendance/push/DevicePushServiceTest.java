@@ -239,9 +239,10 @@ class DevicePushServiceTest {
     }
 
     @Test
-    @DisplayName("a single live punch that is already half an hour old is held: the clock may be slow")
+    @DisplayName("a single punch half an hour old from a machine that stayed in contact is held: the clock may be slow")
     void slowClockHeld() {
         existing(machine(AttendanceDevice.Status.APPROVED));
+        inContactAt(29, 24, 19, 14, 9, 4);
         String t = LocalDateTime.now().minusMinutes(30).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
         service.upload("SN100", "1.2.3.4", "ATTLOG", "1001\t" + t + "\t0\t1\t0\n");
         var args = org.mockito.ArgumentCaptor.forClass(Object[].class);
@@ -519,5 +520,46 @@ class DevicePushServiceTest {
         when(commands.findById(51L)).thenReturn(java.util.Optional.of(c));
         service.commandResult("SN100", "1.2.3.4", "ID=51&Return=0&CMD=DATA");
         verify(people).onResult(d, c, true);
+    }
+
+    /** Heartbeat rows left this many minutes ago. */
+    private void inContactAt(int... minutesAgo) {
+        List<com.jeevantech.payroll.entity.tams.DeviceHeartbeat> rows = java.util.Arrays.stream(minutesAgo)
+                .mapToObj(m -> com.jeevantech.payroll.entity.tams.DeviceHeartbeat.builder().deviceId(7L)
+                        .receivedAt(ZonedDateTime.now().minusMinutes(m)).build()).toList();
+        when(heartbeats.findSince(eq(7L), any())).thenReturn(rows);
+    }
+
+    @Test
+    @DisplayName("a late punch from a machine that was out of contact is counted, even if it called before sending it")
+    void lateAfterOutageNotHeld() {
+        AttendanceDevice d = machine(AttendanceDevice.Status.APPROVED);
+        existing(d);
+        inContactAt(29, 0);
+        String t = LocalDateTime.now().minusMinutes(30).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        service.upload("SN100", "1.2.3.4", "ATTLOG", "1001\t" + t + "\t0\t1\t0\n");
+        var args = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).update(startsWith("INSERT INTO device_punch_inbox"), args.capture());
+        assertTrue(java.util.Arrays.asList(args.getValue()).contains("PENDING"));
+        assertNull(d.getClockDriftSeconds(), "lateness from an outage is not clock drift");
+    }
+
+    @Test
+    @DisplayName("a caller with the right serial at another address gets no commands and cannot change anything")
+    void foreignAddressGetsNothing() {
+        AttendanceDevice d = machine(AttendanceDevice.Status.APPROVED);
+        d.setModel("X2008");
+        existing(d);
+
+        assertEquals("OK", service.heartbeat("SN100", "6.6.6.6", "Ver 9,1,1,1").body());
+        assertEquals("OK", service.upload("SN100", "6.6.6.6", "USERINFO", "PIN=5\tPri=14").body());
+        assertEquals("user=0", service.queryData("SN100", "6.6.6.6", "user", "user pin=5\tprivilege=14").body());
+        assertEquals("OK", service.commandResult("SN100", "6.6.6.6", "ID=5&Return=0&CMD=DATA\nPIN=5").body());
+        service.handshake("SN100", "6.6.6.6", "FAKE");
+
+        verifyNoInteractions(people, commands);
+        assertNull(d.getFirmware());
+        assertEquals("X2008", d.getModel());
+        assertEquals("1.2.3.4", d.getKnownIp());
     }
 }

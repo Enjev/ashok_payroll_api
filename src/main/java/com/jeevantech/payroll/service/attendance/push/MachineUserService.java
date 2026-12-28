@@ -255,7 +255,7 @@ public class MachineUserService {
     }
 
     /** The text that writes a stored fingerprint to a machine; used when the command is sent. */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, noRollbackFor = IllegalArgumentException.class)
     public String fingerprintCommandText(String payload) {
         FingerprintRef ref = FingerprintRef.parse(payload);
         DeviceFingerprint f = fingerprintRepository.findById(ref.fingerprintId())
@@ -404,7 +404,7 @@ public class MachineUserService {
     }
 
     /** The text that writes a stored face template to a machine; used when the command is sent. */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, noRollbackFor = IllegalArgumentException.class)
     public String faceCommandText(String payload) {
         FaceRef ref = FaceRef.parse(payload);
         DeviceFace f = faceRepository.findById(ref.faceId())
@@ -501,6 +501,13 @@ public class MachineUserService {
                 throw new ValidationException("A machine cannot be copied to itself");
             }
             targets.add(usable(id));
+        }
+        List<String> otherSystem = targets.stream().filter(t -> !sameFingerprintSystem(source, t))
+                .map(t -> t.getDeviceName() + " (" + t.getFingerprintAlgorithm() + ")").toList();
+        if (!otherSystem.isEmpty()) {
+            throw new ValidationException("Fingerprints from " + source.getDeviceName() + " (fingerprint system "
+                    + source.getFingerprintAlgorithm() + ") do not work on " + shortList(otherSystem)
+                    + ". Leave those machines out, or enrol the fingers on them.");
         }
 
         Map<String, List<DeviceFingerprint>> byPin = new LinkedHashMap<>();
@@ -703,6 +710,14 @@ public class MachineUserService {
         queue(target, DeviceCommand.COPY_USER, CopyRef.payload(job.getCopyId(), job.getPin()), by);
         List<DeviceFingerprint> prints = fingerprintRepository.findByDeviceIdAndPinInOrderByPinAscFingerIndexAsc(
                 job.getSourceDeviceId(), List.of(job.getPin()));
+        AttendanceDevice source = deviceRepository.findById(job.getSourceDeviceId()).orElse(null);
+        String sourceName = source == null ? "the machine copied from" : source.getDeviceName();
+        String fingerprintsNote = null;
+        if (!prints.isEmpty() && !sameFingerprintSystem(source, target)) {
+            fingerprintsNote = "Not copied: " + sourceName + " uses fingerprint system " + source.getFingerprintAlgorithm()
+                    + " and " + target.getDeviceName() + " uses " + target.getFingerprintAlgorithm();
+            prints = List.of();
+        }
         for (DeviceFingerprint f : prints) {
             queue(target, DeviceCommand.PUT_FINGERPRINT,
                     "fp:" + f.getFingerprintId() + ":" + f.getPin() + ":" + f.getFingerIndex(), by);
@@ -711,8 +726,6 @@ public class MachineUserService {
         String facesNote = null;
         List<DeviceFace> templates = faceRepository.findByDeviceIdAndPinOrderByTemplateFormatAscBioTypeAscFaceNoAscFaceIndexAsc(
                 job.getSourceDeviceId(), job.getPin());
-        AttendanceDevice source = deviceRepository.findById(job.getSourceDeviceId()).orElse(null);
-        String sourceName = source == null ? "the machine copied from" : source.getDeviceName();
         if (templates.isEmpty()) {
             facesNote = "No face was received from " + sourceName + " for this person";
         } else if (!sameFaceSystem(source, target)) {
@@ -728,6 +741,7 @@ public class MachineUserService {
         }
         job.setStatus(DevicePersonCopy.RELEASED);
         job.setFingerprintsSent(prints.size());
+        job.setFingerprintsNote(fingerprintsNote);
         job.setFacesSent(faces);
         job.setFacesNote(facesNote);
         job.setReleasedAt(now);
@@ -741,13 +755,24 @@ public class MachineUserService {
         if (source == null || target == null) {
             return true;
         }
-        String a = source.getFaceAlgorithm();
-        String b = target.getFaceAlgorithm();
-        return a == null || b == null || a.equals(b);
+        return sameSystem(source.getFaceAlgorithm(), target.getFaceAlgorithm());
+    }
+
+    /** As {@link #sameFaceSystem}, for fingerprints. */
+    static boolean sameFingerprintSystem(AttendanceDevice source, AttendanceDevice target) {
+        if (source == null || target == null) {
+            return true;
+        }
+        return sameSystem(source.getFingerprintAlgorithm(), target.getFingerprintAlgorithm());
+    }
+
+    /** Machines write the same version as 10 or 10.0. */
+    private static boolean sameSystem(String a, String b) {
+        return a == null || b == null || a.replaceAll("(\\.0+)+$", "").equals(b.replaceAll("(\\.0+)+$", ""));
     }
 
     /** The text that puts a copied person on the target machine; used when the command is sent. */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, noRollbackFor = IllegalArgumentException.class)
     public String copyUserCommandText(String payload) {
         CopyRef ref = CopyRef.parse(payload);
         DevicePersonCopy job = copyRepository.findById(ref.copyId())
@@ -826,7 +851,7 @@ public class MachineUserService {
                     .toDeviceId(j.getTargetDeviceId()).toName(names.get(j.getTargetDeviceId()))
                     .copyAdmin(Boolean.TRUE.equals(j.getCopyAdmin()))
                     .state(state).fingerprintsSent(j.getFingerprintsSent())
-                    .facesSent(j.getFacesSent()).facesNote(j.getFacesNote()).problem(problem)
+                    .fingerprintsNote(j.getFingerprintsNote()).facesSent(j.getFacesSent()).facesNote(j.getFacesNote()).problem(problem)
                     .createdBy(j.getCreatedBy()).createdAt(j.getCreatedAt()).releasedAt(j.getReleasedAt())
                     .build());
         }

@@ -32,6 +32,7 @@ public class MachineUploadLogFilter extends OncePerRequestFilter {
 
     static final long SLOW_MS = 10_000;
     private static final int PREVIEW_BYTES = 80;
+    private static final Pattern SECRET = Pattern.compile("(?i)\\b(passwd|password|card|cardno|tmp|template)=[^\\t\\r\\n]*");
     private static final Pattern MACHINE_PATH = Pattern.compile(
             "^(/iclock)?/(cdata|getrequest|devicecmd|querydata|registry|push|ping|fdata)(\\.aspx)?/?$",
             Pattern.CASE_INSENSITIVE);
@@ -211,7 +212,8 @@ public class MachineUploadLogFilter extends OncePerRequestFilter {
         }
 
         String preview() {
-            return clean(head.toString(StandardCharsets.UTF_8));
+            // A person's line can carry their machine password, card or fingerprint; the log must not.
+            return clean(SECRET.matcher(head.toString(StandardCharsets.UTF_8)).replaceAll("$1=***"));
         }
 
         @Override

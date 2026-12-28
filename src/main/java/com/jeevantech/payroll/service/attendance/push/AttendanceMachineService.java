@@ -240,12 +240,19 @@ public class AttendanceMachineService {
         return respond(d);
     }
 
-    /** Accepts the address the machine is now calling from as its normal one. */
+    /**
+     * Accepts the address the machine is now calling from as its normal one. {@code shown} is the address
+     * the administrator saw; if the machine has moved again since, nothing is accepted.
+     */
     @Transactional
-    public DeviceResponse acceptCurrentIp(Long id) {
+    public DeviceResponse acceptCurrentIp(Long id, String shown) {
         AttendanceDevice d = find(id);
         if (d.getLastSeenIp() == null) {
             throw new ValidationException("This machine has not called us yet");
+        }
+        if (shown != null && !shown.isBlank() && !shown.strip().equals(d.getLastSeenIp())) {
+            throw new ValidationException("The machine's address has changed again, to " + d.getLastSeenIp()
+                    + ". Refresh and check it before accepting.");
         }
         d.setKnownIp(d.getLastSeenIp());
         deviceRepository.save(d);
@@ -274,6 +281,7 @@ public class AttendanceMachineService {
         if (enabled && d.getBranch() == null) {
             throw new ValidationException("Give the machine a branch before switching punch processing on");
         }
+        int broughtBack = 0;
         if (enabled) {
             if (countFrom == null) {
                 throw new ValidationException("Choose the date this machine's punches start counting from");
@@ -284,6 +292,8 @@ public class AttendanceMachineService {
             d.setPushCountFrom(countFrom);
             // Anything already waiting from before that date is set aside, never counted.
             inboxRepository.skipPendingBefore(d.getDeviceId(), countFrom.atStartOfDay());
+            // An earlier date than last time brings back what the later one had set aside.
+            broughtBack = inboxRepository.restoreSkippedFrom(d.getDeviceId(), countFrom.atStartOfDay());
         }
         d.setPushProcessingEnabled(enabled);
         deviceRepository.save(d);
@@ -291,6 +301,7 @@ public class AttendanceMachineService {
         data.put("by", actor());
         if (enabled) {
             data.put("countFrom", countFrom.toString());
+            data.put("broughtBack", broughtBack);
         }
         eventLog.record(d, enabled ? "PROCESSING_ON" : "PROCESSING_OFF", data);
         return respond(d);
@@ -418,6 +429,22 @@ public class AttendanceMachineService {
             inboxRepository.skipPendingBefore(row.getDevice().getDeviceId(),
                     row.getDevice().getPushCountFrom().atStartOfDay());
         }
+    }
+
+    /**
+     * Puts every punch that failed because of a system problem back in the queue, once the problem is
+     * fixed. Punches held for review are left alone: each of those needs a person to decide.
+     */
+    @Transactional
+    public int retryFailedPunches() {
+        List<Long> devices = inboxRepository.devicesWithFailedPunches();
+        int queued = inboxRepository.resetAllFailed();
+        for (AttendanceDevice d : deviceRepository.findAllById(devices)) {
+            if (d.getPushCountFrom() != null) {
+                inboxRepository.skipPendingBefore(d.getDeviceId(), d.getPushCountFrom().atStartOfDay());
+            }
+        }
+        return queued;
     }
 
     @Transactional(readOnly = true)

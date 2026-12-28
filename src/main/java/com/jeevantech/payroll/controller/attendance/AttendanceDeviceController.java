@@ -1,6 +1,7 @@
 package com.jeevantech.payroll.controller.attendance;
 
 import com.jeevantech.payroll.dto.request.tams.DeviceRegistrationRequest;
+import com.jeevantech.payroll.dto.request.tams.MachineAddressRequest;
 import com.jeevantech.payroll.dto.request.tams.MachineApproveRequest;
 import com.jeevantech.payroll.dto.request.tams.MachineCommandRequest;
 import com.jeevantech.payroll.dto.request.tams.MachinePreRegisterRequest;
@@ -185,8 +186,10 @@ public class AttendanceDeviceController {
     @PostMapping("/{deviceId}/accept-ip")
     @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:APPROVE')")
     @Operation(summary = "Accept the machine's new address", description = "Clears the address-changed alert")
-    public ResponseEntity<ApiResponse<DeviceResponse>> acceptIp(@PathVariable Long deviceId) {
-        return ResponseEntity.ok(ApiResponse.success("Address accepted", machineService.acceptCurrentIp(deviceId)));
+    public ResponseEntity<ApiResponse<DeviceResponse>> acceptIp(
+            @PathVariable Long deviceId, @RequestBody(required = false) MachineAddressRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Address accepted",
+                machineService.acceptCurrentIp(deviceId, request == null ? null : request.getIp())));
     }
 
     @PostMapping("/{deviceId}/processing")
@@ -336,6 +339,13 @@ public class AttendanceDeviceController {
     public ResponseEntity<ApiResponse<Void>> dismissUnreadable(@PathVariable Long lineId) {
         machineService.dismissUnreadable(lineId);
         return ResponseEntity.ok(ApiResponse.success("Line marked as looked at", null));
+    }
+
+    @PostMapping("/inbox/retry-failed")
+    @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:UPDATE')")
+    @Operation(summary = "Try every failed punch again", description = "Only punches that failed because of a system problem; held ones are left for a person")
+    public ResponseEntity<ApiResponse<Integer>> retryFailedPunches() {
+        return ResponseEntity.ok(ApiResponse.success("Failed punches queued again", machineService.retryFailedPunches()));
     }
 
     @PostMapping("/inbox/{inboxId}/retry")

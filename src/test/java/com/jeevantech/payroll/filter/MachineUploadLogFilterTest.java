@@ -151,4 +151,16 @@ class MachineUploadLogFilterTest {
             }
         };
     }
+
+    @Test
+    @DisplayName("a password in the start of an upload is not logged")
+    void noSecrets() throws Exception {
+        MockHttpServletRequest r = upload("/iclock/cdata.aspx", "SN=A");
+        r.setContent("USER PIN=1\tName=A\tPasswd=4321\tCard=[0012]\n".getBytes(StandardCharsets.UTF_8));
+        MachineUploadLogFilter.CountingRequest counted = new MachineUploadLogFilter.CountingRequest(r);
+        counted.getInputStream().readAllBytes();
+        String start = ((MachineUploadLogFilter.CountingStream) counted.getInputStream()).preview();
+        assertFalse(start.contains("4321") || start.contains("0012"), start);
+        assertTrue(start.contains("PIN=1"), start);
+    }
 }

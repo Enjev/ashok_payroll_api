@@ -52,6 +52,10 @@ public class DevicePersonCopy {
     @Column(name = "fingerprints_sent")
     private Integer fingerprintsSent;
 
+    /** Why fingerprints were not copied, when they were not. */
+    @Column(name = "fingerprints_note", length = 300)
+    private String fingerprintsNote;
+
     @Column(name = "faces_sent")
     private Integer facesSent;
 

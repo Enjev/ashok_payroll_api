@@ -86,6 +86,7 @@ public class DevicePushService {
     private final Map<Long, Long> lastTouch = new ConcurrentHashMap<>();
     private final Map<Long, Long> lastHeartbeatSample = new ConcurrentHashMap<>();
     private final Map<Long, Long> lastSettingsLog = new ConcurrentHashMap<>();
+    private final Map<Long, Long> lastForeignLog = new ConcurrentHashMap<>();
 
     /** A machine that keeps asking for its settings is logged once every ten minutes, not every call. */
     private boolean shouldLogSettings(Long deviceId) {
@@ -125,7 +126,7 @@ public class DevicePushService {
         if (isClosed(device)) {
             return Reply.refused("NOT ACCEPTED");
         }
-        if (model != null && !model.isBlank() && !model.strip().equals(device.getModel())) {
+        if (!isForeign(device, ip) && model != null && !model.isBlank() && !model.strip().equals(device.getModel())) {
             device.setModel(model.strip().length() > 100 ? model.strip().substring(0, 100) : model.strip());
             deviceRepository.save(device);
         }
@@ -178,6 +179,11 @@ public class DevicePushService {
         if (isClosed(device)) {
             return Reply.refused("NOT ACCEPTED");
         }
+        if (isForeign(device, ip)) {
+            // Commands can carry fingerprints, faces and passwords, and a serial number is no secret.
+            // They stay queued until someone accepts the new address.
+            return Reply.ok();
+        }
         logInfoOnce(device, info);
         applyInfo(device, DevicePushProtocol.parseInfo(info));
 
@@ -227,7 +233,7 @@ public class DevicePushService {
             if (device == null || isClosed(device)) {
                 return Reply.refused("NOT ACCEPTED");
             }
-            if (device.acceptsPunches()) {
+            if (device.acceptsPunches() && !ignoredAsForeign(device, ip, table)) {
                 machineUserService.ingest(device, table, body);
             }
             return Reply.ok();
@@ -248,7 +254,7 @@ public class DevicePushService {
         if (!device.acceptsPunches()) {
             return Reply.refused("NOT APPROVED");
         }
-        int lines = machineUserService.ingest(device, tableName, body);
+        int lines = ignoredAsForeign(device, ip, tableName) ? 0 : machineUserService.ingest(device, tableName, body);
         String table = tableName == null || !tableName.matches("[A-Za-z_]{1,30}") ? "data" : tableName;
         return Reply.text(table + "=" + lines);
     }
@@ -259,6 +265,9 @@ public class DevicePushService {
         AttendanceDevice device = contact(serial, ip);
         if (device == null || isClosed(device)) {
             return Reply.refused("NOT ACCEPTED");
+        }
+        if (ignoredAsForeign(device, ip, "devicecmd")) {
+            return Reply.ok();
         }
         for (CommandResult r : DevicePushProtocol.parseCommandResults(body)) {
             commandRepository.findById(r.commandId())
@@ -304,7 +313,9 @@ public class DevicePushService {
         // A punch from an address other than the approved one is kept but not counted until a person
         // accepts that address. The machine is still told OK: holding must not make it resend forever.
         String known = device.getKnownIp();
-        boolean foreign = known != null && ip != null && !ip.equals(known);
+        boolean foreign = isForeign(device, ip);
+        // A late punch says nothing about the clock when the machine could not reach us in between.
+        boolean lateBecauseOffline = false;
         int heldForAddress = 0;
         int stored = 0;
         int late = 0;
@@ -314,6 +325,10 @@ public class DevicePushService {
             LocalDateTime punchTime = line.deviceTime().atZone(deviceZone)
                     .withZoneSameInstant(serverZone).toLocalDateTime();
             String hold = clockHold(punchTime, now, parsed.lines().size() == 1);
+            if (hold != null && punchTime.isBefore(now) && wasOutOfContact(device, punchTime, now)) {
+                hold = null;
+                lateBecauseOffline = true;
+            }
             boolean future = hold != null;
             boolean beforeCountFrom = !future && !foreign && device.getPushCountFrom() != null
                     && punchTime.isBefore(device.getPushCountFrom().atStartOfDay());
@@ -348,7 +363,7 @@ public class DevicePushService {
                 device.setLastPunchAt(newest);
             }
             // A single fresh punch is a live push, so its age is a fair read of the machine's clock.
-            if (parsed.lines().size() == 1 && newestOfLastLine != null) {
+            if (parsed.lines().size() == 1 && newestOfLastLine != null && !lateBecauseOffline) {
                 long drift = Duration.between(newestOfLastLine, now).getSeconds();
                 if (Math.abs(drift) < 86_400) {
                     device.setClockDriftSeconds((int) drift);
@@ -383,8 +398,9 @@ public class DevicePushService {
     /**
      * A reason to hold a punch whose time does not agree with the server clock, or null when it is fine.
      * Ahead of the server by more than the tolerance means the machine clock is fast. A single punch
-     * pushed live that is already older than the tolerance means the clock is slow, or the machine was
-     * offline; older than a day is a resent record, not a clock sign, so it is left alone.
+     * pushed live that is already older than the tolerance means the clock is slow, unless the machine
+     * was out of contact in between (see {@link #wasOutOfContact}); older than a day is a resent record,
+     * not a clock sign, so it is left alone.
      */
     private String clockHold(LocalDateTime punchTime, LocalDateTime now, boolean liveSingle) {
         long ageSeconds = Duration.between(punchTime, now).getSeconds();
@@ -393,10 +409,51 @@ public class DevicePushService {
             return "Punch time is " + (-ageSeconds / 60) + " minutes ahead of the server; the machine clock may be fast";
         }
         if (liveSingle && ageSeconds > tolerance && ageSeconds < 86_400) {
-            return "Punch arrived " + (ageSeconds / 60) + " minutes after it was made; the machine clock may be slow, "
-                    + "or the machine was offline";
+            return "Punch arrived " + (ageSeconds / 60) + " minutes after it was made; the machine clock may be slow";
         }
         return null;
+    }
+
+    /**
+     * Whether the machine went quiet for longer than the clock tolerance between the punch and now. A
+     * machine in contact leaves a heartbeat row about every five minutes, so a longer gap means it could
+     * not reach us and the punch is late for that reason, not because its clock is slow.
+     */
+    private boolean wasOutOfContact(AttendanceDevice device, LocalDateTime punchTime, LocalDateTime now) {
+        LocalDateTime previous = punchTime;
+        for (DeviceHeartbeat h : heartbeatRepository.findSince(device.getDeviceId(),
+                punchTime.atZone(ZoneId.systemDefault()))) {
+            LocalDateTime at = h.getReceivedAt().withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
+            if (Duration.between(previous, at).toMinutes() >= clockToleranceMinutes) {
+                return true;
+            }
+            previous = at;
+        }
+        return Duration.between(previous, now).toMinutes() >= clockToleranceMinutes;
+    }
+
+    /** Calling from an address other than the approved one. False until an address has been approved. */
+    private static boolean isForeign(AttendanceDevice device, String ip) {
+        return device.getKnownIp() != null && ip != null && !ip.equals(device.getKnownIp());
+    }
+
+    /**
+     * As {@link #isForeign}, noting in the log what was ignored. The machine is still told OK, so it does
+     * not resend forever; people and fingerprints can be read again once the address is accepted.
+     */
+    private boolean ignoredAsForeign(AttendanceDevice device, String ip, String what) {
+        if (!isForeign(device, ip)) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        Long before = lastForeignLog.get(device.getDeviceId());
+        if (before == null || now - before >= 600_000L) {
+            lastForeignLog.put(device.getDeviceId(), now);
+            log.warn("Push: ignored {} from serial={} at unrecognised address {} (approved address is {})",
+                    what == null ? "data" : what.replaceAll("[^A-Za-z_]", ""), device.getEsslSerial(), ip,
+                    device.getKnownIp());
+        }
+        return true;
     }
 
     // ── who is calling ───────────────────────────────────────────────────────────────────────
