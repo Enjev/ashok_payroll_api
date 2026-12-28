@@ -41,6 +41,10 @@ public class DeviceUser {
     @Column(name = "card", length = 30)
     private String card;
 
+    /** The password the machine reported, kept only so it can be copied to other machines. Never sent to the browser. */
+    @Column(name = "password", length = 20)
+    private String password;
+
     @Column(name = "has_password", nullable = false)
     @Builder.Default
     private Boolean hasPassword = false;

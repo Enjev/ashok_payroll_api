@@ -15,8 +15,11 @@ import com.jeevantech.payroll.dto.response.tams.MachineSummaryResponse;
 import com.jeevantech.payroll.service.attendance.push.AttendanceMachineService;
 import com.jeevantech.payroll.service.attendance.push.MachineUserService;
 import com.jeevantech.payroll.dto.request.tams.FingerprintCopyRequest;
+import com.jeevantech.payroll.dto.request.tams.PeopleCopyRequest;
 import com.jeevantech.payroll.dto.request.tams.MachinePeopleRequest;
 import com.jeevantech.payroll.dto.response.tams.FingerprintCopyResponse;
+import com.jeevantech.payroll.dto.response.tams.PeopleCopyResponse;
+import com.jeevantech.payroll.dto.response.tams.PersonCopyRow;
 import com.jeevantech.payroll.dto.response.tams.MachineUsersResponse;
 import java.util.List;
 import com.jeevantech.payroll.dto.request.tams.DeviceUpdateRequest;
@@ -254,6 +257,21 @@ public class AttendanceDeviceController {
                                                                  @Valid @RequestBody MachinePeopleRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("Queued",
                 machineUserService.readFingerprints(deviceId, request.getEmpNos())));
+    }
+
+    @PostMapping("/machine-people/copy-people")
+    @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:UPDATE')")
+    @Operation(summary = "Copy people, with name, card, password, admin level and every fingerprint, from one machine to others")
+    public ResponseEntity<ApiResponse<PeopleCopyResponse>> copyPeople(@Valid @RequestBody PeopleCopyRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("Queued",
+                machineUserService.copyPeople(request)));
+    }
+
+    @GetMapping("/{deviceId}/copies")
+    @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:VIEW')")
+    @Operation(summary = "The latest people copied to or from a machine, and how far each copy has got")
+    public ResponseEntity<ApiResponse<List<PersonCopyRow>>> copies(@PathVariable Long deviceId) {
+        return ResponseEntity.ok(ApiResponse.success("Copies", machineUserService.copies(deviceId)));
     }
 
     @PostMapping("/machine-people/copy-fingerprints")

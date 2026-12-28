@@ -36,6 +36,8 @@ public class DeviceCommand {
     public static final String DELETE_USER = "DELETE_USER";
     /** Write one stored fingerprint to the machine. Payload: fp:&lt;fingerprintId&gt;:&lt;pin&gt;:&lt;finger&gt;. */
     public static final String PUT_FINGERPRINT = "PUT_FINGERPRINT";
+    /** Put a person on the machine exactly as they are on another machine. Payload: copy:&lt;copyId&gt;:&lt;pin&gt;. */
+    public static final String COPY_USER = "COPY_USER";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

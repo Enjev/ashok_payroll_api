@@ -1,6 +1,8 @@
 package com.jeevantech.payroll.service.attendance.push;
 
 import com.jeevantech.payroll.dto.request.tams.FingerprintCopyRequest;
+import com.jeevantech.payroll.entity.tams.DevicePersonCopy;
+import com.jeevantech.payroll.dto.request.tams.PeopleCopyRequest;
 import com.jeevantech.payroll.dto.response.tams.FingerprintCopyResponse;
 import com.jeevantech.payroll.dto.response.tams.MachineUsersResponse;
 import com.jeevantech.payroll.entity.tams.AttendanceDevice;
@@ -11,6 +13,7 @@ import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository;
 import com.jeevantech.payroll.repository.tams.DeviceCommandRepository;
 import com.jeevantech.payroll.repository.tams.DeviceFingerprintRepository;
+import com.jeevantech.payroll.repository.tams.DevicePersonCopyRepository;
 import com.jeevantech.payroll.repository.tams.DeviceUserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -39,6 +42,7 @@ class MachineUserServiceTest {
     private DeviceUserRepository users;
     private DeviceFingerprintRepository prints;
     private JdbcTemplate jdbc;
+    private DevicePersonCopyRepository copyJobs;
     private MachineUserService service;
     private final List<DeviceCommand> queued = new ArrayList<>();
 
@@ -50,7 +54,8 @@ class MachineUserServiceTest {
         users = mock(DeviceUserRepository.class);
         prints = mock(DeviceFingerprintRepository.class);
         jdbc = mock(JdbcTemplate.class);
-        service = new MachineUserService(devices, commands, users, prints, mock(DeviceEventLog.class), jdbc);
+        copyJobs = mock(DevicePersonCopyRepository.class);
+        service = new MachineUserService(devices, commands, users, prints, mock(DeviceEventLog.class), jdbc, copyJobs);
         when(commands.save(any(DeviceCommand.class))).thenAnswer(inv -> {
             DeviceCommand c = inv.getArgument(0);
             queued.add(c);
@@ -270,5 +275,149 @@ class MachineUserServiceTest {
             assertEquals("240|" + f, queued.get(f).getPayload());
         }
         assertEquals("240", MachineUserService.pinOf(queued.get(3)));
+    }
+
+    // ── copying whole people ─────────────────────────────────────────────────────────────────
+
+    private final List<DevicePersonCopy> jobs = new ArrayList<>();
+
+    private void keepJobs() {
+        when(copyJobs.save(any(DevicePersonCopy.class))).thenAnswer(inv -> {
+            DevicePersonCopy j = inv.getArgument(0);
+            if (!jobs.contains(j)) {
+                jobs.add(j);
+            }
+            return j;
+        });
+    }
+
+    private void onSource(DeviceUser... people) {
+        when(users.findByDeviceIdAndPinIn(eq(7L), anyCollection())).thenReturn(List.of(people));
+        for (DeviceUser u : people) {
+            when(users.findByDeviceIdAndPin(7L, u.getPin())).thenReturn(Optional.of(u));
+        }
+    }
+
+    @Test
+    @DisplayName("copying people reads their fingers fresh, asks for the list when a password is unknown, and waits")
+    void copyPeople() {
+        keepJobs();
+        onSource(DeviceUser.builder().deviceId(7L).pin("240").name("RAVI").privilege(14).card("123")
+                        .hasPassword(true).password("4321").build(),
+                DeviceUser.builder().deviceId(7L).pin("11506").name("MEENA").privilege(0).hasPassword(true).build());
+        var r = service.copyPeople(PeopleCopyRequest.builder().fromDeviceId(7L).toDeviceIds(List.of(8L))
+                .empNos(List.of("240", "11506")).build());
+        assertEquals(2, r.getCopies());
+        assertEquals(2, r.getFingerprintReads());
+        assertTrue(r.isListRead());
+        long reads = queued.stream().filter(c -> DeviceCommand.QUERY_FINGERPRINTS.equals(c.getCommandType())).count();
+        assertEquals(20, reads);
+        assertEquals(1, queued.stream().filter(c -> DeviceCommand.QUERY_USERS.equals(c.getCommandType())).count());
+        assertTrue(queued.stream().allMatch(c -> c.getDevice().getDeviceId() == 7L), "nothing goes to the target yet");
+        assertEquals(2, jobs.size());
+        assertTrue(jobs.stream().allMatch(j -> DevicePersonCopy.WAITING.equals(j.getStatus()) && j.getCopyAdmin()));
+    }
+
+    @Test
+    @DisplayName("copying refuses people not on the source's list, and copying a machine to itself")
+    void copyPeopleRefused() {
+        onSource(DeviceUser.builder().deviceId(7L).pin("240").build());
+        ValidationException e = assertThrows(ValidationException.class, () -> service.copyPeople(PeopleCopyRequest.builder()
+                .fromDeviceId(7L).toDeviceIds(List.of(8L)).empNos(List.of("240", "999")).build()));
+        assertTrue(e.getMessage().contains("999"), e.getMessage());
+        assertThrows(ValidationException.class, () -> service.copyPeople(PeopleCopyRequest.builder()
+                .fromDeviceId(7L).toDeviceIds(List.of(7L)).empNos(List.of("240")).build()));
+        assertTrue(queued.isEmpty());
+    }
+
+    private DevicePersonCopy waitingJob(boolean copyAdmin, ZonedDateTime created) {
+        DevicePersonCopy j = DevicePersonCopy.builder().copyId(5L).sourceDeviceId(7L).targetDeviceId(8L).pin("240")
+                .copyAdmin(copyAdmin).createdBy("admin").createdAt(created).build();
+        when(copyJobs.findByTargetDeviceIdAndStatusOrderByCopyIdAsc(8L, DevicePersonCopy.WAITING)).thenReturn(List.of(j));
+        when(copyJobs.findById(5L)).thenReturn(Optional.of(j));
+        return j;
+    }
+
+    @Test
+    @DisplayName("a copy waits while the source machine is still sending, then sends the person and every finger")
+    void releaseCopies() {
+        DevicePersonCopy job = waitingJob(true, ZonedDateTime.now().minusMinutes(3));
+        AttendanceDevice target = devices.findById(8L).orElseThrow();
+        onSource(DeviceUser.builder().deviceId(7L).pin("240").name("RAVI").privilege(14).build());
+        DeviceCommand stillReading = DeviceCommand.builder().commandType(DeviceCommand.QUERY_FINGERPRINTS)
+                .payload("240|7").status(DeviceCommand.SENT).build();
+        when(commands.findByDeviceDeviceIdAndStatusIn(eq(7L), anyCollection())).thenReturn(List.of(stillReading));
+        service.releaseCopies(target);
+        assertTrue(queued.isEmpty());
+        assertEquals(DevicePersonCopy.WAITING, job.getStatus());
+
+        // Answered 5 seconds ago: give late uploads a moment.
+        when(commands.findByDeviceDeviceIdAndStatusIn(eq(7L), anyCollection())).thenReturn(List.of());
+        DeviceCommand answered = DeviceCommand.builder().commandType(DeviceCommand.QUERY_FINGERPRINTS)
+                .payload("240|9").completedAt(ZonedDateTime.now().minusSeconds(5)).build();
+        when(commands.findFirstByDeviceDeviceIdAndCommandTypeAndPayloadStartingWithAndCompletedAtNotNullOrderByCompletedAtDesc(
+                7L, DeviceCommand.QUERY_FINGERPRINTS, "240|")).thenReturn(Optional.of(answered));
+        service.releaseCopies(target);
+        assertTrue(queued.isEmpty());
+
+        answered.setCompletedAt(ZonedDateTime.now().minusSeconds(MachineUserService.SETTLE_SECONDS + 5));
+        when(prints.findByDeviceIdAndPinInOrderByPinAscFingerIndexAsc(eq(7L), anyCollection())).thenReturn(List.of(
+                DeviceFingerprint.builder().fingerprintId(31L).deviceId(7L).pin("240").fingerIndex(0).build(),
+                DeviceFingerprint.builder().fingerprintId(32L).deviceId(7L).pin("240").fingerIndex(6).build()));
+        service.releaseCopies(target);
+        assertEquals(3, queued.size());
+        assertEquals(DeviceCommand.COPY_USER, queued.get(0).getCommandType());
+        assertEquals("copy:5:240", queued.get(0).getPayload());
+        assertEquals("fp:31:240:0", queued.get(1).getPayload());
+        assertEquals("fp:32:240:6", queued.get(2).getPayload());
+        assertTrue(queued.stream().allMatch(c -> c.getDevice().getDeviceId() == 8L && "admin".equals(c.getCreatedBy())));
+        assertEquals(DevicePersonCopy.RELEASED, job.getStatus());
+        assertEquals(2, job.getFingerprintsSent());
+    }
+
+    @Test
+    @DisplayName("a copy is given up when the source machine has not answered for hours")
+    void copyGivesUp() {
+        DevicePersonCopy job = waitingJob(true, ZonedDateTime.now().minusHours(MachineUserService.GIVE_UP_HOURS + 1));
+        when(commands.findByDeviceDeviceIdAndStatusIn(eq(7L), anyCollection())).thenReturn(List.of(
+                DeviceCommand.builder().commandType(DeviceCommand.QUERY_USERS).status(DeviceCommand.SENT).build()));
+        service.releaseCopies(devices.findById(8L).orElseThrow());
+        assertEquals(DevicePersonCopy.FAILED, job.getStatus());
+        assertNotNull(job.getProblem());
+        assertTrue(queued.isEmpty());
+    }
+
+    @Test
+    @DisplayName("the copied person keeps the source's name, card and password; admin level only when asked")
+    void copiedPersonText() {
+        onSource(DeviceUser.builder().deviceId(7L).pin("240").name("RAVI").privilege(14).card("123")
+                .hasPassword(true).password("4321").build());
+        waitingJob(true, ZonedDateTime.now());
+        assertEquals("DATA UPDATE USERINFO PIN=240\tName=RAVI\tPri=14\tPasswd=4321\tCard=123",
+                service.copyUserCommandText("copy:5:240"));
+
+        waitingJob(false, ZonedDateTime.now());
+        assertEquals("DATA UPDATE USERINFO PIN=240\tName=RAVI\tPri=0\tPasswd=4321\tCard=123",
+                service.copyUserCommandText("copy:5:240"));
+        assertThrows(IllegalArgumentException.class, () -> service.copyUserCommandText("copy:x:240"));
+    }
+
+    @Test
+    @DisplayName("once the target confirms, its list shows the copied person with the same details")
+    void copiedPersonConfirmed() {
+        onSource(DeviceUser.builder().deviceId(7L).pin("240").name("RAVI").privilege(14).card("123")
+                .hasPassword(true).password("4321").build());
+        waitingJob(true, ZonedDateTime.now());
+        AttendanceDevice target = devices.findById(8L).orElseThrow();
+        service.onResult(target, DeviceCommand.builder().commandType(DeviceCommand.COPY_USER).payload("copy:5:240").build(), true);
+        ArgumentCaptor<DeviceUser> saved = ArgumentCaptor.forClass(DeviceUser.class);
+        verify(users).save(saved.capture());
+        assertEquals(8L, saved.getValue().getDeviceId());
+        assertEquals("RAVI", saved.getValue().getName());
+        assertEquals(14, saved.getValue().getPrivilege());
+        assertEquals("4321", saved.getValue().getPassword());
+        assertEquals(DeviceUser.SENT, saved.getValue().getSource());
+        assertEquals("240", MachineUserService.pinOf(DeviceCommand.builder().commandType(DeviceCommand.COPY_USER)
+                .payload("copy:5:240").build()));
     }
 }

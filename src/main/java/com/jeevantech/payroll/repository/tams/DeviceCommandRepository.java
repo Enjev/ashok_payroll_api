@@ -19,6 +19,15 @@ public interface DeviceCommandRepository extends JpaRepository<DeviceCommand, Lo
 
     List<DeviceCommand> findByDeviceDeviceIdAndStatusIn(Long deviceId, java.util.Collection<String> statuses);
 
+    /** The most recent answered command of a type whose payload starts with the given text (one person's reads). */
+    java.util.Optional<DeviceCommand> findFirstByDeviceDeviceIdAndCommandTypeAndPayloadStartingWithAndCompletedAtNotNullOrderByCompletedAtDesc(
+            Long deviceId, String commandType, String payloadStart);
+
+    java.util.Optional<DeviceCommand> findFirstByDeviceDeviceIdAndCommandTypeAndCompletedAtNotNullOrderByCompletedAtDesc(
+            Long deviceId, String commandType);
+
+    java.util.Optional<DeviceCommand> findFirstByCommandTypeAndPayload(String commandType, String payload);
+
     java.util.Optional<DeviceCommand> findFirstByDeviceDeviceIdAndCommandTypeAndStatusOrderByCommandIdDesc(
             Long deviceId, String commandType, String status);
 
