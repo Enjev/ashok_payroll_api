@@ -9,6 +9,7 @@ import com.jeevantech.payroll.dto.response.tams.PeopleCopyResponse;
 import com.jeevantech.payroll.dto.response.tams.PersonCopyRow;
 import com.jeevantech.payroll.entity.tams.AttendanceDevice;
 import com.jeevantech.payroll.entity.tams.DeviceCommand;
+import com.jeevantech.payroll.entity.tams.DeviceFace;
 import com.jeevantech.payroll.entity.tams.DeviceFingerprint;
 import com.jeevantech.payroll.entity.tams.DevicePersonCopy;
 import com.jeevantech.payroll.entity.tams.DeviceUser;
@@ -16,10 +17,12 @@ import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository;
 import com.jeevantech.payroll.repository.tams.DeviceCommandRepository;
+import com.jeevantech.payroll.repository.tams.DeviceFaceRepository;
 import com.jeevantech.payroll.repository.tams.DeviceFingerprintRepository;
 import com.jeevantech.payroll.repository.tams.DevicePersonCopyRepository;
 import com.jeevantech.payroll.repository.tams.DeviceUserRepository;
 import com.jeevantech.payroll.security.SecurityUtils;
+import com.jeevantech.payroll.service.attendance.push.DevicePushProtocol.FaceLine;
 import com.jeevantech.payroll.service.attendance.push.DevicePushProtocol.FingerprintLine;
 import com.jeevantech.payroll.service.attendance.push.DevicePushProtocol.MachineUserLine;
 import com.jeevantech.payroll.service.attendance.push.DevicePushProtocol.UserDataParse;
@@ -63,6 +66,7 @@ public class MachineUserService {
     private final DeviceEventLog eventLog;
     private final JdbcTemplate jdbcTemplate;
     private final DevicePersonCopyRepository copyRepository;
+    private final DeviceFaceRepository faceRepository;
 
     /** How long after the source machine's last answer a copy waits, so late uploads can land first. */
     static final long SETTLE_SECONDS = 15;
@@ -115,23 +119,44 @@ public class MachineUserService {
                         .lastSeenAt(now).build());
             }
         }
-        if (!parsed.users().isEmpty() || !parsed.fingerprints().isEmpty()) {
-            log.info("Push: people received from serial={} table={} users={} fingerprints={} other={}",
+        for (FaceLine f : parsed.faces()) {
+            DeviceFace row = faceRepository
+                    .findByDeviceIdAndPinAndTemplateFormatAndBioTypeAndFaceNoAndFaceIndex(device.getDeviceId(), f.pin(),
+                            f.format(), f.bioType(), f.no(), f.index())
+                    .orElseGet(() -> DeviceFace.builder().deviceId(device.getDeviceId()).pin(f.pin())
+                            .templateFormat(f.format()).bioType(f.bioType()).faceNo(f.no()).faceIndex(f.index()).build());
+            row.setTemplate(f.template());
+            row.setTemplateSize(f.size());
+            row.setValidFlag(f.valid());
+            row.setMajorVer(f.majorVer());
+            row.setMinorVer(f.minorVer());
+            row.setCopiedFromDeviceId(null);
+            row.setReceivedAt(now);
+            faceRepository.save(row);
+            if (userRepository.findByDeviceIdAndPin(device.getDeviceId(), f.pin()).isEmpty()) {
+                userRepository.save(DeviceUser.builder().deviceId(device.getDeviceId()).pin(f.pin())
+                        .lastSeenAt(now).build());
+            }
+        }
+        if (!parsed.users().isEmpty() || !parsed.fingerprints().isEmpty() || !parsed.faces().isEmpty()) {
+            log.info("Push: people received from serial={} table={} users={} fingerprints={} faceTemplates={} other={}",
                     device.getEsslSerial(), table, parsed.users().size(), parsed.fingerprints().size(),
-                    parsed.otherLines());
+                    parsed.faces().size(), parsed.otherLines());
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("table", String.valueOf(table));
             data.put("users", parsed.users().size());
             data.put("fingerprints", parsed.fingerprints().size());
+            data.put("faceTemplates", parsed.faces().size());
             eventLog.record(device, "PEOPLE_RECEIVED", data);
         }
-        return parsed.users().size() + parsed.fingerprints().size() + parsed.otherLines();
+        return parsed.users().size() + parsed.fingerprints().size() + parsed.faces().size() + parsed.otherLines();
     }
 
     /** Keeps our copy of the machine's people in step once the machine says a command worked. */
     @Transactional
     public void onResult(AttendanceDevice device, DeviceCommand c, boolean ok) {
         if (!ok) {
+            askForFaceAnotherWay(device, c);
             return;
         }
         Long deviceId = device.getDeviceId();
@@ -154,6 +179,28 @@ public class MachineUserService {
                 }
                 row.setLastSeenAt(ZonedDateTime.now());
                 userRepository.save(row);
+            }
+            case DeviceCommand.PUT_FACE -> {
+                FaceRef ref = FaceRef.parse(c.getPayload());
+                faceRepository.findById(ref.faceId()).ifPresent(src -> {
+                    DeviceFace copy = faceRepository.findByDeviceIdAndPinAndTemplateFormatAndBioTypeAndFaceNoAndFaceIndex(
+                                    deviceId, src.getPin(), src.getTemplateFormat(), src.getBioType(), src.getFaceNo(),
+                                    src.getFaceIndex())
+                            .orElseGet(() -> DeviceFace.builder().deviceId(deviceId).pin(src.getPin())
+                                    .templateFormat(src.getTemplateFormat()).bioType(src.getBioType())
+                                    .faceNo(src.getFaceNo()).faceIndex(src.getFaceIndex()).build());
+                    if (copy.getFaceId() != null && copy.getFaceId().equals(src.getFaceId())) {
+                        return;
+                    }
+                    copy.setTemplate(src.getTemplate());
+                    copy.setTemplateSize(src.getTemplateSize());
+                    copy.setValidFlag(src.getValidFlag());
+                    copy.setMajorVer(src.getMajorVer());
+                    copy.setMinorVer(src.getMinorVer());
+                    copy.setCopiedFromDeviceId(src.getDeviceId());
+                    copy.setReceivedAt(ZonedDateTime.now());
+                    faceRepository.save(copy);
+                });
             }
             case DeviceCommand.COPY_USER -> {
                 CopyRef ref = CopyRef.parse(c.getPayload());
@@ -178,6 +225,7 @@ public class MachineUserService {
             case DeviceCommand.DELETE_USER -> {
                 userRepository.deleteOne(deviceId, c.getPayload());
                 fingerprintRepository.deleteForPin(deviceId, c.getPayload());
+                faceRepository.deleteForPin(deviceId, c.getPayload());
             }
             case DeviceCommand.PUT_FINGERPRINT -> {
                 FingerprintRef ref = FingerprintRef.parse(c.getPayload());
@@ -222,6 +270,10 @@ public class MachineUserService {
     public MachineUsersResponse machineUsers(Long deviceId) {
         AttendanceDevice device = find(deviceId);
         Map<String, Employee> employees = employees();
+        Map<String, Integer> faces = new HashMap<>();
+        for (Object[] row : faceRepository.countByPin(deviceId)) {
+            faces.put((String) row[0], ((Number) row[1]).intValue());
+        }
         Map<String, Integer> fingerprints = new HashMap<>();
         for (Object[] row : fingerprintRepository.countByPin(deviceId)) {
             fingerprints.put((String) row[0], ((Number) row[1]).intValue());
@@ -251,6 +303,7 @@ public class MachineUserService {
                     .hasCard(u.getCard() != null && !u.getCard().isBlank())
                     .hasPassword(Boolean.TRUE.equals(u.getHasPassword()))
                     .fingerprints(fingerprints.getOrDefault(u.getPin(), 0))
+                    .faces(faces.getOrDefault(u.getPin(), 0))
                     .employeeName(e == null ? null : e.name())
                     .employeeStatus(e == null ? null : e.status())
                     .department(e == null ? null : e.department())
@@ -348,6 +401,59 @@ public class MachineUserService {
         eventLog.record(device, "PEOPLE_REMOVE_QUEUED", Map.of("count", pins.size(), "by", actor(),
                 "pins", shortList(pins)));
         return pins.size();
+    }
+
+    /** The text that writes a stored face template to a machine; used when the command is sent. */
+    @Transactional(readOnly = true)
+    public String faceCommandText(String payload) {
+        FaceRef ref = FaceRef.parse(payload);
+        DeviceFace f = faceRepository.findById(ref.faceId())
+                .orElseThrow(() -> new IllegalArgumentException("That face is no longer stored"));
+        return DevicePushProtocol.faceText(f.getPin(), f.getTemplateFormat(), f.getBioType(), f.getFaceNo(),
+                f.getFaceIndex(), f.getTemplate(), f.getTemplateSize(), f.getValidFlag(), f.getMajorVer(), f.getMinorVer());
+    }
+
+    /** Return codes meaning the machine did not understand how it was asked, rather than that it failed. */
+    private static final Set<String> NOT_UNDERSTOOD = Set.of("-1", "-1002", "-1004");
+
+    /** A machine that did not understand one way of asking for a face is asked the next way. */
+    private void askForFaceAnotherWay(AttendanceDevice device, DeviceCommand c) {
+        if (!DeviceCommand.QUERY_FACES.equals(c.getCommandType()) || !NOT_UNDERSTOOD.contains(c.getResultCode())) {
+            return;
+        }
+        String[] p = c.getPayload() == null ? new String[0] : c.getPayload().split("\\|", -1);
+        if (p.length != 2) {
+            return;
+        }
+        int way = parseIntOr(p[1], DevicePushProtocol.FACE_QUERY_WAYS);
+        if (way < DevicePushProtocol.FACE_QUERY_WAYS) {
+            queue(device, DeviceCommand.QUERY_FACES, p[0] + "|" + (way + 1),
+                    c.getCreatedBy() == null ? "system" : c.getCreatedBy());
+        }
+    }
+
+    /** Asks the machine for these people's faces, so they can be copied to other machines. */
+    @Transactional
+    public int readFaces(Long deviceId, List<String> empNos) {
+        AttendanceDevice device = usable(deviceId);
+        List<String> pins = cleanPins(empNos);
+        Set<String> alreadyAsked = new java.util.HashSet<>();
+        for (DeviceCommand c : commandRepository.findByDeviceDeviceIdAndStatusIn(deviceId, OPEN)) {
+            if (DeviceCommand.QUERY_FACES.equals(c.getCommandType())) {
+                alreadyAsked.add(pinOf(c));
+            }
+        }
+        int queued = 0;
+        for (String pin : pins) {
+            if (alreadyAsked.add(pin)) {
+                queue(device, DeviceCommand.QUERY_FACES, DevicePushProtocol.requirePin(pin) + "|1");
+                queued++;
+            }
+        }
+        if (queued > 0) {
+            eventLog.record(device, "FACE_READ_QUEUED", Map.of("count", queued, "by", actor()));
+        }
+        return queued;
     }
 
     /**
@@ -483,6 +589,9 @@ public class MachineUserService {
         boolean readFresh = !Boolean.FALSE.equals(req.getReadFingerprints());
 
         int reads = readFresh ? readFingerprints(source.getDeviceId(), pins) : 0;
+        if (readFresh) {
+            readFaces(source.getDeviceId(), pins);
+        }
         boolean listRead = false;
         boolean passwordUnknown = onSource.values().stream()
                 .anyMatch(u -> Boolean.TRUE.equals(u.getHasPassword()) && u.getPassword() == null);
@@ -557,7 +666,8 @@ public class MachineUserService {
             if (DeviceCommand.QUERY_USERS.equals(c.getCommandType())) {
                 return true;
             }
-            if (DeviceCommand.QUERY_FINGERPRINTS.equals(c.getCommandType()) && job.getPin().equals(pinOf(c))) {
+            if ((DeviceCommand.QUERY_FINGERPRINTS.equals(c.getCommandType())
+                    || DeviceCommand.QUERY_FACES.equals(c.getCommandType())) && job.getPin().equals(pinOf(c))) {
                 return true;
             }
         }
@@ -570,11 +680,16 @@ public class MachineUserService {
                 .findFirstByDeviceDeviceIdAndCommandTypeAndPayloadStartingWithAndCompletedAtNotNullOrderByCompletedAtDesc(
                         sourceId, DeviceCommand.QUERY_FINGERPRINTS, pin + "|")
                 .map(DeviceCommand::getCompletedAt).orElse(null);
+        ZonedDateTime faces = commandRepository
+                .findFirstByDeviceDeviceIdAndCommandTypeAndPayloadStartingWithAndCompletedAtNotNullOrderByCompletedAtDesc(
+                        sourceId, DeviceCommand.QUERY_FACES, pin + "|")
+                .map(DeviceCommand::getCompletedAt).orElse(null);
         ZonedDateTime list = commandRepository
                 .findFirstByDeviceDeviceIdAndCommandTypeAndCompletedAtNotNullOrderByCompletedAtDesc(
                         sourceId, DeviceCommand.QUERY_USERS)
                 .map(DeviceCommand::getCompletedAt).orElse(null);
-        return (fingers != null && fingers.isAfter(since)) || (list != null && list.isAfter(since));
+        return (fingers != null && fingers.isAfter(since)) || (faces != null && faces.isAfter(since))
+                || (list != null && list.isAfter(since));
     }
 
     private void release(DevicePersonCopy job, AttendanceDevice target, ZonedDateTime now) {
@@ -592,12 +707,43 @@ public class MachineUserService {
             queue(target, DeviceCommand.PUT_FINGERPRINT,
                     "fp:" + f.getFingerprintId() + ":" + f.getPin() + ":" + f.getFingerIndex(), by);
         }
+        int faces = 0;
+        String facesNote = null;
+        List<DeviceFace> templates = faceRepository.findByDeviceIdAndPinOrderByTemplateFormatAscBioTypeAscFaceNoAscFaceIndexAsc(
+                job.getSourceDeviceId(), job.getPin());
+        AttendanceDevice source = deviceRepository.findById(job.getSourceDeviceId()).orElse(null);
+        String sourceName = source == null ? "the machine copied from" : source.getDeviceName();
+        if (templates.isEmpty()) {
+            facesNote = "No face was received from " + sourceName + " for this person";
+        } else if (!sameFaceSystem(source, target)) {
+            facesNote = "Not copied: " + sourceName + " uses face system " + source.getFaceAlgorithm() + " and "
+                    + target.getDeviceName() + " uses " + target.getFaceAlgorithm();
+        } else {
+            Set<String> faceKeys = new LinkedHashSet<>();
+            for (DeviceFace f : templates) {
+                queue(target, DeviceCommand.PUT_FACE, FaceRef.payload(f.getFaceId(), f.getPin()), by);
+                faceKeys.add(f.getTemplateFormat() + ":" + f.getBioType() + ":" + f.getFaceNo());
+            }
+            faces = faceKeys.size();
+        }
         job.setStatus(DevicePersonCopy.RELEASED);
         job.setFingerprintsSent(prints.size());
+        job.setFacesSent(faces);
+        job.setFacesNote(facesNote);
         job.setReleasedAt(now);
         copyRepository.save(job);
         eventLog.record(target, "PERSON_COPY_SENT", Map.of("pin", job.getPin(), "fingerprints", prints.size(),
-                "from", job.getSourceDeviceId(), "by", by));
+                "faces", faces, "from", job.getSourceDeviceId(), "by", by));
+    }
+
+    /** Faces work only between machines with the same face system; unknown on either side is allowed. */
+    static boolean sameFaceSystem(AttendanceDevice source, AttendanceDevice target) {
+        if (source == null || target == null) {
+            return true;
+        }
+        String a = source.getFaceAlgorithm();
+        String b = target.getFaceAlgorithm();
+        return a == null || b == null || a.equals(b);
     }
 
     /** The text that puts a copied person on the target machine; used when the command is sent. */
@@ -679,7 +825,8 @@ public class MachineUserService {
                     .fromDeviceId(j.getSourceDeviceId()).fromName(names.get(j.getSourceDeviceId()))
                     .toDeviceId(j.getTargetDeviceId()).toName(names.get(j.getTargetDeviceId()))
                     .copyAdmin(Boolean.TRUE.equals(j.getCopyAdmin()))
-                    .state(state).fingerprintsSent(j.getFingerprintsSent()).problem(problem)
+                    .state(state).fingerprintsSent(j.getFingerprintsSent())
+                    .facesSent(j.getFacesSent()).facesNote(j.getFacesNote()).problem(problem)
                     .createdBy(j.getCreatedBy()).createdAt(j.getCreatedAt()).releasedAt(j.getReleasedAt())
                     .build());
         }
@@ -687,6 +834,25 @@ public class MachineUserService {
     }
 
     record CopyDetails(String pin, String name, int privilege, String card, String password) {
+    }
+
+    /** A face command's payload: face:&lt;faceId&gt;:&lt;pin&gt;. */
+    record FaceRef(long faceId, String pin) {
+        static String payload(long faceId, String pin) {
+            return "face:" + faceId + ":" + pin;
+        }
+
+        static FaceRef parse(String payload) {
+            String[] p = payload == null ? new String[0] : payload.split(":");
+            if (p.length != 3 || !"face".equals(p[0])) {
+                throw new IllegalArgumentException("Bad face reference");
+            }
+            try {
+                return new FaceRef(Long.parseLong(p[1]), p[2]);
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("Bad face reference", e);
+            }
+        }
     }
 
     /** A copied person's command payload: copy:&lt;copyId&gt;:&lt;pin&gt;. */
@@ -810,7 +976,14 @@ public class MachineUserService {
         }
         return switch (c.getCommandType()) {
             case DeviceCommand.DELETE_USER -> p;
-            case DeviceCommand.QUERY_FINGERPRINTS, DeviceCommand.SET_USER -> p.split("\\|", -1)[0];
+            case DeviceCommand.QUERY_FINGERPRINTS, DeviceCommand.QUERY_FACES, DeviceCommand.SET_USER -> p.split("\\|", -1)[0];
+            case DeviceCommand.PUT_FACE -> {
+                try {
+                    yield FaceRef.parse(p).pin();
+                } catch (IllegalArgumentException e) {
+                    yield null;
+                }
+            }
             case DeviceCommand.COPY_USER -> {
                 try {
                     yield CopyRef.parse(p).pin();
@@ -835,6 +1008,8 @@ public class MachineUserService {
             case DeviceCommand.DELETE_USER -> "REMOVING";
             case DeviceCommand.QUERY_FINGERPRINTS -> "READING_FINGERPRINTS";
             case DeviceCommand.PUT_FINGERPRINT -> "WRITING_FINGERPRINTS";
+            case DeviceCommand.QUERY_FACES -> "READING_FACES";
+            case DeviceCommand.PUT_FACE -> "WRITING_FACES";
             default -> null;
         };
     }

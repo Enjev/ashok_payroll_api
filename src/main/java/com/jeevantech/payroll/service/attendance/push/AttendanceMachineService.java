@@ -516,6 +516,14 @@ public class AttendanceMachineService {
                 yield f.length == 2 ? "Read finger " + f[1] + " of " + f[0] : "Read fingerprints of " + f[0];
             }
             case DeviceCommand.DELETE_USER -> "Remove " + p;
+            case DeviceCommand.QUERY_FACES -> {
+                String[] f = p == null ? new String[]{"?"} : p.split("\\|", -1);
+                yield "Read face of " + f[0] + (f.length == 2 ? " (way " + f[1] + " of " + DevicePushProtocol.FACE_QUERY_WAYS + ")" : "");
+            }
+            case DeviceCommand.PUT_FACE -> {
+                String[] f = p == null ? new String[0] : p.split(":");
+                yield f.length == 3 ? "Write face of " + f[2] : "Write face";
+            }
             case DeviceCommand.COPY_USER -> {
                 String[] f = p == null ? new String[0] : p.split(":");
                 yield f.length == 3 ? "Copy " + f[2] + " with name, card, password and admin level" : "Copy a person";

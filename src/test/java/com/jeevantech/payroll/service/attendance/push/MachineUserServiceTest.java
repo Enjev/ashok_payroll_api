@@ -14,6 +14,8 @@ import com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository;
 import com.jeevantech.payroll.repository.tams.DeviceCommandRepository;
 import com.jeevantech.payroll.repository.tams.DeviceFingerprintRepository;
 import com.jeevantech.payroll.repository.tams.DevicePersonCopyRepository;
+import com.jeevantech.payroll.repository.tams.DeviceFaceRepository;
+import com.jeevantech.payroll.entity.tams.DeviceFace;
 import com.jeevantech.payroll.repository.tams.DeviceUserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -43,6 +45,7 @@ class MachineUserServiceTest {
     private DeviceFingerprintRepository prints;
     private JdbcTemplate jdbc;
     private DevicePersonCopyRepository copyJobs;
+    private DeviceFaceRepository faces;
     private MachineUserService service;
     private final List<DeviceCommand> queued = new ArrayList<>();
 
@@ -55,7 +58,11 @@ class MachineUserServiceTest {
         prints = mock(DeviceFingerprintRepository.class);
         jdbc = mock(JdbcTemplate.class);
         copyJobs = mock(DevicePersonCopyRepository.class);
-        service = new MachineUserService(devices, commands, users, prints, mock(DeviceEventLog.class), jdbc, copyJobs);
+        faces = mock(DeviceFaceRepository.class);
+        when(faces.save(any(DeviceFace.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(faces.findByDeviceIdAndPinAndTemplateFormatAndBioTypeAndFaceNoAndFaceIndex(anyLong(), anyString(), anyString(),
+                any(), any(), any())).thenReturn(Optional.empty());
+        service = new MachineUserService(devices, commands, users, prints, mock(DeviceEventLog.class), jdbc, copyJobs, faces);
         when(commands.save(any(DeviceCommand.class))).thenAnswer(inv -> {
             DeviceCommand c = inv.getArgument(0);
             queued.add(c);
@@ -419,5 +426,67 @@ class MachineUserServiceTest {
         assertEquals(DeviceUser.SENT, saved.getValue().getSource());
         assertEquals("240", MachineUserService.pinOf(DeviceCommand.builder().commandType(DeviceCommand.COPY_USER)
                 .payload("copy:5:240").build()));
+    }
+
+    // ── faces ────────────────────────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("faces a machine sends are kept, and a person they belong to is added to its list")
+    void ingestFaces() {
+        String tmp = java.util.Base64.getEncoder().encodeToString(new byte[600]);
+        AttendanceDevice d = devices.findById(7L).orElseThrow();
+        int lines = service.ingest(d, "OPERLOG", "FACE PIN=240\tFID=0\tSIZE=600\tVALID=1\tTMP=" + tmp
+                + "\nFACE PIN=240\tFID=1\tSIZE=600\tVALID=1\tTMP=" + tmp);
+        assertEquals(2, lines);
+        ArgumentCaptor<DeviceFace> f = ArgumentCaptor.forClass(DeviceFace.class);
+        verify(faces, times(2)).save(f.capture());
+        assertEquals("FACE", f.getAllValues().get(0).getTemplateFormat());
+        assertEquals(1, f.getAllValues().get(1).getFaceIndex());
+        verify(users, atLeastOnce()).save(any(DeviceUser.class));
+    }
+
+    @Test
+    @DisplayName("a machine that does not understand one way of asking for a face is asked the next way, up to three")
+    void faceAskedAnotherWay() {
+        AttendanceDevice d = devices.findById(7L).orElseThrow();
+        service.onResult(d, DeviceCommand.builder().commandType(DeviceCommand.QUERY_FACES).payload("240|1")
+                .resultCode("-1002").createdBy("admin").build(), false);
+        assertEquals(1, queued.size());
+        assertEquals("240|2", queued.get(0).getPayload());
+        assertEquals("admin", queued.get(0).getCreatedBy());
+
+        service.onResult(d, DeviceCommand.builder().commandType(DeviceCommand.QUERY_FACES).payload("240|3")
+                .resultCode("-1002").build(), false);
+        service.onResult(d, DeviceCommand.builder().commandType(DeviceCommand.QUERY_FACES).payload("240|1")
+                .resultCode("-2").build(), false);
+        assertEquals(1, queued.size(), "no fourth way, and a real failure is not retried");
+    }
+
+    @Test
+    @DisplayName("a copy sends the person's faces too, unless the two machines use different face systems")
+    void copyWithFaces() {
+        DevicePersonCopy job = waitingJob(true, ZonedDateTime.now().minusMinutes(3));
+        AttendanceDevice source = devices.findById(7L).orElseThrow();
+        AttendanceDevice target = devices.findById(8L).orElseThrow();
+        source.setFaceAlgorithm("7");
+        target.setFaceAlgorithm("7");
+        onSource(DeviceUser.builder().deviceId(7L).pin("240").name("RAVI").build());
+        when(commands.findByDeviceDeviceIdAndStatusIn(eq(7L), anyCollection())).thenReturn(List.of());
+        when(faces.findByDeviceIdAndPinOrderByTemplateFormatAscBioTypeAscFaceNoAscFaceIndexAsc(7L, "240")).thenReturn(List.of(
+                DeviceFace.builder().faceId(51L).deviceId(7L).pin("240").templateFormat("FACE").faceIndex(0).build(),
+                DeviceFace.builder().faceId(52L).deviceId(7L).pin("240").templateFormat("FACE").faceIndex(1).build()));
+        service.releaseCopies(target);
+        assertEquals(List.of("copy:5:240", "face:51:240", "face:52:240"),
+                queued.stream().map(DeviceCommand::getPayload).toList());
+        assertEquals(1, job.getFacesSent(), "two templates of one face");
+        assertNull(job.getFacesNote());
+
+        queued.clear();
+        DevicePersonCopy other = waitingJob(true, ZonedDateTime.now().minusMinutes(3));
+        target.setFaceAlgorithm("9");
+        service.releaseCopies(target);
+        assertEquals(List.of("copy:5:240"), queued.stream().map(DeviceCommand::getPayload).toList());
+        assertEquals(0, other.getFacesSent());
+        assertTrue(other.getFacesNote().contains("face system"), other.getFacesNote());
     }
 }

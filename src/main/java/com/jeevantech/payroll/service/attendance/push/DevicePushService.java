@@ -178,6 +178,7 @@ public class DevicePushService {
         if (isClosed(device)) {
             return Reply.refused("NOT ACCEPTED");
         }
+        logInfoOnce(device, info);
         applyInfo(device, DevicePushProtocol.parseInfo(info));
 
         if (!device.acceptsPunches()) {
@@ -198,6 +199,8 @@ public class DevicePushService {
                             machineUserService.fingerprintCommandText(c.getPayload()));
                     case DeviceCommand.COPY_USER -> DevicePushProtocol.formatResolved(c.getCommandId(),
                             machineUserService.copyUserCommandText(c.getPayload()));
+                    case DeviceCommand.PUT_FACE -> DevicePushProtocol.formatResolved(c.getCommandId(),
+                            machineUserService.faceCommandText(c.getPayload()));
                     default -> DevicePushProtocol.formatCommand(c.getCommandId(), c.getCommandType(), c.getPayload());
                 };
                 out.append(line).append('\n');
@@ -520,6 +523,22 @@ public class DevicePushService {
         }
     }
 
+    /** Machines whose raw INFO has been logged since the server started. */
+    private final java.util.Set<Long> infoLogged = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * Logs the machine's own description once per machine after each restart, so what it reports
+     * (and in which position) can be checked against what we read from it.
+     */
+    private void logInfoOnce(AttendanceDevice device, String info) {
+        if (info == null || info.isBlank() || device.getDeviceId() == null || !infoLogged.add(device.getDeviceId())) {
+            return;
+        }
+        String clean = info.replaceAll("[\\p{Cntrl}]", " ");
+        log.info("Push: machine info serial={} name={} info={}", device.getEsslSerial(), device.getDeviceName(),
+                clean.length() > 300 ? clean.substring(0, 300) : clean);
+    }
+
     private void applyInfo(AttendanceDevice device, DeviceInfo info) {
         boolean changed = false;
         if (info.firmware() != null && !info.firmware().equals(device.getFirmware())) {
@@ -533,6 +552,29 @@ public class DevicePushService {
         if (info.logCount() != null && !info.logCount().equals(device.getLogCount())) {
             device.setLogCount(info.logCount());
             changed = true;
+        }
+        if (info.fingerprintCount() != null && !info.fingerprintCount().equals(device.getFingerprintCount())) {
+            device.setFingerprintCount(info.fingerprintCount());
+            changed = true;
+        }
+        if (info.faceCount() != null && !info.faceCount().equals(device.getFaceCount())) {
+            device.setFaceCount(info.faceCount());
+            changed = true;
+        }
+        boolean systems = false;
+        if (info.fingerprintAlgorithm() != null && !info.fingerprintAlgorithm().equals(device.getFingerprintAlgorithm())) {
+            device.setFingerprintAlgorithm(info.fingerprintAlgorithm());
+            systems = true;
+        }
+        if (info.faceAlgorithm() != null && !info.faceAlgorithm().equals(device.getFaceAlgorithm())) {
+            device.setFaceAlgorithm(info.faceAlgorithm());
+            systems = true;
+        }
+        if (systems) {
+            changed = true;
+            log.info("Push: machine biometrics serial={} name={} fingerprints={} faces={} fingerprintSystem={} faceSystem={}",
+                    device.getEsslSerial(), device.getDeviceName(), device.getFingerprintCount(), device.getFaceCount(),
+                    device.getFingerprintAlgorithm(), device.getFaceAlgorithm());
         }
         if (changed) {
             deviceRepository.save(device);

@@ -35,6 +35,8 @@ public class MachineUsersResponse {
         private boolean hasCard;
         private boolean hasPassword;
         private int fingerprints;
+        /** Faces kept for this person (a face is counted once, however many templates it has). */
+        private int faces;
         /** Null when no employee has this number. */
         private String employeeName;
         private String employeeStatus;

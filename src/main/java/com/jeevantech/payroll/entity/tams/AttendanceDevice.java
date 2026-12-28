@@ -120,6 +120,20 @@ public class AttendanceDevice extends BaseAuditEntity {
     @Column(name = "log_count")
     private Integer logCount;
 
+    /** What the machine reports holding, and which fingerprint and face system it uses. */
+    @Column(name = "fingerprint_count")
+    private Integer fingerprintCount;
+
+    @Column(name = "face_count")
+    private Integer faceCount;
+
+    @Column(name = "fingerprint_algorithm", length = 20)
+    private String fingerprintAlgorithm;
+
+    /** Faces only work between machines with the same face system. */
+    @Column(name = "face_algorithm", length = 20)
+    private String faceAlgorithm;
+
     @Column(name = "approved_by", length = 100)
     private String approvedBy;
 

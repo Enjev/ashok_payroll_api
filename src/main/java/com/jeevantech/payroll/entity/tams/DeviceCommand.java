@@ -38,6 +38,10 @@ public class DeviceCommand {
     public static final String PUT_FINGERPRINT = "PUT_FINGERPRINT";
     /** Put a person on the machine exactly as they are on another machine. Payload: copy:&lt;copyId&gt;:&lt;pin&gt;. */
     public static final String COPY_USER = "COPY_USER";
+    /** Ask the machine for one person's face. Payload: &lt;pin&gt;|&lt;way&gt;, the way of asking (1 to 3). */
+    public static final String QUERY_FACES = "QUERY_FACES";
+    /** Write one stored face template to the machine. Payload: face:&lt;faceId&gt;:&lt;pin&gt;. */
+    public static final String PUT_FACE = "PUT_FACE";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

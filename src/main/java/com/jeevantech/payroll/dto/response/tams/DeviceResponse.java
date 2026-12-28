@@ -50,6 +50,10 @@ public class DeviceResponse {
     private Integer clockDriftSeconds;
     private Integer userCount;
     private Integer logCount;
+    private Integer fingerprintCount;
+    private Integer faceCount;
+    private String fingerprintAlgorithm;
+    private String faceAlgorithm;
     private String approvedBy;
     private ZonedDateTime approvedAt;
     private String statusReason;
