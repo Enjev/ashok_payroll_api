@@ -32,6 +32,7 @@ public interface DevicePunchInboxRepository extends JpaRepository<DevicePunchInb
             + "CROSS JOIN LATERAL (SELECT i.inbox_id FROM device_punch_inbox i "
             + "    WHERE i.device_id = d.device_id AND i.processing_status = 'PENDING' "
             + "    AND i.punch_time >= d.push_count_from "
+            + "    AND (i.next_attempt_at IS NULL OR i.next_attempt_at <= now()) "
             + "    ORDER BY i.inbox_id LIMIT :limit) x "
             + "WHERE d.status = 'APPROVED' AND d.device_kind = 'ESSL' "
             + "AND d.push_processing_enabled = TRUE AND d.push_count_from IS NOT NULL "
@@ -75,8 +76,24 @@ public interface DevicePunchInboxRepository extends JpaRepository<DevicePunchInb
             + "WHERE i.device.deviceId = :deviceId AND i.processingStatus = 'PENDING' AND i.punchTime < :before")
     int skipPendingBefore(@Param("deviceId") Long deviceId, @Param("before") LocalDateTime before);
 
+    /** Brings back punches set aside by a count-from date that has since been moved earlier. */
     @Modifying
-    @Query("UPDATE DevicePunchInbox i SET i.processingStatus = 'PENDING', i.attempts = 0, i.message = NULL "
-            + "WHERE i.inboxId = :id AND i.processingStatus IN ('REVIEW', 'ERROR')")
+    @Query("UPDATE DevicePunchInbox i SET i.processingStatus = 'PENDING', i.message = NULL, i.attempts = 0, "
+            + "i.nextAttemptAt = NULL "
+            + "WHERE i.device.deviceId = :deviceId AND i.processingStatus = 'SKIPPED' AND i.punchTime >= :from")
+    int restoreSkippedFrom(@Param("deviceId") Long deviceId, @Param("from") LocalDateTime from);
+
+    @Query("SELECT DISTINCT i.device.deviceId FROM DevicePunchInbox i WHERE i.processingStatus = 'ERROR'")
+    List<Long> devicesWithFailedPunches();
+
+    /** Every punch that failed for a system reason. Held (REVIEW) punches are not touched. */
+    @Modifying
+    @Query("UPDATE DevicePunchInbox i SET i.processingStatus = 'PENDING', i.attempts = 0, i.message = NULL, "
+            + "i.nextAttemptAt = NULL WHERE i.processingStatus = 'ERROR'")
+    int resetAllFailed();
+
+    @Modifying
+    @Query("UPDATE DevicePunchInbox i SET i.processingStatus = 'PENDING', i.attempts = 0, i.message = NULL, "
+            + "i.nextAttemptAt = NULL WHERE i.inboxId = :id AND i.processingStatus IN ('REVIEW', 'ERROR')")
     int resetForRetry(@Param("id") Long id);
 }

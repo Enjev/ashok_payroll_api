@@ -489,4 +489,33 @@ class MachineUserServiceTest {
         assertEquals(0, other.getFacesSent());
         assertTrue(other.getFacesNote().contains("face system"), other.getFacesNote());
     }
+
+    @Test
+    @DisplayName("fingerprints are not copied between machines with different fingerprint systems, and the copy says why")
+    void differentFingerprintSystems() {
+        DevicePersonCopy job = waitingJob(true, ZonedDateTime.now().minusMinutes(3));
+        AttendanceDevice source = devices.findById(7L).orElseThrow();
+        AttendanceDevice target = devices.findById(8L).orElseThrow();
+        source.setFingerprintAlgorithm("10");
+        target.setFingerprintAlgorithm("9");
+        onSource(DeviceUser.builder().deviceId(7L).pin("240").name("RAVI").build());
+        when(commands.findByDeviceDeviceIdAndStatusIn(eq(7L), anyCollection())).thenReturn(List.of());
+        when(prints.findByDeviceIdAndPinInOrderByPinAscFingerIndexAsc(eq(7L), anyCollection())).thenReturn(List.of(
+                DeviceFingerprint.builder().fingerprintId(31L).deviceId(7L).pin("240").fingerIndex(0).build()));
+        service.releaseCopies(target);
+        assertEquals(List.of("copy:5:240"), queued.stream().map(DeviceCommand::getPayload).toList());
+        assertEquals(0, job.getFingerprintsSent());
+        assertTrue(job.getFingerprintsNote().contains("fingerprint system"), job.getFingerprintsNote());
+
+        queued.clear();
+        FingerprintCopyRequest req = FingerprintCopyRequest.builder().fromDeviceId(7L).toDeviceIds(List.of(8L))
+                .empNos(List.of("240")).build();
+        assertThrows(ValidationException.class, () -> service.copyFingerprints(req));
+        assertTrue(queued.isEmpty());
+
+        target.setFingerprintAlgorithm("10.0");
+        assertTrue(MachineUserService.sameFingerprintSystem(source, target), "10 and 10.0 are the same");
+        target.setFingerprintAlgorithm(null);
+        assertTrue(MachineUserService.sameFingerprintSystem(source, target), "unknown is allowed");
+    }
 }

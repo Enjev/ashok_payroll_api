@@ -235,6 +235,7 @@ class AttendanceMachineServiceTest {
         assertTrue(d.getPushProcessingEnabled());
         assertEquals(from, d.getPushCountFrom());
         verify(inbox).skipPendingBefore(7L, from.atStartOfDay());
+        verify(inbox).restoreSkippedFrom(7L, from.atStartOfDay());
         verify(events).record(eq(d), eq("PROCESSING_ON"), any());
 
         d.setStatus(AttendanceDevice.Status.SUSPENDED);
@@ -250,7 +251,9 @@ class AttendanceMachineServiceTest {
         AttendanceDevice d = machine(AttendanceDevice.Status.APPROVED);
         d.setKnownIp("1.1.1.1");
         d.setLastSeenIp("2.2.2.2");
-        service.acceptCurrentIp(7L);
+        assertThrows(ValidationException.class, () -> service.acceptCurrentIp(7L, "3.3.3.3"), "moved again since it was shown");
+        assertEquals("1.1.1.1", d.getKnownIp());
+        service.acceptCurrentIp(7L, "2.2.2.2");
         verify(inbox).releaseHeldFromAddress(7L, "2.2.2.2");
         assertEquals("2.2.2.2", d.getKnownIp());
         assertFalse(MachineMapper.ipChanged(d));

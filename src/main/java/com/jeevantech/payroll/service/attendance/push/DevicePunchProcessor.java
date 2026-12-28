@@ -34,13 +34,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>Outcomes: PROCESSED, DUPLICATE (already recorded, e.g. by the old sync agent), UNMATCHED (no such
  * employee; held in the existing unregistered-punch list), REVIEW (a rule refused it: locked period,
- * inactive employee, impossible time) and ERROR (failed five times for another reason).
+ * inactive employee, impossible time) and ERROR (kept failing for about three hours for another reason).
  */
 @Slf4j
 @Service
 public class DevicePunchProcessor {
 
-    static final int MAX_ATTEMPTS = 5;
+    /** Minutes to wait after each failed try. A short outage passes without anyone having to step in. */
+    static final int[] RETRY_AFTER_MINUTES = {1, 5, 15, 60, 120};
+    static final int MAX_ATTEMPTS = RETRY_AFTER_MINUTES.length + 1;
 
     private final DevicePunchInboxRepository inboxRepository;
     private final EmpMasterRepository empMasterRepository;
@@ -92,7 +94,6 @@ public class DevicePunchProcessor {
         try {
             tx.executeWithoutResult(status -> handle(inboxId));
         } catch (Exception e) {
-            log.warn("Push: punch {} could not be recorded: {}", inboxId, e.getMessage());
             tx.executeWithoutResult(status -> markFailure(inboxId, e));
         }
     }
@@ -133,6 +134,7 @@ public class DevicePunchProcessor {
 
     private void finish(DevicePunchInbox row, String status, String message) {
         row.setProcessingStatus(status);
+        row.setNextAttemptAt(null);
         row.setMessage(message);
         row.setProcessedAt(ZonedDateTime.now());
         inboxRepository.save(row);
@@ -176,24 +178,41 @@ public class DevicePunchProcessor {
         }
         // A rule that refuses a write can surface wrapped when it fires during a flush.
         Throwable rule = ruleViolation(e);
-        Throwable shown = rule != null ? rule : e;
-        String message = shown.getMessage() == null ? shown.getClass().getSimpleName() : shown.getMessage();
+        // A rule's own words are written for people. Anything else is internal: it goes to the log only,
+        // under the reference shown here.
+        String message = rule != null && rule.getMessage() != null ? rule.getMessage()
+                : "Could not be added to attendance because of a system problem. Reference: " + reference(inboxId);
         if (message.length() > 500) {
             message = message.substring(0, 500);
         }
         row.setMessage(message);
         if (rule != null) {
+            log.info("Push: {} set aside for review: {}", reference(inboxId), message);
             // A rule said no (locked month, inactive employee). Retrying changes nothing; a person decides.
             row.setProcessingStatus(DevicePunchInbox.REVIEW);
             row.setProcessedAt(ZonedDateTime.now());
         } else {
             row.setAttempts(row.getAttempts() + 1);
+            if (row.getAttempts() == 1) {
+                log.warn("Push: {} could not be recorded", reference(inboxId), e);
+            } else {
+                // The full trace was logged the first time; repeating it for every waiting punch floods the log.
+                log.warn("Push: {} could not be recorded, try {}: {}", reference(inboxId), row.getAttempts(), e.toString());
+            }
             if (row.getAttempts() >= MAX_ATTEMPTS) {
                 row.setProcessingStatus(DevicePunchInbox.ERROR);
+                row.setNextAttemptAt(null);
                 row.setProcessedAt(ZonedDateTime.now());
+            } else {
+                row.setNextAttemptAt(ZonedDateTime.now().plusMinutes(RETRY_AFTER_MINUTES[row.getAttempts() - 1]));
             }
         }
         inboxRepository.save(row);
+    }
+
+    /** What a user can quote and support can search the log for. */
+    static String reference(Long inboxId) {
+        return "PUNCH-" + inboxId;
     }
 
     /** The business-rule refusal inside an exception chain, or null when there is none. */

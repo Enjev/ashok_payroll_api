@@ -114,8 +114,8 @@ public class SecurityConfig {
             "/api/v1/device-auth/**",
             // Biometric machines calling in (eSSL / ZKTeco push). Open to the network by necessity;
             // the service behind them only trusts serial numbers an administrator has approved.
-            "/iclock/**", "/cdata", "/getrequest", "/devicecmd", "/registry", "/push", "/ping", "/fdata",
-            "/cdata.aspx", "/getrequest.aspx", "/devicecmd.aspx", "/registry.aspx", "/push.aspx", "/ping.aspx", "/fdata.aspx",
+            "/iclock/**", "/cdata", "/getrequest", "/devicecmd", "/querydata", "/registry", "/push", "/ping", "/fdata",
+            "/cdata.aspx", "/getrequest.aspx", "/devicecmd.aspx", "/querydata.aspx", "/registry.aspx", "/push.aspx", "/ping.aspx", "/fdata.aspx",
             // Public job board — candidates can browse without login
             "/api/v1/mobile/jobs",
             "/api/v1/mobile/jobs/{id}",

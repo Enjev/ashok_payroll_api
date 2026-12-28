@@ -182,18 +182,20 @@ class DevicePunchProcessorTest {
     }
 
     @Test
-    @DisplayName("any other failure leaves the punch pending to try again")
+    @DisplayName("any other failure leaves the punch pending to try again later, without showing internal error text")
     void transientFailure() {
         when(attendance.recordPunch(any())).thenThrow(new IllegalStateException("database hiccup"));
         processor.processOne(42L);
         DevicePunchInbox saved = savedFailure();
         assertEquals(DevicePunchInbox.PENDING, saved.getProcessingStatus());
         assertEquals(1, saved.getAttempts());
-        assertEquals("database hiccup", saved.getMessage());
+        assertFalse(saved.getMessage().contains("hiccup"));
+        assertTrue(saved.getMessage().contains("PUNCH-42"), saved.getMessage());
+        assertTrue(saved.getNextAttemptAt().isAfter(java.time.ZonedDateTime.now().plusSeconds(50)));
     }
 
     @Test
-    @DisplayName("after five failed tries the punch is marked ERROR and left for a person")
+    @DisplayName("after the last failed try the punch is marked ERROR and left for a person")
     void givesUp() {
         originalAttempts = DevicePunchProcessor.MAX_ATTEMPTS - 1;
         when(attendance.recordPunch(any())).thenThrow(new IllegalStateException("still broken"));

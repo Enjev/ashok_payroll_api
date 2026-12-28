@@ -77,6 +77,10 @@ public class DevicePunchInbox {
     @Builder.Default
     private Integer attempts = 0;
 
+    /** After a system failure, when to try again; empty means straight away. */
+    @Column(name = "next_attempt_at")
+    private ZonedDateTime nextAttemptAt;
+
     @Column(name = "processed_at")
     private ZonedDateTime processedAt;
 
