@@ -183,6 +183,8 @@ public class DevicePushService {
         if (!device.acceptsPunches()) {
             return Reply.ok();
         }
+        // People being copied to this machine whose details have arrived from the other machine.
+        machineUserService.releaseCopies(device);
         List<DeviceCommand> queued = commandRepository.findByDeviceDeviceIdAndStatusOrderByCommandIdAsc(
                 device.getDeviceId(), DeviceCommand.QUEUED, PageRequest.of(0, MAX_COMMANDS_PER_CALL));
         if (queued.isEmpty()) {
@@ -191,10 +193,13 @@ public class DevicePushService {
         StringBuilder out = new StringBuilder();
         for (DeviceCommand c : queued) {
             try {
-                String line = DeviceCommand.PUT_FINGERPRINT.equals(c.getCommandType())
-                        ? DevicePushProtocol.formatResolved(c.getCommandId(),
-                                machineUserService.fingerprintCommandText(c.getPayload()))
-                        : DevicePushProtocol.formatCommand(c.getCommandId(), c.getCommandType(), c.getPayload());
+                String line = switch (c.getCommandType()) {
+                    case DeviceCommand.PUT_FINGERPRINT -> DevicePushProtocol.formatResolved(c.getCommandId(),
+                            machineUserService.fingerprintCommandText(c.getPayload()));
+                    case DeviceCommand.COPY_USER -> DevicePushProtocol.formatResolved(c.getCommandId(),
+                            machineUserService.copyUserCommandText(c.getPayload()));
+                    default -> DevicePushProtocol.formatCommand(c.getCommandId(), c.getCommandType(), c.getPayload());
+                };
                 out.append(line).append('\n');
                 c.setStatus(DeviceCommand.SENT);
                 c.setSentAt(ZonedDateTime.now());

@@ -256,11 +256,12 @@ public final class DevicePushProtocol {
             case "INFO" -> "INFO";
             case "CHECK" -> "CHECK";
             case "QUERY_USERS" -> "DATA QUERY USERINFO";
-            case "QUERY_FINGERPRINTS" -> "DATA QUERY FINGERTMP PIN=" + requirePin(payload);
+            case "QUERY_FINGERPRINTS" -> fingerprintQueryText(payload);
             case "DELETE_USER" -> "DATA DELETE USERINFO PIN=" + requirePin(payload);
             case "SET_USER" -> setUserText(payload);
             // The template is looked up when the command is sent; see fingerprintText.
             case "PUT_FINGERPRINT" -> throw new IllegalArgumentException("A fingerprint command needs its template");
+            case "COPY_USER" -> throw new IllegalArgumentException("A copy needs the person's details");
             default -> throw new IllegalArgumentException("Unknown command: " + commandType);
         };
     }
@@ -279,6 +280,67 @@ public final class DevicePushProtocol {
     public static final int MAX_MACHINE_NAME = 24;
     private static final Pattern CARD = Pattern.compile("^\\d{1,20}$");
     private static final Pattern TEMPLATE = Pattern.compile("^[A-Za-z0-9+/=]{16,20000}$");
+    /** A machine password: letters and digits only, so it can never break the command line. */
+    private static final Pattern PASSWORD = Pattern.compile("^[A-Za-z0-9]{1,16}$");
+
+    /**
+     * A person exactly as another machine has them: name, admin level, password and card. The
+     * password and card are left out when there is none, so whatever the target has is kept.
+     */
+    public static String copyUserText(String pin, String name, int privilege, String card, String password) {
+        if (privilege < 0 || privilege > 14) {
+            throw new IllegalArgumentException("Bad privilege");
+        }
+        StringBuilder out = new StringBuilder("DATA UPDATE USERINFO PIN=").append(requirePin(pin))
+                .append("\tName=").append(machineName(name))
+                .append("\tPri=").append(privilege);
+        if (password != null && !password.isBlank()) {
+            if (!PASSWORD.matcher(password.strip()).matches()) {
+                throw new IllegalArgumentException("Bad password");
+            }
+            out.append("\tPasswd=").append(password.strip());
+        }
+        if (card != null && !card.isBlank()) {
+            if (!CARD.matcher(card.strip()).matches()) {
+                throw new IllegalArgumentException("Bad card number");
+            }
+            out.append("\tCard=").append(card.strip());
+        }
+        return out.toString();
+    }
+
+    /** Finger numbers a machine uses: 0 to 9, one for each finger. */
+    public static final int FINGERS = 10;
+
+    /** What a fingerprint read carries: the person, and the finger asked for ({@code "240|3"}). */
+    public static String fingerprintQueryPayload(String pin, int finger) {
+        if (finger < 0 || finger >= FINGERS) {
+            throw new IllegalArgumentException("Finger must be 0 to 9");
+        }
+        return requirePin(pin) + "|" + finger;
+    }
+
+    /**
+     * Asks for one finger by number. Without a finger number some firmware sends only one finger,
+     * so each finger is asked for on its own. A payload with only a person (older reads) still asks
+     * for the person without a number.
+     */
+    static String fingerprintQueryText(String payload) {
+        String[] p = payload == null ? new String[]{null} : payload.split("\\|", -1);
+        if (p.length == 1) {
+            return "DATA QUERY FINGERTMP PIN=" + requirePin(p[0]);
+        }
+        int finger;
+        try {
+            finger = p.length == 2 ? Integer.parseInt(p[1]) : -1;
+        } catch (NumberFormatException e) {
+            finger = -1;
+        }
+        if (finger < 0 || finger >= FINGERS) {
+            throw new IllegalArgumentException("Bad fingerprint read: " + payload);
+        }
+        return "DATA QUERY FINGERTMP PIN=" + requirePin(p[0]) + "\tFingerID=" + finger;
+    }
 
     static String requirePin(String pin) {
         if (pin == null || !PIN.matcher(pin.strip()).matches()) {
@@ -373,7 +435,8 @@ public final class DevicePushProtocol {
     }
 
     /** A person a machine reported. */
-    public record MachineUserLine(String pin, String name, Integer privilege, String card, boolean hasPassword) {
+    public record MachineUserLine(String pin, String name, Integer privilege, String card, boolean hasPassword,
+                                  String password) {
     }
 
     /** A fingerprint template a machine reported. */
@@ -449,7 +512,9 @@ public final class DevicePushProtocol {
             String password = first(kv, "passwd", "password");
             users.add(new MachineUserLine(pin, name == null ? null : (name.length() > 100 ? name.substring(0, 100) : name),
                     intOf(first(kv, "pri", "privilege")), cardOf(first(kv, "card", "cardno")),
-                    password != null && !password.isBlank() && !password.equals("0")));
+                    password != null && !password.isBlank() && !password.equals("0"),
+                    password != null && PASSWORD.matcher(password.strip()).matches() && !password.strip().equals("0")
+                            ? password.strip() : null));
         }
         return new UserDataParse(users, prints, other);
     }

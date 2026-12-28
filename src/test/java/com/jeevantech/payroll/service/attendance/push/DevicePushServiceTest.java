@@ -493,6 +493,23 @@ class DevicePushServiceTest {
     }
 
     @Test
+    @DisplayName("copies waiting for the machine are released first, and a copied person is built when sent")
+    void copiedPersonSent() {
+        AttendanceDevice d = machine(AttendanceDevice.Status.APPROVED);
+        existing(d);
+        DeviceCommand c = DeviceCommand.builder().commandId(42L).device(d)
+                .commandType(DeviceCommand.COPY_USER).payload("copy:5:240").status("QUEUED").build();
+        when(commands.findByDeviceDeviceIdAndStatusOrderByCommandIdAsc(eq(7L), eq("QUEUED"), any(Pageable.class)))
+                .thenReturn(List.of(c));
+        when(people.copyUserCommandText("copy:5:240")).thenReturn("DATA UPDATE USERINFO PIN=240\tName=A\tPri=0");
+        String body = service.heartbeat("SN100", "1.2.3.4", null).body();
+        assertEquals("C:42:DATA UPDATE USERINFO PIN=240\tName=A\tPri=0\n", body);
+        org.mockito.InOrder order = inOrder(people, commands);
+        order.verify(people).releaseCopies(d);
+        order.verify(commands).findByDeviceDeviceIdAndStatusOrderByCommandIdAsc(eq(7L), eq("QUEUED"), any(Pageable.class));
+    }
+
+    @Test
     @DisplayName("a command result is passed on, so the people list follows what the machine did")
     void resultPassedOn() {
         AttendanceDevice d = machine(AttendanceDevice.Status.APPROVED);

@@ -175,6 +175,14 @@ class DevicePushProtocolTest {
                 DevicePushProtocol.formatCommand(5, "SET_USER", DevicePushProtocol.setUserPayload("240", "A\tB", 14, "12345678")));
         assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "DELETE_USER", "1\nREBOOT"));
         assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "QUERY_FINGERPRINTS", null));
+        assertEquals("C:7:DATA QUERY FINGERTMP PIN=240\tFingerID=0",
+                DevicePushProtocol.formatCommand(7, "QUERY_FINGERPRINTS", DevicePushProtocol.fingerprintQueryPayload("240", 0)));
+        assertEquals("C:8:DATA QUERY FINGERTMP PIN=240\tFingerID=9",
+                DevicePushProtocol.formatCommand(8, "QUERY_FINGERPRINTS", "240|9"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "QUERY_FINGERPRINTS", "240|10"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "QUERY_FINGERPRINTS", "240|x"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "QUERY_FINGERPRINTS", "240|1|2"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.fingerprintQueryPayload("240", -1));
         assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "SET_USER", "1|x"));
         assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "SET_USER", "1|x|99|"));
         assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(6, "PUT_FINGERPRINT", "fp:1:2:3"));
@@ -234,6 +242,8 @@ class DevicePushProtocolTest {
         assertFalse(r.users().get(0).hasPassword());
         assertEquals(14, r.users().get(1).privilege());
         assertTrue(r.users().get(1).hasPassword());
+        assertEquals("1234", r.users().get(1).password());
+        assertNull(r.users().get(0).password());
         assertEquals("Arun", r.users().get(2).name());
         assertNull(r.users().get(2).card());
         assertEquals("Two Words", r.users().get(3).name());
@@ -246,5 +256,18 @@ class DevicePushProtocolTest {
         assertEquals("244", r.fingerprints().get(2).pin());
         assertEquals(tmp, r.fingerprints().get(2).template());
         assertEquals(4, r.otherLines());
+    }
+
+    @Test
+    @DisplayName("a copied person carries name, admin level, password and card; missing ones are left out")
+    void copyUser() {
+        assertEquals("DATA UPDATE USERINFO PIN=240\tName=RAVI KUMAR\tPri=14\tPasswd=4321\tCard=12345678",
+                DevicePushProtocol.copyUserText("240", "RAVI KUMAR", 14, "12345678", "4321"));
+        assertEquals("DATA UPDATE USERINFO PIN=240\tName=A B\tPri=0",
+                DevicePushProtocol.copyUserText("240", "A\tB", 0, null, " "));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.copyUserText("240", "A", 15, null, null));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.copyUserText("240", "A", 0, null, "12\t34"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.copyUserText("240", "A", 0, "12a", null));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(1, "COPY_USER", "copy:1:240"));
     }
 }

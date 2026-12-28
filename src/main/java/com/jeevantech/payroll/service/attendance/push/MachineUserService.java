@@ -1,18 +1,23 @@
 package com.jeevantech.payroll.service.attendance.push;
 
 import com.jeevantech.payroll.dto.request.tams.FingerprintCopyRequest;
+import com.jeevantech.payroll.dto.request.tams.PeopleCopyRequest;
 import com.jeevantech.payroll.dto.response.tams.DeviceCommandResponse;
 import com.jeevantech.payroll.dto.response.tams.FingerprintCopyResponse;
 import com.jeevantech.payroll.dto.response.tams.MachineUsersResponse;
+import com.jeevantech.payroll.dto.response.tams.PeopleCopyResponse;
+import com.jeevantech.payroll.dto.response.tams.PersonCopyRow;
 import com.jeevantech.payroll.entity.tams.AttendanceDevice;
 import com.jeevantech.payroll.entity.tams.DeviceCommand;
 import com.jeevantech.payroll.entity.tams.DeviceFingerprint;
+import com.jeevantech.payroll.entity.tams.DevicePersonCopy;
 import com.jeevantech.payroll.entity.tams.DeviceUser;
 import com.jeevantech.payroll.exception.ResourceNotFoundException;
 import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.repository.tams.AttendanceDeviceRepository;
 import com.jeevantech.payroll.repository.tams.DeviceCommandRepository;
 import com.jeevantech.payroll.repository.tams.DeviceFingerprintRepository;
+import com.jeevantech.payroll.repository.tams.DevicePersonCopyRepository;
 import com.jeevantech.payroll.repository.tams.DeviceUserRepository;
 import com.jeevantech.payroll.security.SecurityUtils;
 import com.jeevantech.payroll.service.attendance.push.DevicePushProtocol.FingerprintLine;
@@ -20,6 +25,7 @@ import com.jeevantech.payroll.service.attendance.push.DevicePushProtocol.Machine
 import com.jeevantech.payroll.service.attendance.push.DevicePushProtocol.UserDataParse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -56,6 +62,12 @@ public class MachineUserService {
     private final DeviceFingerprintRepository fingerprintRepository;
     private final DeviceEventLog eventLog;
     private final JdbcTemplate jdbcTemplate;
+    private final DevicePersonCopyRepository copyRepository;
+
+    /** How long after the source machine's last answer a copy waits, so late uploads can land first. */
+    static final long SETTLE_SECONDS = 15;
+    /** A copy whose source machine has not answered in this long is given up. */
+    static final long GIVE_UP_HOURS = 2;
 
     // ── what machines send ──────────────────────────────────────────────────────────────────
 
@@ -78,6 +90,7 @@ public class MachineUserService {
             }
             row.setCard(u.card());
             row.setHasPassword(u.hasPassword());
+            row.setPassword(u.password());
             row.setSource(DeviceUser.FROM_MACHINE);
             row.setLastSeenAt(now);
             userRepository.save(row);
@@ -141,6 +154,26 @@ public class MachineUserService {
                 }
                 row.setLastSeenAt(ZonedDateTime.now());
                 userRepository.save(row);
+            }
+            case DeviceCommand.COPY_USER -> {
+                CopyRef ref = CopyRef.parse(c.getPayload());
+                copyRepository.findById(ref.copyId()).ifPresent(job -> {
+                    CopyDetails d = copyDetails(job);
+                    DeviceUser row = userRepository.findByDeviceIdAndPin(deviceId, d.pin())
+                            .orElseGet(() -> DeviceUser.builder().deviceId(deviceId).pin(d.pin()).build());
+                    row.setName(d.name());
+                    row.setPrivilege(d.privilege());
+                    if (d.card() != null) {
+                        row.setCard(d.card());
+                    }
+                    if (d.password() != null) {
+                        row.setPassword(d.password());
+                        row.setHasPassword(true);
+                    }
+                    row.setSource(DeviceUser.SENT);
+                    row.setLastSeenAt(ZonedDateTime.now());
+                    userRepository.save(row);
+                });
             }
             case DeviceCommand.DELETE_USER -> {
                 userRepository.deleteOne(deviceId, c.getPayload());
@@ -317,7 +350,11 @@ public class MachineUserService {
         return pins.size();
     }
 
-    /** Asks the machine for these people's fingerprints, so they can be copied to other machines. */
+    /**
+     * Asks the machine for these people's fingerprints, so they can be copied to other machines.
+     * Each finger (0 to 9) is asked for on its own, because some firmware answers a plain request
+     * with one finger only. Returns how many people were asked about.
+     */
     @Transactional
     public int readFingerprints(Long deviceId, List<String> empNos) {
         AttendanceDevice device = usable(deviceId);
@@ -325,13 +362,15 @@ public class MachineUserService {
         Set<String> alreadyAsked = new java.util.HashSet<>();
         for (DeviceCommand c : commandRepository.findByDeviceDeviceIdAndStatusIn(deviceId, OPEN)) {
             if (DeviceCommand.QUERY_FINGERPRINTS.equals(c.getCommandType())) {
-                alreadyAsked.add(c.getPayload());
+                alreadyAsked.add(pinOf(c));
             }
         }
         int queued = 0;
         for (String pin : pins) {
             if (alreadyAsked.add(pin)) {
-                queue(device, DeviceCommand.QUERY_FINGERPRINTS, pin);
+                for (int finger = 0; finger < DevicePushProtocol.FINGERS; finger++) {
+                    queue(device, DeviceCommand.QUERY_FINGERPRINTS, DevicePushProtocol.fingerprintQueryPayload(pin, finger));
+                }
                 queued++;
             }
         }
@@ -412,6 +451,263 @@ public class MachineUserService {
                 .build();
     }
 
+    // ── copying whole people between machines ────────────────────────────────────────────────
+
+    /**
+     * Copies people, with every detail the machine keeps (name, card, password, admin level) and every
+     * fingerprint, from one machine to others. The source machine is asked for the fingerprints first;
+     * each copy then waits until the machine has answered and is sent to the target on its next call.
+     */
+    @Transactional
+    public PeopleCopyResponse copyPeople(PeopleCopyRequest req) {
+        AttendanceDevice source = find(req.getFromDeviceId());
+        requireEssl(source);
+        List<String> pins = cleanPins(req.getEmpNos());
+        List<AttendanceDevice> targets = new ArrayList<>();
+        for (Long id : new LinkedHashSet<>(req.getToDeviceIds())) {
+            if (id.equals(source.getDeviceId())) {
+                throw new ValidationException("A machine cannot be copied to itself");
+            }
+            targets.add(usable(id));
+        }
+        Map<String, DeviceUser> onSource = new HashMap<>();
+        for (DeviceUser u : userRepository.findByDeviceIdAndPinIn(source.getDeviceId(), pins)) {
+            onSource.put(u.getPin(), u);
+        }
+        List<String> notThere = pins.stream().filter(p -> !onSource.containsKey(p)).toList();
+        if (!notThere.isEmpty()) {
+            throw new ValidationException("Not on " + source.getDeviceName() + "'s list: " + shortList(notThere)
+                    + ". Read the list from that machine first.");
+        }
+        boolean copyAdmin = !Boolean.FALSE.equals(req.getCopyAdmin());
+        boolean readFresh = !Boolean.FALSE.equals(req.getReadFingerprints());
+
+        int reads = readFresh ? readFingerprints(source.getDeviceId(), pins) : 0;
+        boolean listRead = false;
+        boolean passwordUnknown = onSource.values().stream()
+                .anyMatch(u -> Boolean.TRUE.equals(u.getHasPassword()) && u.getPassword() == null);
+        if (passwordUnknown && !commandRepository.existsByDeviceDeviceIdAndCommandTypeAndStatusIn(
+                source.getDeviceId(), DeviceCommand.QUERY_USERS, OPEN)) {
+            queue(usable(source.getDeviceId()), DeviceCommand.QUERY_USERS, null);
+            listRead = true;
+        }
+
+        int copies = 0;
+        int already = 0;
+        for (AttendanceDevice target : targets) {
+            for (String pin : pins) {
+                if (copyRepository.existsBySourceDeviceIdAndTargetDeviceIdAndPinAndStatus(
+                        source.getDeviceId(), target.getDeviceId(), pin, DevicePersonCopy.WAITING)) {
+                    already++;
+                    continue;
+                }
+                copyRepository.save(DevicePersonCopy.builder()
+                        .sourceDeviceId(source.getDeviceId()).targetDeviceId(target.getDeviceId()).pin(pin)
+                        .copyAdmin(copyAdmin).createdBy(actor()).build());
+                copies++;
+            }
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("people", pins.size());
+        data.put("to", targets.stream().map(AttendanceDevice::getDeviceName).toList());
+        data.put("copyAdmin", copyAdmin);
+        data.put("by", actor());
+        eventLog.record(source, "PERSON_COPY_REQUESTED", data);
+        return PeopleCopyResponse.builder()
+                .people(pins.size()).machines(targets.size()).copies(copies).alreadyWaiting(already)
+                .fingerprintReads(reads).listRead(listRead)
+                .build();
+    }
+
+    /**
+     * Called when a machine asks for its commands: any copy to it whose source machine has finished
+     * answering is turned into commands now (the person first, then each finger), so they go out in
+     * this same reply.
+     */
+    @Transactional
+    public void releaseCopies(AttendanceDevice target) {
+        List<DevicePersonCopy> waiting = copyRepository.findByTargetDeviceIdAndStatusOrderByCopyIdAsc(
+                target.getDeviceId(), DevicePersonCopy.WAITING);
+        if (waiting.isEmpty()) {
+            return;
+        }
+        ZonedDateTime now = ZonedDateTime.now();
+        Map<Long, List<DeviceCommand>> openBySource = new HashMap<>();
+        for (DevicePersonCopy job : waiting) {
+            List<DeviceCommand> open = openBySource.computeIfAbsent(job.getSourceDeviceId(),
+                    id -> commandRepository.findByDeviceDeviceIdAndStatusIn(id, OPEN));
+            if (sourceBusy(job, open)) {
+                if (job.getCreatedAt().isBefore(now.minusHours(GIVE_UP_HOURS))) {
+                    job.setStatus(DevicePersonCopy.FAILED);
+                    job.setProblem("The machine copied from did not send this person's details within "
+                            + GIVE_UP_HOURS + " hours");
+                    copyRepository.save(job);
+                }
+                continue;
+            }
+            if (answeredSince(job.getSourceDeviceId(), job.getPin(), now.minusSeconds(SETTLE_SECONDS))) {
+                continue;
+            }
+            release(job, target, now);
+        }
+    }
+
+    private boolean sourceBusy(DevicePersonCopy job, List<DeviceCommand> open) {
+        for (DeviceCommand c : open) {
+            if (DeviceCommand.QUERY_USERS.equals(c.getCommandType())) {
+                return true;
+            }
+            if (DeviceCommand.QUERY_FINGERPRINTS.equals(c.getCommandType()) && job.getPin().equals(pinOf(c))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether the source machine answered a read about this person (or its list) after the given time. */
+    private boolean answeredSince(Long sourceId, String pin, ZonedDateTime since) {
+        ZonedDateTime fingers = commandRepository
+                .findFirstByDeviceDeviceIdAndCommandTypeAndPayloadStartingWithAndCompletedAtNotNullOrderByCompletedAtDesc(
+                        sourceId, DeviceCommand.QUERY_FINGERPRINTS, pin + "|")
+                .map(DeviceCommand::getCompletedAt).orElse(null);
+        ZonedDateTime list = commandRepository
+                .findFirstByDeviceDeviceIdAndCommandTypeAndCompletedAtNotNullOrderByCompletedAtDesc(
+                        sourceId, DeviceCommand.QUERY_USERS)
+                .map(DeviceCommand::getCompletedAt).orElse(null);
+        return (fingers != null && fingers.isAfter(since)) || (list != null && list.isAfter(since));
+    }
+
+    private void release(DevicePersonCopy job, AttendanceDevice target, ZonedDateTime now) {
+        if (userRepository.findByDeviceIdAndPin(job.getSourceDeviceId(), job.getPin()).isEmpty()) {
+            job.setStatus(DevicePersonCopy.FAILED);
+            job.setProblem(job.getPin() + " is no longer on the machine copied from");
+            copyRepository.save(job);
+            return;
+        }
+        String by = job.getCreatedBy() == null ? "system" : job.getCreatedBy();
+        queue(target, DeviceCommand.COPY_USER, CopyRef.payload(job.getCopyId(), job.getPin()), by);
+        List<DeviceFingerprint> prints = fingerprintRepository.findByDeviceIdAndPinInOrderByPinAscFingerIndexAsc(
+                job.getSourceDeviceId(), List.of(job.getPin()));
+        for (DeviceFingerprint f : prints) {
+            queue(target, DeviceCommand.PUT_FINGERPRINT,
+                    "fp:" + f.getFingerprintId() + ":" + f.getPin() + ":" + f.getFingerIndex(), by);
+        }
+        job.setStatus(DevicePersonCopy.RELEASED);
+        job.setFingerprintsSent(prints.size());
+        job.setReleasedAt(now);
+        copyRepository.save(job);
+        eventLog.record(target, "PERSON_COPY_SENT", Map.of("pin", job.getPin(), "fingerprints", prints.size(),
+                "from", job.getSourceDeviceId(), "by", by));
+    }
+
+    /** The text that puts a copied person on the target machine; used when the command is sent. */
+    @Transactional(readOnly = true)
+    public String copyUserCommandText(String payload) {
+        CopyRef ref = CopyRef.parse(payload);
+        DevicePersonCopy job = copyRepository.findById(ref.copyId())
+                .orElseThrow(() -> new IllegalArgumentException("That copy is no longer stored"));
+        CopyDetails d = copyDetails(job);
+        return DevicePushProtocol.copyUserText(d.pin(), d.name(), d.privilege(), d.card(), d.password());
+    }
+
+    /** What the target machine is given: the person as the source machine has them. */
+    private CopyDetails copyDetails(DevicePersonCopy job) {
+        DeviceUser src = userRepository.findByDeviceIdAndPin(job.getSourceDeviceId(), job.getPin())
+                .orElseThrow(() -> new IllegalArgumentException(job.getPin() + " is no longer on the machine copied from"));
+        String name = src.getName();
+        if (name == null || name.isBlank()) {
+            Employee e = employees().get(job.getPin());
+            name = e != null ? e.name() : job.getPin();
+        }
+        int privilege;
+        if (Boolean.TRUE.equals(job.getCopyAdmin())) {
+            privilege = src.getPrivilege() == null ? 0 : src.getPrivilege();
+        } else {
+            privilege = userRepository.findByDeviceIdAndPin(job.getTargetDeviceId(), job.getPin())
+                    .map(DeviceUser::getPrivilege).orElse(0);
+        }
+        String card = src.getCard() == null || src.getCard().isBlank() ? null : src.getCard();
+        return new CopyDetails(job.getPin(), name, Math.max(0, Math.min(14, privilege)), card, src.getPassword());
+    }
+
+    /** The latest copies to or from a machine, with how far each has got. */
+    @Transactional(readOnly = true)
+    public List<PersonCopyRow> copies(Long deviceId) {
+        find(deviceId);
+        List<DevicePersonCopy> jobs = copyRepository.findLatestFor(deviceId, PageRequest.of(0, 100));
+        if (jobs.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, String> names = new HashMap<>();
+        Set<Long> ids = new LinkedHashSet<>();
+        jobs.forEach(j -> {
+            ids.add(j.getSourceDeviceId());
+            ids.add(j.getTargetDeviceId());
+        });
+        deviceRepository.findAllById(ids).forEach(d -> names.put(d.getDeviceId(), d.getDeviceName()));
+        Map<String, Employee> employees = employees();
+        Map<Long, List<DeviceCommand>> openBySource = new HashMap<>();
+        List<PersonCopyRow> out = new ArrayList<>();
+        for (DevicePersonCopy j : jobs) {
+            String state;
+            String problem = j.getProblem();
+            switch (j.getStatus()) {
+                case DevicePersonCopy.WAITING -> {
+                    List<DeviceCommand> open = openBySource.computeIfAbsent(j.getSourceDeviceId(),
+                            id -> commandRepository.findByDeviceDeviceIdAndStatusIn(id, OPEN));
+                    state = sourceBusy(j, open) ? "READING" : "WAITING";
+                }
+                case DevicePersonCopy.RELEASED -> {
+                    DeviceCommand c = commandRepository.findFirstByCommandTypeAndPayload(
+                            DeviceCommand.COPY_USER, CopyRef.payload(j.getCopyId(), j.getPin())).orElse(null);
+                    if (c == null || DeviceCommand.QUEUED.equals(c.getStatus()) || DeviceCommand.SENT.equals(c.getStatus())) {
+                        state = "SENDING";
+                    } else if (DeviceCommand.DONE.equals(c.getStatus())) {
+                        state = "DONE";
+                    } else {
+                        state = "FAILED";
+                        problem = commandProblem(c);
+                    }
+                }
+                default -> state = "FAILED";
+            }
+            Employee e = employees.get(j.getPin());
+            String personName = e != null ? e.name()
+                    : userRepository.findByDeviceIdAndPin(j.getSourceDeviceId(), j.getPin()).map(DeviceUser::getName).orElse(null);
+            out.add(PersonCopyRow.builder()
+                    .copyId(j.getCopyId()).pin(j.getPin()).personName(personName)
+                    .fromDeviceId(j.getSourceDeviceId()).fromName(names.get(j.getSourceDeviceId()))
+                    .toDeviceId(j.getTargetDeviceId()).toName(names.get(j.getTargetDeviceId()))
+                    .copyAdmin(Boolean.TRUE.equals(j.getCopyAdmin()))
+                    .state(state).fingerprintsSent(j.getFingerprintsSent()).problem(problem)
+                    .createdBy(j.getCreatedBy()).createdAt(j.getCreatedAt()).releasedAt(j.getReleasedAt())
+                    .build());
+        }
+        return out;
+    }
+
+    record CopyDetails(String pin, String name, int privilege, String card, String password) {
+    }
+
+    /** A copied person's command payload: copy:&lt;copyId&gt;:&lt;pin&gt;. */
+    record CopyRef(long copyId, String pin) {
+        static String payload(long copyId, String pin) {
+            return "copy:" + copyId + ":" + pin;
+        }
+
+        static CopyRef parse(String payload) {
+            String[] p = payload == null ? new String[0] : payload.split(":");
+            if (p.length != 3 || !"copy".equals(p[0])) {
+                throw new IllegalArgumentException("Bad copy reference");
+            }
+            try {
+                return new CopyRef(Long.parseLong(p[1]), p[2]);
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("Bad copy reference", e);
+            }
+        }
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────────────────────
 
     private void queueSetUser(AttendanceDevice device, String pin, String name, DeviceUser existing) {
@@ -421,8 +717,12 @@ public class MachineUserService {
     }
 
     private DeviceCommand queue(AttendanceDevice device, String type, String payload) {
+        return queue(device, type, payload, actor());
+    }
+
+    private DeviceCommand queue(AttendanceDevice device, String type, String payload, String by) {
         return commandRepository.save(DeviceCommand.builder()
-                .device(device).commandType(type).payload(payload).createdBy(actor()).build());
+                .device(device).commandType(type).payload(payload).createdBy(by).build());
     }
 
     private DeviceCommand latest(Long deviceId, String type, String status) {
@@ -509,8 +809,15 @@ public class MachineUserService {
             return null;
         }
         return switch (c.getCommandType()) {
-            case DeviceCommand.QUERY_FINGERPRINTS, DeviceCommand.DELETE_USER -> p;
-            case DeviceCommand.SET_USER -> p.split("\\|", -1)[0];
+            case DeviceCommand.DELETE_USER -> p;
+            case DeviceCommand.QUERY_FINGERPRINTS, DeviceCommand.SET_USER -> p.split("\\|", -1)[0];
+            case DeviceCommand.COPY_USER -> {
+                try {
+                    yield CopyRef.parse(p).pin();
+                } catch (IllegalArgumentException e) {
+                    yield null;
+                }
+            }
             case DeviceCommand.PUT_FINGERPRINT -> {
                 try {
                     yield FingerprintRef.parse(p).pin();
@@ -524,7 +831,7 @@ public class MachineUserService {
 
     private static String pendingWord(String type) {
         return switch (type) {
-            case DeviceCommand.SET_USER -> "ADDING";
+            case DeviceCommand.SET_USER, DeviceCommand.COPY_USER -> "ADDING";
             case DeviceCommand.DELETE_USER -> "REMOVING";
             case DeviceCommand.QUERY_FINGERPRINTS -> "READING_FINGERPRINTS";
             case DeviceCommand.PUT_FINGERPRINT -> "WRITING_FINGERPRINTS";
