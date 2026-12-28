@@ -41,7 +41,15 @@ public final class DevicePushProtocol {
     }
 
     /** What a machine reports about itself in its "INFO=" parameter. All parts may be absent. */
-    public record DeviceInfo(String firmware, Integer userCount, Integer logCount) {
+    /**
+     * What a machine says about itself on each call. The fingerprint and face counts and systems are
+     * empty when the machine does not report them (fingerprint-only machines send no face fields).
+     */
+    public record DeviceInfo(String firmware, Integer userCount, Integer logCount, Integer fingerprintCount,
+                             Integer faceCount, String fingerprintAlgorithm, String faceAlgorithm) {
+        public DeviceInfo(String firmware, Integer userCount, Integer logCount) {
+            this(firmware, userCount, logCount, null, null, null, null);
+        }
     }
 
     /** The result a machine reports for a command it ran. */
@@ -212,7 +220,20 @@ public final class DevicePushProtocol {
         if (firmware.length() > 100) {
             firmware = firmware.substring(0, 100);
         }
-        return new DeviceInfo(firmware.isEmpty() ? null : firmware, intAt(p, 1), intAt(p, 3));
+        // Ver,users,fingerprints,punches,IP,fingerprint system,face system,face templates per person,faces,...
+        return new DeviceInfo(firmware.isEmpty() ? null : firmware, intAt(p, 1), intAt(p, 3), intAt(p, 2),
+                intAt(p, 8), versionAt(p, 5), versionAt(p, 6));
+    }
+
+    private static final Pattern VERSION = Pattern.compile("^[0-9][0-9.]{0,19}$");
+
+    /** An algorithm version such as 10 or 7; anything else (or 0, meaning none) is empty. */
+    private static String versionAt(String[] p, int i) {
+        if (i >= p.length) {
+            return null;
+        }
+        String v = p[i].strip();
+        return VERSION.matcher(v).matches() && !v.matches("0+(\\.0+)?") ? v : null;
     }
 
     private static Integer intAt(String[] p, int i) {
@@ -262,6 +283,8 @@ public final class DevicePushProtocol {
             // The template is looked up when the command is sent; see fingerprintText.
             case "PUT_FINGERPRINT" -> throw new IllegalArgumentException("A fingerprint command needs its template");
             case "COPY_USER" -> throw new IllegalArgumentException("A copy needs the person's details");
+            case "QUERY_FACES" -> faceQueryText(payload);
+            case "PUT_FACE" -> throw new IllegalArgumentException("A face command needs its template");
             default -> throw new IllegalArgumentException("Unknown command: " + commandType);
         };
     }
@@ -280,6 +303,12 @@ public final class DevicePushProtocol {
     public static final int MAX_MACHINE_NAME = 24;
     private static final Pattern CARD = Pattern.compile("^\\d{1,20}$");
     private static final Pattern TEMPLATE = Pattern.compile("^[A-Za-z0-9+/=]{16,20000}$");
+    /** Face templates are larger than fingerprints. */
+    private static final Pattern FACE_TEMPLATE = Pattern.compile("^[A-Za-z0-9+/=]{16,100000}$");
+    /** BIODATA types that are faces: 2 = face, 9 = visible-light face. */
+    private static final java.util.Set<Integer> FACE_TYPES = java.util.Set.of(2, 9);
+    /** How many ways of asking for a face there are; see faceQueryText. */
+    public static final int FACE_QUERY_WAYS = 3;
     /** A machine password: letters and digits only, so it can never break the command line. */
     private static final Pattern PASSWORD = Pattern.compile("^[A-Za-z0-9]{1,16}$");
 
@@ -307,6 +336,52 @@ public final class DevicePushProtocol {
             out.append("\tCard=").append(card.strip());
         }
         return out.toString();
+    }
+
+    /**
+     * Asks for one person's face. Firmware differs in how it is asked, so there are three ways, tried
+     * in turn when a machine says it does not understand one: the FACE table (older face machines),
+     * then BIODATA type 2 (face), then BIODATA type 9 (visible-light face). Payload: pin|way.
+     */
+    static String faceQueryText(String payload) {
+        String[] p = payload == null ? new String[]{null} : payload.split("\\|", -1);
+        int way;
+        try {
+            way = p.length == 2 ? Integer.parseInt(p[1]) : -1;
+        } catch (NumberFormatException e) {
+            way = -1;
+        }
+        String pin = requirePin(p[0]);
+        return switch (way) {
+            case 1 -> "DATA QUERY FACE PIN=" + pin;
+            case 2 -> "DATA QUERY BIODATA Type=2\tPIN=" + pin;
+            case 3 -> "DATA QUERY BIODATA Type=9\tPIN=" + pin;
+            default -> throw new IllegalArgumentException("Bad face read: " + payload);
+        };
+    }
+
+    /** Writes a stored face template the way the machine it came from sent it. */
+    public static String faceText(String pin, String format, int bioType, int no, int index, String template,
+                                  Integer size, Integer valid, String majorVer, String minorVer) {
+        requirePin(pin);
+        if (template == null || !FACE_TEMPLATE.matcher(template).matches()) {
+            throw new IllegalArgumentException("Bad face template");
+        }
+        int v = valid == null ? 1 : valid;
+        if ("BIODATA".equals(format)) {
+            if (!FACE_TYPES.contains(bioType) || no < 0 || index < 0) {
+                throw new IllegalArgumentException("Bad face template");
+            }
+            return "DATA UPDATE BIODATA Pin=" + pin.strip() + "\tNo=" + no + "\tIndex=" + index + "\tValid=" + v
+                    + "\tDuress=0\tType=" + bioType + "\tMajorVer=" + digits(majorVer, "0")
+                    + "\tMinorVer=" + digits(minorVer, "0") + "\tFormat=0\tTmp=" + template;
+        }
+        if (index < 0 || index > 99) {
+            throw new IllegalArgumentException("Bad face template");
+        }
+        int bytes = size != null && size > 0 ? size : decodedLength(template, null);
+        return "DATA UPDATE FACE PIN=" + pin.strip() + "\tFID=" + index + "\tSIZE=" + bytes + "\tVALID=" + v
+                + "\tTMP=" + template;
     }
 
     /** Finger numbers a machine uses: 0 to 9, one for each finger. */
@@ -444,7 +519,19 @@ public final class DevicePushProtocol {
                                   String format, String majorVer, String minorVer) {
     }
 
-    public record UserDataParse(List<MachineUserLine> users, List<FingerprintLine> fingerprints, int otherLines) {
+    /**
+     * A face template a machine reported, as it sent it: a FACE line (index = FID), or a BIODATA line
+     * with a face type (2 = face, 9 = visible-light face; no and index as sent).
+     */
+    public record FaceLine(String pin, String format, int bioType, int no, int index, String template,
+                           Integer size, Integer valid, String majorVer, String minorVer) {
+    }
+
+    public record UserDataParse(List<MachineUserLine> users, List<FingerprintLine> fingerprints, int otherLines,
+                                List<FaceLine> faces) {
+        public UserDataParse(List<MachineUserLine> users, List<FingerprintLine> fingerprints, int otherLines) {
+            this(users, fingerprints, otherLines, List.of());
+        }
     }
 
     private static final Pattern LEADING_WORD = Pattern.compile("^([A-Za-z_]+)\\s+(?=\\w+=)");
@@ -466,9 +553,10 @@ public final class DevicePushProtocol {
     public static UserDataParse parseUserData(String body) {
         List<MachineUserLine> users = new ArrayList<>();
         List<FingerprintLine> prints = new ArrayList<>();
+        List<FaceLine> faces = new ArrayList<>();
         int other = 0;
         if (body == null || body.isBlank()) {
-            return new UserDataParse(users, prints, 0);
+            return new UserDataParse(users, prints, 0, faces);
         }
         for (String rawLine : body.split("\\r?\\n")) {
             String line = rawLine.strip();
@@ -492,6 +580,29 @@ public final class DevicePushProtocol {
                 // Base64 has no spaces: a space here is a '+' that URL decoding turned into one.
                 tmp = tmp.replace(' ', '+');
                 String type = kv.get("type");
+                Integer bioType = intOf(type);
+                boolean faceLine = head.equals("FACE") || (bioType != null && FACE_TYPES.contains(bioType));
+                if (faceLine) {
+                    if (!FACE_TEMPLATE.matcher(tmp).matches()) {
+                        other++;
+                        continue;
+                    }
+                    if (head.equals("FACE")) {
+                        Integer fid = intOf(first(kv, "fid", "index"));
+                        if (fid == null || fid < 0 || fid > 99) {
+                            other++;
+                            continue;
+                        }
+                        faces.add(new FaceLine(pin, "FACE", 0, 0, fid, tmp, intOf(kv.get("size")),
+                                intOf(kv.get("valid")), null, null));
+                    } else {
+                        Integer no = intOf(kv.get("no"));
+                        Integer index = intOf(kv.get("index"));
+                        faces.add(new FaceLine(pin, "BIODATA", bioType, no == null ? 0 : no, index == null ? 0 : index,
+                                tmp, intOf(kv.get("size")), intOf(kv.get("valid")), kv.get("majorver"), kv.get("minorver")));
+                    }
+                    continue;
+                }
                 Integer finger = intOf(first(kv, "fid", "no", "fingerid"));
                 if ((type != null && !type.equals("1")) || finger == null || finger < 0 || finger > 9
                         || !TEMPLATE.matcher(tmp).matches() || head.equals("FACE")) {
@@ -516,7 +627,7 @@ public final class DevicePushProtocol {
                     password != null && PASSWORD.matcher(password.strip()).matches() && !password.strip().equals("0")
                             ? password.strip() : null));
         }
-        return new UserDataParse(users, prints, other);
+        return new UserDataParse(users, prints, other, faces);
     }
 
     private static Map<String, String> pairs(String line) {

@@ -250,6 +250,15 @@ public class AttendanceDeviceController {
                 machineUserService.removeUsers(deviceId, request.getEmpNos())));
     }
 
+    @PostMapping("/{deviceId}/people/read-faces")
+    @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:UPDATE')")
+    @Operation(summary = "Read people's faces from the machine", description = "Needed before they can be copied to other machines")
+    public ResponseEntity<ApiResponse<Integer>> readFaces(@PathVariable Long deviceId,
+                                                         @Valid @RequestBody MachinePeopleRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("Queued",
+                machineUserService.readFaces(deviceId, request.getEmpNos())));
+    }
+
     @PostMapping("/{deviceId}/people/read-fingerprints")
     @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:UPDATE')")
     @Operation(summary = "Read people's fingerprints from the machine", description = "Needed before they can be copied to other machines")

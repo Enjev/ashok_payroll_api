@@ -24,6 +24,9 @@ public class PersonCopyRow {
     /** READING, WAITING, SENDING, DONE or FAILED. */
     private String state;
     private Integer fingerprintsSent;
+    private Integer facesSent;
+    /** Why faces were not copied, when they were not. */
+    private String facesNote;
     private String problem;
     private String createdBy;
     private ZonedDateTime createdAt;

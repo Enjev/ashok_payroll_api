@@ -126,6 +126,53 @@ class DevicePushProtocolTest {
         assertEquals("V1", odd.firmware());
         assertNull(odd.userCount());
         assertNull(odd.logCount());
+        assertNull(i.faceAlgorithm());
+        assertNull(i.faceCount());
+
+        var face = DevicePushProtocol.parseInfo("Ver 8.0.4.2-20180309,25,30,1500,192.168.1.10,10,7,12,20,111");
+        assertEquals(30, face.fingerprintCount());
+        assertEquals(20, face.faceCount());
+        assertEquals("10", face.fingerprintAlgorithm());
+        assertEquals("7", face.faceAlgorithm());
+        var noFace = DevicePushProtocol.parseInfo("Ver 6.60,25,30,1500,192.168.1.10,10,0,0,0");
+        assertEquals("10", noFace.fingerprintAlgorithm());
+        assertNull(noFace.faceAlgorithm(), "0 means no face system");
+    }
+
+    @Test
+    @DisplayName("faces are read as the machine sent them, and written back the same way")
+    void faces() {
+        String tmp = java.util.Base64.getEncoder().encodeToString(new byte[1200]);
+        var r = DevicePushProtocol.parseUserData(String.join("\n",
+                "FACE PIN=240\tFID=0\tSIZE=1200\tVALID=1\tTMP=" + tmp,
+                "FACE PIN=240\tFID=11\tSIZE=1200\tVALID=1\tTMP=" + tmp,
+                "BIODATA Pin=241\tNo=0\tIndex=0\tValid=1\tDuress=0\tType=9\tMajorVer=39\tMinorVer=1\tFormat=0\tTmp=" + tmp,
+                "BIODATA Pin=242\tNo=0\tIndex=0\tValid=1\tDuress=0\tType=8\tMajorVer=1\tTmp=" + tmp));
+        assertEquals(3, r.faces().size());
+        assertEquals(1, r.otherLines(), "a palm (type 8) is not a face");
+        assertEquals("FACE", r.faces().get(0).format());
+        assertEquals(11, r.faces().get(1).index());
+        assertEquals(9, r.faces().get(2).bioType());
+        assertEquals("39", r.faces().get(2).majorVer());
+        assertTrue(r.fingerprints().isEmpty());
+
+        assertEquals("DATA UPDATE FACE PIN=240\tFID=11\tSIZE=1200\tVALID=1\tTMP=" + tmp,
+                DevicePushProtocol.faceText("240", "FACE", 0, 0, 11, tmp, 1200, 1, null, null));
+        assertEquals("DATA UPDATE BIODATA Pin=241\tNo=0\tIndex=0\tValid=1\tDuress=0\tType=9\tMajorVer=39\tMinorVer=1\tFormat=0\tTmp=" + tmp,
+                DevicePushProtocol.faceText("241", "BIODATA", 9, 0, 0, tmp, null, 1, "39", "1"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.faceText("241", "BIODATA", 1, 0, 0, tmp, null, 1, null, null));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.faceText("241", "FACE", 0, 0, 0, "bad\ttemplate", null, 1, null, null));
+    }
+
+    @Test
+    @DisplayName("a face is asked for in three ways, one at a time")
+    void faceQueries() {
+        assertEquals("C:1:DATA QUERY FACE PIN=240", DevicePushProtocol.formatCommand(1, "QUERY_FACES", "240|1"));
+        assertEquals("C:2:DATA QUERY BIODATA Type=2\tPIN=240", DevicePushProtocol.formatCommand(2, "QUERY_FACES", "240|2"));
+        assertEquals("C:3:DATA QUERY BIODATA Type=9\tPIN=240", DevicePushProtocol.formatCommand(3, "QUERY_FACES", "240|3"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(4, "QUERY_FACES", "240|4"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(4, "QUERY_FACES", "240"));
+        assertThrows(IllegalArgumentException.class, () -> DevicePushProtocol.formatCommand(4, "PUT_FACE", "face:1:240"));
     }
 
     @Test
@@ -249,13 +296,14 @@ class DevicePushProtocolTest {
         assertEquals("Two Words", r.users().get(3).name());
 
         assertEquals(3, r.fingerprints().size());
+        assertEquals(2, r.faces().size(), "the FACE line and the visible-light BIODATA line are faces");
         assertEquals("FP", r.fingerprints().get(0).format());
         assertEquals(6, r.fingerprints().get(0).finger());
         assertEquals("BIODATA", r.fingerprints().get(1).format());
         assertEquals("12", r.fingerprints().get(1).majorVer());
         assertEquals("244", r.fingerprints().get(2).pin());
         assertEquals(tmp, r.fingerprints().get(2).template());
-        assertEquals(4, r.otherLines());
+        assertEquals(2, r.otherLines());
     }
 
     @Test
