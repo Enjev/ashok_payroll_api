@@ -91,10 +91,12 @@ public class AllowanceDeductionPreviewService {
     private final EmpTravelDeductionAssignmentRepository travelAssignmentRepository;
     private final com.jeevantech.payroll.repository.tams.EmpAttendDailySummaryRepository dailySummaryRepository;
     private final com.jeevantech.payroll.repository.salary.EmpSalaryAssignmentRepository salaryAssignmentRepository;
+    private final DeductionFilterService deductionFilterService;
 
     @Transactional(readOnly = true)
     public Map<String, Object> preview(EmployeeSearchCriteria criteria, Pageable pageable,
-                                       Integer variableId, String payMonth) {
+                                       Integer variableId, String payMonth,
+                                       DeductionFilterService.Conditions conditions) {
         YearMonth ym = parsePayMonth(payMonth);
         MasterVariable variable = variableRepository.findById(variableId)
                 .orElseThrow(() -> new ResourceNotFoundException("Variable", "id", variableId));
@@ -109,22 +111,9 @@ public class AllowanceDeductionPreviewService {
 
         // 1. Employees matching the same filters as the employee list page, fetched unpaged.
         //    Sorting is pushed to the DB; pagination happens after the eligibility filter.
-        Sort scanSort = pageable.getSort().isSorted() ? pageable.getSort() : Sort.by("empNo").ascending();
-        List<EmployeeSummaryResponse> employees = new ArrayList<>();
-        boolean truncated = false;
-        for (int chunk = 0; ; chunk++) {
-            Page<EmployeeSummaryResponse> batch = employeeService.searchEmployees(
-                    criteria, PageRequest.of(chunk, EMPLOYEE_SCAN_CHUNK, scanSort));
-            employees.addAll(batch.getContent());
-            if (!batch.hasNext()) {
-                break;
-            }
-            if (employees.size() >= MAX_PREVIEW_EMPLOYEES) {
-                truncated = true;
-                log.warn("Allowance/deduction preview stopped after {} employees (ceiling reached)", employees.size());
-                break;
-            }
-        }
+        Scan scan = scanEmployees(criteria, pageable);
+        List<EmployeeSummaryResponse> employees = scan.employees();
+        boolean truncated = scan.truncated();
         if (employees.isEmpty()) {
             return buildPage(List.of(), pageable, 0, false);
         }
@@ -141,6 +130,11 @@ public class AllowanceDeductionPreviewService {
             if (employees.isEmpty()) {
                 return buildPage(List.of(), pageable, 0, truncated);
             }
+        }
+
+        keepMatching(employees, conditions, ym);
+        if (employees.isEmpty()) {
+            return buildPage(List.of(), pageable, 0, truncated);
         }
 
         List<String> empNos = employees.stream()
@@ -227,10 +221,93 @@ public class AllowanceDeductionPreviewService {
         }
 
         // 6. Paginate AFTER filtering so every page holds eligible rows.
-        int total = eligible.size();
-        int from = Math.min((int) pageable.getOffset(), total);
-        int to = Math.min(from + pageable.getPageSize(), total);
-        return buildPage(eligible.subList(from, to), pageable, total, truncated);
+        return buildPage(withFacts(pageOf(eligible, pageable), ym), pageable, eligible.size(), truncated);
+    }
+
+    /**
+     * Employees who can be given a deduction whose amount is typed in, narrowed by the working-days
+     * and salary conditions. The employee filters, the caller's data scope and the already-assigned
+     * exclusion are those of the employee search.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> candidates(EmployeeSearchCriteria criteria, Pageable pageable, String payMonth,
+                                          DeductionFilterService.Conditions conditions) {
+        YearMonth ym = parsePayMonth(payMonth);
+        if (!conditions.active()) {
+            Page<EmployeeSummaryResponse> page = employeeService.searchEmployees(criteria, pageable);
+            return buildPage(withFacts(page.getContent().stream().map(e -> toRow(e, ym)).toList(), ym),
+                    pageable, page.getTotalElements(), false);
+        }
+        Scan scan = scanEmployees(criteria, pageable);
+        List<EmployeeSummaryResponse> employees = scan.employees();
+        keepMatching(employees, conditions, ym);
+        List<AllowanceDeductionPreviewResponse> rows = pageOf(employees, pageable).stream()
+                .map(e -> toRow(e, ym)).toList();
+        return buildPage(withFacts(rows, ym), pageable, employees.size(), scan.truncated());
+    }
+
+    private AllowanceDeductionPreviewResponse toRow(EmployeeSummaryResponse emp, YearMonth ym) {
+        return AllowanceDeductionPreviewResponse.builder()
+                .empNo(emp.getEmpNo())
+                .empName(emp.getEmpName())
+                .department(emp.getDepartment())
+                .designation(emp.getDesignation())
+                .division(emp.getDivision())
+                .gender(emp.getGender())
+                .accommodation(emp.getAccommodation())
+                .branchName(emp.getBranchName())
+                .branchId(emp.getBranchId())
+                .salaryCategoryName(emp.getSalaryCategoryName())
+                .payMonth(ym.toString())
+                .build();
+    }
+
+    private record Scan(List<EmployeeSummaryResponse> employees, boolean truncated) {}
+
+    /** Every employee matching the criteria, read chunk by chunk in the requested order. */
+    private Scan scanEmployees(EmployeeSearchCriteria criteria, Pageable pageable) {
+        Sort scanSort = pageable.getSort().isSorted() ? pageable.getSort() : Sort.by("empNo").ascending();
+        List<EmployeeSummaryResponse> employees = new ArrayList<>();
+        for (int chunk = 0; ; chunk++) {
+            Page<EmployeeSummaryResponse> batch = employeeService.searchEmployees(
+                    criteria, PageRequest.of(chunk, EMPLOYEE_SCAN_CHUNK, scanSort));
+            employees.addAll(batch.getContent());
+            if (!batch.hasNext()) {
+                return new Scan(employees, false);
+            }
+            if (employees.size() >= MAX_PREVIEW_EMPLOYEES) {
+                log.warn("Allowance/deduction preview stopped after {} employees (ceiling reached)", employees.size());
+                return new Scan(employees, true);
+            }
+        }
+    }
+
+    private void keepMatching(List<EmployeeSummaryResponse> employees,
+                              DeductionFilterService.Conditions conditions, YearMonth ym) {
+        if (!conditions.active() || employees.isEmpty()) return;
+        Map<String, DeductionFilterService.Facts> facts = deductionFilterService.factsFor(
+                employees.stream().map(EmployeeSummaryResponse::getEmpNo).toList(), ym);
+        employees.removeIf(e -> !conditions.matches(facts.get(e.getEmpNo())));
+    }
+
+    /** Fills working days and salary on the rows of the page being returned. */
+    private List<AllowanceDeductionPreviewResponse> withFacts(List<AllowanceDeductionPreviewResponse> rows,
+                                                              YearMonth ym) {
+        if (rows.isEmpty()) return rows;
+        Map<String, DeductionFilterService.Facts> facts = deductionFilterService.factsFor(
+                rows.stream().map(AllowanceDeductionPreviewResponse::getEmpNo).toList(), ym);
+        for (AllowanceDeductionPreviewResponse row : rows) {
+            DeductionFilterService.Facts f = facts.get(row.getEmpNo());
+            row.setWorkingDays(f.workingDays());
+            row.setSalary(f.salary());
+            row.setSalaryType(f.salaryType());
+        }
+        return rows;
+    }
+
+    private static <T> List<T> pageOf(List<T> all, Pageable pageable) {
+        int from = (int) Math.min(pageable.getOffset(), all.size());
+        return all.subList(from, Math.min(from + pageable.getPageSize(), all.size()));
     }
 
     // ── Master-data grouping ──────────────────────────────────────────────────

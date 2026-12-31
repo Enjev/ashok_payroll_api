@@ -287,4 +287,16 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
             @Param("designationId") Integer designationId,
             @Param("categoryId") Integer categoryId,
             @Param("shiftId") Integer shiftId);
+
+    /**
+     * Days per status for each employee, from their date of joining to {@code asOf}:
+     * {@code [empNo, status, count]}. Without a date of joining, every recorded day counts.
+     */
+    @Query("SELECT e.empNo, s.status, COUNT(s) FROM EmpAttendDailySummary s " +
+           "JOIN s.employee e LEFT JOIN e.jobDetail j " +
+           "WHERE e.empNo IN :empNos AND s.attendDate <= :asOf " +
+           "AND (j.dateOfJoining IS NULL OR s.attendDate >= j.dateOfJoining) " +
+           "GROUP BY e.empNo, s.status")
+    List<Object[]> countDaysByStatusSinceJoining(@Param("empNos") List<String> empNos,
+                                                 @Param("asOf") LocalDate asOf);
 }

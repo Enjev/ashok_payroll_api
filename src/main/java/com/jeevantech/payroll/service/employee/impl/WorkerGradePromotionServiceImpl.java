@@ -551,7 +551,14 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
                     levelName(currentLevel), currentLevel, action.getLevel()));
         }
 
-        if ("REJECT".equalsIgnoreCase(action.getAction())) {
+        boolean reject = "REJECT".equalsIgnoreCase(action.getAction());
+        if ((action.getRevisedGradeId() != null || action.getRevisedIncrement() != null)
+                && (currentLevel != 4 || reject)) {
+            throw new ValidationException(
+                    "The grade and the Multiskill increment can only be changed by the Managing Director when approving");
+        }
+
+        if (reject) {
             if (action.getRejectionReason() == null || action.getRejectionReason().trim().isEmpty()) {
                 throw new com.jeevantech.payroll.exception.ValidationException("Rejection reason is mandatory when rejecting a promotion request");
             }
@@ -597,6 +604,7 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
             log.info("Promotion ID {} approved by GM {}, now PENDING_MD", id, currentUserEmpNo);
 
         } else if (currentLevel == 4) { // MD Final Approval -> Apply Grade & Wage Update
+            applyMdRevision(promotion, action);
             promotion.setMdEmpNo(currentUserEmpNo);
             promotion.setMdNotes(action.getNotes());
             promotion.setMdActionAt(LocalDateTime.now());
@@ -620,6 +628,68 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
             case 4:  return "Managing Director approval";
             default: return "level " + level;
         }
+    }
+
+    /**
+     * The MD's changes to the grade and the Multiskill increment. The wage is worked out here from the
+     * grade master, never taken from the client, and what was proposed is kept in the original fields.
+     */
+    private void applyMdRevision(EmpWorkerGradePromotion promotion, WorkerPromotionActionDTO action) {
+        MasterWorkGrade proposed = promotion.getProposedGrade();
+        BigDecimal proposedIncrement = promotion.getProposedIncrement() != null
+                ? promotion.getProposedIncrement() : BigDecimal.ZERO;
+
+        boolean gradeChanged = action.getRevisedGradeId() != null
+                && !action.getRevisedGradeId().equals(proposed.getWorkGradeId());
+        boolean incrementChanged = action.getRevisedIncrement() != null
+                && action.getRevisedIncrement().compareTo(proposedIncrement) != 0;
+        if (!gradeChanged && !incrementChanged) {
+            return;
+        }
+
+        MasterWorkGrade grade = proposed;
+        BigDecimal base = promotion.getProposedBaseSalary() != null
+                ? promotion.getProposedBaseSalary() : BigDecimal.ZERO;
+        if (gradeChanged) {
+            grade = masterWorkGradeRepository.findById(action.getRevisedGradeId())
+                    .orElseThrow(() -> new ResourceNotFoundException("MasterWorkGrade", "id", action.getRevisedGradeId()));
+            if (!Integer.valueOf(1).equals(grade.getIsActive())) {
+                throw new ValidationException("Grade " + grade.getGrade() + " is not active. Select another grade.");
+            }
+            if (grade.getSalary() == null || grade.getSalary().signum() <= 0) {
+                throw new ValidationException("Grade " + grade.getGrade() + " has no daily wage set. Select another grade.");
+            }
+            boolean alreadyAdditional = promotion.getAdditionalProposedWorkGrades() != null
+                    && promotion.getAdditionalProposedWorkGrades().stream()
+                            .anyMatch(g -> action.getRevisedGradeId().equals(g.getWorkGradeId()));
+            if (alreadyAdditional) {
+                throw new ValidationException("Grade " + grade.getGrade()
+                        + " is already one of this worker's additional grades. Select another grade.");
+            }
+            base = grade.getSalary();
+        }
+
+        BigDecimal increment = proposedIncrement;
+        if (incrementChanged) {
+            if (!"Multiskill".equalsIgnoreCase(promotion.getProposedSkill())) {
+                throw new ValidationException("The increment can only be changed for a Multiskill worker");
+            }
+            if (action.getRevisedIncrement().signum() < 0) {
+                throw new ValidationException("The Multiskill increment cannot be negative");
+            }
+            increment = action.getRevisedIncrement().setScale(2, RoundingMode.HALF_UP);
+        }
+
+        promotion.setOriginalGrade(proposed);
+        promotion.setOriginalIncrement(proposedIncrement);
+        promotion.setOriginalTotalSalary(promotion.getProposedTotalSalary());
+
+        promotion.setProposedGrade(grade);
+        promotion.setProposedBaseSalary(base);
+        promotion.setProposedIncrement(increment);
+        promotion.setProposedTotalSalary(base.add(increment));
+        log.info("Promotion ID {} changed by MD at final approval: grade {} -> {}, increment {} -> {}",
+                promotion.getId(), proposed.getGrade(), grade.getGrade(), proposedIncrement, increment);
     }
 
     private void applyGradePromotionToWorker(EmpWorkerGradePromotion promotion) {
@@ -813,6 +883,9 @@ public class WorkerGradePromotionServiceImpl implements WorkerGradePromotionServ
                 .mdName(approverNames.get(p.getMdEmpNo()))
                 .mdNotes(p.getMdNotes())
                 .mdActionAt(p.getMdActionAt())
+                .originalGradeName(p.getOriginalGrade() != null ? p.getOriginalGrade().getGrade() : null)
+                .originalIncrement(p.getOriginalIncrement())
+                .originalTotalSalary(p.getOriginalTotalSalary())
                 .build();
     }
 }

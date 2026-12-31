@@ -179,4 +179,16 @@ public class EmpWorkerGradePromotion extends BaseAuditEntity {
 
     @Column(name = "md_action_at")
     private LocalDateTime mdActionAt;
+
+    // What was proposed before the MD changed it at final approval. The proposed* fields hold the
+    // MD's figures from then on. All null when the MD changed nothing.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "original_grade_id", referencedColumnName = "work_grade_id")
+    private MasterWorkGrade originalGrade;
+
+    @Column(name = "original_increment", precision = 15, scale = 2)
+    private BigDecimal originalIncrement;
+
+    @Column(name = "original_total_salary", precision = 15, scale = 2)
+    private BigDecimal originalTotalSalary;
 }

@@ -4,8 +4,10 @@ import com.jeevantech.payroll.config.PaginationConfig;
 import com.jeevantech.payroll.dto.request.employee.EmployeeSearchCriteria;
 import com.jeevantech.payroll.dto.request.salary.AssignEmployeesRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
+import com.jeevantech.payroll.exception.ValidationException;
 import com.jeevantech.payroll.service.salary.AllowanceDeductionPreviewService;
 import com.jeevantech.payroll.service.salary.AllowanceDeductionService;
+import com.jeevantech.payroll.service.salary.DeductionFilterService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -35,7 +37,8 @@ public class AllowanceDeductionController {
     // ============= Assignment Endpoints (Batch Model) =============
 
     @GetMapping("/assign-preview")
-    @PreAuthorize("hasAnyAuthority('ALLOWANCE_DEDUCTION:VIEW_ALL', 'ALLOWANCE_DEDUCTION:CREATE')")
+    // Returns salaries, so only for those who can assign; viewing deductions is not enough.
+    @PreAuthorize("hasAuthority('ALLOWANCE_DEDUCTION:CREATE')")
     @Operation(summary = "Preview calculated amounts per employee for a master variable",
                description = "Server-side calculation of mess fee / bus fee / attendance reward per employee " +
                        "for the given pay month. Returns only eligible employees (amount > 0), paginated " +
@@ -54,6 +57,10 @@ public class AllowanceDeductionController {
             @RequestParam(required = false) String gender,
             @RequestParam(required = false) Integer accommodationId,
             @RequestParam(required = false) Integer variableId,
+            @RequestParam(required = false) BigDecimal minWorkingDays,
+            @RequestParam(required = false) BigDecimal maxWorkingDays,
+            @RequestParam(required = false) BigDecimal minSalary,
+            @RequestParam(required = false) BigDecimal maxSalary,
             @RequestParam(required = false) String payMonth) {
 
         if (variableId == null) {
@@ -79,8 +86,74 @@ public class AllowanceDeductionController {
                 .excludeAssignedPayMonth(payMonth != null && !payMonth.isBlank() ? payMonth.trim() : null)
                 .build();
 
-        Map<String, Object> body = previewService.preview(criteria, pageable, variableId, payMonth);
+        Map<String, Object> body = previewService.preview(criteria, pageable, variableId, payMonth,
+                conditions(minWorkingDays, maxWorkingDays, minSalary, maxSalary, payMonth));
         return ResponseEntity.ok(ApiResponse.success(body));
+    }
+
+    @GetMapping("/assign-candidates")
+    // Returns salaries, so only for those who can assign; viewing deductions is not enough.
+    @PreAuthorize("hasAuthority('ALLOWANCE_DEDUCTION:CREATE')")
+    @Operation(summary = "Employees who can be given a manual-amount deduction",
+               description = "The employee list with each person's working days (present + holiday worked since " +
+                       "joining) and contracted salary for the pay month, optionally limited to a range of either.")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> assignCandidates(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "empNo") String sortBy,
+            @RequestParam(defaultValue = "asc") String sortDir,
+            @RequestParam(required = false) String searchTerm,
+            @RequestParam(required = false) Integer departmentId,
+            @RequestParam(required = false) Integer designationId,
+            @RequestParam(required = false) Integer divisionId,
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) Integer categoryId,
+            @RequestParam(required = false) String gender,
+            @RequestParam(required = false) Integer accommodationId,
+            @RequestParam(required = false) Integer variableId,
+            @RequestParam(required = false) BigDecimal minWorkingDays,
+            @RequestParam(required = false) BigDecimal maxWorkingDays,
+            @RequestParam(required = false) BigDecimal minSalary,
+            @RequestParam(required = false) BigDecimal maxSalary,
+            @RequestParam(required = false) String payMonth) {
+
+        if (variableId == null) {
+            return ResponseEntity.badRequest().body(ApiResponse.error("variableId is required"));
+        }
+
+        Sort sort = sortDir.equalsIgnoreCase("desc")
+                ? Sort.by(sortBy).descending()
+                : Sort.by(sortBy).ascending();
+        PageRequest pageable = PageRequest.of(Math.max(page, 0), PaginationConfig.capSize(Math.max(size, 1)), sort);
+
+        EmployeeSearchCriteria criteria = EmployeeSearchCriteria.builder()
+                .searchTerm(searchTerm)
+                .departmentId(departmentId)
+                .designationId(designationId)
+                .branchId(branchId)
+                .divisionId(divisionId)
+                .categoryId(categoryId)
+                .gender(gender)
+                .status("ACTIVE")
+                .accommodationId(accommodationId)
+                // Already-assigned employees are not offered again for this variable + month.
+                .excludeAssignedVariableId(variableId)
+                .excludeAssignedPayMonth(payMonth != null && !payMonth.isBlank() ? payMonth.trim() : null)
+                .build();
+
+        Map<String, Object> body = previewService.candidates(criteria, pageable, payMonth,
+                conditions(minWorkingDays, maxWorkingDays, minSalary, maxSalary, payMonth));
+        return ResponseEntity.ok(ApiResponse.success(body));
+    }
+
+    private static DeductionFilterService.Conditions conditions(BigDecimal minWorkingDays, BigDecimal maxWorkingDays,
+                                                                BigDecimal minSalary, BigDecimal maxSalary,
+                                                                String payMonth) {
+        var conditions = new DeductionFilterService.Conditions(minWorkingDays, maxWorkingDays, minSalary, maxSalary);
+        if (conditions.active() && (payMonth == null || payMonth.isBlank())) {
+            throw new ValidationException("Select a pay month to filter by working days or salary");
+        }
+        return conditions;
     }
 
     @GetMapping("/assignments")

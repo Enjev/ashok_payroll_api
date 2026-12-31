@@ -36,4 +36,11 @@ public class AllowanceDeductionPreviewResponse {
     private BigDecimal amount;
     private String calculationDetail;
     private String payMonth;
+
+    /** Days present plus holidays worked, from the date of joining to the end of the pay month. */
+    private BigDecimal workingDays;
+    /** Contracted salary approved for the pay month; per month or per day, see {@link #salaryType}. */
+    private BigDecimal salary;
+    /** MONTHLY, DAILY or WEEKLY. */
+    private String salaryType;
 }

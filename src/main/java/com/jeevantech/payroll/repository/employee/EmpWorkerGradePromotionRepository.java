@@ -23,7 +23,8 @@ public interface EmpWorkerGradePromotionRepository extends JpaRepository<EmpWork
         "employee.jobDetail.department", 
         "employee.jobDetail.division", 
         "currentGrade", 
-        "proposedGrade"
+        "proposedGrade",
+        "originalGrade"
         // The two additional-grade @ManyToMany collections are deliberately NOT fetched here.
         //
         // Join-fetching a collection together with a Pageable forces Hibernate to give up on SQL
@@ -47,7 +48,8 @@ public interface EmpWorkerGradePromotionRepository extends JpaRepository<EmpWork
         "employee.jobDetail.department", 
         "employee.jobDetail.division", 
         "currentGrade", 
-        "proposedGrade"
+        "proposedGrade",
+        "originalGrade"
         // The two additional-grade @ManyToMany collections are deliberately NOT fetched here.
         //
         // Join-fetching a collection together with a Pageable forces Hibernate to give up on SQL
