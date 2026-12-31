@@ -51,7 +51,7 @@ public final class TravelChargeDays {
     }
 
     /** Same day values as monthly attendance consolidation (present + holiday worked). */
-    private static BigDecimal workedValue(String status) {
+    static BigDecimal workedValue(String status) {
         if (status == null) return BigDecimal.ZERO;
         return switch (status.toUpperCase()) {
             case "PRESENT", "ON_DUTY", "HOLIDAY_WORKED", "HALF_DAY_PERMISSION" -> BigDecimal.ONE;

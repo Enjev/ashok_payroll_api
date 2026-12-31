@@ -86,4 +86,9 @@ public class WorkerPromotionResponseDTO {
     private String mdName;
     private String mdNotes;
     private LocalDateTime mdActionAt;
+
+    // Set only when the MD changed the proposal at final approval: what was proposed before.
+    private String originalGradeName;
+    private BigDecimal originalIncrement;
+    private BigDecimal originalTotalSalary;
 }

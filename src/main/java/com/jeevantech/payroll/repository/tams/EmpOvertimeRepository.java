@@ -97,6 +97,10 @@ public interface EmpOvertimeRepository extends JpaRepository<EmpOvertime, Long>,
            "AND o.status = 'APPROVED' AND o.source = 'EMPLOYEE_REQUEST'")
     Long sumApprovedManualMinutes(@Param("empNo") String empNo, @Param("overtimeDate") LocalDate overtimeDate);
 
+    /** Employees with a request still waiting for approval on the day. */
+    @Query("SELECT DISTINCT o.employee.empNo FROM EmpOvertime o WHERE o.status = 'PENDING' AND o.overtimeDate = :date")
+    List<String> findPendingEmpNosByDate(@Param("date") LocalDate date);
+
     /**
      * Every pending request whoever it is assigned to, for someone who can see all overtime. The
      * assigned-approver queue above hides a request from anyone but its manager, yet approving one

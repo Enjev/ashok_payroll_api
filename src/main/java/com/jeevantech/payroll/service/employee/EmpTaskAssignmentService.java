@@ -81,8 +81,8 @@ public class EmpTaskAssignmentService {
     /**
      * In-punch employees for the date with neither a machine job nor an active task. The machine
      * service already knows who arrived and applies the caller's visibility scope; it also drops
-     * anyone active in a task team, so people released from a task show up here again — unless
-     * their shift hours are already used up by tasks.
+     * anyone active in a task team, so people released from a task show up here again, however
+     * many hours they have already worked.
      */
     @Transactional(readOnly = true)
     public List<TaskEmployeeOptionResponse> getAvailableEmployees(LocalDate date, Integer branchId, Integer divisionId,
@@ -108,7 +108,6 @@ public class EmpTaskAssignmentService {
             BigDecimal shift = r.getShiftId() == null ? null : shiftHours.get(r.getShiftId());
             BigDecimal used = usedToday.getOrDefault(r.getEmpNo(), BigDecimal.ZERO);
             BigDecimal remaining = shift == null ? null : shift.subtract(used).max(BigDecimal.ZERO);
-            if (remaining != null && remaining.signum() == 0 && used.signum() > 0) continue;
             result.add(TaskEmployeeOptionResponse.builder()
                     .empNo(r.getEmpNo())
                     .empName(r.getEmpName())
@@ -182,7 +181,7 @@ public class EmpTaskAssignmentService {
 
     /**
      * Adds people to a running task. They join at {@code joinTime} (now if omitted), once they are
-     * free, in punch, and have shift hours left.
+     * free and in punch.
      */
     @Transactional
     public EmpTaskAssignment addMembers(Long id, TaskMembersAddRequest request) {
@@ -262,7 +261,7 @@ public class EmpTaskAssignmentService {
         leaving.forEach((empNo, s) -> shiftByEmp.put(empNo, s.getShiftWorkingHours()));
 
         for (Map.Entry<String, EmpTaskAssignmentMember> e : leaving.entrySet()) {
-            closeStint(assignment.getAssignmentDate(), e.getValue(), leave, ratings.get(e.getKey()));
+            closeStint(e.getValue(), leave, ratings.get(e.getKey()));
         }
         if (closesTask) {
             assignment.setEndTime(leave);
@@ -324,9 +323,7 @@ public class EmpTaskAssignmentService {
             }
         }
         for (EmpTaskAssignmentMember m : ending) {
-            // Re-closing an already closed stint must not count its old hours against the cap.
-            m.setTaskHours(null);
-            closeStint(assignment.getAssignmentDate(), m, end, ratings.get(m.getEmpNo()));
+            closeStint(m, end, ratings.get(m.getEmpNo()));
         }
         // Ratings can also be corrected for people who left earlier.
         for (EmpTaskAssignmentMember m : assignment.getMembers()) {
@@ -483,7 +480,6 @@ public class EmpTaskAssignmentService {
                 throw new ValidationException("Employee " + inOtherTeams.get(0) + " is already on a task on " + date + ".");
             }
             requireNoOverlap(date, empNos, request.getStartTime(), request.getStartTime());
-            requireShiftRoomLeft(date, empNos);
         }
 
         assignment.setAssignmentDate(date);
@@ -531,7 +527,6 @@ public class EmpTaskAssignmentService {
             throw new ValidationException("Employee " + active.get(0) + " is already on a task. Release them first.");
         }
         requireNoOverlap(date, empNos, joinTime, taskStart);
-        requireShiftRoomLeft(date, empNos);
     }
 
     /**
@@ -557,35 +552,12 @@ public class EmpTaskAssignmentService {
         }
     }
 
-    /** A person whose shift hours are all used by tasks cannot start another stint. */
-    private void requireShiftRoomLeft(LocalDate date, Collection<String> empNos) {
-        Map<String, BigDecimal> used = finishedTaskHours(date, new HashSet<>(empNos));
-        for (EmpTaskAssignmentMember s : repository.findStintsOnDate(date, empNos)) {
-            BigDecimal shift = s.getShiftWorkingHours();
-            if (shift != null && used.getOrDefault(s.getEmpNo(), BigDecimal.ZERO).compareTo(shift) >= 0) {
-                throw new ValidationException("Employee " + s.getEmpNo() + " has already used the full shift ("
-                        + shift.stripTrailingZeros().toPlainString() + " h) on tasks today.");
-            }
-        }
-    }
-
-    /** Closes one stint: leave time, rating, hours; the person's task hours must still fit their shift. */
-    private void closeStint(LocalDate date, EmpTaskAssignmentMember stint, LocalTime leave, BigDecimal rating) {
-        BigDecimal hours = hoursBetween(stint.getJoinedAt(), leave);
-        BigDecimal shift = stint.getShiftWorkingHours();
-        if (shift != null) {
-            BigDecimal others = BigDecimal.ZERO;
-            for (EmpTaskAssignmentMember s : repository.findStintsOnDate(date, List.of(stint.getEmpNo()))) {
-                if (s != stint && s.getTaskHours() != null) others = others.add(s.getTaskHours());
-            }
-            if (others.add(hours).compareTo(shift) > 0) {
-                throw new ValidationException("Employee " + stint.getEmpNo() + " would have "
-                        + others.add(hours).stripTrailingZeros().toPlainString() + " h of task time against a "
-                        + shift.stripTrailingZeros().toPlainString() + " h shift.");
-            }
-        }
+    /**
+     * Closes one stint: leave time, rating, hours. Task time may run past the shift.
+     */
+    private void closeStint(EmpTaskAssignmentMember stint, LocalTime leave, BigDecimal rating) {
         stint.setLeftAt(leave);
-        stint.setTaskHours(hours);
+        stint.setTaskHours(hoursBetween(stint.getJoinedAt(), leave));
         stint.setRating(rating);
     }
 

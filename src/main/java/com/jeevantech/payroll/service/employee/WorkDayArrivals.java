@@ -5,7 +5,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +73,13 @@ import java.util.Map;
  *       only fill in for someone who would otherwise be missing. An arrival found on another date's
  *       day is shown with the shift of the person's own day for the date when there is one — the
  *       shift the page showed before — so the machine list offered is that shift's.</li>
+ * </ol>
+ *
+ * <ol start="5">
+ *   <li><b>Nobody who punched in is left out.</b> Someone none of the above found, with a tap on the
+ *       date that is linked to no attendance day, is listed whatever the time, unless that tap is a punch-out. Reading the person's taps in
+ *       order, a tap is a punch-out when it is on an OUT reader, is a day's recorded departure, or,
+ *       on a two-way reader, comes under {@value #NOT_A_DEPARTURE_HOURS} hours after an arrival.</li>
  * </ol>
  *
  * <p>No direction message from the reader is read anywhere in this; only tap times and shifts.
@@ -141,6 +150,7 @@ public final class WorkDayArrivals {
         for (Candidate c : candidates) {
             List<LocalDateTime> taps = c.linkedTaps() != null ? c.linkedTaps() : List.of();
 
+            // Unlinked taps of someone with no day for the date are left to rule 5.
             if (c.attendDate() == null && !hasDayOn(c.empNo(), date, candidates)) continue;
 
             LocalDateTime recorded = recordedArrival(c, taps);
@@ -162,7 +172,49 @@ public final class WorkDayArrivals {
         Map<String, Arrival> arrived = new HashMap<>();
         elsewhere.forEach((emp, a) -> arrived.put(emp, withShiftOfOwnDay(a, date, candidates)));
         arrived.putAll(ownDay);   // rule 4: the day filed under the date wins
+        addLooseArrivals(date, candidates, arrived);
         return arrived;
+    }
+
+    /** One tap with what is known about it, for rule 5. */
+    private record Tap(LocalDateTime at, boolean in, boolean out, boolean loose) {
+    }
+
+    /** Rule 5: adds whoever punched in on the date but was not found by the rules before it. */
+    private static void addLooseArrivals(LocalDate date, Collection<Candidate> candidates,
+                                         Map<String, Arrival> arrived) {
+        Map<String, List<Tap>> tapsOf = new HashMap<>();
+        for (Candidate c : candidates) {
+            if (arrived.containsKey(c.empNo()) || c.linkedTaps() == null) continue;
+            boolean loose = c.attendDate() == null;
+            LocalDateTime recorded = recordedArrival(c, c.linkedTaps());
+            LocalDateTime departed = recordedDeparture(c, c.linkedTaps());
+            for (LocalDateTime t : c.linkedTaps()) {
+                if (t == null) continue;
+                tapsOf.computeIfAbsent(c.empNo(), k -> new ArrayList<>()).add(new Tap(t,
+                        t.equals(recorded) || c.inReaderTaps().contains(t),
+                        t.equals(departed) || c.outReaderTaps().contains(t),
+                        loose));
+            }
+        }
+
+        tapsOf.forEach((emp, taps) -> {
+            taps.sort(Comparator.comparing(Tap::at));
+            LocalDateTime previous = null;
+            boolean atWork = false;
+            for (Tap tap : taps) {
+                if (previous != null && Duration.between(previous, tap.at()).toMinutes() < REPEAT_TAP_MINS) continue;
+                boolean departure = tap.out() || (!tap.in() && atWork
+                        && Duration.between(previous, tap.at()).toHours() < NOT_A_DEPARTURE_HOURS);
+                if (!departure && tap.loose() && date.equals(tap.at().toLocalDate())) {
+                    Arrival a = new Arrival(emp, tap.at(), null, null);
+                    arrived.put(emp, withShiftOfOwnDay(a, date, candidates));
+                    break;
+                }
+                atWork = !departure;
+                previous = tap.at();
+            }
+        });
     }
 
     /**
@@ -197,7 +249,7 @@ public final class WorkDayArrivals {
         // tap on an IN reader cannot be closing a stint. Only two-way and unregistered readers
         // leave it to timing.
         if (c.outReaderTaps().contains(tap)) return false;
-        if (c.attendDate() == null) return true;
+        if (c.attendDate() == null) return tap.getHour() >= DAYTIME_FROM_HOUR;
         if (recorded == null) return false;
         if (!c.inReaderTaps().contains(tap) && closesAStint(c, tap, departed)) return false;
         if (Math.abs(Duration.between(recorded, tap).toHours()) >= NOT_A_DEPARTURE_HOURS) return true;

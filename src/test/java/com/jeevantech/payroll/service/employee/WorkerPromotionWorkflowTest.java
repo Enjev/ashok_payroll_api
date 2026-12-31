@@ -280,4 +280,117 @@ class WorkerPromotionWorkflowTest {
         assertThat(p.getManagerNotes()).isEqualTo("HOD ok");
         assertThat(p.getCurrentLevel()).isEqualTo(3);
     }
+
+    // ── MD changes at final approval ─────────────────────────────────────────
+
+    private static final Set<String> MD = Set.of("WORKER_PROMOTION:APPROVE_MD");
+
+    private MasterWorkGrade grade(int id, String name, String wage) {
+        MasterWorkGrade g = new MasterWorkGrade();
+        g.setWorkGradeId(id);
+        g.setGrade(name);
+        g.setSalary(wage == null ? null : new BigDecimal(wage));
+        when(masterWorkGradeRepository.findById(id)).thenReturn(Optional.of(g));
+        return g;
+    }
+
+    /** 500 grade + 50 Multiskill increment, waiting for the MD. */
+    private EmpWorkerGradePromotion multiskillRequestAt(int level, String status) {
+        EmpWorkerGradePromotion p = requestAt(level, status);
+        p.setProposedGrade(grade(1, "G2", "500"));
+        p.setProposedSkill("Multiskill");
+        p.setProposedBaseSalary(new BigDecimal("500"));
+        p.setProposedIncrement(new BigDecimal("50"));
+        p.setProposedTotalSalary(new BigDecimal("550"));
+        when(gradeAssignmentRepository.findByEmployeeEmpNo("W001")).thenReturn(Optional.empty());
+        return p;
+    }
+
+    private WorkerPromotionActionDTO revise(int level, Integer gradeId, String increment) {
+        WorkerPromotionActionDTO dto = approveAt(level, "ok");
+        dto.setRevisedGradeId(gradeId);
+        dto.setRevisedIncrement(increment == null ? null : new BigDecimal(increment));
+        return dto;
+    }
+
+    @Test
+    @DisplayName("MD changes grade and increment: worker gets the new wage, the proposal is kept")
+    void mdRevisesGradeAndIncrement() {
+        EmpWorkerGradePromotion p = multiskillRequestAt(4, "PENDING_MD");
+        grade(2, "G3", "600");
+
+        var response = service.processApproval(77L, revise(4, 2, "75"), "MD01", MD);
+
+        assertThat(p.getStatus()).isEqualTo("APPROVED");
+        assertThat(p.getProposedTotalSalary()).isEqualByComparingTo("675");
+        assertThat(response.getOriginalGradeName()).isEqualTo("G2");
+        assertThat(response.getOriginalIncrement()).isEqualByComparingTo("50");
+        assertThat(response.getOriginalTotalSalary()).isEqualByComparingTo("550");
+
+        var saved = ArgumentCaptor.forClass(com.jeevantech.payroll.entity.employee.EmpWorkGradeAssignment.class);
+        org.mockito.Mockito.verify(gradeAssignmentRepository).save(saved.capture());
+        assertThat(saved.getValue().getWorkGrade().getGrade()).isEqualTo("G3");
+        assertThat(saved.getValue().getIncrementSalary()).isEqualByComparingTo("75");
+        assertThat(saved.getValue().getTotalSalary()).isEqualByComparingTo("675");
+    }
+
+    @Test
+    @DisplayName("MD changes only the increment: the grade wage stays")
+    void mdRevisesIncrementOnly() {
+        EmpWorkerGradePromotion p = multiskillRequestAt(4, "PENDING_MD");
+        service.processApproval(77L, revise(4, null, "0"), "MD01", MD);
+        assertThat(p.getProposedTotalSalary()).isEqualByComparingTo("500");
+        assertThat(p.getOriginalIncrement()).isEqualByComparingTo("50");
+    }
+
+    @Test
+    @DisplayName("Sending the proposed values back is not recorded as a change")
+    void unchangedValuesAreNotARevision() {
+        EmpWorkerGradePromotion p = multiskillRequestAt(4, "PENDING_MD");
+        service.processApproval(77L, revise(4, 1, "50.00"), "MD01", MD);
+        assertThat(p.getStatus()).isEqualTo("APPROVED");
+        assertThat(p.getOriginalGrade()).isNull();
+        assertThat(p.getProposedTotalSalary()).isEqualByComparingTo("550");
+    }
+
+    @Test
+    @DisplayName("No earlier level can change the grade or the increment, even holding the MD permission")
+    void onlyTheMdStageMayRevise() {
+        EmpWorkerGradePromotion p = multiskillRequestAt(3, "PENDING_GM");
+        Set<String> all = Set.of("WORKER_PROMOTION:APPROVE_GM", "WORKER_PROMOTION:APPROVE_MD");
+        assertThatThrownBy(() -> service.processApproval(77L, revise(3, null, "75"), "GM01", all))
+                .isInstanceOf(ValidationException.class).hasMessageContaining("Managing Director");
+        assertThatThrownBy(() -> service.processApproval(77L, revise(3, 1, null), "GM01", all))
+                .isInstanceOf(ValidationException.class);
+        assertThat(p.getStatus()).isEqualTo("PENDING_GM");
+        assertThat(p.getProposedIncrement()).isEqualByComparingTo("50");
+    }
+
+    @Test
+    @DisplayName("GM cannot revise a request that is waiting for the MD")
+    void gmCannotReviseAtMdStage() {
+        multiskillRequestAt(4, "PENDING_MD");
+        assertThatThrownBy(() -> service.processApproval(77L, revise(4, null, "75"), "GM01",
+                Set.of("WORKER_PROMOTION:APPROVE_GM"))).isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("Invalid MD changes are refused and nothing is approved")
+    void invalidRevisionsAreRefused() {
+        EmpWorkerGradePromotion p = multiskillRequestAt(4, "PENDING_MD");
+        p.setAdditionalProposedWorkGrades(Set.of(grade(3, "G4", "700")));
+        grade(4, "G5", null);
+        grade(5, "OLD", "400").setIsActive(0);
+
+        for (WorkerPromotionActionDTO bad : List.of(
+                revise(4, null, "-1"), revise(4, 3, null), revise(4, 4, null), revise(4, 5, null))) {
+            assertThatThrownBy(() -> service.processApproval(77L, bad, "MD01", MD))
+                    .isInstanceOf(ValidationException.class);
+        }
+        p.setProposedSkill("Skilled");
+        assertThatThrownBy(() -> service.processApproval(77L, revise(4, null, "75"), "MD01", MD))
+                .isInstanceOf(ValidationException.class).hasMessageContaining("Multiskill");
+        org.mockito.Mockito.verify(gradeAssignmentRepository, org.mockito.Mockito.never()).save(any());
+        org.mockito.Mockito.verify(promotionRepository, org.mockito.Mockito.never()).save(any());
+    }
 }

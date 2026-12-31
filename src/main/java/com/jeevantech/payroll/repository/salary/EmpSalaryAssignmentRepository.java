@@ -116,4 +116,17 @@ public interface EmpSalaryAssignmentRepository
     boolean existsByEmployee_EmpNoAndEffectiveToIsNull(String empNo);
     
     boolean existsByEmployee_EmpNoAndStatusInAndEffectiveToIsNull(String empNo, List<String> statuses);
+
+    /**
+     * Approved salaries that apply on at least one day of the month, oldest first:
+     * {@code [empNo, basicSalary, categoryId, salaryTypeLookupId]}.
+     */
+    @Query("SELECT a.employee.empNo, a.basicSalary, c.id, c.salaryType FROM EmpSalaryAssignment a "
+         + "JOIN a.salaryCategory c "
+         + "WHERE a.employee.empNo IN :empNos AND a.status = 'ACTIVE' "
+         + "AND a.effectiveDate <= :monthEnd AND (a.effectiveTo IS NULL OR a.effectiveTo >= :monthStart) "
+         + "ORDER BY a.effectiveDate, a.id")
+    List<Object[]> findSalariesInPeriod(@Param("empNos") List<String> empNos,
+                                        @Param("monthStart") java.time.LocalDate monthStart,
+                                        @Param("monthEnd") java.time.LocalDate monthEnd);
 }

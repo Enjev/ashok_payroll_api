@@ -49,6 +49,8 @@ public class EmpMachineAssignmentService {
     private final MasterMachineRepository machineRepository;
     private final MasterWorkGradeRepository masterWorkGradeRepository;
     private final EmpWorkGradeAssignmentRepository empWorkGradeAssignmentRepository;
+    // The shift of someone who has punched in but has no attendance day yet.
+    private final com.jeevantech.payroll.repository.tams.EmpShiftRosterRepository shiftRosterRepository;
     // Reader types (IN / OUT / two-way), so a punch-out reader's tap is never taken for an arrival.
     private final com.jeevantech.payroll.service.attendance.PunchDirectionResolver punchDirectionResolver;
 
@@ -187,6 +189,14 @@ public class EmpMachineAssignmentService {
             if (arrival == null) continue;
             row[7] = arrival.shiftName();
             row[8] = arrival.shiftId();
+            if (arrival.shiftId() == null) {
+                shiftRosterRepository.findCurrentRosterByEmployee((String) row[0], date)
+                        .map(r -> r.getShift())
+                        .ifPresent(shift -> {
+                            row[7] = shift.getShiftName();
+                            row[8] = shift.getShiftId();
+                        });
+            }
             row[9] = arrival.at().toLocalTime().format(PUNCH_IN_FORMAT);
         }
         rows.sort(Comparator.comparing(
@@ -637,6 +647,7 @@ public class EmpMachineAssignmentService {
         EmpMachineAssignment assignment = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("EmpMachineAssignment", "id", id));
                 
+        requireValidWorkHours(request.getWorkHours());
         assignment.setEfficiencyText(request.getEfficiencyText());
         assignment.setWorkHours(request.getWorkHours());
         assignment.setPerformance(request.getPerformance());
@@ -646,6 +657,21 @@ public class EmpMachineAssignmentService {
         }
         assignment.setRemarks(remarks == null || remarks.isEmpty() ? null : remarks);
         repository.save(assignment);
+    }
+
+    /** Work hours must be a number of hours within one day. */
+    private static void requireValidWorkHours(String workHours) {
+        if (workHours == null || workHours.isBlank()) return;
+        java.math.BigDecimal hours;
+        try {
+            hours = new java.math.BigDecimal(workHours.trim());
+        } catch (NumberFormatException e) {
+            hours = null;
+        }
+        if (hours == null || hours.signum() <= 0 || hours.compareTo(java.math.BigDecimal.valueOf(24)) >= 0) {
+            throw new com.jeevantech.payroll.exception.ValidationException(
+                    "Work hours must be a number above 0 and below 24, for example 8.5.");
+        }
     }
 
     @Transactional

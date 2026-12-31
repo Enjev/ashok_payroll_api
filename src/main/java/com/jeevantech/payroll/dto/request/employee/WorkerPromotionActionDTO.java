@@ -2,6 +2,8 @@ package com.jeevantech.payroll.dto.request.employee;
 
 import lombok.Data;
 
+import java.math.BigDecimal;
+
 @Data
 public class WorkerPromotionActionDTO {
     private String action; // "APPROVE" or "REJECT"
@@ -21,4 +23,10 @@ public class WorkerPromotionActionDTO {
      * Optional for backwards compatibility: when null, no cross-check is performed.
      */
     private Integer level;
+
+    /** MD final approval only: grade to approve instead of the proposed one. Null keeps it. */
+    private Integer revisedGradeId;
+
+    /** MD final approval of a Multiskill worker only: increment per day to approve. Null keeps it. */
+    private BigDecimal revisedIncrement;
 }
