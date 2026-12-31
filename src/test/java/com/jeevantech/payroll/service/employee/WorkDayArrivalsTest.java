@@ -264,11 +264,58 @@ class WorkDayArrivalsTest {
     }
 
     @Test
-    @DisplayName("a tap linked to no day is ignored for someone with no attendance day on the date")
-    void anUnlinkedTapAloneListsNobody() {
-        Candidate unlinked = new Candidate("12002", null, null, null, null, null, List.of(TUE.atTime(5, 48)));
+    @DisplayName("a punch linked to no day lists a person with no attendance day, at any time")
+    void anUnlinkedTapAloneIsListed() {
+        for (LocalDateTime tap : List.of(TUE.atTime(0, 30), TUE.atTime(5, 48), TUE.atTime(13, 50), TUE.atTime(21, 45))) {
+            Arrival a = WorkDayArrivals.arrivedOn(TUE, List.of(unlinked("12002", tap))).get("12002");
+            assertThat(a).as(tap.toString()).isNotNull();
+            assertThat(a.at()).isEqualTo(tap);
+        }
+    }
 
-        assertThat(WorkDayArrivals.arrivedOn(TUE, List.of(unlinked))).isEmpty();
+    @Test
+    @DisplayName("an afternoon punch linked to no day lists a person whose day has no arrival")
+    void anUnlinkedAfternoonTapIsListed() {
+        Candidate ownDay = new Candidate("12003", TUE, null, 7, "Shift-2", SHIFT_2, List.of());
+
+        Arrival a = WorkDayArrivals.arrivedOn(TUE,
+                List.of(ownDay, unlinked("12003", TUE.atTime(13, 40)))).get("12003");
+        assertThat(a.shiftId()).isEqualTo(7);
+    }
+
+    @Test
+    @DisplayName("a night worker's unprocessed morning punch-out is not an arrival")
+    void anUnlinkedNightDepartureIsNotAnArrival() {
+        Candidate night = day("13109", MON, NIGHT, MON.atTime(21, 42));
+
+        assertThat(WorkDayArrivals.arrivedOn(TUE, List.of(night, unlinked("13109", TUE.atTime(6, 10))))).isEmpty();
+        assertThat(WorkDayArrivals.arrivedOn(TUE,
+                List.of(unlinked("13110", MON.atTime(21, 40), TUE.atTime(6, 5))))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("an unprocessed evening punch-out after a recorded arrival does not count as a new arrival")
+    void anUnlinkedEveningDepartureKeepsTheRecordedArrival() {
+        Candidate morning = day("10001", TUE, SHIFT_1, TUE.atTime(5, 50));
+
+        Arrival a = WorkDayArrivals.arrivedOn(TUE,
+                List.of(morning, unlinked("10001", TUE.atTime(14, 5)))).get("10001");
+        assertThat(a.at()).isEqualTo(TUE.atTime(5, 50));
+    }
+
+    @Test
+    @DisplayName("back for the night after a punched-out day is an arrival")
+    void anUnlinkedTapAfterADepartureIsAnArrival() {
+        assertThat(WorkDayArrivals.arrivedOn(TUE,
+                List.of(unlinked("10002", TUE.atTime(6, 0), TUE.atTime(14, 0), TUE.atTime(21, 50)))).get("10002").at())
+                .isEqualTo(TUE.atTime(6, 0));
+        assertThat(WorkDayArrivals.arrivedOn(TUE,
+                List.of(unlinked("10003", MON.atTime(6, 0), MON.atTime(14, 0), TUE.atTime(13, 0)))).get("10003").at())
+                .isEqualTo(TUE.atTime(13, 0));
+    }
+
+    private static Candidate unlinked(String emp, LocalDateTime... taps) {
+        return new Candidate(emp, null, null, null, null, null, List.of(taps));
     }
 
     @Test

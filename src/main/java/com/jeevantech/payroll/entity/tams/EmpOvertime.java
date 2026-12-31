@@ -87,6 +87,9 @@ public class EmpOvertime extends BaseAuditEntity {
      * ATTENDANCE_CORRECTION — the attendance correction (decide) page raised it on the
      *   employee's behalf. These are the only rows whose approval writes minutes back onto
      *   emp_attend_daily_summary.overtime_mins, which is what the payout engine reads.
+     * WORK_MANAGEMENT — raised for task and machine work beyond shift hours. It is not written
+     *   onto the daily summary: the payout takes, per day, the larger of the summary's minutes
+     *   and this request's, so time the punches already show is paid once.
      */
     @Column(name = "source", nullable = false, length = 30)
     @Builder.Default
@@ -101,4 +104,5 @@ public class EmpOvertime extends BaseAuditEntity {
 
     public static final String SOURCE_EMPLOYEE_REQUEST = "EMPLOYEE_REQUEST";
     public static final String SOURCE_ATTENDANCE_CORRECTION = "ATTENDANCE_CORRECTION";
+    public static final String SOURCE_WORK_MANAGEMENT = "WORK_MANAGEMENT";
 }

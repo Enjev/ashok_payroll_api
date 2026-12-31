@@ -65,7 +65,8 @@ class EmpTaskAssignmentServiceTest {
         task.setIsActive(1);
         when(tasks.findAllById(any())).thenReturn(List.of(task));
 
-        service = new EmpTaskAssignmentService(repository, machines, null, scope, employees, tasks, null, null, null);
+        service = new EmpTaskAssignmentService(repository, machines, null, scope, employees, tasks, null, null, null,
+                mock(WorkExtraService.class));
     }
 
     private static EmpTaskAssignmentMember stint(String empNo, String joined, String shiftHours) {
@@ -163,12 +164,13 @@ class EmpTaskAssignmentServiceTest {
     }
 
     @Test
-    @DisplayName("task hours may not exceed the person's shift hours")
-    void shiftCapBlocksRelease() {
-        runningTask(1, stint("A", "08:00", "4"));
+    @DisplayName("task hours may run past the person's shift hours")
+    void taskMayRunPastTheShift() {
+        EmpTaskAssignment a = runningTask(1, stint("A", "08:00", "4"));
 
-        assertThatThrownBy(() -> service.releaseMembers(1L, release("13:00", true, "A")))
-                .isInstanceOf(ValidationException.class).hasMessageContaining("4 h shift");
+        service.releaseMembers(1L, release("13:00", true, "A"));
+
+        assertThat(a.getMembers().get(0).getTaskHours()).isEqualByComparingTo("5");
     }
 
     @Test

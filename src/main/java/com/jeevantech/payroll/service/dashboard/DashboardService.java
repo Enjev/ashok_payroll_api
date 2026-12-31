@@ -1083,6 +1083,9 @@ public class DashboardService {
             approvedOtMinsByEmp.put((String) row[0], ((Number) row[1]).intValue());
         }
 
+        Set<String> pendingEmpNos = new HashSet<>(empOvertimeRepository.findPendingEmpNosByDate(date));
+        Set<String> waitingEmpNos = new HashSet<>();
+
         // 6. Gather candidate departments to process
         List<ShiftManpowerAnalyticsResponse.DepartmentFilterOption> candidateDepts = new ArrayList<>();
         Set<Integer> seenDeptIds = new HashSet<>();
@@ -1110,12 +1113,17 @@ public class DashboardService {
         int grandSumOtCount = 0;
         double grandSumOtHours = 0.0;
         double grandSumTotal = 0.0;
+        double grandSumExtra = 0.0;
+        double grandSumHalfDayExtra = 0.0;
+        double grandSumWeekOffExtra = 0.0;
 
         class ShiftAcc {
             double workHours = 0.0;
             double presentHeads = 0.0;
             int presentCount = 0;
             int otMinutes = 0;
+            int halfDayOtMinutes = 0;
+            int weekOffOtMinutes = 0;
             int otCount = 0;
         }
 
@@ -1169,10 +1177,22 @@ public class DashboardService {
                 String status = s.getStatus();
                 boolean isPresent = "PRESENT".equalsIgnoreCase(status);
                 boolean isHalfDay = "HALF_DAY".equalsIgnoreCase(status);
+                boolean isWeekOff = "WEEK_OFF".equalsIgnoreCase(status);
                 BigDecimal workHrs = s.getTotalWorkHours();
 
+                String empNo = (s.getEmployee() != null) ? s.getEmployee().getEmpNo() : null;
+                Integer otM = empNo != null ? approvedOtMinsByEmp.get(empNo) : null;
+                boolean hasExtra = otM != null && otM > 0;
+                if (empNo != null && (pendingEmpNos.contains(empNo)
+                        || (isWeekOff && !hasExtra && workHrs != null && workHrs.doubleValue() > 0))) {
+                    waitingEmpNos.add(empNo);
+                }
+
                 // Present manpower is a head count: one per person present, half for a half day.
-                if (workHrs != null && workHrs.doubleValue() > 0) {
+                // Work on a week off is not presence: it counts only as approved extra.
+                if (isWeekOff) {
+                    // counted below, once approved
+                } else if (workHrs != null && workHrs.doubleValue() > 0) {
                     acc.workHours += workHrs.doubleValue();
                     acc.presentHeads += isHalfDay ? 0.5 : 1.0;
                     acc.presentCount++;
@@ -1184,9 +1204,14 @@ public class DashboardService {
                     acc.presentCount++;
                 }
 
-                Integer otM = (s.getEmployee() != null) ? approvedOtMinsByEmp.get(s.getEmployee().getEmpNo()) : null;
-                if (otM != null && otM > 0) {
-                    acc.otMinutes += otM;
+                if (hasExtra) {
+                    if (isWeekOff) {
+                        acc.weekOffOtMinutes += otM;
+                    } else if (status != null && status.toUpperCase().startsWith("HALF_DAY")) {
+                        acc.halfDayOtMinutes += otM;
+                    } else {
+                        acc.otMinutes += otM;
+                    }
                     acc.otCount++;
                 }
             }
@@ -1201,6 +1226,9 @@ public class DashboardService {
             int deptSumOtCount = 0;
             double deptSumOtHours = 0.0;
             double deptSumTotal = 0.0;
+            double deptSumExtra = 0.0;
+            double deptSumHalfDayExtra = 0.0;
+            double deptSumWeekOffExtra = 0.0;
 
             for (MasterShift shift : activeShifts) {
                 Integer sId = shift.getShiftId();
@@ -1211,15 +1239,18 @@ public class DashboardService {
                 int pCount = (acc != null) ? acc.presentCount : 0;
                 double presentEmpDays = (acc != null) ? Math.round(acc.presentHeads * 10.0) / 10.0 : 0.0;
 
-                int otMins = (acc != null) ? acc.otMinutes : 0;
+                int normalMins = (acc != null) ? acc.otMinutes : 0;
+                int halfDayMins = (acc != null) ? acc.halfDayOtMinutes : 0;
+                int weekOffMins = (acc != null) ? acc.weekOffOtMinutes : 0;
+                int otMins = normalMins + halfDayMins + weekOffMins;
                 int otCount = (acc != null) ? acc.otCount : 0;
                 double otHours = Math.round((otMins / 60.0) * 10.0) / 10.0;
-                // OT manpower = approved OT hours / the shift's net working hours (work minus break).
-                int netShiftMins = (shift.getWorkDurationMins() != null ? shift.getWorkDurationMins() : 0)
-                        - (shift.getBreakDurationMins() != null ? shift.getBreakDurationMins() : 0);
-                double otEmpDays = netShiftMins > 0
-                        ? Math.round((otMins / (double) netShiftMins) * 10.0) / 10.0
-                        : 0.0;
+                // Extra manpower = approved hours / the shift's own working hours.
+                int shiftMins = shiftWorkingMins(shift);
+                double extraEmpDays = shiftMins > 0 ? Math.round((normalMins / (double) shiftMins) * 10.0) / 10.0 : 0.0;
+                double halfDayEmpDays = shiftMins > 0 ? Math.round((halfDayMins / (double) shiftMins) * 10.0) / 10.0 : 0.0;
+                double weekOffEmpDays = shiftMins > 0 ? Math.round((weekOffMins / (double) shiftMins) * 10.0) / 10.0 : 0.0;
+                double otEmpDays = Math.round((extraEmpDays + halfDayEmpDays + weekOffEmpDays) * 10.0) / 10.0;
 
                 double totalActual = Math.round((presentEmpDays + otEmpDays) * 10.0) / 10.0;
                 double diff = Math.round((totalActual - required) * 10.0) / 10.0;
@@ -1259,6 +1290,9 @@ public class DashboardService {
                         .present(presentEmpDays)
                         .presentCount(pCount)
                         .presentHours(pWorkHours)
+                        .extra(extraEmpDays)
+                        .halfDayExtra(halfDayEmpDays)
+                        .weekOffExtra(weekOffEmpDays)
                         .ot(otEmpDays)
                         .otCount(otCount)
                         .otHours(otHours)
@@ -1276,6 +1310,9 @@ public class DashboardService {
                 deptSumOtCount += otCount;
                 deptSumOtHours += otHours;
                 deptSumTotal += totalActual;
+                deptSumExtra += extraEmpDays;
+                deptSumHalfDayExtra += halfDayEmpDays;
+                deptSumWeekOffExtra += weekOffEmpDays;
             }
 
             // If department has active shifts with values, add to departmentGroups
@@ -1309,6 +1346,9 @@ public class DashboardService {
                         .present(deptSumPresent)
                         .presentCount(deptSumPresentCount)
                         .presentHours(deptSumPresentHours)
+                        .extra(Math.round(deptSumExtra * 10.0) / 10.0)
+                        .halfDayExtra(Math.round(deptSumHalfDayExtra * 10.0) / 10.0)
+                        .weekOffExtra(Math.round(deptSumWeekOffExtra * 10.0) / 10.0)
                         .ot(deptSumOt)
                         .otCount(deptSumOtCount)
                         .otHours(deptSumOtHours)
@@ -1347,6 +1387,9 @@ public class DashboardService {
                 grandSumOtCount += deptSumOtCount;
                 grandSumOtHours += deptSumOtHours;
                 grandSumTotal += deptSumTotal;
+                grandSumExtra += deptSumExtra;
+                grandSumHalfDayExtra += deptSumHalfDayExtra;
+                grandSumWeekOffExtra += deptSumWeekOffExtra;
             }
         }
 
@@ -1378,6 +1421,9 @@ public class DashboardService {
                 .present(grandSumPresent)
                 .presentCount(grandSumPresentCount)
                 .presentHours(grandSumPresentHours)
+                .extra(Math.round(grandSumExtra * 10.0) / 10.0)
+                .halfDayExtra(Math.round(grandSumHalfDayExtra * 10.0) / 10.0)
+                .weekOffExtra(Math.round(grandSumWeekOffExtra * 10.0) / 10.0)
                 .ot(grandSumOt)
                 .otCount(grandSumOtCount)
                 .otHours(grandSumOtHours)
@@ -1402,7 +1448,17 @@ public class DashboardService {
                 .shifts(allShifts)
                 .departmentGroups(departmentGroups)
                 .total(grandTotalRow)
+                .waitingForApproval(waitingEmpNos.size())
                 .build();
+    }
+
+    /** A shift's own working hours in minutes: the configured duration, else end minus start less breaks. */
+    private static int shiftWorkingMins(MasterShift shift) {
+        if (shift.getWorkDurationMins() != null && shift.getWorkDurationMins() > 0) return shift.getWorkDurationMins();
+        if (shift.getStartTime() == null || shift.getEndTime() == null) return 0;
+        int mins = (int) java.time.Duration.between(shift.getStartTime(), shift.getEndTime()).toMinutes();
+        if (mins <= 0) mins += 24 * 60;
+        return mins - (shift.getBreakDurationMins() != null ? shift.getBreakDurationMins() : 0);
     }
 
 

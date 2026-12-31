@@ -40,7 +40,8 @@ class EmpMachineAssignmentValidationTest {
         MasterMachine machine = mock(MasterMachine.class);
         when(machine.getMachineName()).thenReturn("Loom 7");
         when(machines.findById(1)).thenReturn(Optional.of(machine));
-        service = new EmpMachineAssignmentService(repository, tasks, null, null, null, null, machines, null, null, null);
+        service = new EmpMachineAssignmentService(repository, tasks, null, null, null, null, machines, null, null,
+                null, null, null);
     }
 
     private static MachineAssignmentRequest request(String empNo) {
