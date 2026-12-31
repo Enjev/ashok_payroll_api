@@ -35,6 +35,18 @@ public class ChangeLogService {
             "     CAST(r.role_id AS text) = COALESCE(l.new_values ->> 'role_id', l.old_values ->> 'role_id')" +
             "     OR 'role_id=' || r.role_id = ANY (string_to_array(l.record_key, ',')))), FALSE)";
 
+    /**
+     * Machine status updates logged before V2_192 stopped recording them. The log is append-only, so
+     * they stay stored and are only left out here.
+     */
+    private static final String HIDE_STATUS_UPDATES =
+            " AND NOT (l.action = 'UPDATE' AND (" +
+            "   (l.table_name = 'attendance_devices' AND l.new_values - ARRAY['last_seen_at', 'last_punch_at'," +
+            "     'clock_drift_seconds', 'user_count', 'log_count', 'fingerprint_count', 'face_count']" +
+            "     = CAST('{}' AS jsonb))" +
+            "   OR (l.table_name = 'emp_attend_monthly_summary'" +
+            "     AND l.new_values - ARRAY['last_consolidated_at'] = CAST('{}' AS jsonb))))";
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public record Filter(LocalDate from, LocalDate to, String username, String userType, String action,
@@ -80,7 +92,7 @@ public class ChangeLogService {
     }
 
     static String where(Filter f, MapSqlParameterSource params, boolean fullSupport) {
-        StringBuilder sql = new StringBuilder(" WHERE TRUE");
+        StringBuilder sql = new StringBuilder(" WHERE TRUE").append(HIDE_STATUS_UPDATES);
         if (f.from() != null) {
             sql.append(" AND l.occurred_at >= :from");
             params.addValue("from", Timestamp.valueOf(f.from().atStartOfDay()));
