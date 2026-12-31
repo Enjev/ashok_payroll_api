@@ -69,6 +69,14 @@ class FileStorageServiceTest {
         assertEquals(objectKey, captor.getValue().object());
     }
 
+    @Test
+    void toObjectKey_dropsABucketNameStoredInFrontOfTheKey() {
+        assertEquals("employee-photos/a.jpg", fileStorageService.toObjectKey(BUCKET + "/employee-photos/a.jpg"));
+        assertEquals("employee-photos/a.jpg", fileStorageService.toObjectKey("employee-photos/a.jpg"));
+        assertEquals("employee-photos/a.jpg",
+                fileStorageService.toObjectKey(PUBLIC_URL_PREFIX + "/employee-photos/a.jpg?X-Amz-Signature=x"));
+    }
+
     // ==================== toPresignedUrl ====================
 
     @Test
