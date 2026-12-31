@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.auth;
 
+import com.jeevantech.payroll.util.ClientIp;
 import com.jeevantech.payroll.dto.request.tams.DeviceLoginRequest;
 import com.jeevantech.payroll.dto.request.tams.PinValidationRequest;
 import com.jeevantech.payroll.dto.response.ApiResponse;
@@ -44,6 +45,6 @@ public class DeviceAuthController {
 
     /** Same approach as AuthController: server.forward-headers-strategy=native makes this the real client IP. */
     private static String clientIp(HttpServletRequest request) {
-        return request.getRemoteAddr();
+        return ClientIp.of(request);
     }
 }

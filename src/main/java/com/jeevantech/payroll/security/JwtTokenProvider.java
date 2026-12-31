@@ -145,15 +145,15 @@ public class JwtTokenProvider {
                     .parseSignedClaims(authToken);
             return true;
         } catch (SecurityException ex) {
-            log.error("Invalid JWT signature");
+            log.warn("Invalid JWT signature");
         } catch (MalformedJwtException ex) {
-            log.error("Invalid JWT token");
+            log.warn("Invalid JWT token");
         } catch (ExpiredJwtException ex) {
-            log.error("Expired JWT token");
+            log.info("Expired JWT token");
         } catch (UnsupportedJwtException ex) {
-            log.error("Unsupported JWT token");
+            log.warn("Unsupported JWT token");
         } catch (IllegalArgumentException ex) {
-            log.error("JWT claims string is empty");
+            log.warn("JWT claims string is empty");
         }
         return false;
     }
@@ -164,7 +164,7 @@ public class JwtTokenProvider {
             String tokenType = claims.get("type", String.class);
             return "refresh".equals(tokenType);
         } catch (Exception ex) {
-            log.error("Invalid refresh token", ex);
+            log.warn("Invalid refresh token", ex);
             return false;
         }
     }

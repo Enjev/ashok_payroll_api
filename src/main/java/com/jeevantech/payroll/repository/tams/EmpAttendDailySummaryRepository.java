@@ -92,6 +92,16 @@ public interface EmpAttendDailySummaryRepository extends JpaRepository<EmpAttend
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
 
+    /**
+     * Fills {@code punches} for the summaries already loaded by {@link #findAllByDateRange} in the
+     * same transaction. One query, where batched lazy loading ran a couple of hundred.
+     */
+    @Query("SELECT s FROM EmpAttendDailySummary s LEFT JOIN FETCH s.punches p LEFT JOIN FETCH p.shift "
+         + "WHERE s.attendDate BETWEEN :startDate AND :endDate ORDER BY p.punchTime")
+    List<EmpAttendDailySummary> loadPunchesByDateRange(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+
     @EntityGraph(attributePaths = {"employee", "employee.jobDetail", "employee.jobDetail.branch", "employee.jobDetail.division", "employee.jobDetail.department", "employee.jobDetail.designation", "employee.jobDetail.category", "branch", "shift", "punches"})
     @Query("SELECT s FROM EmpAttendDailySummary s WHERE s.employee.empNo IN :empNos AND s.attendDate BETWEEN :startDate AND :endDate ORDER BY s.employee.empNo ASC, s.attendDate ASC")
     List<EmpAttendDailySummary> findByEmployeeInAndDateRange(

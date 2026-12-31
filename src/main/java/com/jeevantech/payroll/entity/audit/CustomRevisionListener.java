@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.entity.audit;
 
+import com.jeevantech.payroll.util.ClientIp;
 import com.jeevantech.payroll.audit.ActorContext;
 import org.hibernate.envers.RevisionListener;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -21,7 +22,7 @@ public class CustomRevisionListener implements RevisionListener {
             ServletRequestAttributes attributes = 
                     (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
             if (attributes != null) {
-                String ipAddress = attributes.getRequest().getRemoteAddr();
+                String ipAddress = ClientIp.of(attributes.getRequest());
                 revision.setIpAddress(ipAddress);
             }
         } catch (Exception e) {

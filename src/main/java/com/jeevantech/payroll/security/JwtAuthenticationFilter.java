@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.security;
 
+import com.jeevantech.payroll.util.LoggingUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -96,6 +97,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         new WebAuthenticationDetailsSource().buildDetails(request));
 
                 SecurityContextHolder.getContext().setAuthentication(authentication);
+                // RequestLoggingFilter runs before sign-in, so the user is named here; it clears the context.
+                LoggingUtils.setUserContext(username);
                 log.debug("Set authentication for user: {}", username);
 
                 // ── Step 4: Track User Activity ────────────────────────────

@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.filter;
 
+import com.jeevantech.payroll.util.ClientIp;
 import com.jeevantech.payroll.util.LoggingUtils;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -66,19 +67,15 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
         } finally {
             // Log response
             long duration = System.currentTimeMillis() - startTime;
-            if (!isHealthCheck(request)) {
-                if (response.getStatus() >= 400) {
-                    log.warn("Response: {} {} - {} in {}ms", 
-                            request.getMethod(),
-                            request.getRequestURI(),
-                            response.getStatus(),
-                            duration);
-                } else if (log.isDebugEnabled()) {
-                    log.debug("Response: {} {} - {} in {}ms", 
-                            request.getMethod(),
-                            request.getRequestURI(),
-                            response.getStatus(),
-                            duration);
+            if (!isHealthCheck(request) && !isRoutine(request, response)) {
+                String line = "Response: {} {} - {} in {}ms";
+                Object[] values = {request.getMethod(), request.getRequestURI(), response.getStatus(), duration};
+                if (response.getStatus() >= 500) {
+                    log.error(line, values);
+                } else if (response.getStatus() >= 400) {
+                    log.warn(line, values);
+                } else {
+                    log.info(line, values);
                 }
             }
             
@@ -88,11 +85,13 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
     }
 
     private String getClientIP(HttpServletRequest request) {
-        String xfHeader = request.getHeader("X-Forwarded-For");
-        if (xfHeader != null && !xfHeader.isEmpty()) {
-            return xfHeader.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+        return ClientIp.of(request);
+    }
+
+    /** Browser pre-flights and the machines' constant polling: worth a line only when they fail. */
+    private boolean isRoutine(HttpServletRequest request, HttpServletResponse response) {
+        return response.getStatus() < 400
+                && ("OPTIONS".equals(request.getMethod()) || request.getRequestURI().contains("/getrequest"));
     }
 
     private boolean isHealthCheck(HttpServletRequest request) {

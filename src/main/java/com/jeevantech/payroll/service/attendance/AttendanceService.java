@@ -1982,7 +1982,7 @@ public class AttendanceService {
         if (startDate.isAfter(lastReady)) {
             return List.of();
         }
-        return dailySummaryRepository.findAllByDateRange(startDate, lastReady).stream()
+        return summariesWithPunches(startDate, lastReady).stream()
                 .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
@@ -2028,7 +2028,7 @@ public class AttendanceService {
         if (startDate.isAfter(lastReady)) {
             return List.of();
         }
-        return dailySummaryRepository.findAllByDateRange(startDate, lastReady).stream()
+        return summariesWithPunches(startDate, lastReady).stream()
                 .filter(summary -> matchesAttendanceFilters(summary, departmentId, designationId, categoryId, branchId, divisionId))
                 .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
@@ -2056,6 +2056,12 @@ public class AttendanceService {
                 .filter(this::isReadyForRegister)
                 .map(this::mapToAttendanceSummaryResponse)
                 .collect(Collectors.toList());
+    }
+
+    private List<EmpAttendDailySummary> summariesWithPunches(LocalDate startDate, LocalDate endDate) {
+        List<EmpAttendDailySummary> summaries = dailySummaryRepository.findAllByDateRange(startDate, endDate);
+        dailySummaryRepository.loadPunchesByDateRange(startDate, endDate);
+        return summaries;
     }
 
     private boolean matchesAttendanceFilters(EmpAttendDailySummary summary,

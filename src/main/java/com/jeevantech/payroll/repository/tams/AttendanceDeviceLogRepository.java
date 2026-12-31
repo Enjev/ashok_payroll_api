@@ -20,5 +20,8 @@ public interface AttendanceDeviceLogRepository extends JpaRepository<AttendanceD
     List<AttendanceDeviceLog> findByDeviceDeviceIdAndCreatedDateTimeBetweenOrderByCreatedDateTimeDesc(
             Long deviceId, LocalDateTime start, LocalDateTime end);
 
+    List<AttendanceDeviceLog> findByDeviceDeviceIdAndEventTypeInOrderByCreatedDateTimeAscLogIdAsc(
+            Long deviceId, java.util.Collection<String> eventTypes);
+
     long countByDeviceDeviceIdAndEventType(Long deviceId, String eventType);
 }

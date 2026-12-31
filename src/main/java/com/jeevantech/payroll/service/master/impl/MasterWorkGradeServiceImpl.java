@@ -78,6 +78,7 @@ public class MasterWorkGradeServiceImpl implements MasterWorkGradeService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Page<WorkGradeResponse> searchWorkGrades(String searchTerm, Pageable pageable) {
         Page<MasterWorkGrade> page;
         if (searchTerm != null && !searchTerm.trim().isEmpty()) {

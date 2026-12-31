@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.service.attendance.push;
 
+import com.jeevantech.payroll.dto.response.tams.DeviceConnectivityResponse;
 import com.jeevantech.payroll.dto.request.tams.MachineApproveRequest;
 import com.jeevantech.payroll.dto.request.tams.MachineCommandRequest;
 import com.jeevantech.payroll.dto.request.tams.MachinePreRegisterRequest;
@@ -385,6 +386,15 @@ public class AttendanceMachineService {
                 .map(l -> DeviceEventResponse.builder()
                         .logId(l.getLogId()).eventType(l.getEventType())
                         .eventData(l.getEventData()).createdDateTime(l.getCreatedDateTime()).build());
+    }
+
+    @Transactional(readOnly = true)
+    public DeviceConnectivityResponse connectivity(Long id, int days) {
+        AttendanceDevice d = find(id);
+        return DeviceOutages.build(
+                logRepository.findByDeviceDeviceIdAndEventTypeInOrderByCreatedDateTimeAscLogIdAsc(
+                        id, List.of(DeviceOutages.WENT_OFFLINE, DeviceOutages.CAME_ONLINE)),
+                Boolean.TRUE.equals(d.getOfflineAlerted()), Math.max(1, Math.min(days, 90)), LocalDateTime.now());
     }
 
     @Transactional(readOnly = true)

@@ -226,7 +226,7 @@ public class FileStorageService {
             return null;
         }
         if (!storedValue.startsWith("http://") && !storedValue.startsWith("https://")) {
-            return storedValue;
+            return withoutBucket(storedValue);
         }
         if (!storedValue.contains(publicUrlPrefix)) {
             return null;
@@ -234,6 +234,15 @@ public class FileStorageService {
         String prefix = publicUrlPrefix.endsWith("/") ? publicUrlPrefix : publicUrlPrefix + "/";
         String remainder = storedValue.substring(storedValue.indexOf(prefix) + prefix.length());
         int queryIndex = remainder.indexOf('?');
-        return queryIndex >= 0 ? remainder.substring(0, queryIndex) : remainder;
+        return withoutBucket(queryIndex >= 0 ? remainder.substring(0, queryIndex) : remainder);
+    }
+
+    /**
+     * Some rows hold {@code bucket/folder/file}, left by a public URL prefix that stopped short of
+     * the bucket. The client adds the bucket itself, so left in place it is asked for twice.
+     */
+    private String withoutBucket(String key) {
+        String prefix = bucketName + "/";
+        return key.startsWith(prefix) ? key.substring(prefix.length()) : key;
     }
 }
