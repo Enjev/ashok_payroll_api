@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.audit;
 
+import com.jeevantech.payroll.util.ClientIp;
 import com.jeevantech.payroll.security.UserPrincipal;
 import com.jeevantech.payroll.util.LoggingUtils;
 import jakarta.servlet.http.HttpServletRequest;
@@ -49,7 +50,7 @@ public record ActorContext(String username, String userType, String ipAddress, S
             HttpServletRequest request = attributes.getRequest();
             // Not X-Forwarded-For: a caller can put anything there. The container already resolves
             // the address behind our own proxy (server.forward-headers-strategy).
-            ip = nullToEmpty(request.getRemoteAddr());
+            ip = nullToEmpty(ClientIp.of(request));
             path = request.getMethod() + " " + request.getRequestURI();
         }
         return new ActorContext(username, userType, ip, nullToEmpty(MDC.get(LoggingUtils.CORRELATION_ID)), path);

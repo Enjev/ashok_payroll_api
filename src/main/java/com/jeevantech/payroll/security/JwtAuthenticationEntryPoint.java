@@ -21,7 +21,7 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
     public void commence(HttpServletRequest request,
                         HttpServletResponse response,
                         AuthenticationException authException) throws IOException {
-        log.error("Responding with unauthorized error. Message - {}", authException.getMessage());
+        log.info("Responding with unauthorized error. Message - {}", authException.getMessage());
         
         ErrorResponse errorResponse = ErrorResponse.builder()
                 .status("error")

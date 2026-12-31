@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.attendance;
 
+import com.jeevantech.payroll.dto.response.tams.DeviceConnectivityResponse;
 import com.jeevantech.payroll.dto.request.tams.DeviceRegistrationRequest;
 import com.jeevantech.payroll.dto.request.tams.MachineAddressRequest;
 import com.jeevantech.payroll.dto.request.tams.MachineApproveRequest;
@@ -300,6 +301,14 @@ public class AttendanceDeviceController {
     @Operation(summary = "A machine's event history")
     public ResponseEntity<ApiResponse<Page<DeviceEventResponse>>> events(@PathVariable Long deviceId, Pageable pageable) {
         return ResponseEntity.ok(ApiResponse.success("Events retrieved", machineService.events(deviceId, pageable)));
+    }
+
+    @GetMapping("/{deviceId}/connectivity")
+    @PreAuthorize("hasAuthority('ATTENDANCE_DEVICE:VIEW')")
+    @Operation(summary = "When a machine went offline and came back")
+    public ResponseEntity<ApiResponse<DeviceConnectivityResponse>> connectivity(
+            @PathVariable Long deviceId, @RequestParam(defaultValue = "30") int days) {
+        return ResponseEntity.ok(ApiResponse.success("Connectivity retrieved", machineService.connectivity(deviceId, days)));
     }
 
     @GetMapping("/{deviceId}/punches")

@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.controller.auth;
 
+import com.jeevantech.payroll.util.ClientIp;
 import com.jeevantech.payroll.audit.LoginEventLog;
 import com.jeevantech.payroll.dto.request.auth.ChangePasswordRequest;
 import com.jeevantech.payroll.dto.request.auth.LoginRequest;
@@ -175,6 +176,6 @@ public class AuthController {
      * Extract client IP address, handling proxy headers.
      */
     private String getClientIP(HttpServletRequest request) {
-        return request.getRemoteAddr();
+        return ClientIp.of(request);
     }
 }

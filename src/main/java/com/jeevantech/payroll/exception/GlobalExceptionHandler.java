@@ -1,5 +1,6 @@
 package com.jeevantech.payroll.exception;
 
+import com.jeevantech.payroll.util.ClientIp;
 import com.jeevantech.payroll.dto.response.ErrorResponse;
 import com.jeevantech.payroll.service.report.GotenbergReportRenderer.ReportRenderException;
 import com.jeevantech.payroll.util.LoggingUtils;
@@ -43,7 +44,7 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ErrorResponse> handleEmployeeNotFoundException(
                         EmployeeNotFoundException ex,
                         HttpServletRequest request) {
-                log.error("Employee not found: {}", ex.getMessage());
+                log.warn("Employee not found: {}", ex.getMessage());
 
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
@@ -59,7 +60,7 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ErrorResponse> handleResourceNotFoundException(
                         ResourceNotFoundException ex,
                         HttpServletRequest request) {
-                log.error("Resource not found: {}", ex.getMessage());
+                log.warn("Resource not found: {}", ex.getMessage());
 
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
@@ -122,7 +123,7 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ErrorResponse> handleDuplicateResourceException(
                         DuplicateResourceException ex,
                         HttpServletRequest request) {
-                log.error("Duplicate resource: {}", ex.getMessage());
+                log.warn("Duplicate resource: {}", ex.getMessage());
 
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
@@ -154,7 +155,7 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ErrorResponse> handleDataIntegrityViolationException(
                         DataIntegrityViolationException ex,
                         HttpServletRequest request) {
-                log.error("Data integrity violation at {}: {}", request.getRequestURI(), ex.getMessage());
+                log.warn("Data integrity violation at {}: {}", request.getRequestURI(), ex.getMessage());
 
                 // Distinguish unique-constraint failures from null/FK violations.
                 // Never surface the raw SQL message — just the category.
@@ -204,7 +205,7 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ErrorResponse> handleInvalidCredentialsException(
                         Exception ex,
                         HttpServletRequest request) {
-                log.error("Invalid credentials: {}", ex.getMessage());
+                log.warn("Invalid credentials: {}", ex.getMessage());
 
                 String message = ex.getMessage();
                 if (message == null || message.equals("Bad credentials")) {
@@ -225,7 +226,7 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ErrorResponse> handleUsernameNotFoundException(
                         Exception ex,
                         HttpServletRequest request) {
-                log.error("Authentication failed: {}", ex.getMessage());
+                log.warn("Authentication failed: {}", ex.getMessage());
 
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
@@ -241,7 +242,7 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ErrorResponse> handleAuthenticationException(
                         AuthenticationException ex,
                         HttpServletRequest request) {
-                log.error("Authentication failed: {}", ex.getMessage(), ex);
+                log.warn("Authentication failed: {}", ex.getMessage(), ex);
 
                 // The exception's own text is NOT echoed back. Spring Security raises
                 // AuthenticationException for infrastructure failures too — a dead datasource
@@ -262,7 +263,7 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ErrorResponse> handleAccessDeniedException(
                         Exception ex,
                         HttpServletRequest request) {
-                log.error("Access denied: {}", ex.getMessage());
+                log.warn("Access denied: {}", ex.getMessage());
 
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
@@ -278,7 +279,7 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ErrorResponse> handleInvalidPasswordException(
                         InvalidPasswordException ex,
                         HttpServletRequest request) {
-                log.error("Invalid password: {}", ex.getMessage());
+                log.warn("Invalid password: {}", ex.getMessage());
 
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
@@ -310,7 +311,7 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ErrorResponse> handleValidationException(
                         MethodArgumentNotValidException ex,
                         HttpServletRequest request) {
-                log.error("Validation error: {}", ex.getMessage());
+                log.warn("Validation error: {}", ex.getMessage());
 
                 List<ErrorResponse.FieldError> fieldErrors = new ArrayList<>();
                 List<String> messages = new ArrayList<>();
@@ -344,7 +345,7 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ErrorResponse> handleValidationException(
                         ValidationException ex,
                         HttpServletRequest request) {
-                log.error("Validation error: {}", ex.getMessage());
+                log.warn("Validation error: {}", ex.getMessage());
 
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
@@ -360,7 +361,7 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ErrorResponse> handleRateLimitExceededException(
                         RateLimitExceededException ex,
                         HttpServletRequest request) {
-                log.warn("Rate limit exceeded: {} - IP: {}", ex.getMessage(), request.getRemoteAddr());
+                log.warn("Rate limit exceeded: {} - IP: {}", ex.getMessage(), ClientIp.of(request));
 
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
@@ -379,9 +380,9 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ErrorResponse> handleIllegalArgumentException(
                         IllegalArgumentException ex,
                         HttpServletRequest request) {
-                // Log full message for support — never echo it: may contain font/bundle paths,
+                // Log the message and stack trace for support — never echo it: may contain font/bundle paths,
                 // service URLs or config property names (A21).
-                log.error("Illegal argument at {}: {}", request.getRequestURI(), ex.getMessage());
+                log.warn("Illegal argument at {}: {}", request.getRequestURI(), ex.getMessage(), ex);
 
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
@@ -397,9 +398,9 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ErrorResponse> handleIllegalStateException(
                         IllegalStateException ex,
                         HttpServletRequest request) {
-                // Log full message for support — never echo it: may contain font/bundle paths,
+                // Log the message and stack trace for support — never echo it: may contain font/bundle paths,
                 // service URLs or config property names (A21).
-                log.error("Illegal state at {}: {}", request.getRequestURI(), ex.getMessage());
+                log.warn("Illegal state at {}: {}", request.getRequestURI(), ex.getMessage(), ex);
 
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
@@ -416,7 +417,7 @@ public class GlobalExceptionHandler {
                 DateTimeParseException.class
         })
         public ResponseEntity<ErrorResponse> handleBadRequestExceptions(Exception ex, HttpServletRequest request) {
-                log.error("Bad request exception at {}: {}", request.getRequestURI(), ex.getMessage());
+                log.warn("Bad request exception at {}: {}", request.getRequestURI(), ex.getMessage());
 
                 String message = "The request could not be processed due to invalid parameters or malformed data.";
                 // Do not leak internal exception details to the client
@@ -465,7 +466,7 @@ public class GlobalExceptionHandler {
         @ExceptionHandler(MethodArgumentTypeMismatchException.class)
         public ResponseEntity<ErrorResponse> handleMethodArgumentTypeMismatch(
                         MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
-                log.error("Type mismatch for parameter '{}' at {}: {}", ex.getName(), request.getRequestURI(), ex.getMessage());
+                log.warn("Type mismatch for parameter '{}' at {}: {}", ex.getName(), request.getRequestURI(), ex.getMessage());
                 // Only expose the parameter name, never the value (could be PII)
                 String message = "Invalid value for parameter '" + ex.getName() + "'. Please check the request.";
                 ErrorResponse error = ErrorResponse.builder()
@@ -480,7 +481,7 @@ public class GlobalExceptionHandler {
         @ExceptionHandler(MissingServletRequestParameterException.class)
         public ResponseEntity<ErrorResponse> handleMissingServletRequestParameter(
                         MissingServletRequestParameterException ex, HttpServletRequest request) {
-                log.error("Missing required parameter '{}' at {}", ex.getParameterName(), request.getRequestURI());
+                log.warn("Missing required parameter '{}' at {}", ex.getParameterName(), request.getRequestURI());
                 String message = "Required parameter '" + ex.getParameterName() + "' is missing.";
                 ErrorResponse error = ErrorResponse.builder()
                                 .status("error")
@@ -494,7 +495,7 @@ public class GlobalExceptionHandler {
         @ExceptionHandler(ConstraintViolationException.class)
         public ResponseEntity<ErrorResponse> handleConstraintViolationException(
                         ConstraintViolationException ex, HttpServletRequest request) {
-                log.error("Constraint violation at {}: {}", request.getRequestURI(), ex.getMessage());
+                log.warn("Constraint violation at {}: {}", request.getRequestURI(), ex.getMessage());
 
                 List<ErrorResponse.FieldError> fieldErrors = new ArrayList<>();
                 List<String> messages = new ArrayList<>();

@@ -14,11 +14,13 @@ import java.util.List;
 @Repository
 public interface MasterWorkGradeRepository extends JpaRepository<MasterWorkGrade, Integer> {
 
-    @EntityGraph(attributePaths = {"division", "department", "workCapacities", "jobDetails"})
+    // No collections in a paged graph: fetching them makes Hibernate read every row and page in
+    // memory. They load in batches (default_batch_fetch_size) instead.
+    @EntityGraph(attributePaths = {"division", "department"})
     @Query("SELECT w FROM MasterWorkGrade w WHERE LOWER(w.grade) LIKE LOWER(CONCAT('%', :searchTerm, '%'))")
     Page<MasterWorkGrade> search(@Param("searchTerm") String searchTerm, Pageable pageable);
 
-    @EntityGraph(attributePaths = {"division", "department", "workCapacities", "jobDetails"})
+    @EntityGraph(attributePaths = {"division", "department"})
     Page<MasterWorkGrade> findAll(Pageable pageable);
 
     @EntityGraph(attributePaths = {"division", "department", "workCapacities", "jobDetails"})
