@@ -213,8 +213,14 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
         Map<String, List<EmpAttendDailySummary>> dailyMap = dailySummaries.stream()
                 .collect(Collectors.groupingBy(s -> s.getEmployee().getEmpNo()));
 
-        // Approved extra for task and machine work is not on the daily summary; it is merged in per day.
-        Map<String, Map<LocalDate, Integer>> workMinutes = approvedWorkMinutes(empNos, startDate, endDate);
+        // Also fetch any explicit EmpOvertime approved records
+        List<Object[]> otMinutesList = empOvertimeRepository.sumApprovedOvertimeMinutesByEmpNos(empNos, startDate, endDate);
+        Map<String, Integer> approvedOtMap = new HashMap<>();
+        for (Object[] row : otMinutesList) {
+            if (row != null && row.length >= 2 && row[0] != null && row[1] != null) {
+                approvedOtMap.put((String) row[0], ((Number) row[1]).intValue());
+            }
+        }
 
         // 4. Load existing calculation records
         List<EmpOvertimeCalculation> existingList = overtimeCalculationRepository
@@ -271,9 +277,10 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
                     ? dailySalary.divide(workingHours, 2, RoundingMode.HALF_UP)
                     : BigDecimal.ZERO;
 
-            // Overtime is the daily summary's overtime_mins, or a day's approved work extra where that is more
-            Map<LocalDate, Integer> dayMinutes = new HashMap<>();
-            for (EmpAttendDailySummary ds : dailyMap.getOrDefault(empNo, Collections.<EmpAttendDailySummary>emptyList())) {
+            // Overtime value is derived directly from emp_attend_daily_summary (overtime_mins column)
+            int totalOtMins = 0;
+            List<EmpAttendDailySummary> empDailies = dailyMap.getOrDefault(empNo, Collections.emptyList());
+            for (EmpAttendDailySummary ds : empDailies) {
                 if (ds != null && ds.getOvertimeMins() != null && ds.getOvertimeMins() > 0) {
                     // The engine and the corrections already keep it off a Staff or Trainee working
                     // day; this is the last line, so a day not yet recomputed is not paid either.
@@ -281,12 +288,9 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
                             && !overtimeEligibility.earnsOvertime(salaryCat, ds.getAttendDate(), ds.getStatus())) {
                         continue;
                     }
-                    dayMinutes.merge(ds.getAttendDate(), ds.getOvertimeMins(), Integer::sum);
+                    totalOtMins += ds.getOvertimeMins();
                 }
             }
-            workMinutes.getOrDefault(empNo, Map.of())
-                    .forEach((date, mins) -> dayMinutes.merge(date, mins, Math::max));
-            int totalOtMins = dayMinutes.values().stream().mapToInt(Integer::intValue).sum();
 
             BigDecimal otHours = BigDecimal.valueOf(totalOtMins)
                     .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
@@ -508,9 +512,6 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
         Map<LocalDate, EmpOvertime> otReqMap = otRequests.stream()
                 .collect(Collectors.toMap(EmpOvertime::getOvertimeDate, o -> o, (a, b) -> a));
 
-        Map<LocalDate, Integer> workMinutes = approvedWorkMinutes(List.of(empNo), startDate, endDate)
-                .getOrDefault(empNo, Map.of());
-
         BigDecimal hourlyRate = calc.getHourlySalary() != null ? calc.getHourlySalary() : BigDecimal.ZERO;
         BigDecimal multVal = calc.getMultiplierValue() != null ? calc.getMultiplierValue() : BigDecimal.ONE;
 
@@ -536,10 +537,10 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
                 workHours = BigDecimal.valueOf(mins).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
             }
 
-            // The daily summary's overtime_mins, or the approved work extra where that is more
-            int otMins = Math.max(
-                    ds != null && ds.getOvertimeMins() != null ? Math.max(0, ds.getOvertimeMins()) : 0,
-                    workMinutes.getOrDefault(date, 0));
+            // Overtime value is derived directly from emp_attend_daily_summary (overtime_mins column)
+            int otMins = (ds != null && ds.getOvertimeMins() != null && ds.getOvertimeMins() > 0)
+                    ? ds.getOvertimeMins()
+                    : 0;
             BigDecimal otHrs = BigDecimal.valueOf(otMins).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
 
             BigDecimal dayAmt = hourlyRate.multiply(otHrs).multiply(multVal).setScale(2, RoundingMode.HALF_UP);
@@ -606,15 +607,6 @@ public class OvertimeCalculationServiceImpl implements com.jeevantech.payroll.se
     }
 
     /** A saved payment stays as it is until it is reset. */
-    private Map<String, Map<LocalDate, Integer>> approvedWorkMinutes(List<String> empNos, LocalDate from, LocalDate to) {
-        Map<String, Map<LocalDate, Integer>> byEmp = new HashMap<>();
-        for (Object[] row : empOvertimeRepository.findApprovedWorkMinutes(empNos, from, to)) {
-            byEmp.computeIfAbsent((String) row[0], k -> new HashMap<>())
-                    .merge((LocalDate) row[1], ((Number) row[2]).intValue(), Integer::sum);
-        }
-        return byEmp;
-    }
-
     private static boolean isLocked(EmpOvertimeCalculation record) {
         return record != null && Boolean.TRUE.equals(record.getIsSaved());
     }

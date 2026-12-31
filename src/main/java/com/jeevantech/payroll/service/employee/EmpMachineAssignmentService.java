@@ -49,7 +49,6 @@ public class EmpMachineAssignmentService {
     private final MasterMachineRepository machineRepository;
     private final MasterWorkGradeRepository masterWorkGradeRepository;
     private final EmpWorkGradeAssignmentRepository empWorkGradeAssignmentRepository;
-    private final WorkExtraService workExtraService;
     // The shift of someone who has punched in but has no attendance day yet.
     private final com.jeevantech.payroll.repository.tams.EmpShiftRosterRepository shiftRosterRepository;
     // Reader types (IN / OUT / two-way), so a punch-out reader's tap is never taken for an arrival.
@@ -657,14 +656,18 @@ public class EmpMachineAssignmentService {
             throw new com.jeevantech.payroll.exception.ValidationException("Remarks must be at most 500 characters.");
         }
         assignment.setRemarks(remarks == null || remarks.isEmpty() ? null : remarks);
-        repository.saveAndFlush(assignment);
-        workExtraService.sync(assignment.getEmpNo(), assignment.getEffectiveFrom());
+        repository.save(assignment);
     }
 
-    /** Work hours are added up to find extra, so they must be a number of hours within one day. */
+    /** Work hours must be a number of hours within one day. */
     private static void requireValidWorkHours(String workHours) {
         if (workHours == null || workHours.isBlank()) return;
-        java.math.BigDecimal hours = WorkExtraService.parseHours(workHours);
+        java.math.BigDecimal hours;
+        try {
+            hours = new java.math.BigDecimal(workHours.trim());
+        } catch (NumberFormatException e) {
+            hours = null;
+        }
         if (hours == null || hours.signum() <= 0 || hours.compareTo(java.math.BigDecimal.valueOf(24)) >= 0) {
             throw new com.jeevantech.payroll.exception.ValidationException(
                     "Work hours must be a number above 0 and below 24, for example 8.5.");
@@ -682,13 +685,11 @@ public class EmpMachineAssignmentService {
             assignment.setEfficiencyText(null);
             assignment.setWorkHours(null);
             assignment.setRemarks(null);
-            repository.saveAndFlush(assignment);
+            repository.save(assignment);
         } else {
             // If performance is NOT logged (Tab 2), hard delete the assignment completely (reverts to Tab 1)
             repository.deleteById(id);
-            repository.flush();
         }
-        workExtraService.sync(assignment.getEmpNo(), assignment.getEffectiveFrom());
     }
 
     private MachineAssignmentResponse mapToResponse(EmpMachineAssignment assignment) {

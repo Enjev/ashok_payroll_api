@@ -75,7 +75,6 @@ public class EmpTaskAssignmentService {
     private final MasterMachineRepository machineRepository;
     private final MasterShiftRepository shiftRepository;
     private final MasterCommonLookupRepository lookupRepository;
-    private final WorkExtraService workExtraService;
 
     // ── Who can still be put on a team ──────────────────────────────────────────────────────────
 
@@ -276,7 +275,6 @@ public class EmpTaskAssignmentService {
         } else if (request.getNewTask() != null) {
             startNewTaskWith(assignment, request.getNewTask(), shiftByEmp, leave);
         }
-        syncExtra(assignment.getAssignmentDate(), leaving.keySet());
         return assignment;
     }
 
@@ -339,10 +337,7 @@ public class EmpTaskAssignmentService {
         assignment.setTeamRating(request.getTeamRating());
         assignment.setRemarks(request.getRemarks() == null || request.getRemarks().isBlank() ? null : request.getRemarks().trim());
         assignment.setStatus(COMPLETED);
-        EmpTaskAssignment saved = repository.save(assignment);
-        syncExtra(saved.getAssignmentDate(), saved.getMembers().stream()
-                .map(EmpTaskAssignmentMember::getEmpNo).collect(Collectors.toSet()));
-        return saved;
+        return repository.save(assignment);
     }
 
     /**
@@ -381,15 +376,9 @@ public class EmpTaskAssignmentService {
             assignment.setRemarks(null);
             assignment.setStatus(STARTED);
             repository.save(assignment);
-            syncExtra(assignment.getAssignmentDate(), endedWithTask.stream()
-                    .map(EmpTaskAssignmentMember::getEmpNo).collect(Collectors.toSet()));
             return notRestored;
         }
-        Set<String> members = assignment.getMembers().stream()
-                .map(EmpTaskAssignmentMember::getEmpNo).collect(Collectors.toSet());
-        LocalDate date = assignment.getAssignmentDate();
         repository.delete(assignment);
-        syncExtra(date, members);
         return List.of();
     }
 
@@ -564,20 +553,12 @@ public class EmpTaskAssignmentService {
     }
 
     /**
-     * Closes one stint: leave time, rating, hours. Task time may run past the shift; the excess is
-     * picked up by {@link WorkExtraService} as extra waiting for approval.
+     * Closes one stint: leave time, rating, hours. Task time may run past the shift.
      */
     private void closeStint(EmpTaskAssignmentMember stint, LocalTime leave, BigDecimal rating) {
         stint.setLeftAt(leave);
         stint.setTaskHours(hoursBetween(stint.getJoinedAt(), leave));
         stint.setRating(rating);
-    }
-
-    /** Brings each person's automatic extra in line with the work now recorded for the date. */
-    private void syncExtra(LocalDate date, Collection<String> empNos) {
-        if (empNos.isEmpty()) return;
-        repository.flush();
-        empNos.stream().sorted().forEach(empNo -> workExtraService.sync(empNo, date));
     }
 
     private static boolean hasHistory(EmpTaskAssignment a) {

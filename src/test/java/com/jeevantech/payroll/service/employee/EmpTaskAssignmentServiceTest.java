@@ -65,8 +65,7 @@ class EmpTaskAssignmentServiceTest {
         task.setIsActive(1);
         when(tasks.findAllById(any())).thenReturn(List.of(task));
 
-        service = new EmpTaskAssignmentService(repository, machines, null, scope, employees, tasks, null, null, null,
-                mock(WorkExtraService.class));
+        service = new EmpTaskAssignmentService(repository, machines, null, scope, employees, tasks, null, null, null);
     }
 
     private static EmpTaskAssignmentMember stint(String empNo, String joined, String shiftHours) {
