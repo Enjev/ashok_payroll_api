@@ -82,7 +82,7 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
      * punch is filed under can be a day off from the date the person actually came in.
      *
      * <p>One row per linked tap (a day with no linked tap gives one row with a NULL tap), then one
-     * row per morning tap (04:00-12:00) that is linked to no day at all, with the day columns NULL.
+     * row per tap that is linked to no day at all, with the day columns NULL.
      * Columns: emp_no, attend_date, first_in_time, shift_id, shift_name, shift start_time,
      * punch_time, summary_id, last_out_time, device_id. The reader's registered type is looked up
      * from device_id; the direction a reader wrote into its own record is never read.
@@ -102,8 +102,7 @@ public interface EmpMachineAssignmentRepository extends JpaRepository<EmpMachine
             "FROM emp_attend_raw_punch u " +
             "WHERE u.summary_id IS NULL " +
             "  AND u.punch_time >= CAST(:from AS timestamp) " +
-            "  AND u.punch_time < CAST(:to AS timestamp) + INTERVAL '1 day' " +
-            "  AND CAST(u.punch_time AS time) >= TIME '04:00' AND CAST(u.punch_time AS time) < TIME '12:00' ";
+            "  AND u.punch_time < CAST(:to AS timestamp) + INTERVAL '1 day' ";
 
     @Query(value = ARRIVAL_CANDIDATES, nativeQuery = true)
     List<Object[]> findArrivalCandidates(@Param("from") LocalDate from, @Param("to") LocalDate to);

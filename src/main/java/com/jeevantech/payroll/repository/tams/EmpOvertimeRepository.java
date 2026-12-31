@@ -97,6 +97,25 @@ public interface EmpOvertimeRepository extends JpaRepository<EmpOvertime, Long>,
            "AND o.status = 'APPROVED' AND o.source = 'EMPLOYEE_REQUEST'")
     Long sumApprovedManualMinutes(@Param("empNo") String empNo, @Param("overtimeDate") LocalDate overtimeDate);
 
+    /** The single work-management request for an employee-day ({@code uk_ot_work_emp_date}). */
+    @Query("SELECT o FROM EmpOvertime o WHERE o.employee.empNo = :empNo AND o.overtimeDate = :overtimeDate " +
+           "AND o.source = 'WORK_MANAGEMENT'")
+    java.util.Optional<EmpOvertime> findWorkRequest(
+            @Param("empNo") String empNo,
+            @Param("overtimeDate") LocalDate overtimeDate);
+
+    /** Approved work-management minutes as [empNo, date, minutes]. */
+    @Query("SELECT o.employee.empNo, o.overtimeDate, o.otMinutes FROM EmpOvertime o WHERE o.employee.empNo IN :empNos " +
+           "AND o.status = 'APPROVED' AND o.source = 'WORK_MANAGEMENT' AND o.overtimeDate BETWEEN :startDate AND :endDate")
+    List<Object[]> findApprovedWorkMinutes(
+            @Param("empNos") List<String> empNos,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+
+    /** Employees with a request still waiting for approval on the day. */
+    @Query("SELECT DISTINCT o.employee.empNo FROM EmpOvertime o WHERE o.status = 'PENDING' AND o.overtimeDate = :date")
+    List<String> findPendingEmpNosByDate(@Param("date") LocalDate date);
+
     /**
      * Every pending request whoever it is assigned to, for someone who can see all overtime. The
      * assigned-approver queue above hides a request from anyone but its manager, yet approving one
@@ -149,9 +168,16 @@ public interface EmpOvertimeRepository extends JpaRepository<EmpOvertime, Long>,
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
 
-    /** Approved OT minutes per employee on one day; only APPROVED requests count. */
-    @Query("SELECT o.employee.empNo, SUM(o.otMinutes) FROM EmpOvertime o WHERE " +
-           "o.status = 'APPROVED' AND o.overtimeDate = :date GROUP BY o.employee.empNo")
+    /**
+     * Approved minutes per employee on one day. Work-management extra can cover the same time as a
+     * request raised another way, so the larger of the two counts, not their sum.
+     */
+    @Query("SELECT o.employee.empNo, " +
+           "CASE WHEN SUM(CASE WHEN o.source = 'WORK_MANAGEMENT' THEN o.otMinutes ELSE 0 END) " +
+           "        > SUM(CASE WHEN o.source = 'WORK_MANAGEMENT' THEN 0 ELSE o.otMinutes END) " +
+           "     THEN SUM(CASE WHEN o.source = 'WORK_MANAGEMENT' THEN o.otMinutes ELSE 0 END) " +
+           "     ELSE SUM(CASE WHEN o.source = 'WORK_MANAGEMENT' THEN 0 ELSE o.otMinutes END) END " +
+           "FROM EmpOvertime o WHERE o.status = 'APPROVED' AND o.overtimeDate = :date GROUP BY o.employee.empNo")
     List<Object[]> sumApprovedOvertimeMinutesByDate(@Param("date") LocalDate date);
 
     @Query("SELECT o.employee.empNo, SUM(o.otMinutes) FROM EmpOvertime o WHERE o.employee.empNo IN :empNos AND " +

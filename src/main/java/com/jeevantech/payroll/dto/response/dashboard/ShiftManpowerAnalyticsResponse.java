@@ -45,6 +45,9 @@ public class ShiftManpowerAnalyticsResponse {
     // Summary footer row across all displayed departments
     private ShiftManpowerItem total;
 
+    // People whose extra or week-off work is not approved yet, so it is not in the figures
+    private Integer waitingForApproval;
+
     @Data
     @Builder
     @NoArgsConstructor
@@ -102,12 +105,17 @@ public class ShiftManpowerAnalyticsResponse {
         private Integer presentCount;
         private Double presentHours;
 
-        // Overtime (8 hrs = 1 emp-day)
+        // Approved extra in manpower (one person = the shift's own hours), by the kind of day
+        private Double extra;
+        private Double halfDayExtra;
+        private Double weekOffExtra;
+
+        // Total extra: the three above
         private Double ot;
         private Integer otCount;
         private Double otHours;
 
-        // Total actual manpower (present + ot)
+        // Grand total (present + total extra)
         private Double total;
 
         // Difference = total - required

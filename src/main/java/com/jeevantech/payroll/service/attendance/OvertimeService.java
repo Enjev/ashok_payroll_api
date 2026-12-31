@@ -320,6 +320,8 @@ public class OvertimeService {
                 int[] mine = windowMins(start, end);
                 for (EmpOvertime o : liveOvertimeOn(empNo, date)) {
                         if (o.getOtStartTime() == null || o.getOtEndTime() == null) continue;
+                        // Its times are only a label for a length of work; it is never added to another claim.
+                        if (EmpOvertime.SOURCE_WORK_MANAGEMENT.equals(o.getSource())) continue;
                         int[] other = windowMins(o.getOtStartTime(), o.getOtEndTime());
                         if (mine[0] < other[1] && other[0] < mine[1]) {
                                 throw new ValidationException(String.format(
@@ -507,6 +509,72 @@ public class OvertimeService {
                                 .approverFound(true)
                                 .message(projections.size() + " reporting managers found")
                                 .build();
+        }
+
+        // ══════════════════════════════════════════════════════════════
+        // WORK-MANAGEMENT SOURCED EXTRA
+        // ══════════════════════════════════════════════════════════════
+
+        /**
+         * Raises, updates or withdraws the extra request for an employee-day's work beyond shift
+         * hours. A changed number of minutes goes back to PENDING, even if it had been approved or
+         * rejected: the approver decided on a number. Nothing changes on a day whose attendance is
+         * closed, and saving the job never fails because of this request.
+         *
+         * @param minutes the extra the recorded work now adds up to; 0 when there is none
+         */
+        @Transactional
+        public void syncWorkExtra(String empNo, LocalDate date, int minutes, java.time.LocalTime from, String reason) {
+                EmpOvertime existing = overtimeRepository.findWorkRequest(empNo, date).orElse(null);
+                boolean live = existing != null && !"WITHDRAWN".equals(existing.getStatus());
+                if (minutes <= 0 && !live) return;
+                minutes = Math.min(minutes, 24 * 60 - 1);
+                if (minutes > 0 && live && existing.getOtMinutes() != null && existing.getOtMinutes() == minutes) return;
+
+                if (attendanceLockService.status(empNo, date).locked()) {
+                        log.warn("Work extra for emp={} date={} left unchanged: attendance is closed", empNo, date);
+                        return;
+                }
+
+                if (minutes <= 0) {
+                        existing.setStatus("WITHDRAWN");
+                        existing.setComments("The recorded work no longer passes the shift hours");
+                        overtimeRepository.save(existing);
+                        return;
+                }
+
+                EmpOvertime request = existing;
+                if (request == null) {
+                        EmpMaster employee = empMasterRepository.findById(empNo).orElse(null);
+                        if (employee == null || !"ACTIVE".equalsIgnoreCase(employee.getStatus())) return;
+                        MasterBranch branch = jobDetailRepository.findByEmployee_EmpNo(empNo)
+                                        .map(EmpJobDetail::getBranch)
+                                        .orElseGet(() -> branchRepository.findByIsActiveTrue().stream().findFirst().orElse(null));
+                        if (branch == null) {
+                                log.warn("Work extra for emp={} date={} not raised: no branch", empNo, date);
+                                return;
+                        }
+                        request = EmpOvertime.builder()
+                                        .employee(employee)
+                                        .branch(branch)
+                                        .overtimeDate(date)
+                                        .dailySummary(dailySummaryRepository
+                                                        .findByEmployeeEmpNoAndAttendDate(empNo, date).orElse(null))
+                                        .otRateMultiplier(resolveDefaultOtMultiplier(employee))
+                                        .approver(resolveApprover(null, empNo))
+                                        .source(EmpOvertime.SOURCE_WORK_MANAGEMENT)
+                                        .build();
+                }
+                request.setOtStartTime(from);
+                request.setOtEndTime(from.plusMinutes(minutes));
+                request.setOtMinutes(minutes);
+                request.setReason(reason);
+                request.setStatus("PENDING");
+                request.setApprovedAt(null);
+                request.setDecidedBySupport(null);
+                request.setComments(null);
+                overtimeRepository.save(request);
+                log.info("Work extra for emp={} date={}: {} mins waiting for approval", empNo, date, minutes);
         }
 
         // ══════════════════════════════════════════════════════════════
