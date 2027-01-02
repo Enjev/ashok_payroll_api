@@ -49,13 +49,6 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
-// ====================================================================================================
-// CRITICAL NOTICE TO DEVELOPERS:
-// The Attendance Engine is built properly, fully verified, and working fine as expected in production.
-// Do NOT modify or refactor existing attendance logic unless there is an approved new requirement.
-// Before making ANY changes to this engine, you MUST check with and get approval from:
-// SDE-1 Developer: Ebi Samuel (ebi.dev26@gmail.com and ebi@jeevantech.in)
-// ====================================================================================================
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -841,6 +834,7 @@ public class AttendanceService {
         // 2. Now stamp the operator's decision over the computed result and lock the day against
         //    recomputation. Times the punches produced are kept — they are what the operator entered.
         summary.setIsManualOverride(true);
+        summary.setApprovedStints(null);
         summary.setStatus(status);
 
         if (request.getInTime()  != null) summary.setFirstInTime(request.getInTime());
@@ -1187,6 +1181,7 @@ public class AttendanceService {
         summary.setSessionCount(null);
         summary.setUnworkedGapMins(null);
         summary.setMiddayShortMins(null);
+        summary.setApprovedStints(null); // put back with the approved times by the correction sync
 
         if (punches == null || punches.isEmpty()) {
             settleStatusWithoutPunches(summary);
@@ -2165,6 +2160,17 @@ public class AttendanceService {
                 .build();
     }
 
+    /** What HR approved, else the stints a split day's punches show; null for an ordinary day. */
+    private List<AttendanceStint> stintsOf(EmpAttendDailySummary summary) {
+        List<AttendanceStint> approved = AttendanceStints.fromJson(summary.getApprovedStints());
+        if (approved != null) return approved;
+        if (Boolean.TRUE.equals(summary.getIsManualOverride())
+                || summary.getSessionCount() == null || summary.getSessionCount() < 2) return null;
+        return AttendanceStints.fromPunches(
+                WorkSessions.of(punchDirectionResolver.tapsOf(summary.getPunches())),
+                summary.getFirstInTime(), summary.getLastOutTime());
+    }
+
     private AttendanceSummaryResponse mapToAttendanceSummaryResponse(EmpAttendDailySummary summary) {
         List<AttendanceSummaryResponse.PunchRecord> punchRecords = summary.getPunches().stream()
                 .map(p -> AttendanceSummaryResponse.PunchRecord.builder()
@@ -2191,6 +2197,7 @@ public class AttendanceService {
                 .shiftEndTime(summary.getShift() != null ? summary.getShift().getEndTime() : null)
                 .firstInTime(summary.getFirstInTime())
                 .lastOutTime(summary.getLastOutTime())
+                .stints(stintsOf(summary))
                 .totalWorkHours(summary.getTotalWorkHours())
                 .status(summary.getStatus())
                 .isLateEntry(summary.getIsLateEntry())

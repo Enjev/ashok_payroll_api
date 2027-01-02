@@ -54,6 +54,8 @@ public class AttendanceSummaryResponse {
 
     @Schema(description = "Last out punch time", example = "18:30")
     private LocalTime lastOutTime;
+    /** The stints of a split or stint-corrected day; null for an ordinary day. */
+    private List<com.jeevantech.payroll.service.attendance.AttendanceStint> stints;
 
     @Schema(description = "Total work hours", example = "9.25")
     private BigDecimal totalWorkHours;

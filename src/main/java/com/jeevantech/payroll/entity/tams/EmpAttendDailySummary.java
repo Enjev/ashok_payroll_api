@@ -134,6 +134,11 @@ public class EmpAttendDailySummary extends BaseAuditEntity {
     @Column(name = "unworked_gap_mins")
     private Integer unworkedGapMins;
 
+    /** Stints of the approved correction (JSON, see AttendanceStints); null when not decided by stint. */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "approved_stints", columnDefinition = "jsonb")
+    private String approvedStints;
+
     /** Minutes a day is short because of time out in the middle of it; null when it is not. */
     @Column(name = "midday_short_mins")
     private Integer middayShortMins;

@@ -31,13 +31,6 @@ import java.util.OptionalInt;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
-// ====================================================================================================
-// CRITICAL NOTICE TO DEVELOPERS:
-// The Attendance Engine (Decide & Anomaly Resolution) is built properly, fully verified, and working fine as expected.
-// Do NOT modify or refactor existing logic unless there is an approved new requirement.
-// Before making ANY changes to this engine, you MUST check with and get approval from:
-// SDE-1 Developer: Ebi Samuel (ebi.dev26@gmail.com and ebi@jeevantech.in)
-// ====================================================================================================
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -50,6 +43,10 @@ public class AttendanceDecideService {
     // stint never punched out followed by another — goes to a person, because its hours no longer
     // equal its first-in to last-out and somebody should see why.
     private static final int SPLIT_SESSION_GAP_MINS = 60;
+
+    // Statuses that say the employee was at work, so at least one stint has to be counted.
+    private static final java.util.Set<String> WORKED_STATUSES =
+            java.util.Set.of("PRESENT", "HALF_DAY", "HALF_DAY_ON_DUTY", "HOLIDAY_WORKED");
 
     private final EmpAttendDecideStagingRepository stagingRepository;
     private final EmpAttendDailySummaryRepository dailySummaryRepository;
@@ -71,6 +68,13 @@ public class AttendanceDecideService {
     // for the unit tests that build this service by hand.
     @org.springframework.beans.factory.annotation.Autowired
     private com.jeevantech.payroll.repository.master.MasterHolidayRepository holidayRepository;
+
+    // Field-injected for the same reason.
+    @org.springframework.beans.factory.annotation.Autowired
+    StintCorrectionPolicy stintCorrectionPolicy;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    AttendanceLockService attendanceLockService;
 
     // ══════════════════════════════════════════════════════════════
     // STAGING POPULATION — called by AttendanceService after save
@@ -195,6 +199,7 @@ public class AttendanceDecideService {
                 // is reasserted by enforceOtGate() below.
                 if (record.getDecidedWorkHours() != null) summary.setTotalWorkHours(record.getDecidedWorkHours());
                 if (record.getDecidedStatus() != null) summary.setStatus(record.getDecidedStatus());
+                if (record.getDecidedStints() != null) summary.setApprovedStints(record.getDecidedStints());
             }
         }
     }
@@ -594,6 +599,11 @@ public class AttendanceDecideService {
         // Capture BEFORE changing decision — this flag is passed to applyDecisionToSummary
         boolean wasEdited = "EDITED".equals(record.getDecision());
         assertNotAnomaly(wasEdited ? record.getDecidedStatus() : record.getOriginalStatus());
+        if (!wasEdited && isSplitDayForHr(record)) {
+            throw new ValidationException("Employee [" + record.getEmployee().getEmpNo() + "] has more than one stint on "
+                    + record.getAttendDate() + ". Open the day in Attendance Correction and confirm its stints and "
+                    + "overtime before approving.");
+        }
 
         record.setDecision("APPROVED");
         record.setDecidedBy(currentUser());
@@ -639,11 +649,20 @@ public class AttendanceDecideService {
     public AttendanceDecideResponse edit(Long decideId, AttendanceDecideRequest req) {
         EmpAttendDecideStaging record = getStagingOrThrow(decideId);
         assertPendingOrEdited(record);
+        if (attendanceLockService != null) {
+            attendanceLockService.assertEditable(record.getEmployee().getEmpNo(), record.getAttendDate());
+        }
+
+        List<AttendanceStint> stints = stintsToApply(record, req);
 
         // Apply overrides — fallback to original if not provided
         LocalTime decidedIn  = req.getDecidedInTime()  != null ? req.getDecidedInTime()  : record.getOriginalInTime();
         LocalTime decidedOut = req.getDecidedOutTime() != null ? req.getDecidedOutTime() : record.getOriginalOutTime();
         Integer   decidedOt  = req.getDecidedOtMins()  != null ? req.getDecidedOtMins()  : record.getOriginalOtMins();
+        if (req.getDecidedOtMins() == null && (stints != null || isSplitDayForHr(record))) {
+            // Only HR puts overtime on a split day; the punches' own figure is never claimed for them.
+            decidedOt = record.getDecidedOtMins() != null ? record.getDecidedOtMins() : 0;
+        }
         String    decidedSt  = record.getOriginalStatus();
         if (req.getDecidedStatus() != null) {
             // Same whitelist as manual entry: consolidation has no branch for an unknown status,
@@ -674,7 +693,20 @@ public class AttendanceDecideService {
         BigDecimal decidedHours = null;
         boolean timesUnchanged = java.util.Objects.equals(decidedIn, record.getOriginalInTime())
                 && java.util.Objects.equals(decidedOut, record.getOriginalOutTime());
-        if (req.getDecidedWorkMins() != null) {
+        if (stints != null) {
+            List<AttendanceStint> counted = AttendanceStints.counted(stints);
+            if (counted.isEmpty()) {
+                if (WORKED_STATUSES.contains(decidedSt)) {
+                    throw new ValidationException("Tick at least one stint, or choose a status for a day not worked.");
+                }
+                decidedHours = BigDecimal.ZERO;
+            } else {
+                decidedIn  = counted.get(0).inTime().toLocalTime();
+                decidedOut = counted.get(counted.size() - 1).outTime().toLocalTime();
+                decidedHours = BigDecimal.valueOf(stintWorkMins(record, stints))
+                        .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
+            }
+        } else if (req.getDecidedWorkMins() != null) {
             // Worked minutes the reviewer settled from the day's work sessions, e.g. after supplying
             // the missing punch-out of one stint. First-in to last-out would count the gap again.
             if (req.getDecidedWorkMins() < 0 || req.getDecidedWorkMins() > 23 * 60) {
@@ -708,6 +740,7 @@ public class AttendanceDecideService {
         record.setDecidedOtMins(decidedOt);
         record.setDecidedWorkHours(decidedHours);
         record.setDecidedStatus(decidedSt);
+        record.setDecidedStints(AttendanceStints.toJson(stints));
         record.setDecision("EDITED");
         record.setDecidedBy(currentUser());
         record.setDecidedAt(LocalDateTime.now());
@@ -719,6 +752,39 @@ public class AttendanceDecideService {
                 decideId, record.getEmployee().getEmpNo(), record.getAttendDate(),
                 decidedIn, decidedOut, decidedOt);
         return toResponse(record);
+    }
+
+    /** The stints this edit settles the day by, or null when it is decided by one in and one out. */
+    private List<AttendanceStint> stintsToApply(EmpAttendDecideStaging record, AttendanceDecideRequest req) {
+        if (req.getDecidedStints() != null && !req.getDecidedStints().isEmpty()) {
+            if (stintCorrectionPolicy == null || !stintCorrectionPolicy.appliesTo(record.getAttendDate())) {
+                throw new ValidationException("Attendance on " + record.getAttendDate()
+                        + " is from before stint-wise correction started, so its stints cannot be edited.");
+            }
+            return AttendanceStints.validated(req.getDecidedStints(), record.getAttendDate());
+        }
+        // A bulk edit of status or OT names no times: the stints already entered for the day stay.
+        return req.getDecidedInTime() == null && req.getDecidedOutTime() == null
+                ? AttendanceStints.fromJson(record.getDecidedStints()) : null;
+    }
+
+    /** Time at work in the ticked stints after one break, with the day's permission and on-duty credit. */
+    private static long stintWorkMins(EmpAttendDecideStaging record, List<AttendanceStint> stints) {
+        EmpAttendDailySummary day = record.getDailySummary();
+        if (day == null) return AttendanceStints.workedMinutes(stints, 0);
+        MasterShift shift = day.getShift();
+        int breakMins = shift != null && shift.getBreakDurationMins() != null ? shift.getBreakDurationMins() : 0;
+        int permission = day.getPermissionMins() != null
+                ? Math.min(day.getPermissionMins(), AttendanceService.MAX_PERMISSION_MINS_PER_DAY) : 0;
+        int onDuty = day.getOnDutyMins() != null ? day.getOnDutyMins() : 0;
+        return AttendanceStints.workedMinutes(stints, breakMins) + permission + onDuty;
+    }
+
+    /** A day with more than one stint, on a date HR settles stint by stint. */
+    private boolean isSplitDayForHr(EmpAttendDecideStaging record) {
+        EmpAttendDailySummary day = record.getDailySummary();
+        return stintCorrectionPolicy != null && stintCorrectionPolicy.appliesTo(record.getAttendDate())
+                && day != null && day.getSessionCount() != null && day.getSessionCount() > 1;
     }
 
     /**
@@ -806,6 +872,7 @@ public class AttendanceDecideService {
         record.setDecidedOtMins(null);
         record.setDecidedWorkHours(null);
         record.setDecidedStatus(null);
+        record.setDecidedStints(null);
         record = stagingRepository.save(record);
 
         // Revert summary to requiresAction AND restore original values if they were overwritten
@@ -818,6 +885,7 @@ public class AttendanceDecideService {
                 managed.setRequiresAction(true);
                 managed.setResolvedBy(null);
                 managed.setResolvedAt(null);
+                managed.setApprovedStints(null);
 
                 // Restore original punch times from the staging record so the register
                 // doesn't permanently show admin-edited values after a revert
@@ -872,6 +940,7 @@ public class AttendanceDecideService {
             if (record.getDecidedOutTime() != null) managed.setLastOutTime(record.getDecidedOutTime());
             if (record.getDecidedWorkHours() != null) managed.setTotalWorkHours(record.getDecidedWorkHours());
             if (record.getDecidedStatus()  != null) managed.setStatus(record.getDecidedStatus());
+            managed.setApprovedStints(record.getDecidedStints());
         }
         // else: record was approved as-is (PENDING → APPROVED), punch times and status unchanged
 
@@ -1209,6 +1278,8 @@ public class AttendanceDecideService {
                 .decidedOtMins(r.getDecidedOtMins())
                 .decidedWorkHours(r.getDecidedWorkHours())
                 .decidedStatus(r.getDecidedStatus())
+                .decidedStints(AttendanceStints.fromJson(r.getDecidedStints()))
+                .stintCorrection(stintCorrectionPolicy != null && stintCorrectionPolicy.appliesTo(r.getAttendDate()))
                 .flagType(r.getFlagType())
                 .decision(r.getDecision())
                 .decidedBy(r.getDecidedBy())

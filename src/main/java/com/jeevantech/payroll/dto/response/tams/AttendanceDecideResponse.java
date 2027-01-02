@@ -126,6 +126,12 @@ public class AttendanceDecideResponse {
             + "them was not counted as work. A session with no outTime has no punch-out.")
     private java.util.List<WorkSessionView> sessions;
 
+    @Schema(description = "The day's stints as HR entered them, or null when it was not decided by stint")
+    private java.util.List<com.jeevantech.payroll.service.attendance.AttendanceStint> decidedStints;
+
+    @Schema(description = "True when this date is corrected stint by stint", example = "true")
+    private Boolean stintCorrection;
+
     @Schema(description = "Minutes inside the day's work sessions, before the shift break", example = "551")
     private Integer workedMins;
 
