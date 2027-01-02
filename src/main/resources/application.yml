@@ -155,6 +155,10 @@ app:
     work-sessions:
       enabled: ${WORK_SESSIONS_ENABLED:true}
       effective-from: ${WORK_SESSIONS_EFFECTIVE_FROM:2026-09-01}
+    # From this date HR corrects a split day stint by stint and enters its overtime by hand.
+    # Salaries up to December 2026 were already paid, so earlier days keep one in and one out.
+    stint-correction:
+      effective-from: ${STINT_CORRECTION_EFFECTIVE_FROM:2027-01-01}
     # Only salary categories marked "Overtime applicable" (master_salary_category.ot_eligible)
     # earn overtime on a working day; weekly-off and holiday work are unaffected. Dated for the
     # same reason: earlier days keep the overtime they were paid with. Blank turns the rule off.

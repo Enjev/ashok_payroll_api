@@ -86,6 +86,11 @@ public class EmpAttendDecideStaging extends BaseAuditEntity {
     @Column(name = "decided_status", length = 30)
     private String decidedStatus;
 
+    /** The day's stints as the reviewer entered them (JSON, see AttendanceStints); null when not decided by stint. */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "decided_stints", columnDefinition = "jsonb")
+    private String decidedStints;
+
     // ── Flag & decision ──
 
     /**

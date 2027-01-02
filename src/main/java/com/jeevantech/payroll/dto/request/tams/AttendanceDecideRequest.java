@@ -35,6 +35,12 @@ public class AttendanceDecideRequest {
      */
     private Integer decidedWorkMins;
 
+    /**
+     * Optional. The day's stints as HR settled them. When given, the day's in, out and work hours
+     * come from the ticked ones and {@code decidedInTime}/{@code decidedOutTime} are ignored.
+     */
+    private List<com.jeevantech.payroll.service.attendance.AttendanceStint> decidedStints;
+
     /** Admin-overwritten status (nullable = keep original) */
     private String decidedStatus;
 
